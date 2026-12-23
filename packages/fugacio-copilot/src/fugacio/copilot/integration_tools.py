@@ -4,7 +4,7 @@ These expose `fugacio.sim.integration` to the LLM design agent as
 deterministic, JSON-in/JSON-out calculations: compute the minimum-utility and
 pinch targets for a set of process streams, return the composite / grand
 composite curves, find the cost-optimal minimum approach temperature, and
-synthesise a heat-exchanger network by the pinch design method. They are kept in
+synthesize a heat-exchanger network by the pinch design method. They are kept in
 their own module (rather than the already-large `fugacio.copilot.tools`) and
 folded into the registry there.
 
@@ -168,7 +168,7 @@ def _heat_exchanger_network(
     dt_min: float,
     film_coefficient: float = DEFAULT_FILM_COEFFICIENT,
 ) -> JsonDict:
-    """Synthesise a heat-exchanger network by the pinch design method and verify it."""
+    """Synthesize a heat-exchanger network by the pinch design method and verify it."""
     ss = _build_streams(streams, film_coefficient)
     net = synthesize_network(ss, float(dt_min))
     return {
@@ -265,7 +265,7 @@ def integration_tool_specs() -> list[Any]:
         ToolSpec(
             name="optimum_dt_min",
             description=(
-                "Find the minimum approach temperature that minimises total annual "
+                "Find the minimum approach temperature that minimizes total annual "
                 "cost (the capital-energy trade-off / supertargeting), returning the "
                 "optimal dt_min and the utility, area, capital and cost breakdown "
                 "there."
@@ -287,7 +287,7 @@ def integration_tool_specs() -> list[Any]:
         ToolSpec(
             name="heat_exchanger_network",
             description=(
-                "Synthesise a minimum-utility heat-exchanger network for the process "
+                "Synthesize a minimum-utility heat-exchanger network for the process "
                 "streams by the pinch design method (tick-off with CP feasibility) "
                 "and verify it: returns the exchangers (process matches, heaters, "
                 "coolers) with their duties and areas, whether every approach "

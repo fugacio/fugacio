@@ -63,7 +63,7 @@ def dippr101(
 ) -> Array:
     """DIPPR equation 101: ``exp(c1 + c2/T + c3*ln(T) + c4*T^c5)``.
 
-    The workhorse form for liquid viscosity (and vapour pressure). ``c5`` is a
+    The workhorse form for liquid viscosity (and vapor pressure). ``c5`` is a
     fixed exponent from the source table, not usually a regression variable.
     """
     t = jnp.asarray(t)

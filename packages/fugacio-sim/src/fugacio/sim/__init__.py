@@ -186,7 +186,7 @@ from fugacio.sim.economics import (
 )
 
 # Equation-oriented flowsheeting (simultaneous solve). Imported last; it builds on
-# the streams, units (for forward initialisation), the property bridge, and the
+# the streams, units (for forward initialization), the property bridge, and the
 # differentiable Newton solver, and is an alternative to the sequential-modular
 # engine above.
 from fugacio.sim.eo import (

@@ -1,7 +1,7 @@
 """The differentiable PC-SAFT parameter set and its combining rules.
 
 `SaftParameters` bundles the pure-component PC-SAFT parameters of a mixture as a
-JAX pytree: ``m`` (segment number), ``sigma`` (segment diameter, **metres**),
+JAX pytree: ``m`` (segment number), ``sigma`` (segment diameter, **meters**),
 ``epsilon`` (dispersion energy/k, kelvin), the association volume/energy
 (``kappa_ab`` / ``epsilon_ab``), per-component association-site counts, and a
 symmetric binary correction matrix ``kij``. All of these are differentiable
@@ -33,7 +33,7 @@ from fugacio.thermo.saft._data import ASSOCIATION_SITES, PURE_SAFT_PARAMS, saft_
 
 ArrayLike = Array | float
 
-#: Conversion from angstrom (literature unit for ``sigma``) to metres (SI).
+#: Conversion from angstrom (literature unit for ``sigma``) to meters (SI).
 ANGSTROM: float = 1.0e-10
 
 
@@ -43,7 +43,7 @@ class SaftParameters:
 
     Attributes:
         m: Segment number per component, shape ``(n,)`` (dimensionless).
-        sigma: Segment diameter per component, shape ``(n,)`` (**metres**).
+        sigma: Segment diameter per component, shape ``(n,)`` (**meters**).
         epsilon: Dispersion energy ``epsilon/k`` per component, ``(n,)`` (kelvin).
         kappa_ab: Association volume per component, ``(n,)`` (0 if non-associating).
         epsilon_ab: Association energy ``epsilon_AB/k`` per component, ``(n,)`` (kelvin).
@@ -106,7 +106,7 @@ def saft_parameters(
 
     Args:
         m: Segment number per component, shape ``(n,)``.
-        sigma: Segment diameter per component, ``(n,)`` (metres, unless
+        sigma: Segment diameter per component, ``(n,)`` (meters, unless
             ``sigma_in_angstrom``).
         epsilon: Dispersion energy ``epsilon/k`` per component, ``(n,)`` (kelvin).
         kappa_ab: Association volume per component (``None`` => no association).
@@ -116,7 +116,7 @@ def saft_parameters(
         kij: Symmetric ``(n, n)`` binary correction (``None`` => zeros).
         names: Optional component labels.
         sigma_in_angstrom: If ``True``, ``sigma`` is given in angstrom and is
-            converted to metres.
+            converted to meters.
 
     Returns:
         A registered `SaftParameters` pytree.
@@ -206,7 +206,7 @@ def saft_parameters_for(
 
 
 def segment_diameter(params: SaftParameters, t: ArrayLike) -> Array:
-    """Temperature-dependent segment diameter ``d_i(T)`` (metres).
+    """Temperature-dependent segment diameter ``d_i(T)`` (meters).
 
     The Chen-Kreglewski soft-repulsion diameter
     ``d_i = sigma_i [1 - 0.12 exp(-3 epsilon_i / (k T))]`` used by PC-SAFT.
@@ -223,7 +223,7 @@ def segment_diameter(params: SaftParameters, t: ArrayLike) -> Array:
 
 
 def sigma_ij(params: SaftParameters) -> Array:
-    """Lorentz combining rule ``sigma_ij = (sigma_i + sigma_j) / 2`` (metres)."""
+    """Lorentz combining rule ``sigma_ij = (sigma_i + sigma_j) / 2`` (meters)."""
     s = params.sigma
     return 0.5 * (s[:, None] + s[None, :])
 

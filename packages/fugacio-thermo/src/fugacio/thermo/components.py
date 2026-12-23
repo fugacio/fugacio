@@ -10,7 +10,7 @@ reference data drawn from open sources:
 * ideal-gas heat capacities: Smith, Van Ness & Abbott,
   *Introduction to Chemical Engineering Thermodynamics* (7th ed.), Table C.1,
   in the form ``Cp/R = a + b*T + c*T**2 + d/T**2``;
-* Antoine vapour-pressure constants: NIST Chemistry WebBook, in the form
+* Antoine vapor-pressure constants: NIST Chemistry WebBook, in the form
   ``log10(P/bar) = a - b / (T/K + c)``.
 
 ``Component`` instances are deliberately *static* Python objects (not JAX
@@ -34,7 +34,7 @@ from fugacio.thermo.constants import BAR
 
 @dataclass(frozen=True)
 class AntoineCoeffs:
-    """Antoine vapour-pressure constants in NIST form.
+    """Antoine vapor-pressure constants in NIST form.
 
     ``log10(P/bar) = a - b / (T/K + c)``, valid on ``[t_min, t_max]`` kelvin.
     """

@@ -6,7 +6,7 @@ Fugacio works in SI internally:
 * pressure ``P`` in pascal (Pa),
 * amount in mole (mol),
 * molar energy in joule per mole (J/mol),
-* molar volume in cubic metre per mole (m^3/mol).
+* molar volume in cubic meter per mole (m^3/mol).
 
 Molar mass is the one deliberate exception: it is stored in the conventional
 gram-per-mole (g/mol), matching how component data are tabulated. Convert to
@@ -44,7 +44,7 @@ BAR = 1.0e5
 ATM = 101325.0
 #: 1 kilopascal in pascal.
 KPA = 1.0e3
-#: 1 millimetre of mercury (torr) in pascal.
+#: 1 millimeter of mercury (torr) in pascal.
 MMHG = 133.32236842105263
 #: 1 pound per square inch in pascal.
 PSI = 6894.757293168361

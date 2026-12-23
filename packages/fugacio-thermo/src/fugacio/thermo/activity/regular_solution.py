@@ -19,7 +19,7 @@ not fitted binary parameters:
 
       ln(gamma_i) = ln(phi_i / x_i) + 1 - phi_i / x_i
 
-  which is negative, capturing the entropic stabilisation of mixing unequal-size
+  which is negative, capturing the entropic stabilization of mixing unequal-size
   molecules. Adding the two gives the Flory-Huggins-Hildebrand model.
 
 Both are differentiable with respect to composition, temperature, and the

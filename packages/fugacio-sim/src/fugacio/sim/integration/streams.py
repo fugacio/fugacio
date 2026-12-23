@@ -11,7 +11,7 @@ The stream is a registered JAX pytree (temperatures, ``CP`` and the film
 coefficient are differentiable leaves; the name is static metadata), so every
 pinch target downstream (minimum utilities, the pinch temperature, the area
 and capital targets) is differentiable with respect to the stream data. That is
-what lets `fugacio.sim.integration.optimal_dt_min` optimise heat recovery
+what lets `fugacio.sim.integration.optimal_dt_min` optimize heat recovery
 by gradients.
 
 `heat_stream` builds a `HeatStream` straight from a

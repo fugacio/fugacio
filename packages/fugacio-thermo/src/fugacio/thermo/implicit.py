@@ -369,7 +369,7 @@ def newton_system_with_info(
         jacobian: Optional exact structured Jacobian factory ``(x, theta)``.
             It must describe the original residual, before the supplied scales.
         stall_tol: Residual accepted when no Newton step can reduce it further,
-            i.e. at the floating-point floor of a cancelling residual. Zero (the
+            i.e. at the floating-point floor of a canceling residual. Zero (the
             default) never accepts a stalled iterate.
         gate: Give an unconverged root nonfinite derivatives. Pass ``False``
             only when the caller selects among roots and gates the result.

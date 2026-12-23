@@ -51,7 +51,7 @@ Spec = float | Array | str
 
 @dataclass(frozen=True)
 class Scales:
-    """Characteristic scales that non-dimensionalise the EO residual system.
+    """Characteristic scales that nondimensionalize the EO residual system.
 
     The unknowns and residuals are divided by these so the Newton system is
     well conditioned: molar flows and material balances by ``flow``, temperatures
@@ -431,7 +431,7 @@ class Turbine(_Machine):
 
 @dataclass(frozen=True)
 class Flash(Block):
-    """Isothermal-isobaric two-phase flash: one inlet to vapour and liquid outlets.
+    """Isothermal-isobaric two-phase flash: one inlet to vapor and liquid outlets.
 
     ``outlets`` must be ``(vapor_name, liquid_name)``. The common flash kernel
     determines the phase split and the connection equations retain both
@@ -461,7 +461,7 @@ class Flash(Block):
 
 @dataclass(frozen=True)
 class ComponentSeparator(Block):
-    """Idealised separator with a per-component recovery to the top product.
+    """Idealized separator with a per-component recovery to the top product.
 
     ``outlets`` must be ``(top_name, bottom_name)``. ``split_to_top`` is a
     per-component fraction sent to the top; the remainder leaves in the bottom.
@@ -684,7 +684,7 @@ class Column(Block):
             ``"condenser_duty"``, ``"reboiler_duty"`` and ``value`` is a `Spec`.
         condenser: ``"total"``, ``"partial"``, or ``None``.
         reboiler: ``"kettle"`` or ``None``.
-        efficiency: Murphree vapour efficiency.
+        efficiency: Murphree vapor efficiency.
         options: Extra keyword arguments forwarded to `rigorous_column`.
     """
 

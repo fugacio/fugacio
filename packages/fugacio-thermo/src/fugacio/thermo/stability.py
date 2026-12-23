@@ -49,7 +49,7 @@ class StabilityResult(NamedTuple):
         trial: The final (normalized) composition of the most negative trial, a
             ready initial guess for the incipient phase of an unstable feed.
         branch: Index of the trial branch that produced ``trial`` (for package
-            tests, 0 is liquid-like and 1 is vapour-like).
+            tests, 0 is liquid-like and 1 is vapor-like).
         converged: Whether every trial reached a finite stationary point. A
             verdict of stability is established only when this is also true.
     """

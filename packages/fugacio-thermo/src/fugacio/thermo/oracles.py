@@ -134,7 +134,7 @@ def thermo_wilson_gamma(
 
     Passing the *same* ``Lambda`` matrix to both implementations isolates the Wilson
     gamma kernel from how ``Lambda`` is built (molar volumes and energies). ``thermo``
-    parametrises ``Lambda_ij = exp(a_ij + b_ij/T + ...)``, so we set
+    parametrizes ``Lambda_ij = exp(a_ij + b_ij/T + ...)``, so we set
     ``a_ij = ln(Lambda_ij)`` and leave the temperature coefficients at zero; the
     result is then independent of ``t``.
     """
@@ -543,7 +543,7 @@ def cantera_equilibrium_composition(
 ) -> list[float]:
     """Reference equilibrium mole fractions from Cantera's ``equilibrate('TP')``.
 
-    Cantera minimises the Gibbs energy subject to element conservation from the
+    Cantera minimizes the Gibbs energy subject to element conservation from the
     feed, giving an equilibrium composition that is independent of Fugacio's
     extent-of-reaction solver. Use to cross-check
     `fugacio.thermo.reaction_equilibrium.equilibrium`.

@@ -369,7 +369,7 @@ class EOFlowsheet:
         labels.extend(f"spec:{spec.manipulated}" for spec in self.specs)
         return tuple(labels)
 
-    # -- initialisation ---------------------------------------------------- #
+    # -- initialization ---------------------------------------------------- #
     def _seed(
         self,
         ctx: Context,

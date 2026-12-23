@@ -23,7 +23,7 @@ The public surface is grouped as:
   transport formulations for water;
 * **property correlations**: DIPPR-form kernels and corresponding-states
   estimators for enthalpy of vaporization and liquid heat capacity
-  (`heat_of_vaporization`, `liquid_heat_capacity`), liquid/vapour
+  (`heat_of_vaporization`, `liquid_heat_capacity`), liquid/vapor
   volumetric properties (`liquid_density`, `mixture_liquid_volume`,
   Peneloux translation), and transport properties
   (`gas_viscosities`, `liquid_thermal_conductivities`,
@@ -32,7 +32,7 @@ The public surface is grouped as:
   `bubble_pressure_eos_with_info`, ...) *and* gamma-phi
   (`flash_pt_gamma_with_info`, `bubble_temperature_gamma_with_info`, ...)
   routes, plus liquid-liquid (`flash_lle_with_info`) and
-  vapour-liquid-liquid (`flash_vlle_with_info`, `heterogeneous_azeotrope`)
+  vapor-liquid-liquid (`flash_vlle_with_info`, `heterogeneous_azeotrope`)
   equilibria and the shared tangent-plane stability search (`tpd_search`).
   Every checked ``_with_info`` calculation returns a `SolveReport`; its
   value-only twin returns NaN when that report fails;

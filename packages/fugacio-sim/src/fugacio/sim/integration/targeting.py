@@ -23,7 +23,7 @@ The construction is the textbook one (Linnhoff & Flower):
 
 Every quantity is a smooth (a.e.) function of the stream temperatures, the
 heat-capacity flowrates, and ``dt_min``, so ``jax.grad`` flows through the whole
-target, the basis for gradient-based heat-recovery optimisation.
+target, the basis for gradient-based heat-recovery optimization.
 
 Composite curves (`composite_curves`) and the grand composite curve
 (`grand_composite_curve`) return the canonical temperature-enthalpy data
@@ -300,7 +300,7 @@ def composite_curves(streams: list[HeatStream], dt_min: ArrayLike) -> CompositeC
     cold_h = jnp.concatenate([cold.h_lo[:1], cold.h_hi]) + casc.cold_utility
 
     # Minimum vertical approach over the overlapping enthalpy range. The gap
-    # between two piecewise-linear curves is extremised at a breakpoint of
+    # between two piecewise-linear curves is extremized at a breakpoint of
     # either, so sampling the union of breakpoints (clipped to the overlap) is
     # exact.
     overlap_lo = jnp.maximum(hot_h[0], cold_h[0])

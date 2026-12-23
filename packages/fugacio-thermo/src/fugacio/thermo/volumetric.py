@@ -259,7 +259,7 @@ def vapor_density(
     eos: CubicEOS = PR,
     kij: Array | None = None,
 ) -> Array:
-    """Mass density of a vapour mixture from the cubic EOS (kg/m^3)."""
+    """Mass density of a vapor mixture from the cubic EOS (kg/m^3)."""
     resolved = _resolve(components)
     y = jnp.asarray(y)
     arr = component_arrays(resolved)

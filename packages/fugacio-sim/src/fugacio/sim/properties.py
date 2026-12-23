@@ -195,7 +195,7 @@ def molar_volume(stream: Stream, *, model: Model = None) -> Array:
 
 
 def vapor_fraction(stream: Stream, *, model: Model = None) -> Array:
-    """Molar vapour fraction: the retained inventory, else the equilibrium at ``(T, P)``."""
+    """Molar vapor fraction: the retained inventory, else the equilibrium at ``(T, P)``."""
     pkg = resolve_package(stream.components, model)
     return jax.lax.cond(
         stream.phase_known,
@@ -298,8 +298,8 @@ def column_diameter_for(
 ) -> Array:
     """Souders-Brown column/drum diameter sized from the actual stream states (m).
 
-    The vapour density, molar mass, and flow come from ``vapor``; the liquid
-    density from ``liquid`` (defaulting to the vapour stream's composition at
+    The vapor density, molar mass, and flow come from ``vapor``; the liquid
+    density from ``liquid`` (defaulting to the vapor stream's composition at
     its own temperature, the saturated-liquid view of the same material, a
     sensible drum approximation).
     """

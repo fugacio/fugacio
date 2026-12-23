@@ -443,7 +443,7 @@ class Flowsheet:
     def tear(self, name: str, guess: Stream) -> Flowsheet:
         """Designate stream ``name`` as a recycle tear with an initial ``guess``.
 
-        Hand-designated tears are honoured by `partition` (and supplemented if
+        Hand-designated tears are honored by `partition` (and supplemented if
         they do not break every loop). Designating a tear is also the way to
         provide a starting guess for a stream whose component list differs from
         the feeds', which the automatic seed cannot infer.

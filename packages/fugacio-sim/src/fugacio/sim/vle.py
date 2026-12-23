@@ -41,7 +41,7 @@ def bubble_pressure(
 
     Uses modified Raoult's law ``p_i = x_i * gamma_i * Psat_i`` with two-parameter
     Margules activity coefficients. Setting ``a12 = a21 = 0`` recovers ideal
-    (Raoult's law) behaviour.
+    (Raoult's law) behavior.
 
     Returns:
         ``(pressure, y1)``, where ``y1`` is the vapor mole fraction of component 1.

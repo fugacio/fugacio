@@ -6,8 +6,8 @@ simulator is judged by: every stage carries its own **M**aterial balances,
 **E**quilibrium relations, **S**ummation constraints, and energy (**H**eat)
 balance, and the whole set is solved *simultaneously* by Newton's method in the
 manner of Naphtali and Sandholm (1971), with the Jacobian supplied exactly by JAX
-autodiff. Because the stage energy balances are included, the internal vapour
-and liquid traffic varies up the column as the real heats of vaporisation and
+autodiff. Because the stage energy balances are included, the internal vapor
+and liquid traffic varies up the column as the real heats of vaporization and
 mixing dictate, which is what the constant-molar-overflow assumption discards.
 
 The column is described generically enough to cover the separations that make
@@ -15,12 +15,12 @@ up a plant:
 
 * any number of feeds, each on its own stage (`ColumnFeed`), entering at
   whatever thermal condition the feed stream carries;
-* liquid or vapour side draws (`SideDraw`) as a fraction of the phase leaving
+* liquid or vapor side draws (`SideDraw`) as a fraction of the phase leaving
   a stage, and per-stage heat duties (`StageDuty`) for intercoolers and
   interreboilers;
 * a total or partial condenser (or none, for an absorber), a kettle reboiler
   (or none, for a stripper), and an optional subcooled-reflux temperature;
-* Murphree vapour efficiencies per stage or for the whole column;
+* Murphree vapor efficiencies per stage or for the whole column;
 * a linear pressure profile between the top and bottom stages;
 * any two column specifications (`ColumnSpec`) to close the condenser and
   reboiler degrees of freedom: reflux ratio, distillate or bottoms rate, boilup
@@ -28,7 +28,7 @@ up a plant:
 * any property package (`fugacio.sim.models.package_for`), so an ethanol/water
   column runs on NRTL and a demethaniser on Peng-Robinson with the same code.
 
-Unknowns are the logarithms of the component liquid and vapour flows leaving
+Unknowns are the logarithms of the component liquid and vapor flows leaving
 every stage (so flows stay positive through the Newton iteration) plus the stage
 temperatures and the condenser/reboiler duties; the equilibrium relations are
 written in logarithmic form so trace components are as well conditioned as bulk
@@ -37,7 +37,7 @@ ones. A bubble-point (Wang-Henke) sweep seeds the iteration, then
 search. The converged column is differentiable with respect to the feeds, the
 pressure profile, the specifications, the side-draw fractions, the duties, and the
 property package by the implicit function theorem, so column design variables
-can be optimised by gradient descent through a fully rigorous model.
+can be optimized by gradient descent through a fully rigorous model.
 
 `absorber` and `stripper` are thin wrappers for the two-feed, no-condenser,
 no-reboiler configurations.
@@ -72,7 +72,7 @@ from fugacio.thermo.reaction_system import ReactionSet
 
 ArrayLike = Array | float
 
-#: Temperature scale (K) that non-dimensionalises the stage temperatures.
+#: Temperature scale (K) that nondimensionalizes the stage temperatures.
 _T_SCALE = 100.0
 #: Molar enthalpy scale (J/mol) for the stage energy balances.
 _H_MOLAR_SCALE = 1.0e4
@@ -91,7 +91,7 @@ class ColumnFeed:
 
     Attributes:
         stream: The feed `Stream` (its temperature and pressure set its
-            enthalpy, so a subcooled, saturated, or partially vaporised feed is
+            enthalpy, so a subcooled, saturated, or partially vaporized feed is
             handled without a separate quality parameter).
         stage: Stage number, counted from the top with the condenser (when
             present) as stage 1 and the reboiler (when present) as stage
@@ -217,8 +217,8 @@ class RigorousColumnResult(NamedTuple):
     """Converged rigorous column.
 
     Attributes:
-        distillate: Top product (liquid for a total condenser, vapour for a
-            partial condenser, the overhead vapour for an absorber).
+        distillate: Top product (liquid for a total condenser, vapor for a
+            partial condenser, the overhead vapor for an absorber).
         bottoms: Bottom liquid product.
         side_draws: Side products in the order the `SideDraw` entries were given.
         condenser_duty: Condenser duty (W, negative = heat removed); zero if none.
@@ -226,10 +226,10 @@ class RigorousColumnResult(NamedTuple):
         t: Stage temperatures (K), top to bottom.
         p: Stage pressures (Pa).
         x: Liquid mole fractions per stage, shape ``(n_stages, n_components)``.
-        y: Vapour mole fractions per stage.
+        y: Vapor mole fractions per stage.
         k: K-values per stage.
         liquid_flow: Total liquid leaving each stage (mol/s), including any draw.
-        vapor_flow: Total vapour leaving each stage (mol/s), including any draw.
+        vapor_flow: Total vapor leaving each stage (mol/s), including any draw.
         reflux_ratio: ``L_1 / D`` at the solution.
         boilup_ratio: ``V_N / B`` at the solution.
         residual_norm: Max-norm of the scaled MESH residual at the solution.
@@ -463,12 +463,12 @@ def _bubble_sum_jvp(primals: tuple, tangents: tuple) -> tuple[Array, Array]:
 def _stage_properties(
     pkg: PropertyPackage, t: Array, p: Array, x: Array, y: Array, st: _Structure
 ) -> tuple[Array, Array, Array]:
-    """K-values and phase enthalpies on every stage (vectorised over stages)."""
+    """K-values and phase enthalpies on every stage (vectorized over stages)."""
     k = jax.vmap(lambda tj, pj, xj, yj: pkg.k_values(tj, pj, xj, yj))(t, p, x, y)
     h_l = jax.vmap(lambda tj, pj, xj: pkg.enthalpy(tj, pj, xj, phase="liquid"))(t, p, x)
     h_v = jax.vmap(lambda tj, pj, yj: pkg.enthalpy(tj, pj, yj, phase="vapor"))(t, p, y)
     if st.condenser == "total":
-        # The "vapour" leaving a total condenser is the liquid distillate.
+        # The "vapor" leaving a total condenser is the liquid distillate.
         h_d = pkg.enthalpy(t[0], p[0], y[0], phase="liquid")
         h_v = h_v.at[0].set(h_d)
     return k, h_l, h_v
@@ -523,7 +523,7 @@ def _residuals(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
 
     generation, _, reaction_heat = _reaction_sources(theta, t, p, x, y, st)
 
-    # Streams entering from the neighbouring stages (zero beyond the ends).
+    # Streams entering from the neighboring stages (zero beyond the ends).
     l_above = jnp.concatenate([jnp.zeros((1, c)), liq[:-1]], axis=0)
     v_below = jnp.concatenate([v[1:], jnp.zeros((1, c))], axis=0)
     big_l_above = jnp.sum(l_above, axis=1)
@@ -536,7 +536,7 @@ def _residuals(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
         l_above + v_below + f + generation - (1.0 + s_l)[:, None] * liq - (1.0 + s_v)[:, None] * v
     ) / f_total
 
-    # E: Murphree-corrected equilibrium in log form. The vapour from below is
+    # E: Murphree-corrected equilibrium in log form. The vapor from below is
     # the composition leaving the stage underneath; the bottom stage has none, so
     # its efficiency is effectively one.
     y_below = jnp.where(
@@ -613,17 +613,17 @@ def _residuals(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
 
 
 # --------------------------------------------------------------------------- #
-# Initialisation (bubble-point sweeps)
+# Initialization (bubble-point sweeps)
 # --------------------------------------------------------------------------- #
 
 
 def _k_estimate(pkg: PropertyPackage, t: Array, p: Array, x: Array) -> Array:
-    """K-values of a liquid ``x`` against the vapour its own seed K-values imply.
+    """K-values of a liquid ``x`` against the vapor its own seed K-values imply.
 
     A phi-phi package evaluated with ``y == x`` returns ``K = 1`` wherever the
-    EOS has a single density root, so the vapour composition is first estimated
+    EOS has a single density root, so the vapor composition is first estimated
     from the package's composition-light `k_seed` (Wilson for a cubic) and the
-    rigorous K-values are then evaluated against that vapour.
+    rigorous K-values are then evaluated against that vapor.
     """
     y = pkg.k_seed(t, p, x) * x
     y = y / jnp.sum(y)
@@ -663,7 +663,7 @@ def _seed(
     p = theta["p"]
     s_l, s_v = theta["s_l"], theta["s_v"]
 
-    # Vapour / liquid portions of every feed at its own conditions.
+    # Vapor / liquid portions of every feed at its own conditions.
     f_vap = jnp.zeros(n)
     f_liq = jnp.zeros(n)
     for fd, j in zip(feeds, st.feed_stages, strict=True):
@@ -828,7 +828,7 @@ def _solve(
     Everything that varies between calls (feeds, pressures, spec values, the
     package parameters) is a pytree argument, so a column of the same shape,
     say the same unit evaluated at another point of a recycle iteration or an
-    optimisation, reuses the compiled Newton solver instead of retracing it.
+    optimization, reuses the compiled Newton solver instead of retracing it.
     """
     pkg = theta["pkg"]
     theta_seed = jax.lax.stop_gradient(theta)
@@ -1020,7 +1020,7 @@ def rigorous_column(
         p_top: Top-stage pressure (Pa) when a profile is wanted.
         p_bottom: Bottom-stage pressure (Pa) when a profile is wanted.
         condenser: ``"total"`` (liquid distillate, saturated or subcooled
-            reflux), ``"partial"`` (vapour distillate from an equilibrium
+            reflux), ``"partial"`` (vapor distillate from an equilibrium
             stage), or ``None`` (no condenser; the top stage is an ordinary
             stage, as in an absorber).
         reboiler: ``"kettle"`` (an equilibrium stage with a heat duty) or ``None``.
@@ -1029,7 +1029,7 @@ def rigorous_column(
             for an absorber or stripper).
         side_draws: Side products as fractions of the phase leaving a stage.
         stage_duties: Intermediate heat duties (W).
-        efficiency: Murphree vapour efficiency, a scalar or one value per stage.
+        efficiency: Murphree vapor efficiency, a scalar or one value per stage.
         reflux_temperature: Subcooled reflux temperature (K) for a total
             condenser; ``None`` returns saturated reflux.
         reactions: Optional validated kinetic reaction set. Local reaction sources

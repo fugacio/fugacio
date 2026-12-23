@@ -16,7 +16,7 @@ residual Helmholtz energy at fixed ``(T, V)``,
 and the residual (departure) enthalpy/entropy/heat capacity from the temperature
 derivatives. The ``(T, P)`` entry points first solve ``P(rho, T, x) = P`` for the
 molar density on the requested phase branch (seeded from the ideal gas for the
-vapour and from a dense packing fraction for the liquid) through the
+vapor and from a dense packing fraction for the liquid) through the
 implicit-differentiation helpers of `fugacio.thermo.implicit`, so the returned
 density, and everything built on it, carries exact gradients in ``T``, ``P``,
 composition, and the PC-SAFT parameters.
@@ -38,7 +38,7 @@ from fugacio.thermo.saft.pcsaft import alpha_residual
 
 ArrayLike = Array | float
 
-#: Packing-fraction ceiling used to bracket the density solve (face-centred close packing).
+#: Packing-fraction ceiling used to bracket the density solve (face-centered close packing).
 _ETA_MAX = 0.7405
 
 
@@ -135,7 +135,7 @@ def molar_density(
         g_l = _branch_gibbs(params, rho_l, t, p, x)
         g_v = _branch_gibbs(params, rho_v, t, p, x)
         # Both branches seed a Newton solve that can miss (or diverge from) a
-        # root that does not exist on this isotherm (e.g. no vapour root deep in
+        # root that does not exist on this isotherm (e.g. no vapor root deep in
         # the compressed liquid). ``_branch_gibbs`` returns +inf for such a
         # spurious root, so the surviving real branch is always selected.
         return jnp.where(g_l <= g_v, rho_l, rho_v)

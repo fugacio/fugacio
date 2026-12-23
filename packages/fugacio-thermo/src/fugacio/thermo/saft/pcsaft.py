@@ -19,8 +19,8 @@ Exactly as for the reference multiparameter EOS
 (`fugacio.thermo.helmholtz`), ``alpha_res`` is a *single scalar function* and
 every PC-SAFT property is an autodiff derivative of it
 (`fugacio.thermo.saft.properties`): one formula, every property, machine-precision
-consistency by construction. All lengths are in metres and the number density is
-``rho_N = N_A rho`` (per cubic metre), so the packing fraction ``eta = zeta_3`` and
+consistency by construction. All lengths are in meters and the number density is
+``rho_N = N_A rho`` (per cubic meter), so the packing fraction ``eta = zeta_3`` and
 the dispersion combinations are dimensionless.
 """
 

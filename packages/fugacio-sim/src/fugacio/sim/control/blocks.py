@@ -135,7 +135,7 @@ def saturate(u: ArrayLike, u_min: ArrayLike, u_max: ArrayLike) -> Array:
 
 
 def dead_band(e: ArrayLike, width: ArrayLike) -> Array:
-    """Symmetric dead band of total width ``2*width`` centred at zero."""
+    """Symmetric dead band of total width ``2*width`` centered at zero."""
     e = jnp.asarray(e)
     w = jnp.asarray(width)
     return jnp.sign(e) * jnp.clip(jnp.abs(e) - w, 0.0, None)

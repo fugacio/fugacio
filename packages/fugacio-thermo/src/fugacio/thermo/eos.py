@@ -18,7 +18,7 @@ of::
 with ``A = a P / (R T)**2`` and ``B = b P / (R T)``.
 
 **Differentiability.** Selecting the physically correct root (smallest for a
-liquid, largest for a vapour) is inherently non-smooth, so rather than
+liquid, largest for a vapor) is inherently non-smooth, so rather than
 differentiate through the closed-form cubic solution we compute ``Z`` by the
 analytic trigonometric/Cardano method and attach exact derivatives through the
 *implicit function theorem* applied to the cubic residual (a `jax.custom_jvp`
@@ -70,7 +70,7 @@ VDW = CubicEOS("van der Waals", 27.0 / 64.0, 1.0 / 8.0, 0.0, 0.0, "one")
 RK = CubicEOS("Redlich-Kwong", 0.42748, 0.08664, 1.0, 0.0, "rk")
 #: Soave-Redlich-Kwong (1972): RK with an acentric-factor alpha function.
 SRK = CubicEOS("Soave-Redlich-Kwong", 0.42748, 0.08664, 1.0, 0.0, "soave")
-#: Peng-Robinson (1976): the workhorse for vapour-liquid equilibria.
+#: Peng-Robinson (1976): the workhorse for vapor-liquid equilibria.
 PR = CubicEOS("Peng-Robinson", 0.45724, 0.07780, 2.0, -1.0, "pr")
 
 
@@ -116,7 +116,7 @@ def _cubic_coeffs(
 def _real_root(big_a: Array, big_b: Array, u: float, w: float, largest: bool) -> Array:
     """Analytically select a real root of the compressibility cubic.
 
-    ``largest=True`` returns the vapour-like (largest) root; otherwise the
+    ``largest=True`` returns the vapor-like (largest) root; otherwise the
     liquid-like (smallest root exceeding ``B``). The expression is NaN-safe in
     whichever branch is unused so it can be traced by JAX.
     """

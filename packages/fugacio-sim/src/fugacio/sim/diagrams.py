@@ -6,7 +6,7 @@ distillation can reach). These helpers turn any binary property package (see
 `fugacio.sim.package_for`) into:
 
 * `pxy_diagram` / `txy_diagram`: the bubble (liquid) and the
-  equilibrium-vapour curves on a composition grid, from one bubble sweep each; and
+  equilibrium-vapor curves on a composition grid, from one bubble sweep each; and
 * `azeotrope_pressure` / `azeotrope_temperature`: the azeotropic
   composition (where ``y_1 = x_1``) at fixed ``T`` or ``P``, returned with an
   ``exists`` flag and a NaN locus for a non-azeotropic system, so none is faked.
@@ -54,7 +54,7 @@ class PxyDiagram(NamedTuple):
 
     Attributes:
         x1: Liquid mole fraction of component 1 (the grid).
-        y1: Equilibrium vapour mole fraction of component 1 (the bubble vapour).
+        y1: Equilibrium vapor mole fraction of component 1 (the bubble vapor).
         p: Bubble pressure at each ``x1`` (Pa).
         t: The (fixed) temperature (K).
     """
@@ -70,7 +70,7 @@ class TxyDiagram(NamedTuple):
 
     Attributes:
         x1: Liquid mole fraction of component 1 (the grid).
-        y1: Equilibrium vapour mole fraction of component 1.
+        y1: Equilibrium vapor mole fraction of component 1.
         t: Bubble temperature at each ``x1`` (K).
         p: The (fixed) pressure (Pa).
     """
@@ -103,7 +103,7 @@ def pxy_diagram(model: _BinaryModel, t: ArrayLike, *, n: int = 51, eps: float = 
 
     The grid is clipped to ``[eps, 1 - eps]`` to avoid the pure-component limits.
     Both curves come from a single bubble-pressure sweep: plot ``(x1, p)`` for the
-    liquid line and ``(y1, p)`` for the vapour line.
+    liquid line and ``(y1, p)`` for the vapor line.
     """
     x1 = jnp.linspace(eps, 1.0 - eps, n)
 
@@ -127,8 +127,8 @@ def txy_diagram(
     """Isobaric T-x-y curves for a binary on an ``n``-point composition grid.
 
     Each grid point solves a bubble *temperature* (bracketed in ``[t_min, t_max]``)
-    and returns the equilibrium vapour, giving both the liquid line ``(x1, t)`` and
-    the vapour line ``(y1, t)`` from one sweep. Widen the bracket for very light or
+    and returns the equilibrium vapor, giving both the liquid line ``(x1, t)`` and
+    the vapor line ``(y1, t)`` from one sweep. Widen the bracket for very light or
     very heavy pairs.
     """
     x1 = jnp.linspace(eps, 1.0 - eps, n)
@@ -250,7 +250,7 @@ def residue_curve(
     """Integrate one residue curve of open (Rayleigh) distillation at fixed ``P``.
 
     Solves the residue-curve ODE ``dx_i/dtau = x_i - y_i(x)``, where ``y(x)`` is the
-    bubble-point vapour in equilibrium with the still liquid ``x``. With
+    bubble-point vapor in equilibrium with the still liquid ``x``. With
     ``direction = +1`` the curve advances toward the high-boiling stable node
     (the still-pot residue enriches in heavy components); ``direction = -1`` traces
     it back toward the low-boiling node.

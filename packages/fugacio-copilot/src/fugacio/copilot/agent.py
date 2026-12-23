@@ -40,6 +40,7 @@ from fugacio.copilot.tools import ToolSpec, call_tool, default_registry, tool_sc
 from fugacio.thermo.diagnostics import ConvergenceError
 
 JsonDict = dict[str, Any]
+#: Chooses the next step from a goal, the tool schemas, and the transcript so far.
 Planner = Callable[[str, list[JsonDict], list[JsonDict]], JsonDict]
 
 #: Default system prompt grounding the model as a chemical-engineering copilot.

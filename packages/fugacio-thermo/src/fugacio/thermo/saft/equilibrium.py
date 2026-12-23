@@ -79,7 +79,7 @@ def flash_pt_saft_with_info(
     tol: float = 1e-12,
     max_iter: int = 300,
 ) -> FlashSolveResult:
-    """Isothermal-isobaric vapour-liquid flash on PC-SAFT by successive substitution.
+    """Isothermal-isobaric vapor-liquid flash on PC-SAFT by successive substitution.
 
     Solves the equal-fugacity conditions ``phi_i^L x_i = phi_i^V y_i`` with the
     Rachford-Rice material balance, seeded from Wilson K-values. The converged
@@ -97,11 +97,11 @@ def flash_pt_saft_with_info(
         denom = 1.0 + beta * (k - 1.0)
         x = z_ / denom
         y = k * x
-        # Normalise the trial phases before the (composition-sensitive) PC-SAFT
+        # Normalize the trial phases before the (composition-sensitive) PC-SAFT
         # density solve. At the interior Rachford-Rice root both phases already
-        # sum to one, so this is a no-op there; it only regularises the
+        # sum to one, so this is a no-op there; it only regularizes the
         # incipient phase when the feed is single-phase (beta pinned at 0 or 1),
-        # where the unnormalised ``z / K`` would otherwise drive the density
+        # where the unnormalized ``z / K`` would otherwise drive the density
         # root - and the K-iteration - to diverge.
         x = x / jnp.sum(x)
         y = y / jnp.sum(y)
@@ -141,7 +141,7 @@ def bubble_pressure_saft_with_info(
     tol: float = 1e-12,
     max_iter: int = 300,
 ) -> SaturationSolveResult:
-    """Bubble-point pressure and incipient vapour at fixed ``T``, ``x``.
+    """Bubble-point pressure and incipient vapor at fixed ``T``, ``x``.
 
     Solved as a coupled fixed point in ``(ln P, y)``. A collapse onto one
     density root with ``y = x`` is reported as ``TRIVIAL``.
@@ -184,7 +184,7 @@ def bubble_pressure_saft(
     tol: float = 1e-12,
     max_iter: int = 300,
 ) -> SaturationResult:
-    """Bubble pressure and incipient vapour ``(P, y)``; NaN on failure."""
+    """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure."""
     solved = bubble_pressure_saft_with_info(params, t, x, tc, pc, omega, tol=tol, max_iter=max_iter)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -266,7 +266,7 @@ def psat_saft_with_info(
 
     Solves ``ln phi^L(T, P) = ln phi^V(T, P)`` for ``P`` with a checked Newton
     iteration in ``ln P``. ``params`` must hold a *single* component. A pressure
-    where the liquid and vapour density branches coincide satisfies the
+    where the liquid and vapor density branches coincide satisfies the
     residual trivially and is reported as ``TRIVIAL``, not as a saturation
     point. Converged values are differentiable in ``T`` and the PC-SAFT
     parameters through the Clapeyron-like implicit derivative.

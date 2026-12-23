@@ -1,4 +1,4 @@
-"""Gamma-phi vapour-liquid equilibrium (activity-coefficient liquid model).
+"""Gamma-phi vapor-liquid equilibrium (activity-coefficient liquid model).
 
 The cubic-EOS flash in `fugacio.thermo.equilibrium` describes both phases
 with one equation of state (the *phi-phi* approach). For the low-pressure, polar,
@@ -6,7 +6,7 @@ strongly non-ideal mixtures that dominate real separations (ethanol/water and
 other azeotropes, alcohol/ketone/water systems), a cubic EOS with zero binary
 interaction parameters is simply the wrong tool. The standard answer is the
 *gamma-phi* approach: model the liquid with an activity-coefficient model and the
-vapour with an equation of state (or as an ideal gas at low pressure).
+vapor with an equation of state (or as an ideal gas at low pressure).
 
 Equilibrium equates the component fugacities
 
@@ -16,17 +16,17 @@ so the K-values are
 
     K_i = y_i / x_i = gamma_i f_i^{0,L} / (phi_i^V P).
 
-With an ideal vapour (``phi^V = 1``) and the plain saturation reference
+With an ideal vapor (``phi^V = 1``) and the plain saturation reference
 (``f^{0,L} = Psat``), this collapses to modified Raoult's law
 ``K_i = gamma_i Psat_i / P``, enough to reproduce azeotropes that the
 zero-``kij`` cubic cannot. The richer reference (saturation fugacity coefficient +
-Poynting, see `fugacio.thermo.reference`) and an EOS vapour are available via
+Poynting, see `fugacio.thermo.reference`) and an EOS vapor are available via
 keyword flags.
 
 The saturation-based reference exists only below each component's critical
 temperature. Every calculation here reports ``OUT_OF_DOMAIN`` when a component
 present in the relevant phase is supercritical, instead of returning a number
-built on an extrapolated vapour pressure; absent components are harmless.
+built on an extrapolated vapor pressure; absent components are harmless.
 
 Each routine has a checked ``_with_info`` form and a value-only form that
 returns NaN on failure. Converged results are differentiable end-to-end with
@@ -72,7 +72,7 @@ def _ln_phi_vapor(
     kij: Array | None,
     vapor: str,
 ) -> Array:
-    """Log vapour fugacity coefficients, or zeros for an ideal-gas vapour."""
+    """Log vapor fugacity coefficients, or zeros for an ideal-gas vapor."""
     if vapor == "ideal":
         return jnp.zeros_like(jnp.asarray(y))
     if vapor == "eos":
@@ -112,19 +112,19 @@ def gamma_phi_k_values(
         t: Temperature (K).
         p: Pressure (Pa).
         x: Liquid mole fractions.
-        y: Vapour mole fractions (only matters for an EOS vapour).
+        y: Vapor mole fractions (only matters for an EOS vapor).
         tc: Component critical temperatures (K).
         pc: Component critical pressures (Pa).
         omega: Component acentric factors.
-        eos: Cubic EOS for the saturation reference and (if selected) the vapour.
-        kij: Optional binary interaction matrix for the vapour EOS.
+        eos: Cubic EOS for the saturation reference and (if selected) the vapor.
+        kij: Optional binary interaction matrix for the vapor EOS.
         vapor: ``"ideal"`` (phi^V = 1) or ``"eos"``.
         poynting: Include the Poynting pressure correction in the reference.
         phi_saturation: Include the saturation fugacity coefficient in the reference.
 
     Returns:
         K-values aligned with ``x``. Supercritical components carry values built
-        on an extrapolated vapour pressure; see `reference_domain`.
+        on an extrapolated vapor pressure; see `reference_domain`.
     """
     f_ref, _ = liquid_reference_fugacity(
         eos, t, p, tc, pc, omega, poynting=poynting, phi_saturation=phi_saturation
@@ -164,10 +164,10 @@ def bubble_pressure_gamma_with_info(
     tol: float = 1e-12,
     max_iter: int = 200,
 ) -> SaturationSolveResult:
-    """Bubble-point pressure and incipient vapour composition at fixed ``T``, ``x``.
+    """Bubble-point pressure and incipient vapor composition at fixed ``T``, ``x``.
 
-    Solved as a coupled fixed point in ``(ln P, y)``: K-values give an unnormalised
-    vapour ``y* = K x`` whose sum scales the pressure until it is one.
+    Solved as a coupled fixed point in ``(ln P, y)``: K-values give an unnormalized
+    vapor ``y* = K x`` whose sum scales the pressure until it is one.
     """
     x = jnp.asarray(x)
     psat, _ = saturation_pressures_with_info(eos, t, tc, pc, omega)
@@ -210,7 +210,7 @@ def bubble_pressure_gamma_with_info(
 def bubble_pressure_gamma(
     model: ActivityModel, t: ArrayLike, x: Array, *args: Any, **kwargs: Any
 ) -> SaturationResult:
-    """Bubble pressure and incipient vapour ``(P, y)``; NaN on failure."""
+    """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure."""
     solved = bubble_pressure_gamma_with_info(model, t, x, *args, **kwargs)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -308,7 +308,7 @@ def _incipient_vapor(
     options: dict[str, Any],
     inner_iter: int,
 ) -> Array:
-    """Incipient vapour at ``(T, P, x)``, settled by ``inner_iter`` sweeps for an EOS vapour."""
+    """Incipient vapor at ``(T, P, x)``, settled by ``inner_iter`` sweeps for an EOS vapor."""
 
     def step(_: int, y_cur: Array) -> Array:
         k = gamma_phi_k_values(model_, t, p_, x_, y_cur, tc_, pc_, omega_, **options)
@@ -337,14 +337,14 @@ def bubble_temperature_gamma_with_info(
     max_iter: int = 200,
     inner_iter: int | None = None,
 ) -> SaturationSolveResult:
-    """Bubble-point temperature and incipient vapour at fixed ``P``, ``x``.
+    """Bubble-point temperature and incipient vapor at fixed ``P``, ``x``.
 
     The bubble temperature is the root of ``sum_i K_i(T) x_i = 1`` (monotone in
     ``T``), located by `fugacio.thermo.implicit.scanned_root_with_info` on
     ``[t_min, t_max]`` (by default `default_temperature_bracket`) and
-    differentiated by the implicit function theorem. For an EOS vapour the
+    differentiated by the implicit function theorem. For an EOS vapor the
     incipient ``y`` is settled by ``inner_iter`` sweeps (default 30) at every
-    trial temperature; an ideal vapour needs none.
+    trial temperature; an ideal vapor needs none.
     """
     x = jnp.asarray(x)
     options: dict[str, Any] = {
@@ -381,7 +381,7 @@ def bubble_temperature_gamma_with_info(
 def bubble_temperature_gamma(
     model: ActivityModel, p: ArrayLike, x: Array, *args: Any, **kwargs: Any
 ) -> SaturationResult:
-    """Bubble temperature and incipient vapour ``(T, y)``; NaN on failure."""
+    """Bubble temperature and incipient vapor ``(T, y)``; NaN on failure."""
     solved = bubble_temperature_gamma_with_info(model, p, x, *args, **kwargs)
     return nan_unless_converged(solved.value, solved.report)
 

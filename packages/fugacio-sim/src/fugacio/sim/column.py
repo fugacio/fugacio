@@ -7,7 +7,7 @@ location (`kirkbride_feed_stage`), tied together by `shortcut_column`. It is
 cheap, robust, and ideal for screening or for initializing the rigorous MESH
 column (`fugacio.sim.distillation.rigorous_column`). Every output is exactly
 differentiable with respect to the design variables, so a shortcut design can
-be embedded in a gradient-based optimisation alongside the rest of a flowsheet.
+be embedded in a gradient-based optimization alongside the rest of a flowsheet.
 
 Component ordering convention: relative volatilities ``alpha`` are given relative
 to a common reference (any component); the *light key* ``lk`` is more volatile
@@ -171,7 +171,7 @@ def shortcut_column(
         d: Distillate component molar flows (the chosen split of the feed).
         b: Bottoms component molar flows (``z * F - d`` on a consistent basis).
         alpha: Relative volatilities (to any common reference).
-        q: Feed thermal quality (1 = saturated liquid, 0 = saturated vapour).
+        q: Feed thermal quality (1 = saturated liquid, 0 = saturated vapor).
         lk: Light-key component index.
         hk: Heavy-key component index.
         reflux: Working reflux ratio. If ``None``, ``reflux_factor * R_min`` is used.

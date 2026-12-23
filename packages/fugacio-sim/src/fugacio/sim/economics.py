@@ -176,15 +176,15 @@ def column_diameter(
 ) -> Array:
     """Column (or knock-out drum) diameter from the Souders-Brown flooding velocity.
 
-    The maximum vapour velocity is ``u_max = k sqrt((rho_L - rho_V)/rho_V)``; the
-    diameter follows from the volumetric vapour load at the design fraction of
+    The maximum vapor velocity is ``u_max = k sqrt((rho_L - rho_V)/rho_V)``; the
+    diameter follows from the volumetric vapor load at the design fraction of
     flooding.
 
     Args:
-        vapor_molar_flow: Vapour molar flow (mol/s).
-        vapor_density: Vapour mass density (kg/m^3).
+        vapor_molar_flow: Vapor molar flow (mol/s).
+        vapor_density: Vapor mass density (kg/m^3).
         liquid_density: Liquid mass density (kg/m^3).
-        molar_mass: Vapour molar mass (kg/mol) to convert molar to mass flow.
+        molar_mass: Vapor molar mass (kg/mol) to convert molar to mass flow.
         k_drum: Souders-Brown coefficient (m/s).
         flooding: Design fraction of the flooding velocity.
 

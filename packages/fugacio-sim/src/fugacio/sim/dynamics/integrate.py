@@ -164,7 +164,7 @@ def _newton_implicit(g: Callable[[Array], Array], y_guess: Array, *, iters: int)
     A *fixed* iteration count (not a tolerance ``while_loop``) is used on purpose:
     the unrolled iteration is plain differentiable JAX, so an implicit step inside
     a `jax.lax.scan` march remains reverse-mode differentiable. The default
-    count is comfortably enough for the well-conditioned, well-initialised steps a
+    count is comfortably enough for the well-conditioned, well-initialized steps a
     smooth implicit integrator produces.
     """
 
@@ -245,7 +245,7 @@ def odeint(
         method: One of `FIXED_METHODS`: ``"euler"``, ``"rk4"`` (default),
             ``"dopri5"``, or the stiff ``"implicit_euler"`` / ``"trapezoidal"``.
         substeps: Number of inner integration steps per output interval (>= 1);
-            raise it to cut discretisation error without densifying ``ts``.
+            raise it to cut discretization error without densifying ``ts``.
 
     Returns:
         The trajectory as a pytree of the same structure as ``y0`` with a leading

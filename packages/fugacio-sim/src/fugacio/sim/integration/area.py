@@ -12,9 +12,9 @@ count before designing it. This module supplies the classic targets:
 * `capital_cost_target`: an installed-capital estimate from the area and
   unit targets via a smooth exchanger cost law;
 * `supertarget` and `total_annual_cost_target`: the total annual
-  cost (annualised capital plus utilities) at a given ``dt_min``;
-* `optimal_dt_min`: the ``dt_min`` that minimises total annual cost,
-  found by gradient-based optimisation straight through the differentiable
+  cost (annualized capital plus utilities) at a given ``dt_min``;
+* `optimal_dt_min`: the ``dt_min`` that minimizes total annual cost,
+  found by gradient-based optimization straight through the differentiable
   targets (the "supertargeting" curve), the showcase of an end-to-end
   differentiable heat-integration model.
 
@@ -248,9 +248,9 @@ class SuperTargetResult(NamedTuple):
         area: Area target (m^2).
         units: Unit-count target.
         capital: Installed-capital target ($).
-        annualized_capital: Annualised capital charge ($/yr).
+        annualized_capital: Annualized capital charge ($/yr).
         utility_cost: Annual utility (operating) cost ($/yr).
-        total_annual_cost: Annualised capital plus utilities ($/yr).
+        total_annual_cost: Annualized capital plus utilities ($/yr).
     """
 
     dt_min: Array
@@ -276,7 +276,7 @@ def total_annual_cost_target(
     area_cost: tuple[float, float, float] = DEFAULT_AREA_COST,
     area_kwargs: dict | None = None,
 ) -> SuperTargetResult:
-    """Total annual cost (annualised capital + utilities) at a given ``dt_min``.
+    """Total annual cost (annualized capital + utilities) at a given ``dt_min``.
 
     Args:
         streams: Hot and cold process streams.
@@ -318,7 +318,7 @@ def supertarget(
     dt_min_grid: ArrayLike,
     **kwargs: object,
 ) -> SuperTargetResult:
-    """Vectorised `total_annual_cost_target` over a grid of ``dt_min`` values.
+    """Vectorized `total_annual_cost_target` over a grid of ``dt_min`` values.
 
     Returns a `SuperTargetResult` whose fields are arrays aligned with
     ``dt_min_grid``, the data behind the supertargeting (cost-vs-``dt_min``)
@@ -334,13 +334,13 @@ def supertarget(
 
 
 class OptimalDtMin(NamedTuple):
-    """Result of the capital-energy trade-off optimisation.
+    """Result of the capital-energy trade-off optimization.
 
     Attributes:
         dt_min: Optimal minimum approach temperature (K).
         total_annual_cost: Total annual cost at the optimum ($/yr).
         target: The full `SuperTargetResult` at the optimum.
-        converged: Whether the optimiser converged.
+        converged: Whether the optimizer converged.
     """
 
     dt_min: Array
@@ -363,15 +363,15 @@ def optimal_dt_min(
     area_cost: tuple[float, float, float] = DEFAULT_AREA_COST,
     area_kwargs: dict | None = None,
 ) -> OptimalDtMin:
-    """Find the ``dt_min`` that minimises total annual cost (supertargeting).
+    """Find the ``dt_min`` that minimizes total annual cost (supertargeting).
 
     The capital-energy trade-off curve is broadly U-shaped (the area target
     diverges as ``dt_min`` -> 0 while utilities rise with ``dt_min``), but it is
     only piecewise-smooth: the integer unit-count target steps at the
     threshold/pinch transitions, so the curve has genuine kinks and small jumps.
     A smooth gradient step would stall on those, so the optimum is found by a
-    vectorised **grid scan** (which locates the global basin despite the jumps)
-    followed by a **golden-section polish** inside the smooth neighbouring bracket.
+    vectorized **grid scan** (which locates the global basin despite the jumps)
+    followed by a **golden-section polish** inside the smooth neighboring bracket.
     The total-annual-cost target itself is fully differentiable between kinks (see
     `total_annual_cost_target`).
 

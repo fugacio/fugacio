@@ -18,7 +18,7 @@ The library covers the staples of a process flowsheet:
 * `compressor` / `turbine`: isentropic machines with an efficiency;
 * `mix`: adiabatic mixer (energy-balanced);
 * `splitter`: flow splitter;
-* `component_separator`: idealised component split.
+* `component_separator`: idealized component split.
 
 **Contract.** Every unit is one compiled kernel. The property package and every
 specification are dynamic arguments, so a unit compiles once per package
@@ -883,7 +883,7 @@ def component_separator(
     bottom_t: ArrayLike | None = None,
     bottom_p: ArrayLike | None = None,
 ) -> tuple[Stream, Stream]:
-    """Idealised separator with a per-component recovery to the top product.
+    """Idealized separator with a per-component recovery to the top product.
 
     ``split_to_top`` is a per-component fraction in ``[0, 1]`` (aligned with
     ``feed.components``) sent to the top outlet; the remainder leaves in the

@@ -2,11 +2,11 @@
 
 Because every PC-SAFT property is differentiable with respect to the model
 parameters (`fugacio.thermo.saft.parameters`), fitting them to data is plain
-gradient-based least squares, reusing the `levenberg_marquardt` optimiser of
+gradient-based least squares, reusing the `levenberg_marquardt` optimizer of
 `fugacio.thermo.regression`. Two fitters are provided:
 
 * `fit_saft_pure` regresses the three pure-component parameters
-  (``m``, ``sigma``, ``epsilon``) to saturated-vapour-pressure and
+  (``m``, ``sigma``, ``epsilon``) to saturated-vapor-pressure and
   saturated-liquid-density data, the standard PC-SAFT pure fit; and
 * `fit_saft_kij` regresses a single binary correction ``k_ij`` to isothermal
   bubble-pressure data.

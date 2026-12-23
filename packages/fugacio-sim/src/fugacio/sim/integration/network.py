@@ -6,14 +6,14 @@ module proposes an actual network of exchangers that meets the minimum-utility
 
 1. Divide the problem at the pinch: no heat crosses it, so the above- and
    below-pinch regions are designed independently.
-2. Start matches *at* the pinch, where driving forces are tightest, honouring the
+2. Start matches *at* the pinch, where driving forces are tightest, honoring the
    CP-feasibility criterion (``CP_hot <= CP_cold`` above the pinch,
    ``CP_hot >= CP_cold`` below) so every exchanger keeps ``dt_min``.
 3. **Tick off** each match at the larger feasible duty, eliminating one stream at
    a time, and top up the unmet duties with hot utility above the pinch and cold
    utility below.
 
-The synthesiser is a screening-level heuristic (it does not perform automatic
+The synthesizer is a screening-level heuristic (it does not perform automatic
 multi-branch stream splitting), so its result is always passed through a rigorous
 `verify_network`: per-exchanger terminal approaches, per-stream energy
 balances, and whether the design hits the MER utility targets. Areas use the
@@ -36,7 +36,7 @@ _TOL = 1e-6
 
 @dataclass
 class Exchanger:
-    """One heat-exchange unit in a synthesised network.
+    """One heat-exchange unit in a synthesized network.
 
     Attributes:
         kind: ``"process"`` (stream-stream), ``"heater"`` (hot utility), or
@@ -66,7 +66,7 @@ class Exchanger:
 
 @dataclass
 class HeatExchangerNetwork:
-    """A synthesised heat-exchanger network and its verification.
+    """A synthesized heat-exchanger network and its verification.
 
     Attributes:
         exchangers: The units (process exchangers, heaters, coolers).
@@ -115,7 +115,7 @@ def _exchanger_area(duty: float, h_hot: float, h_cold: float, dt_a: float, dt_b:
 def _region_design(
     hots: list[_Side], colds: list[_Side], *, above: bool, dt_min: float, enforce_cp: bool = True
 ) -> list[Exchanger]:
-    """Design one side of the pinch by tick-off, honouring the CP criterion.
+    """Design one side of the pinch by tick-off, honoring the CP criterion.
 
     Above the pinch the pinch is the cold end (temperatures rise away from it);
     below, it is the hot end. ``_Side.cursor`` tracks the processed-end
@@ -209,7 +209,7 @@ def synthesize_network(
     hot_utility_h: float = DEFAULT_FILM_COEFFICIENT,
     cold_utility_h: float = DEFAULT_FILM_COEFFICIENT,
 ) -> HeatExchangerNetwork:
-    """Synthesise an MER heat-exchanger network by the pinch design method.
+    """Synthesize an MER heat-exchanger network by the pinch design method.
 
     Args:
         streams: Hot and cold process streams.

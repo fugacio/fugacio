@@ -112,7 +112,7 @@ class Stream:
 
     @property
     def z(self) -> Array:
-        """Mole fractions (the flow normalised to sum to one; all zero for an empty stream)."""
+        """Mole fractions (the flow normalized to sum to one; all zero for an empty stream)."""
         total = jnp.sum(self.n)
         return self.n / jnp.where(total > 0.0, total, 1.0)
 

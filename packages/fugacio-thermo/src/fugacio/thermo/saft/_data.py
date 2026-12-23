@@ -12,10 +12,10 @@ of State to Associating Systems", *Ind. Eng. Chem. Res.* **2002**, 41, 5510.
 
 Each entry maps a Fugacio component name to a `PureSaft` record. ``sigma`` is in
 angstrom here (the unit the literature tabulates); `fugacio.thermo.saft.parameters`
-converts it to metres when it builds the differentiable parameter pytree. The
+converts it to meters when it builds the differentiable parameter pytree. The
 ``scheme`` is a Huang-Radosz association label (``"none"``, ``"2B"``, ``"3B"``,
 ``"4C"``) that fixes the number of electron-acceptor (type A) and electron-donor
-(type B) sites; only A-B bonding is modelled (see
+(type B) sites; only A-B bonding is modeled (see
 `fugacio.thermo.saft.association`).
 """
 

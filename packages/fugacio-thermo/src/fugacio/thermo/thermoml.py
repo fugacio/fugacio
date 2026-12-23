@@ -351,7 +351,7 @@ class Dataset:
         """Pressures converted to ``unit`` (default pascal).
 
         Accepts pressure stored either as a controlled variable (``ePressure``) or
-        as a measured property (e.g. a vapour-pressure column).
+        as a measured property (e.g. a vapor-pressure column).
         """
         col = self.find_column(kind="ePressure")
         if col is None:

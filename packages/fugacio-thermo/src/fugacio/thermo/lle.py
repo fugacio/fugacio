@@ -7,7 +7,7 @@ fugacities are equal. With an activity-coefficient model that equality is the
     x_i^I gamma_i(x^I, T) = x_i^II gamma_i(x^II, T),
 
 i.e. ``K_i = x_i^II / x_i^I = gamma_i^I / gamma_i^II``,
-closed by the same Rachford-Rice material balance as a vapour-liquid flash, with
+closed by the same Rachford-Rice material balance as a vapor-liquid flash, with
 the phase fraction ``psi`` now the mole fraction in phase ``II``:
 
     sum_i z_i (K_i - 1) / (1 + psi (K_i - 1)) = 0,
@@ -21,7 +21,7 @@ avoids the ever-present trivial solution ``x^I = x^II = z``. An iteration that
 still collapses onto it is reported as ``TRIVIAL``. The converged split is
 differentiable in temperature, feed, and the model parameters via implicit
 differentiation of the fixed point, so tie-lines move smoothly under a gradient,
-which matters for solvent-selection optimisation and parameter fitting to
+which matters for solvent-selection optimization and parameter fitting to
 mutual-solubility data.
 
 Only an activity model can describe an LLE; Wilson's model is excluded by

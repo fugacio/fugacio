@@ -2,7 +2,7 @@
 
 A steady-state unit (in `fugacio.sim.units`) maps inlet streams to outlet
 streams instantaneously. A *dynamic* unit has memory (inventory of material and
-energy), so its outlets depend on accumulated holdup, and its behaviour is an
+energy), so its outlets depend on accumulated holdup, and its behavior is an
 ODE. Every model here follows the same recipe, which keeps the differentiable
 index at one and reuses the existing thermodynamics:
 
@@ -339,7 +339,7 @@ class DynamicCSTR(DynamicUnit):
     ``volume / q``. The energy balance carries the heat of reaction (from
     `fugacio.thermo.delta_h_rxn`) and a jacket term ``UA (T_jacket - T)`` with
     a constant volumetric heat capacity ``rho_cp`` (J/m^3/K). Exothermic operation
-    reproduces the classic ignition/extinction and limit-cycle behaviour, which is
+    reproduces the classic ignition/extinction and limit-cycle behavior, which is
     why this is *the* reactor-control benchmark.
 
     Manipulated variables: ``"jacket_t"`` (K) and ``"q"`` (m^3/s). Measurements:
