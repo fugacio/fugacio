@@ -74,7 +74,8 @@ mixture_surface_tension(["benzene", "toluene"], 298.15, x)   # 0.02804 N/m
 gas_diffusivity("ethanol", "nitrogen", 313.15, 101325.0)     # 1.373e-05 m^2/s
 
 # How fast does water's heat of vaporization fall as it warms?
-jax.grad(lambda t: heat_of_vaporization(["water"], t)[0])(298.15)  # -35.9 J/(mol K)
+slope = jax.grad(lambda t: heat_of_vaporization(["water"], t)[0])
+slope(298.15)  # -35.9 J/(mol K)
 ```
 
 ### Methods

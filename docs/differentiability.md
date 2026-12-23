@@ -108,7 +108,8 @@ If a derivative surprises you, compare it with a centered difference:
 ```python
 step = 100.0  # Pa
 exact = jax.grad(vapor_fraction)(8e5)
-estimate = (vapor_fraction(8e5 + step) - vapor_fraction(8e5 - step)) / (2 * step)
+change = vapor_fraction(8e5 + step) - vapor_fraction(8e5 - step)
+estimate = change / (2 * step)
 abs(estimate / exact - 1)  # below 1e-6
 ```
 

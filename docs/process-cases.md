@@ -119,7 +119,11 @@ A metric is an expression with a display unit. It can refer to a stream, a unit,
     "unit": "MW"
   },
   "purity": {
-    "expression": {"stream": "distillate", "property": "mole_fraction", "component": "propane"},
+    "expression": {
+      "stream": "distillate",
+      "property": "mole_fraction",
+      "component": "propane"
+    },
     "unit": "%"
   }
 }
@@ -153,7 +157,8 @@ from fugacio.sim.cases import optimize, sensitivities, sweep
 pressures = [{"value": bar, "unit": "bar"} for bar in (15, 20, 25, 40)]
 study = sweep(runner, {"letdown_pressure": pressures}, workspace=workspace)
 
-[round(run.to_dict()["metrics"]["butane_recovery"]["value"], 1) for run in study.runs]
+results = [run.to_dict()["metrics"] for run in study.runs]
+[round(m["butane_recovery"]["value"], 1) for m in results]
 # [52.3, 53.2, 52.6, 46.3]
 ```
 
@@ -190,7 +195,14 @@ fugacio sweep jt-separator.json sweep-request.json
 ```
 
 ```json
-{"grid": {"letdown_pressure": [{"value": 15, "unit": "bar"}, {"value": 25, "unit": "bar"}]}}
+{
+  "grid": {
+    "letdown_pressure": [
+      {"value": 15, "unit": "bar"},
+      {"value": 25, "unit": "bar"}
+    ]
+  }
+}
 ```
 
 The repository has [requests for every kind of study](https://github.com/fugacio/fugacio/tree/main/examples/process-cases).

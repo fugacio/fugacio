@@ -44,7 +44,8 @@ result.y       # [0.2006, 0.6019, 0.1974]
 result.extent  # [0.3298], so 33% of the nitrogen reacts
 
 # How much does each bar of pressure help?
-jax.grad(lambda p: equilibrium(synthesis, feed, 700.0, p).y[2])(100e5) * 1e5  # 0.001323
+slope = jax.grad(lambda p: equilibrium(synthesis, feed, 700.0, p).y[2])
+slope(100e5) * 1e5  # 0.001323
 ```
 
 --8<-- "figures/ammonia.html"
@@ -116,7 +117,8 @@ Both fall short of the 34% limit. The tube does better than the tank at the same
 from fugacio.thermo import PowerLaw
 
 irreversible = PowerLaw(
-    a=jnp.asarray(5.0e3), ea=jnp.asarray(40_000.0), orders=jnp.array([1.0, 1.0, 0.0])
+    a=jnp.asarray(5.0e3), ea=jnp.asarray(40_000.0),
+    orders=jnp.array([1.0, 1.0, 0.0]),
 )
 cstr(feed, synthesis, 10.0, irreversible, duty=0.0)
 # ConvergenceError: reactor failed: stalled

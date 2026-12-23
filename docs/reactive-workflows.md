@@ -32,7 +32,8 @@ rate = ReferenceRate(
     reference_temperature=jnp.asarray(400.0), detailed_balance=True,
 )
 kinetics = ReactionSet.from_reactions(
-    isomerization, [rate], phase="vapor", rate_basis="activity", names=["isomerize"]
+    isomerization, [rate], phase="vapor", rate_basis="activity",
+    names=["isomerize"],
 )
 ```
 
@@ -97,7 +98,7 @@ For a column, pass the reaction set and the reacting volumes to `rigorous_column
 
 ## Save a reactive process
 
-A [saved case](process-cases.md) can hold reaction sets too. Two complete examples come with Fugacio:
+A [saved case](process-cases.md) can hold reaction sets too. The `reactive-recycle` example sends unreacted butane back to a stirred reactor:
 
 --8<-- "figures/pfd-reactive.html"
 
@@ -109,7 +110,7 @@ fugacio example reactive-recycle reactive-recycle.json
 fugacio run reactive-recycle.json --report recycle.md
 ```
 
-`reactive-separation`, the other example, carries out the same reaction in the liquid on the stages of a six-stage column. Both use made-up kinetics, so they show the method and not the performance of a real catalyst.
+A second example, `reactive-separation`, carries out the same reaction in the liquid on the stages of a six-stage column. Both use made-up kinetics, so they show the method and not the performance of a real catalyst.
 
 Here the reactor volume is swept in Python:
 
@@ -121,7 +122,8 @@ runner = CaseRunner(example_case("reactive-recycle"))
 volumes = [{"value": v, "unit": "m3"} for v in (0.25, 0.5, 1.0, 2.0)]
 study = sweep(runner, {"volume": volumes})
 
-[round(run.to_dict()["metrics"]["product_isobutane"]["value"], 2) for run in study.runs]
+results = [run.to_dict()["metrics"] for run in study.runs]
+[round(m["product_isobutane"]["value"], 2) for m in results]
 # [4.38, 5.28, 6.3, 7.14]
 ```
 

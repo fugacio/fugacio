@@ -289,7 +289,7 @@ def ammonia() -> None:
         ylim=(0, 0.8),
         xlabel="Temperature, K",
         ylabel="Ammonia mole fraction at equilibrium",
-        xticks=[600, 700, 800, 900],
+        xticks=[600, 700, 800],
         yticks=[0, 0.2, 0.4, 0.6, 0.8],
     )
     solve = jax.jit(lambda t, p: equilibrium(rxn, feed, t, p).y[2])

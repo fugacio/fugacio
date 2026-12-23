@@ -8,6 +8,9 @@ directory, with each page in its own process. When an expression ends with a
 comment that starts with a value, such as ``flash.beta  # 0.747 mol/mol``, the
 value is compared with the real one to the precision shown.
 
+Lines of code that would scroll sideways on a wide screen also fail, in every
+language.
+
 A comment before a block changes how it's handled, and doesn't appear on the site:
 
 * ``<!-- docs-test: skip (REASON) -->`` doesn't run it.
@@ -20,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import io
 import math
 import os
@@ -37,6 +41,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
+# The number of characters that fit in a code block on a wide screen.
+WIDTH = 80
 
 _BLOCK = re.compile(
     r"^(?P<indent>[ ]*)(?:<!-- docs-test: (?P<mark>[^\n]*?) -->\n[ ]*)?"
@@ -69,6 +75,20 @@ def blocks(text: str) -> Iterator[Block]:
     for match in _HIDDEN.finditer(text):
         found.append(Block(text.count("\n", 0, match.start("code")) + 1, match["code"]))
     yield from sorted(found, key=lambda block: block.line)
+
+
+def wide_lines(text: str) -> Iterator[tuple[int, int]]:
+    """Yield the lines of code that would scroll sideways, with their widths."""
+    indent = None
+    hidden = False
+    for number, line in enumerate(text.splitlines(), 1):
+        hidden = "-->" not in line and (hidden or line.startswith("<!-- docs-test: only"))
+        if hidden:
+            continue
+        if line.lstrip().startswith("```"):
+            indent = len(line) - len(line.lstrip()) if indent is None else None
+        elif indent is not None and len(line) - indent > WIDTH:
+            yield number, len(line) - indent
 
 
 def _matches(shown: str, actual: float) -> bool:
@@ -124,6 +144,8 @@ def run_page(path: Path, *, verbose: bool = False) -> int:
     name = path.relative_to(ROOT)
     namespace: dict[str, Any] = {"__name__": "__main__"}
     failures = 0
+    # What the examples print is noise unless someone asks for it.
+    output = contextlib.nullcontext() if verbose else contextlib.redirect_stdout(io.StringIO())
     for block in blocks(text):
         if block.mark.startswith("skip"):
             continue
@@ -136,9 +158,11 @@ def run_page(path: Path, *, verbose: bool = False) -> int:
             for node in tree.body:
                 where = f"{name}:{block.line + node.lineno - 1}"
                 if not isinstance(node, ast.Expr):
-                    exec(compile(ast.Module([node], []), where, "exec"), namespace)
+                    with output:
+                        exec(compile(ast.Module([node], []), where, "exec"), namespace)
                     continue
-                value = eval(compile(ast.Expression(node.value), where, "eval"), namespace)
+                with output:
+                    value = eval(compile(ast.Expression(node.value), where, "eval"), namespace)
                 source = ast.get_source_segment(block.code, node) or ""
                 if verbose and value is not None:
                     print(f"    {source.splitlines()[0][:80]}  ->  {value!r}"[:400])
@@ -196,6 +220,9 @@ def main() -> int:
         start = time.perf_counter()
         command = [sys.executable, __file__, "--one", name, *(["-v"] if options.verbose else [])]
         status = subprocess.run(command, check=False).returncode
+        for line, width in wide_lines(path.read_text()):
+            print(f"{name}:{line}: {width} characters of code; the limit is {WIDTH}")
+            status = status or 1
         seconds = time.perf_counter() - start
         print(f"{'FAILED' if status else 'passed'} {name} in {seconds:.0f} s", flush=True)
         if status:

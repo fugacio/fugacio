@@ -47,7 +47,7 @@ feed = Stream.from_fractions(
     ("methane", "propane"), jnp.array([0.9, 0.1]), flow=10.0, t=300.0, p=20e5,
 )
 valve(feed, 30e5)
-# ValueError: valve: a unit without shaft work can't raise pressure (outlet above inlet)
+# ValueError: valve: a unit without shaft work can't raise pressure
 ```
 
 ```python
@@ -199,7 +199,8 @@ The test suite solves complete processes and checks their overall material and e
 | Steam that condenses and boils again | Vapor quality through every unit, on Peng-Robinson and IAPWS-95 |
 
 ```bash
-uv run pytest packages/fugacio-sim/tests/test_plants.py packages/fugacio-sim/tests/test_utility_reliability.py
+cd packages/fugacio-sim
+uv run pytest tests/test_plants.py tests/test_utility_reliability.py
 ```
 
 CI runs them on every pull request. The first run takes several minutes, because the solvers have to compile.

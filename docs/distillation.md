@@ -14,10 +14,13 @@ This column splits an equimolar benzene and toluene feed. The feed enters on sta
 
 ```python
 import jax.numpy as jnp
-from fugacio.sim import ColumnFeed, Stream, recovery, reflux_ratio, rigorous_column
+from fugacio.sim import (
+    ColumnFeed, Stream, recovery, reflux_ratio, rigorous_column,
+)
 
 feed = Stream.from_fractions(
-    ("benzene", "toluene"), jnp.array([0.5, 0.5]), flow=100.0, t=365.0, p=1.013e5,
+    ("benzene", "toluene"), jnp.array([0.5, 0.5]),
+    flow=100.0, t=365.0, p=1.013e5,
 )
 column = rigorous_column(
     [ColumnFeed(feed, stage=6)],
@@ -70,7 +73,7 @@ def reboiler_duty(target):
     return column.reboiler_duty
 
 reboiler_duty(0.95) / 1e6            # 4.98 MW
-jax.grad(reboiler_duty)(0.95) / 1e8  # 0.547 MW for each additional percentage point
+jax.grad(reboiler_duty)(0.95) / 1e8  # 0.547 MW for each percentage point
 ```
 
 That's 11% more energy to go from 95% to 96%.

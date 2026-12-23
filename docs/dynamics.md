@@ -104,8 +104,12 @@ def response(gains):
             "pid": pid.derivative(s["pid"], 1.0, s["lags"][-1]),
         }
 
-    start = {"y": jnp.asarray(0.0), "lags": jnp.zeros(lags), "pid": pid.init_state(0.0)}
-    return odeint(rhs, start, ts, substeps=4)["lags"][:, -1]
+    rest = {
+        "y": jnp.asarray(0.0),
+        "lags": jnp.zeros(lags),
+        "pid": pid.init_state(0.0),
+    }
+    return odeint(rhs, rest, ts, substeps=4)["lags"][:, -1]
 
 start = {"kc": 0.714, "tau_i": 5.0}
 tuned = tune_pid(
@@ -121,7 +125,7 @@ The tuned loop has 14% less accumulated error, but its overshoot rises from 1% t
 
 !!! note "Check the result, not only the flag"
 
-    The absolute error has a kink wherever the response crosses the setpoint. The gradient may never reach zero, so `converged` can be false for a perfectly good tuning. Compare the error before and after. The squared error is smooth and converges cleanly.
+    A tuning run often stops at its iteration limit, so `converged` can be false for a perfectly good result, as it is here. The absolute error also has a kink wherever the response crosses the setpoint, which keeps the gradient from settling at zero. Compare the error before and after, and look at the response.
 
 `step_info` summarizes any response: overshoot, rise time, settling time, and error.
 

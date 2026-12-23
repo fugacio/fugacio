@@ -31,7 +31,9 @@ To take a stream from a flowsheet instead, use `heat_stream`. It works out the h
 import jax.numpy as jnp
 from fugacio.sim import Stream, heat_stream
 
-condensate = Stream.from_fractions(("water",), jnp.ones(1), flow=10.0, t=380.0, p=2e5)
+condensate = Stream.from_fractions(
+    ("water",), jnp.ones(1), flow=10.0, t=380.0, p=2e5,
+)
 heat_stream(condensate, t_target=300.0).cp  # 817.5 W/K
 ```
 

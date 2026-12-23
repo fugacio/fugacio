@@ -344,6 +344,16 @@
 
 /* ---------- Tables ---------- */
 
+/* Tables fill the column, and still scroll sideways when they don't fit. */
+.md-typeset .md-typeset__table {
+  min-width: 100%;
+}
+
+.md-typeset .md-typeset__table table:not([class]) {
+  display: table;
+  width: 100%;
+}
+
 .md-typeset table:not([class]) {
   border: 0;
   border-radius: 0;
@@ -382,6 +392,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- Abbreviations ---------- */
+
+/* Glossary hints belong in running text, not in display text. */
+.md-typeset :is(h1, h2, h3, h4, .fg-lede) abbr {
+  border-bottom: 0;
+  text-decoration: none;
+  cursor: inherit;
+}
+
 /* ---------- Admonitions ---------- */
 
 .md-typeset .admonition,
@@ -400,6 +419,33 @@
   font-family: var(--fg-heading-font);
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+/* Two tones: teal for advice, orange for caution. */
+.md-typeset :is(.note, .info, .tip, .abstract, .example, .question) {
+  --fg-tone: var(--fg-liquid);
+}
+
+.md-typeset :is(.warning, .danger, .bug, .failure) {
+  --fg-tone: var(--fg-vapor);
+}
+
+.md-typeset :is(.admonition, details):is([class]) {
+  border-color: var(--fg-line);
+  border-left: 3px solid var(--fg-tone, var(--fg-line-strong));
+}
+
+.md-typeset :is(.admonition, details):is([class]) > :is(.admonition-title, summary) {
+  background-color: transparent;
+  padding-bottom: 0.2rem;
+}
+
+.md-typeset :is(.admonition, details):is([class]) > :is(.admonition-title, summary)::before {
+  background-color: var(--fg-tone, var(--fg-ink-2));
+}
+
+.md-typeset :is(.admonition, details) > :is(.admonition-title, summary) + p {
+  margin-top: 0.2rem;
 }
 
 /* ---------- Buttons ---------- */

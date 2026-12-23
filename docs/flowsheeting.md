@@ -94,7 +94,9 @@ The first guess comes from one pass around the loop with an empty recycle. To ch
 ```python
 from fugacio.sim import heat_exchanger, package_for
 
-steam = Stream.from_fractions(("water",), jnp.ones(1), flow=25.0, t=430.0, p=3e5)
+steam = Stream.from_fractions(
+    ("water",), jnp.ones(1), flow=25.0, t=430.0, p=3e5,
+)
 cold = Stream.from_fractions(
     ("propane", "n-butane", "n-pentane"),
     jnp.array([0.40, 0.35, 0.25]), flow=20.0, t=300.0, p=16e5,

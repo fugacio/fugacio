@@ -27,7 +27,8 @@ The package includes measurements of ethanol and water from several publications
 from fugacio.thermo.experimental import grouped_split, load_corpus
 from fugacio.thermo.measured_regression import fit_measured_nrtl, validate_fit
 
-data = tuple(o for o in load_corpus() if set(o.components) == {"ethanol", "water"})
+pair = {"ethanol", "water"}
+data = tuple(o for o in load_corpus() if set(o.components) == pair)
 train, test = grouped_split(
     data, by="source", holdout=("10.1016/j.fluid.2012.12.014",)
 )
@@ -36,8 +37,8 @@ len(train), len(test)  # (45, 72)
 fit = fit_measured_nrtl(train)
 validation = validate_fit(fit, test)
 validation["accepted"]                            # True
-validation["metrics"]["pressure_relative_rmse"]   # 0.0371, against a limit of 0.05
-validation["metrics"]["vapor_fraction_rmse"]      # 0.0348, against a limit of 0.05
+validation["metrics"]["pressure_relative_rmse"]  # 0.0371; the limit is 0.05
+validation["metrics"]["vapor_fraction_rmse"]     # 0.0348; the limit is 0.05
 ```
 
 --8<-- "figures/holdout.html"

@@ -67,7 +67,9 @@ def recovery(t, p):
     return liquid.n[1] / feed.n[1]
 
 def required_temperature(p):
-    return meet_spec(recovery, target=0.90, u0=280.0, theta=p, lo=230.0, hi=320.0)
+    return meet_spec(
+        recovery, target=0.90, u0=280.0, theta=p, lo=230.0, hi=320.0
+    )
 
 required_temperature(20e5)                  # 246.56 K
 jax.grad(required_temperature)(20e5) * 1e5  # 1.29 K per bar
@@ -86,7 +88,7 @@ x = jnp.array([0.1, 0.9])
 for method in ("nrtl", "unifac", "pr"):
     pkg = package_for(("ethanol", "water"), method)
     t, y = pkg.bubble_temperature(101325.0, x)
-    print(f"{method:7} {float(t):.1f} K, {float(y[0]):.0%} ethanol in the vapor")
+    print(f"{method:7} {t:.1f} K, {y[0]:.0%} ethanol in the vapor")
 ```
 
 ```text
@@ -101,7 +103,9 @@ NRTL uses parameters fitted to this pair, and UNIFAC predicts nearly the same an
 from fugacio.sim import heater
 
 nrtl = package_for(("ethanol", "water"), "nrtl")
-beer = Stream.from_fractions(("ethanol", "water"), x, flow=100.0, t=300.0, p=101325.0)
+beer = Stream.from_fractions(
+    ("ethanol", "water"), x, flow=100.0, t=300.0, p=101325.0
+)
 heater(beer, t_out=350.0, model=nrtl).duty  # 445,600 W
 ```
 

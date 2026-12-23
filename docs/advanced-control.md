@@ -17,7 +17,8 @@ You need a linear model of the plant and two weights: `q` for tracking error and
 ```python
 import jax.numpy as jnp
 from fugacio.sim import (
-    StateSpace, constant_setpoint, linear_feedback, linear_mpc, simulate_closed_loop,
+    StateSpace, constant_setpoint, linear_feedback, linear_mpc,
+    simulate_closed_loop,
 )
 
 dt = 0.1
@@ -43,7 +44,7 @@ loop.outputs[-1]  # [1.0]
 
 --8<-- "figures/mpc-step.html"
 
-A PID controller has no way to know that it must start braking early. This one does, because its model and its limits tell it.
+A PID controller knows nothing about its limits, so it can't plan when to start braking. This one can, because the limits are part of its problem.
 
 To run the controller yourself, call `mpc.init_state` once and `mpc.step` at every sample:
 
@@ -106,7 +107,9 @@ def pendulum(t, x, u, theta):
     angle, speed = x
     return jnp.array([speed, -9.81 * jnp.sin(angle) + u[0]])
 
-stage, terminal = quadratic_tracking(q=jnp.array([10.0, 1.0]), r=jnp.array([0.1]))
+stage, terminal = quadratic_tracking(
+    q=jnp.array([10.0, 1.0]), r=jnp.array([0.1])
+)
 nmpc = nonlinear_mpc(
     discretize(pendulum, dt=0.05), stage_cost=stage, terminal_cost=terminal,
     horizon=25, n_input=1, u_min=-5.0, u_max=5.0,

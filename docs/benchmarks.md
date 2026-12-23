@@ -56,7 +56,9 @@ The benchmark script runs one scenario in a fresh process, samples its memory ev
 Set the memory variables first on Linux:
 
 ```bash
-export MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
+export MALLOC_ARENA_MAX=2
+export MALLOC_MMAP_THRESHOLD_=131072
+export MALLOC_TRIM_THRESHOLD_=131072
 ```
 
 === "Column"

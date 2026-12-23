@@ -38,8 +38,14 @@ feed = Stream.from_fractions(
 )
 fs = Flowsheet()
 fs.feed("feed", feed)
-fs.unit("cooler", lambda s, th: heater(s, t_out=th["t"]), inputs=("feed",), outputs=("cold",))
-fs.unit("drum", lambda s, th: flash_drum(s, th["t"], 20e5), inputs=("cold",), outputs=("gas", "liquid"))
+fs.unit(
+    "cooler", lambda s, th: heater(s, t_out=th["t"]),
+    inputs=("feed",), outputs=("cold",),
+)
+fs.unit(
+    "drum", lambda s, th: flash_drum(s, th["t"], 20e5),
+    inputs=("cold",), outputs=("gas", "liquid"),
+)
 
 fs.solve({"t": 250.0}, strategy="sequential")["liquid"].total    # 37.41 mol/s
 fs.solve({"t": 250.0}, strategy="simultaneous")["liquid"].total  # 37.41 mol/s

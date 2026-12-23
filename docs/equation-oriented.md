@@ -30,9 +30,15 @@ feed = Stream.from_fractions(
 plant = EOFlowsheet()
 plant.feed("feed", feed)
 plant.add(Mixer(inlets=("feed", "recycle"), outlets=("mixed",)))
-plant.add(Flash(inlets=("mixed",), outlets=("gas", "hp_liquid"), t=300.0, p=20e5))
-plant.add(Flash(inlets=("hp_liquid",), outlets=("flash_gas", "product"), t=300.0, p="p_low"))
-plant.add(Compressor(inlets=("flash_gas",), outlets=("recycle",), p_out=20e5, efficiency=0.75))
+plant.add(Flash(
+    inlets=("mixed",), outlets=("gas", "hp_liquid"), t=300.0, p=20e5,
+))
+plant.add(Flash(
+    inlets=("hp_liquid",), outlets=("flash_gas", "product"), t=300.0, p="p_low",
+))
+plant.add(Compressor(
+    inlets=("flash_gas",), outlets=("recycle",), p_out=20e5, efficiency=0.75,
+))
 
 solution = plant.solve({"p_low": 5e5})
 solution["product"].total  # 28.483 mol/s
@@ -77,13 +83,19 @@ from fugacio.sim import package_for
 from fugacio.sim.eo import Column, HeatExchanger
 
 components = ("benzene", "toluene")
-cold = Stream.from_fractions(components, jnp.array([0.5, 0.5]), flow=100.0, t=320.0, p=1.2e5)
-hot = Stream.from_fractions(components, jnp.array([0.1, 0.9]), flow=60.0, t=420.0, p=1.2e5)
+cold = Stream.from_fractions(
+    components, jnp.array([0.5, 0.5]), flow=100.0, t=320.0, p=1.2e5,
+)
+hot = Stream.from_fractions(
+    components, jnp.array([0.1, 0.9]), flow=60.0, t=420.0, p=1.2e5,
+)
 
 train = EOFlowsheet(model=package_for(components, "srk"))
 train.feed("cold", cold)
 train.feed("hot", hot)
-train.add(HeatExchanger(inlets=("hot", "cold"), outlets=("hot_out", "warm"), t_cold_out=360.0))
+train.add(HeatExchanger(
+    inlets=("hot", "cold"), outlets=("hot_out", "warm"), t_cold_out=360.0,
+))
 train.add(Column(
     inlets=("warm",), outlets=("distillate", "bottoms"),
     feed_stages=(6,), n_stages=12, p=1.013e5,
