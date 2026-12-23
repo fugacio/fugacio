@@ -1,0 +1,18 @@
+{% extends "main.html" %}
+
+{% block content %}
+  <h1>There's no page here</h1>
+  <p>
+    The address may be out of date, or the link that brought you here may be wrong.
+    Press <kbd>/</kbd> to search the documentation, or start from one of these pages:
+  </p>
+  <ul>
+    <li><a href="{{ 'quickstart/' | url }}">Quickstart</a>, for a first flash calculation and its gradient.</li>
+    <li><a href="{{ 'guides/' | url }}">Guides</a>, for every subsystem with worked examples.</li>
+    <li><a href="{{ 'api/' | url }}">API reference</a>, for every public function and class.</li>
+  </ul>
+  <p>
+    If a link on this site is broken, please
+    <a href="https://github.com/fugacio/fugacio/issues">open an issue</a>.
+  </p>
+{% endblock %}

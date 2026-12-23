@@ -1,4 +1,28 @@
-# Upgrading to 0.9
+---
+description: Breaking changes in recent Fugacio releases, and what to use instead.
+---
+
+# Upgrading
+
+<p class="fg-lede" markdown>Fugacio is still before version 1.0, so a minor release can break your code. This page maps each removed or renamed interface to its replacement, newest release first.</p>
+
+The [changelog](changelog.md) lists every release. If you skipped a version, work through its section too.
+
+## Upgrade to 0.10
+
+Fugacio 0.10 runs sequential flowsheets, equation-oriented flowsheets, and saved cases on [one process graph](process-runtime.md).
+
+| Removed or changed | What to do |
+| --- | --- |
+| The `eo_jacobian` option and the `--eo-jacobian` flag | Use `plant_solver` or `--plant-solver` for saved cases, and `linear_solver` for `EOFlowsheet` |
+| The separate equation-oriented adapter for saved cases | Nothing; `backend="eo"` now solves the shared graph |
+| Equation-oriented streams, which now have \(2C + 2\) coordinates, including the vapor inventory | Constrain the new coordinates in any custom equations |
+| Private unknowns inside equation-oriented compressors and heat exchangers | Read the unit's results instead |
+| Equation-oriented exchanger equations | Nothing; they now use the same segmented model as `heat_exchanger` |
+| Replaying runs with old numerical options, and rebuilding old column profiles | Run the saved case again with the current version |
+| `fugacio.thermo.implicit.newton_system` | Use `newton_system_with_info`, and check its report |
+
+## Upgrade to 0.9
 
 Fugacio 0.9 rebuilds the engine around two rules:
 
@@ -8,14 +32,11 @@ Fugacio 0.9 rebuilds the engine around two rules:
   once per property-package structure and specification kind, then reuses that
   executable.
 
-To get there, this release removes older interfaces instead of deprecating
-them. This page maps each removed or renamed interface to its replacement and
-lists the behavior changes that can affect working code. Fugacio is pre-1.0, so
-minor releases can break compatibility.
+To get there, it removes older interfaces instead of deprecating them.
 
-## Behavior changes
+### Behavior changes
 
-### Failed solves return NaN or raise
+#### Failed solves return NaN or raise
 
 Value-only equilibrium calls return NaN when their solve fails, including when
 the request lies outside the model's domain. This covers `flash_pt`,
@@ -57,7 +78,7 @@ return negative flows.
 `EquilibriumResult` with a `report`, NaN fields on failure, and negative
 equilibrium moles reported as `INFEASIBLE`.
 
-### Stability comes first
+#### Stability comes first
 
 Every property package has `stability(t, p, z)`, a tangent-plane search on
 both its liquid and vapor branches. The removed Michelsen routines searched
@@ -73,7 +94,7 @@ fewer trial phases and could miss a second liquid. Consequences:
   `PhysicalAcceptanceError` for a stream that fails its audit, and
   `solve_with_info()` returns the audits for inspection.
 
-### Recycles default to Broyden
+#### Recycles default to Broyden
 
 `tear_solve`, `tear_solve_with_info`, `Flowsheet.solve`, and saved cases
 (`SolverOptions.recycle_method`) now default to `"broyden"`, matching the CLI's
@@ -82,7 +103,7 @@ fewer trial phases and could miss a second liquid. Consequences:
 recycle block with no upstream stream to seed its tear raises `ValueError`;
 supply a guess with `Flowsheet.tear`.
 
-### Kernels compile once
+#### Kernels compile once
 
 Units are compiled kernels with the property package and every operating value
 as dynamic arguments, so a new temperature, pressure, or package parameter
@@ -95,9 +116,9 @@ programs across processes, call
 `fugacio.sim.enable_compilation_cache(directory)` or pass `--jax-cache DIR` to
 the CLI. See the [performance guide](performance.md#compile-once-kernels).
 
-## `fugacio.thermo`
+### `fugacio.thermo`
 
-### Removed modules
+#### Removed modules
 
 | Removed | Replacement |
 | --- | --- |
@@ -128,7 +149,7 @@ res = pkg.flash_pt(320.0, 20e5, z)
 h = pkg.enthalpy(320.0, 20e5, z, phase="vapor")
 ```
 
-### Removed functions and renamed types
+#### Removed functions and renamed types
 
 | Removed | Replacement |
 | --- | --- |
@@ -155,9 +176,9 @@ across a pole. The new `scanned_root_with_info` scans a bracket for the first
 finite sign change. `PhysicalReport.failures(policy)` lists failed criteria in
 plain language, and `PhysicalAcceptanceError` messages include them.
 
-## `fugacio.sim`
+### `fugacio.sim`
 
-### One property argument
+#### One property argument
 
 Every simulation call takes one property argument, `model=`: a
 `PropertyPackage`, or `None` for the Peng-Robinson default over the stream's
@@ -200,7 +221,7 @@ for a missing NRTL or UNIQUAC pair. The removed `nrtl_model_for` and
 `"allow_ideal"` explicitly if you relied on that. An option that a method
 doesn't accept raises `TypeError`.
 
-### Unit results
+#### Unit results
 
 `flash_drum` still returns `(vapor, liquid)`, and `valve` and `mix` return a
 `Stream`. The other units return a result with a `report`:
@@ -227,7 +248,7 @@ pressure-and-duty separator. `decanter(feed, model)` and `three_phase_flash(feed
 require a `GammaPhiPackage`. A feed that isn't three-phase raises with a hint
 naming `flash_drum` or `decanter`.
 
-### Columns
+#### Columns
 
 | Removed | Replacement |
 | --- | --- |
@@ -243,7 +264,7 @@ removed column's. `column.py` keeps only the shortcut (FUG) methods. See
 [reactive process workflows](reactive-workflows.md) for reaction sets and
 reacting volumes.
 
-### Reactors
+#### Reactors
 
 | Before | After |
 | --- | --- |
@@ -264,7 +285,7 @@ remains, and returns `BatchResult(contents, heat, extent)` with the moles in
 enthalpy, the batch model now does, and it reports the final ideal-gas
 pressure.
 
-### Flowsheets
+#### Flowsheets
 
 `Flowsheet` gains a `model` field, and `Flowsheet.solve_with_info(theta, *,
 guess=None, audit=True, **tear_kwargs)` returns a
@@ -281,7 +302,7 @@ work are its explicit `heat` and `work` plus those the solved result retained
 for the named units. `audit_flowsheet` also accepts an equation-oriented
 `EOSolution`.
 
-## Process cases and the CLI
+### Process cases and the CLI
 
 | Before | After |
 | --- | --- |
@@ -302,7 +323,7 @@ uv run fugacio example jt-separator jt-separator.json
 uv run fugacio run jt-separator.json --jax-cache .jax_cache --report jt-separator.md
 ```
 
-## `fugacio.copilot`
+### `fugacio.copilot`
 
 | Before | After |
 | --- | --- |

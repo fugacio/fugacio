@@ -150,17 +150,3 @@ system must be square. A dependency declaration must hold across the model's
 domain; it cannot be inferred from zeros at a single operating point. Native
 EO custom blocks default to all unknowns unless they declare a narrower
 contract. Built-in EO blocks delegate to the common physical unit kernels.
-
-## Breaking changes before 1.0
-
-- `eo_jacobian` and `--eo-jacobian` have been removed. Select `plant_solver` or
-  `--plant-solver` for saved cases, and `linear_solver` for native EO builders.
-- The separate saved-case EO adapter has been removed.
-- Native EO streams now have 2C + 2 coordinates, including vapor inventory.
-  Custom equations must constrain those coordinates. Built-in compressors and
-  exchangers no longer expose private internal solves as global auxiliaries.
-- Native exchanger equations now use the common segmented exchanger model.
-- Old run replay defaults and old column-profile reconstruction have been
-  removed. Recreate runs from their saved cases with the current engine.
-- The unchecked `fugacio.thermo.implicit.newton_system` convenience function
-  has been removed. Use `newton_system_with_info` and inspect its report.

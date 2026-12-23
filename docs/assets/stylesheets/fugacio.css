@@ -1,21 +1,829 @@
-/* Fugacio docs theme tweaks (layered on Material for MkDocs). */
+/* Fugacio documentation theme, layered on Material for MkDocs.
+ *
+ * One idea runs through the site: liquid is teal and vapor is orange, the way
+ * a bubble curve and a dew curve bound the two-phase region in the logo. The
+ * same tokens color the figures, so a color means the same thing everywhere.
+ * The three series colors pass a color-vision-deficiency check in both schemes.
+ */
+
+/* ---------- Tokens ---------- */
 
 :root {
-  --md-code-font: "JetBrains Mono";
+  --md-text-font: "IBM Plex Sans";
+  --md-code-font: "IBM Plex Mono";
+  --fg-heading-font: "IBM Plex Sans Condensed", "IBM Plex Sans", -apple-system,
+    BlinkMacSystemFont, Helvetica, Arial, sans-serif;
+  --fg-radius: 4px;
 }
 
-/* Give the mkdocstrings API blocks a touch more breathing room between
-   successive symbols so long reference pages stay scannable. */
-.md-typeset .doc-children .doc-object {
-  margin-top: 1.1rem;
+[data-md-color-scheme="default"] {
+  --fg-surface: #ffffff;
+  --fg-surface-2: #f4f7f7;
+  --fg-line: #dbe3e3;
+  --fg-line-strong: #a9b8b8;
+  --fg-ink: #132224;
+  --fg-ink-2: #4c5f61;
+  --fg-liquid: #008c80;
+  --fg-vapor: #dc5f24;
+  --fg-third: #6a4ce2;
+  --fg-link: #00756b;
+  --fg-link-hover: #b3440f;
+
+  --md-primary-fg-color: #ffffff;
+  --md-primary-fg-color--light: #ffffff;
+  --md-primary-fg-color--dark: #f4f7f7;
+  --md-primary-bg-color: #132224;
+  --md-primary-bg-color--light: #4c5f61;
+  --md-accent-fg-color: #b3440f;
+  --md-accent-fg-color--transparent: #dc5f2414;
+  --md-default-fg-color: #132224;
+  --md-default-fg-color--light: #4c5f61;
+  --md-default-fg-color--lighter: #a9b8b8;
+  --md-default-fg-color--lightest: #dbe3e3;
+  --md-default-bg-color: #ffffff;
+  --md-typeset-color: #132224;
+  --md-typeset-a-color: #00756b;
+  --md-code-bg-color: #f4f7f7;
+  --md-code-fg-color: #1d3033;
+  --md-code-hl-color: #008c80;
+  --md-code-hl-color--light: #008c801a;
+  --md-code-hl-comment-color: #5b6e70;
+  --md-code-hl-keyword-color: #6a4ce2;
+  --md-code-hl-string-color: #00756b;
+  --md-code-hl-number-color: #b3440f;
+  --md-code-hl-function-color: #1d5f9e;
+  --md-code-hl-constant-color: #b3440f;
+  --md-code-hl-name-color: #1d3033;
+  --md-code-hl-operator-color: #4c5f61;
+  --md-code-hl-punctuation-color: #4c5f61;
+  --md-code-hl-special-color: #b3440f;
+  --md-code-hl-variable-color: #1d3033;
+  --md-footer-bg-color: #f4f7f7;
+  --md-footer-bg-color--dark: #f4f7f7;
+  --md-footer-fg-color: #132224;
+  --md-footer-fg-color--light: #4c5f61;
+  --md-footer-fg-color--lighter: #4c5f61;
+  --md-shadow-z1: none;
 }
 
-/* Subtle divider above each documented function/class heading. */
-.md-typeset .doc-heading {
-  scroll-margin-top: 4rem;
+[data-md-color-scheme="slate"] {
+  --md-hue: 187;
+  --fg-surface: #0f1617;
+  --fg-surface-2: #172022;
+  --fg-line: #29363a;
+  --fg-line-strong: #51646a;
+  --fg-ink: #e6eeee;
+  --fg-ink-2: #a2b4b5;
+  --fg-liquid: #16a598;
+  --fg-vapor: #e76f3a;
+  --fg-third: #9887ef;
+  --fg-link: #4fc9bb;
+  --fg-link-hover: #ff9c6e;
+
+  --md-primary-fg-color: #0f1617;
+  --md-primary-fg-color--light: #0f1617;
+  --md-primary-fg-color--dark: #172022;
+  --md-primary-bg-color: #e6eeee;
+  --md-primary-bg-color--light: #a2b4b5;
+  --md-accent-fg-color: #ff9c6e;
+  --md-accent-fg-color--transparent: #e76f3a1f;
+  --md-default-fg-color: #e6eeee;
+  --md-default-fg-color--light: #a2b4b5;
+  --md-default-fg-color--lighter: #51646a;
+  --md-default-fg-color--lightest: #29363a;
+  --md-default-bg-color: #0f1617;
+  --md-default-bg-color--light: #0f1617b3;
+  --md-typeset-color: #e6eeee;
+  --md-typeset-a-color: #4fc9bb;
+  --md-code-bg-color: #172022;
+  --md-code-fg-color: #dbe6e6;
+  --md-code-hl-color: #16a598;
+  --md-code-hl-color--light: #16a59826;
+  --md-code-hl-comment-color: #8ba0a2;
+  --md-code-hl-keyword-color: #b3a6f7;
+  --md-code-hl-string-color: #6fd3c7;
+  --md-code-hl-number-color: #ff9c6e;
+  --md-code-hl-function-color: #8dbdf0;
+  --md-code-hl-constant-color: #ff9c6e;
+  --md-code-hl-name-color: #dbe6e6;
+  --md-code-hl-operator-color: #a2b4b5;
+  --md-code-hl-punctuation-color: #a2b4b5;
+  --md-code-hl-special-color: #ff9c6e;
+  --md-code-hl-variable-color: #dbe6e6;
+  --md-footer-bg-color: #0b1112;
+  --md-footer-bg-color--dark: #0b1112;
+  --md-footer-fg-color: #e6eeee;
+  --md-footer-fg-color--light: #a2b4b5;
+  --md-footer-fg-color--lighter: #a2b4b5;
+  --md-typeset-table-color: #29363a;
 }
 
-/* Tame the bottom whitespace once the footer nav is present. */
-.md-main__inner {
-  margin-bottom: 2rem;
+/* ---------- Header, tabs, and search ---------- */
+
+.md-header,
+.md-header--shadow,
+.md-tabs {
+  box-shadow: none;
+}
+
+.md-header {
+  border-bottom: 1px solid var(--fg-line);
+}
+
+.md-header__title {
+  font-family: var(--fg-heading-font);
+  font-weight: 600;
+}
+
+.md-header__button.md-logo {
+  margin-right: 0;
+}
+
+.md-header__button.md-logo img {
+  height: 1.35rem;
+}
+
+.md-tabs__link {
+  color: var(--fg-ink-2);
+  opacity: 1;
+  margin-top: 0.7rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 2px solid transparent;
+}
+
+.md-tabs__link:is(:hover, :focus) {
+  color: var(--fg-ink);
+}
+
+.md-tabs__item {
+  height: 2.2rem;
+}
+
+.md-tabs__item--active .md-tabs__link {
+  color: var(--fg-ink);
+  font-weight: 600;
+  border-bottom-color: var(--fg-liquid);
+}
+
+@media screen and (min-width: 60em) {
+  .md-search__form {
+    background-color: var(--fg-surface-2);
+    border: 1px solid var(--fg-line);
+    border-radius: var(--fg-radius);
+  }
+
+  .md-search__form:hover {
+    background-color: var(--fg-surface-2);
+    border-color: var(--fg-line-strong);
+  }
+
+  .md-search__input::placeholder,
+  .md-search__icon[for="__search"] {
+    color: var(--fg-ink-2);
+  }
+
+  [data-md-toggle="search"]:checked ~ .md-header .md-search__form {
+    background-color: var(--fg-surface);
+    border-radius: var(--fg-radius) var(--fg-radius) 0 0;
+  }
+
+  .md-search__output {
+    border: 1px solid var(--fg-line);
+    border-top: 0;
+    box-shadow: 0 12px 32px #0000001f;
+  }
+}
+
+/* ---------- Sidebars ---------- */
+
+.md-nav__title,
+.md-nav__item--section > .md-nav__link {
+  font-family: var(--fg-heading-font);
+  font-weight: 600;
+}
+
+.md-nav__item--section > .md-nav__link {
+  color: var(--fg-ink);
+}
+
+.md-nav__link--active,
+.md-nav__item .md-nav__link--active {
+  color: var(--fg-link);
+  font-weight: 600;
+}
+
+.md-nav__link--passed {
+  color: var(--fg-ink-2);
+}
+
+@media screen and (min-width: 60em) {
+  .md-nav--secondary > .md-nav__list {
+    border-left: 1px solid var(--fg-line);
+  }
+}
+
+/* ---------- Type ---------- */
+
+.md-typeset {
+  font-size: 0.8rem;
+  line-height: 1.65;
+}
+
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-typeset h4 {
+  font-family: var(--fg-heading-font);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--fg-ink);
+  text-wrap: balance;
+}
+
+.md-typeset h1 {
+  font-size: 1.95rem;
+  line-height: 1.12;
+  margin: 0 0 1rem;
+}
+
+.md-typeset h2 {
+  font-size: 1.32rem;
+  line-height: 1.25;
+  margin: 2.4rem 0 0.6rem;
+}
+
+.md-typeset h3 {
+  font-size: 1.02rem;
+  line-height: 1.35;
+  margin: 1.8rem 0 0.4rem;
+}
+
+.md-typeset h4 {
+  font-size: 0.86rem;
+  margin: 1.4rem 0 0.3rem;
+}
+
+.md-typeset a {
+  text-underline-offset: 0.18em;
+}
+
+.md-typeset p > a:not(.md-button, .headerlink):hover,
+.md-typeset li > a:not(.md-button, .headerlink):hover,
+.md-typeset td > a:hover {
+  text-decoration: underline;
+}
+
+/* The first paragraph of a guide says what the page is for. */
+.md-typeset .fg-lede {
+  font-size: 0.94rem;
+  line-height: 1.55;
+  color: var(--fg-ink-2);
+  max-width: 34rem;
+}
+
+.md-typeset a > code {
+  color: inherit;
+}
+
+/* Symbols linked to the API reference by docs/hooks.py. Quieter than prose
+   links because there are many of them. */
+.md-typeset a.fg-api {
+  color: inherit;
+  text-decoration: underline dotted var(--fg-line-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.28em;
+}
+
+.md-typeset a.fg-api:is(:hover, :focus) {
+  color: var(--fg-link);
+  text-decoration: underline solid currentcolor;
+}
+
+/* ---------- Code ---------- */
+
+.md-typeset code {
+  border-radius: 3px;
+  font-size: 0.84em;
+}
+
+.md-typeset pre > code {
+  border: 1px solid var(--fg-line);
+  border-radius: var(--fg-radius);
+  font-size: 0.68rem;
+  line-height: 1.6;
+}
+
+.md-typeset .highlight > .filename,
+.md-typeset .highlight span.filename {
+  background-color: var(--fg-surface-2);
+  border: 1px solid var(--fg-line);
+  border-bottom: 0;
+  border-radius: var(--fg-radius) var(--fg-radius) 0 0;
+  font-family: var(--md-text-font-family);
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--fg-ink-2);
+}
+
+.md-typeset .highlight span.filename + pre > code {
+  border-radius: 0 0 var(--fg-radius) var(--fg-radius);
+}
+
+/* Captured output sits directly under the code that printed it. */
+.md-typeset .highlight.output,
+.md-typeset .output.highlight {
+  margin-top: -1em;
+}
+
+.md-typeset .output.highlight pre > code {
+  background-color: transparent;
+  border-top: 0;
+  border-radius: 0 0 var(--fg-radius) var(--fg-radius);
+  color: var(--fg-ink-2);
+}
+
+/* ---------- Tables ---------- */
+
+.md-typeset table:not([class]) {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 0.7rem;
+  line-height: 1.5;
+  background-color: transparent;
+}
+
+.md-typeset table:not([class]) th {
+  font-family: var(--fg-heading-font);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--fg-ink);
+  padding: 0.45em 1.25em 0.45em 0;
+  border-bottom: 1.5px solid var(--fg-ink);
+  min-width: 0;
+}
+
+.md-typeset table:not([class]) td {
+  padding: 0.6em 1.25em 0.6em 0;
+  border-top: 1px solid var(--fg-line);
+  vertical-align: top;
+}
+
+.md-typeset table:not([class]) tr:first-child td {
+  border-top: 0;
+}
+
+.md-typeset table:not([class]) tr:hover {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.md-typeset table:not([class]) :is(td, th)[style*="right"] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Admonitions ---------- */
+
+.md-typeset .admonition,
+.md-typeset details {
+  border: 1px solid var(--fg-line);
+  border-radius: var(--fg-radius);
+  box-shadow: none;
+  font-size: 0.74rem;
+}
+
+.md-typeset :is(.admonition, details):is(:focus-within, :hover) {
+  box-shadow: none;
+}
+
+.md-typeset :is(.admonition-title, summary) {
+  font-family: var(--fg-heading-font);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* ---------- Buttons ---------- */
+
+.md-typeset .md-button {
+  border-width: 1px;
+  border-color: var(--fg-line-strong);
+  border-radius: var(--fg-radius);
+  color: var(--fg-ink);
+  font-weight: 600;
+  margin: 0 0.4rem 0.4rem 0;
+  padding: 0.5em 1.25em;
+}
+
+.md-typeset .md-button:is(:hover, :focus) {
+  background-color: transparent;
+  border-color: var(--fg-ink);
+  color: var(--fg-ink);
+}
+
+.md-typeset .md-button--primary {
+  background-color: var(--fg-ink);
+  border-color: var(--fg-ink);
+  color: var(--fg-surface);
+}
+
+.md-typeset .md-button--primary:is(:hover, :focus) {
+  background-color: var(--fg-link);
+  border-color: var(--fg-link);
+  color: var(--fg-surface);
+}
+
+:focus-visible {
+  outline: 2px solid var(--fg-link);
+  outline-offset: 2px;
+}
+
+/* ---------- Footer ---------- */
+
+.md-footer {
+  border-top: 1px solid var(--fg-line);
+}
+
+.md-footer__title {
+  font-size: 0.8rem;
+}
+
+.md-footer-meta {
+  border-top: 1px solid var(--fg-line);
+}
+
+html .md-footer-meta.md-typeset a {
+  color: var(--fg-ink-2);
+}
+
+html .md-footer-meta.md-typeset a:is(:hover, :focus) {
+  color: var(--fg-ink);
+}
+
+/* ---------- Figures (scripts/docs_figures.py) ---------- */
+
+.md-typeset .fg-figure {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  margin: 1.6em 0;
+  text-align: left;
+}
+
+.md-typeset .fg-figure figcaption {
+  max-width: 34rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.7rem;
+  font-style: normal;
+  line-height: 1.5;
+  color: var(--fg-ink-2);
+}
+
+.fg-plot-frame {
+  position: relative;
+}
+
+.fg-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: var(--md-text-font-family);
+  font-size: 13px;
+  fill: var(--fg-ink-2);
+  overflow: visible;
+}
+
+.fg-svg .title {
+  font-family: var(--fg-heading-font);
+  font-size: 15px;
+  font-weight: 600;
+  fill: var(--fg-ink);
+}
+
+.fg-svg .strong {
+  font-weight: 600;
+  fill: var(--fg-ink);
+}
+
+/* Keep a label legible where it crosses a grid line or a curve. */
+.fg-svg .halo {
+  paint-order: stroke;
+  stroke: var(--fg-surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.fg-svg .mono {
+  font-family: var(--md-code-font-family);
+  font-size: 12px;
+}
+
+.fg-svg .tick {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.fg-svg :is(.grid, .axis, .line, .ref, .pipe, .vessel, .ghost) {
+  fill: none;
+}
+
+.fg-svg .grid {
+  stroke: var(--fg-line);
+  stroke-width: 1;
+}
+
+.fg-svg .axis {
+  stroke: var(--fg-line-strong);
+  stroke-width: 1;
+}
+
+.fg-svg .line {
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fg-svg .thin {
+  stroke-width: 1.25;
+}
+
+.fg-svg .ref {
+  stroke: var(--fg-ink-2);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.fg-svg .ink { stroke: var(--fg-ink); }
+.fg-svg .muted { stroke: var(--fg-line-strong); }
+.fg-svg .liquid { stroke: var(--fg-liquid); }
+.fg-svg .vapor { stroke: var(--fg-vapor); }
+.fg-svg .third { stroke: var(--fg-third); }
+
+.fg-svg .dot {
+  stroke: var(--fg-surface);
+  stroke-width: 2;
+}
+
+.fg-svg .dot.ink { fill: var(--fg-ink); }
+.fg-svg .dot.liquid { fill: var(--fg-liquid); }
+.fg-svg .dot.vapor { fill: var(--fg-vapor); }
+.fg-svg .dot.third { fill: var(--fg-third); }
+.fg-svg .dot.muted { fill: var(--fg-line-strong); }
+
+.fg-svg .area {
+  stroke: none;
+  fill-opacity: 0.1;
+}
+
+.fg-svg .area.liquid { fill: var(--fg-liquid); }
+.fg-svg .area.vapor { fill: var(--fg-vapor); }
+.fg-svg .area.third { fill: var(--fg-third); }
+.fg-svg .area.ink { fill: var(--fg-ink); }
+
+/* Process flow diagrams */
+.fg-svg .vessel {
+  fill: var(--fg-surface);
+  stroke: var(--fg-ink);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+
+.fg-svg .pipe {
+  stroke: var(--fg-ink-2);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+
+.fg-svg .pipe.liquid { stroke: var(--fg-liquid); }
+.fg-svg .pipe.vapor { stroke: var(--fg-vapor); }
+.fg-svg .pipe.tear { stroke-dasharray: 6 4; }
+.fg-svg .head { stroke: none; fill: var(--fg-ink-2); }
+.fg-svg .head.liquid { fill: var(--fg-liquid); }
+.fg-svg .head.vapor { fill: var(--fg-vapor); }
+
+/* Crosshair and tooltip added by figures.js */
+.fg-svg .cross {
+  stroke: var(--fg-line-strong);
+  stroke-width: 1;
+}
+
+.fg-tip {
+  position: absolute;
+  z-index: 2;
+  min-width: 7rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--fg-line);
+  border-radius: var(--fg-radius);
+  background-color: var(--fg-surface);
+  box-shadow: 0 4px 16px #0000001f;
+  color: var(--fg-ink-2);
+  font-size: 0.62rem;
+  line-height: 1.5;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.fg-tip b {
+  color: var(--fg-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.fg-tip i {
+  display: inline-block;
+  width: 0.7rem;
+  height: 2px;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+  background-color: var(--fg-line-strong);
+}
+
+.fg-tip i.liquid { background-color: var(--fg-liquid); }
+.fg-tip i.vapor { background-color: var(--fg-vapor); }
+.fg-tip i.third { background-color: var(--fg-third); }
+.fg-tip i.ink { background-color: var(--fg-ink); }
+
+@media screen and (max-width: 44em) {
+  /* Figures scale down with the column, so scale their text back up. */
+  .fg-svg { font-size: 17px; }
+  .fg-svg .title { font-size: 19px; }
+  .fg-svg :is(.tick, .mono) { font-size: 16px; }
+}
+
+/* ---------- API reference ---------- */
+
+.md-typeset .doc-object .doc-contents:not(.first) {
+  margin-left: 0;
+  padding-left: 0.9rem;
+  border-left: 1px solid var(--fg-line);
+}
+
+.md-typeset .doc-children > .doc-object {
+  margin-top: 2rem;
+}
+
+.md-typeset h3.doc-heading,
+.md-typeset h4.doc-heading,
+.md-typeset h5.doc-heading {
+  font-family: var(--md-code-font-family);
+  font-size: 0.82rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--fg-ink);
+}
+
+.md-typeset .doc-section-title {
+  font-family: var(--fg-heading-font);
+  font-weight: 600;
+}
+
+.md-typeset .doc-contents table {
+  display: table;
+  width: 100%;
+}
+
+:root,
+[data-md-color-scheme="default"] {
+  --doc-symbol-function-fg-color: #6a4ce2;
+  --doc-symbol-method-fg-color: #6a4ce2;
+  --doc-symbol-class-fg-color: #00756b;
+  --doc-symbol-module-fg-color: #4c5f61;
+  --doc-symbol-attribute-fg-color: #b3440f;
+  --doc-symbol-function-bg-color: #6a4ce214;
+  --doc-symbol-method-bg-color: #6a4ce214;
+  --doc-symbol-class-bg-color: #008c8017;
+  --doc-symbol-module-bg-color: #4c5f6117;
+  --doc-symbol-attribute-bg-color: #dc5f2417;
+}
+
+[data-md-color-scheme="slate"] {
+  --doc-symbol-function-fg-color: #b3a6f7;
+  --doc-symbol-method-fg-color: #b3a6f7;
+  --doc-symbol-class-fg-color: #4fc9bb;
+  --doc-symbol-module-fg-color: #a2b4b5;
+  --doc-symbol-attribute-fg-color: #ff9c6e;
+  --doc-symbol-function-bg-color: #9887ef26;
+  --doc-symbol-method-bg-color: #9887ef26;
+  --doc-symbol-class-bg-color: #16a59826;
+  --doc-symbol-module-bg-color: #a2b4b526;
+  --doc-symbol-attribute-bg-color: #e76f3a26;
+}
+
+/* ---------- Landing page ---------- */
+
+.fg-home {
+  padding-top: 0.6rem;
+}
+
+.md-typeset .fg-home h1 {
+  font-size: clamp(2rem, 1.2rem + 3.2vw, 3.1rem);
+  line-height: 1.02;
+  letter-spacing: -0.015em;
+  margin-bottom: 1rem;
+}
+
+.md-typeset .fg-home h2 {
+  font-size: 1.6rem;
+  line-height: 1.15;
+  margin-top: 0;
+}
+
+.md-typeset .fg-home .fg-lede {
+  max-width: 27rem;
+}
+
+.fg-hero,
+.fg-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem 3rem;
+}
+
+.fg-band {
+  margin-top: 3.4rem;
+  padding-top: 2.2rem;
+  border-top: 1px solid var(--fg-line);
+}
+
+.fg-hero .fg-figure,
+.fg-split .fg-figure {
+  margin: 0;
+}
+
+.fg-hero > *,
+.fg-split > * {
+  min-width: 0;
+}
+
+@media screen and (min-width: 60em) {
+  .fg-hero {
+    grid-template-columns: minmax(0, 10fr) minmax(0, 11fr);
+    align-items: center;
+  }
+
+  .fg-split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.fg-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.6rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.7rem;
+  color: var(--fg-ink-2);
+}
+
+.md-typeset .fg-readout > div { margin: 0; }
+.md-typeset .fg-readout dt { font-weight: 400; }
+
+.md-typeset .fg-readout dd {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-ink);
+}
+
+/* The slider spans the plot's temperature axis, so its thumb tracks the dot. */
+.fg-slider {
+  display: block;
+  width: 91%;
+  margin: 0.4rem 0 0 6.6%;
+  accent-color: var(--fg-link);
+}
+
+.md-typeset .fg-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 2.6rem 3rem;
+  margin-top: 1.4rem;
+}
+
+.md-typeset .fg-gallery .fg-figure {
+  margin: 0;
+}
+
+.md-typeset .fg-gallery figcaption {
+  display: none;
+}
+
+.md-typeset .fg-gallery h3 {
+  margin-top: 0.6rem;
+}
+
+/* ---------- Motion and print ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .fg-slider { display: none; }
 }
