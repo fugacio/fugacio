@@ -1,12 +1,30 @@
-# Reference fluids (Helmholtz)
+---
+description: High-accuracy equations of state for pure fluids, including IAPWS-95 for water and steam.
+---
 
-Multiparameter Helmholtz-energy equations of state of the REFPROP/CoolProp class
-(IAPWS-95 water/steam, Span-Wagner CO2, and more), implemented as one scalar
-Helmholtz energy whose every property and solver is an exact `jax.grad`
-derivative. Includes differentiable saturation lines, steam-table state
-functions, and the IAPWS transport formulations for water.
+# Reference fluids
 
-See the [reference-fluids & steam-tables guide](../../reference-fluids.md) for
-worked examples.
+<p class="fg-lede" markdown>High-accuracy equations of state for pure fluids, including IAPWS-95 for water and steam.</p>
+
+Guide: [Reference fluids and steam](../../reference-fluids.md)
 
 ::: fugacio.thermo.helmholtz
+    options:
+      members: false
+      summary: false
+
+::: fugacio.thermo.helmholtz.fluids
+
+::: fugacio.thermo.helmholtz.saturation
+
+::: fugacio.thermo.helmholtz.states
+
+::: fugacio.thermo.helmholtz.props
+
+::: fugacio.thermo.helmholtz.density
+
+::: fugacio.thermo.helmholtz.iapws
+
+::: fugacio.thermo.helmholtz.surface
+
+::: fugacio.thermo.helmholtz.terms

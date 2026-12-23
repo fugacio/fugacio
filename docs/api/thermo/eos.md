@@ -1,8 +1,11 @@
+---
+description: Van der Waals, Redlich-Kwong, Soave-Redlich-Kwong, and Peng-Robinson, with their fugacity coefficients and molar volumes.
+---
+
 # Equations of state
 
-Cubic equations of state (van der Waals, Redlich-Kwong, Soave-Redlich-Kwong,
-and Peng-Robinson) with their fugacity-coefficient and molar-volume routines.
-Each `CubicEOS` is a static descriptor, so switching models is a one-object
-swap that keeps a flowsheet differentiable.
+<p class="fg-lede" markdown>Van der Waals, Redlich-Kwong, Soave-Redlich-Kwong, and Peng-Robinson, with their fugacity coefficients and molar volumes.</p>
+
+Guide: [Property packages](../../property-packages.md)
 
 ::: fugacio.thermo.eos

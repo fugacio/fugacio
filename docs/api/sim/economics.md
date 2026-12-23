@@ -1,11 +1,11 @@
-# Economics & sizing
+---
+description: Size equipment, estimate its cost, price its utilities, and combine them into one annual cost.
+---
 
-Differentiable equipment sizing, purchased- and bare-module costing, utility
-costs, and profitability metrics (total annual cost, net present value). Because
-the correlations are differentiable, capital and operating cost can enter an
-objective directly.
+# Economics and sizing
 
-See the [optimization, design & economics guide](../../optimization.md) for
-worked examples.
+<p class="fg-lede" markdown>Size equipment, estimate its cost, price its utilities, and combine them into one annual cost.</p>
+
+Guide: [Optimization and economics](../../optimization.md)
 
 ::: fugacio.sim.economics

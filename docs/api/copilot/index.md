@@ -1,27 +1,22 @@
-# `fugacio.copilot`
+---
+description: "The layer between the engine and a language model: tools, agent loops, providers, and reports. It's built on fugacio.sim."
+---
 
-The chemical-engineering design copilot (depends on `fugacio.sim`): it exposes
-the differentiable engine to a language model through a JSON tool registry, a
-vendor-neutral provider layer, agent loops, and human-readable reports.
+# fugacio.copilot
+
+<p class="fg-lede" markdown>The layer between the engine and a language model: tools, agent loops, providers, and reports. It's built on `fugacio.sim`.</p>
+
+Import the public names straight from the package:
 
 ```python
-from fugacio.copilot import default_registry, run_llm_agent, MockProvider
+from fugacio.copilot import call_tool, run_design_agent, run_llm_agent
 ```
 
-::: fugacio.copilot
-    options:
-      show_root_heading: false
-      show_root_toc_entry: false
-      members: false
+| Page | Main names |
+| --- | --- |
+| [Tool registry](tools.md) | `call_tool`, `tool_schemas`, `default_registry`, `ToolSpec` |
+| [Agent loops](agent.md) | `run_design_agent`, `run_llm_agent`, `AgentResult` |
+| [Model providers](providers.md) | `AnthropicProvider`, `OpenAIProvider`, `MockProvider` |
+| [Reports](report.md) | `stream_table`, `summarize_economics`, `summarize_optimization` |
 
-## Where to look next
-
-| Area | Page | Key symbols |
-| --- | --- | --- |
-| Tool registry | [Tool registry](tools.md) | `ToolSpec`, `default_registry`, `tool_schemas`, `call_tool` |
-| Agent loops | [Agent loops](agent.md) | `run_agent`, `run_llm_agent`, `llm_planner`, `AgentResult` |
-| LLM providers | [LLM providers](providers.md) | `LLMProvider`, `OpenAIProvider`, `AnthropicProvider`, `MockProvider` |
-| Reporting | [Reporting](report.md) | `summarize_optimization`, `summarize_economics`, `stream_table` |
-
-See the [AI design copilot section of the optimization guide](../../copilot.md)
-for an end-to-end walkthrough.
+The [AI design copilot](../../copilot.md) guide shows how they fit together.

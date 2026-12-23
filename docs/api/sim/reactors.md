@@ -1,20 +1,15 @@
-# Reactors & reactive separations
+---
+description: Equilibrium, stirred, plug-flow, stoichiometric, and batch reactors, and units that react and separate together.
+---
 
-Equilibrium, kinetic (CSTR and PFR), stoichiometric, and batch reactors on a
-common property package, and reactive separations that solve phase and reaction
-equilibrium together (reactive flash and reactive MESH columns).
+# Reactors and reactive separations
 
-See the [reactions & reactors guide](../../reactions.md) and
-[reactive process workflows](../../reactive-workflows.md) for worked examples.
+<p class="fg-lede" markdown>Equilibrium, stirred, plug-flow, stoichiometric, and batch reactors, and units that react and separate together.</p>
 
-## Reactors
+Guides: [Reactions and reactors](../../reactions.md) and [Reactive process workflows](../../reactive-workflows.md)
 
 ::: fugacio.sim.reactors
 
-## Reactive separations
+::: fugacio.sim.reaction_units
 
 ::: fugacio.sim.reactive
-
-## Checked common-package reactors
-
-::: fugacio.sim.reaction_units

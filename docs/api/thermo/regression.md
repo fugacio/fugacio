@@ -1,29 +1,21 @@
-# Regression & ThermoML
+---
+description: Fit model parameters to measurements, read ThermoML files, and check a fit against data that it hasn't seen.
+---
 
-Differentiable parameter estimation (Levenberg-Marquardt and gradient descent),
-UNIFAC-to-binary prediction, the bundled ThermoML parameter bank, and the NIST
-ThermoML archive reader.
+# Regression and measured data
 
-## Regression
+<p class="fg-lede" markdown>Fit model parameters to measurements, read ThermoML files, and check a fit against data that it hasn't seen.</p>
+
+Guides: [Measured qualification](../../qualification.md) and [Physical and transport properties](../../physical-properties.md)
 
 ::: fugacio.thermo.regression
 
-## Parameter bank
-
 ::: fugacio.thermo.parameter_bank
-
-## ThermoML reader
 
 ::: fugacio.thermo.thermoml
 
-## Measured corpus
-
 ::: fugacio.thermo.experimental
 
-## Measured regression and validation
-
 ::: fugacio.thermo.measured_regression
-
-## Qualification matrix
 
 ::: fugacio.thermo.qualification

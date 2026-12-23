@@ -128,44 +128,44 @@ nav:
     - fugacio.thermo:
       - api/thermo/index.md
       - Components and data: api/thermo/data.md
-      - Equations of state: api/thermo/eos.md
-      - Solvers and diagnostics: api/thermo/solvers.md
-      - Physical acceptance and provenance: api/thermo/acceptance.md
-      - PC-SAFT (molecular SAFT): api/thermo/saft.md
-      - Phase equilibrium: api/thermo/equilibrium.md
-      - Liquid-liquid and VLLE: api/thermo/lle.md
-      - Activity and group contribution: api/thermo/activity.md
-      - Energy and property models: api/thermo/energy.md
       - Property packages: api/thermo/packages.md
-      - Reference fluids (Helmholtz): api/thermo/helmholtz.md
-      - Transport and volumetric: api/thermo/transport.md
+      - Equations of state: api/thermo/eos.md
+      - Activity and group contribution: api/thermo/activity.md
+      - PC-SAFT: api/thermo/saft.md
+      - Reference fluids: api/thermo/helmholtz.md
+      - Phase equilibrium: api/thermo/equilibrium.md
+      - Liquid-liquid and three-phase equilibrium: api/thermo/lle.md
+      - Energy and property models: api/thermo/energy.md
+      - Transport and volumetric properties: api/thermo/transport.md
       - Reactions and kinetics: api/thermo/reactions.md
-      - Regression and ThermoML: api/thermo/regression.md
+      - Regression and measured data: api/thermo/regression.md
+      - Physical acceptance and provenance: api/thermo/acceptance.md
+      - Solvers and diagnostics: api/thermo/solvers.md
     - fugacio.sim:
       - api/sim/index.md
       - Streams and properties: api/sim/streams.md
-      - Process cases and studies: api/sim/cases.md
+      - Property package builders: api/sim/models.md
       - Unit operations: api/sim/units.md
-      - Flowsheet and recycle: api/sim/flowsheet.md
-      - Process acceptance: api/sim/acceptance.md
       - Two-sided heat exchanger: api/sim/heat_exchanger.md
-      - Equation-oriented flowsheeting: api/sim/eo.md
-      - Thermodynamic models: api/sim/models.md
       - Rigorous distillation: api/sim/distillation.md
-      - Distillation and diagrams: api/sim/columns.md
+      - Shortcut distillation and diagrams: api/sim/columns.md
       - Reactors and reactive separations: api/sim/reactors.md
+      - Flowsheets and recycles: api/sim/flowsheet.md
+      - Equation-oriented flowsheets: api/sim/eo.md
+      - Saved process cases: api/sim/cases.md
+      - Process acceptance: api/sim/acceptance.md
       - Optimization and design: api/sim/optimization.md
       - Economics and sizing: api/sim/economics.md
-      - Dynamics and control: api/sim/dynamics.md
-      - Advanced control (MPC): api/sim/mpc.md
       - Heat integration: api/sim/integration.md
-      - Steam and cooling utilities: api/sim/utilities.md
+      - Steam and cooling water: api/sim/utilities.md
+      - Dynamics and control: api/sim/dynamics.md
+      - Model predictive control: api/sim/mpc.md
     - fugacio.copilot:
       - api/copilot/index.md
       - Tool registry: api/copilot/tools.md
       - Agent loops: api/copilot/agent.md
-      - LLM providers: api/copilot/providers.md
-      - Reporting: api/copilot/report.md
+      - Model providers: api/copilot/providers.md
+      - Reports: api/copilot/report.md
   - Project:
     - Upgrading: upgrading.md
     - Changelog: changelog.md
@@ -187,13 +187,15 @@ plugins:
             - https://docs.python.org/3/objects.inv
           options:
             docstring_style: google
+            extensions:
+              - scripts/docs_griffe.py
             docstring_section_style: table
             members_order: source
             merge_init_into_class: true
             separate_signature: true
             show_bases: true
             show_root_heading: true
-            show_root_full_path: false
+            show_root_full_path: true
             show_signature_annotations: true
             show_source: false
             show_symbol_type_heading: true

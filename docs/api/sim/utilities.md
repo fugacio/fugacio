@@ -1,7 +1,11 @@
-# Steam & cooling utilities
+---
+description: Utility flows for a given duty, based on the IAPWS-95 equation of state for water.
+---
 
-Utility-side calculations: steam heating duty and condensate, cooling-water
-duty and return temperature, and steam-turbine shaft work, all consistent with
-the reference-fluid steam tables in `fugacio.thermo`.
+# Steam and cooling water
+
+<p class="fg-lede" markdown>Utility flows for a given duty, based on the IAPWS-95 equation of state for water.</p>
+
+Guide: [Reference fluids and steam](../../reference-fluids.md)
 
 ::: fugacio.sim.utilities

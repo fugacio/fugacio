@@ -1,16 +1,24 @@
-# Transport & volumetric properties
+---
+description: Viscosity, thermal conductivity, surface tension, diffusivity, and density, for pure components and mixtures.
+---
 
-Pure and mixture transport properties (viscosity, thermal conductivity, surface
-tension, diffusivity) and liquid/vapour volumetric properties (Rackett and
-COSTALD volumes, Peneloux translation, densities).
+# Transport and volumetric properties
 
-See the [physical & transport properties guide](../../physical-properties.md)
-for worked examples.
+<p class="fg-lede" markdown>Viscosity, thermal conductivity, surface tension, diffusivity, and density, for pure components and mixtures.</p>
 
-## Transport properties
+Guide: [Physical and transport properties](../../physical-properties.md)
 
 ::: fugacio.thermo.transport
+    options:
+      members: false
+      summary: false
 
-## Volumetric properties
+::: fugacio.thermo.transport.viscosity
+
+::: fugacio.thermo.transport.thermal_conductivity
+
+::: fugacio.thermo.transport.surface_tension
+
+::: fugacio.thermo.transport.diffusivity
 
 ::: fugacio.thermo.volumetric

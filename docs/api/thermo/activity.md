@@ -1,14 +1,39 @@
-# Activity & group contribution
+---
+description: Activity coefficient models for nonideal liquids, and UNIFAC and Joback estimates for when you have no data.
+---
 
-Excess-Gibbs / activity-coefficient models (Margules, van Laar, Wilson, NRTL,
-UNIQUAC, regular-solution and Flory-Huggins), available both as plain functions
-and as differentiable `ActivityModel` objects, plus the predictive group
-contribution methods (UNIFAC, modified UNIFAC/Dortmund, and Joback).
+# Activity and group contribution
 
-## Activity-coefficient models
+<p class="fg-lede" markdown>Activity coefficient models for nonideal liquids, and UNIFAC and Joback estimates for when you have no data.</p>
+
+Guide: [Phase equilibrium](../../phase-equilibrium.md)
 
 ::: fugacio.thermo.activity
+    options:
+      members: false
+      summary: false
 
-## Group contribution
+::: fugacio.thermo.activity.models
+
+::: fugacio.thermo.activity.nrtl
+
+::: fugacio.thermo.activity.uniquac
+
+::: fugacio.thermo.activity.wilson
+
+::: fugacio.thermo.activity.margules
+
+::: fugacio.thermo.activity.vanlaar
+
+::: fugacio.thermo.activity.regular_solution
 
 ::: fugacio.thermo.groupcontrib
+    options:
+      members: false
+      summary: false
+
+::: fugacio.thermo.groupcontrib.unifac
+
+::: fugacio.thermo.groupcontrib.dortmund
+
+::: fugacio.thermo.groupcontrib.joback

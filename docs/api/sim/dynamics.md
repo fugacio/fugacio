@@ -1,16 +1,37 @@
-# Dynamics & process control
+---
+description: Integrators, dynamic units, dynamic flowsheets, PID controllers, and tuning.
+---
 
-The differentiable ODE integrators, dynamic holdups and dynamic flowsheets, the
-classical PID controller, and the tuning/optimal-control helpers for the
-time domain.
+# Dynamics and control
 
-See the [dynamics & process control guide](../../dynamics.md) for worked
-examples.
+<p class="fg-lede" markdown>Integrators, dynamic units, dynamic flowsheets, PID controllers, and tuning.</p>
 
-## Dynamics
+Guide: [Dynamics and PID control](../../dynamics.md)
 
 ::: fugacio.sim.dynamics
+    options:
+      members: false
+      summary: false
 
-## Control
+::: fugacio.sim.dynamics.flowsheet
+
+::: fugacio.sim.dynamics.units
+
+::: fugacio.sim.dynamics.integrate
+
+::: fugacio.sim.dynamics.optimize
 
 ::: fugacio.sim.control
+    options:
+      members: false
+      summary: false
+
+::: fugacio.sim.control.pid
+
+::: fugacio.sim.control.tuning
+
+::: fugacio.sim.control.metrics
+
+::: fugacio.sim.control.blocks
+
+::: fugacio.sim.control.linearize

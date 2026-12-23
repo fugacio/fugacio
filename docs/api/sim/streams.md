@@ -1,13 +1,13 @@
-# Streams & properties
+---
+description: The stream that connects every unit, and the functions that give its enthalpy, density, and transport properties.
+---
 
-The differentiable `Stream` pytree passed between units, and the property bridge
-that gives any stream a two-phase-aware enthalpy, entropy, density, and
-transport properties via `fugacio.thermo`.
+# Streams and properties
 
-## Stream
+<p class="fg-lede" markdown>The stream that connects every unit, and the functions that give its enthalpy, density, and transport properties.</p>
+
+Guide: [Physical and transport properties](../../physical-properties.md)
 
 ::: fugacio.sim.stream
-
-## Stream properties
 
 ::: fugacio.sim.properties

@@ -1,13 +1,13 @@
-# Liquid-liquid & vapour-liquid-liquid equilibrium
+---
+description: Flashes for two liquids, with or without a vapor, and heterogeneous azeotropes.
+---
 
-Rigorous two-liquid (LLE) and three-phase (VLLE) flashes, heterogeneous
-azeotropes, and the tangent-plane machinery that decides when a second liquid
-appears.
+# Liquid-liquid and three-phase equilibrium
 
-## Liquid-liquid equilibrium
+<p class="fg-lede" markdown>Flashes for two liquids, with or without a vapor, and heterogeneous azeotropes.</p>
+
+Guide: [Phase equilibrium](../../phase-equilibrium.md)
 
 ::: fugacio.thermo.lle
-
-## Vapour-liquid-liquid equilibrium
 
 ::: fugacio.thermo.vlle
