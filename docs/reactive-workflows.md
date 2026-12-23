@@ -1,221 +1,144 @@
+---
+description: Share one set of reactions and kinetics between reactors, reactive flashes, columns, and saved process cases.
+api:
+  - fugacio.thermo
+  - fugacio.sim
+  - fugacio.sim.cases
+---
+
 # Reactive process workflows
 
-A `ReactionSet` supplies one component basis, stoichiometry, thermochemistry,
-kinetics, and reacting phase to reactors, reactive flashes, and MESH columns.
-Saved cases carry the same definition through simulation, sensitivity studies,
-bounded optimization, persistence, and copilot submission.
+<p class="fg-lede" markdown>Define the chemistry once, as a reaction set. The same set then works in a reactor, a flash drum, a distillation column, or a saved case.</p>
 
-## Run the complete examples
+If you're new to reactions in Fugacio, start with [Reactions and reactors](reactions.md).
 
-```bash
-uv run fugacio example reactive-recycle reactive-recycle.json
-uv run fugacio run reactive-recycle.json --output recycle-run.json --report recycle-report.md
-uv run fugacio example reactive-separation reactive-separation.json
-uv run fugacio run reactive-separation.json --output separation-run.json --report separation-report.md
-```
+## Define a reaction set
 
-The committed cases and study requests are in `examples/process-cases/`.
-`reactive-recycle` uses Peng-Robinson properties for vapor-phase butane
-isomerization in a CSTR, followed by a specified component separator and a
-recycle. The separator's component splits and required heat are explicit
-assumptions. `reactive-separation` uses six MESH stages, four liquid reaction
-volumes, a total condenser, and a kettle reboiler. These cases demonstrate
-numerical workflows. Their kinetic coefficients and equipment sizes are
-illustrative; neither case establishes catalyst performance or empirical
-kinetic qualification.
+This set turns n-butane into isobutane in the vapor phase:
 
 ```python
-from fugacio.sim.cases import CaseRunner, CaseWorkspace, optimize, sensitivities
-from fugacio.sim.cases.examples import example_case
-
-runner = CaseRunner(example_case("reactive-recycle"))
-workspace = CaseWorkspace(".fugacio-cases")
-baseline = runner.run(check=True)
-workspace.save_run(baseline)
-
-sensitivity = sensitivities(
-    runner, ["volume", "kinetic_rate"], ["extent"], workspace=workspace
-)
-design = optimize(
-    runner, ["volume"], "product_isobutane", sense="max", workspace=workspace
-)
-assert sensitivity.accepted and design.accepted
-```
-
-Sensitivity acceptance compares automatic derivatives with centered differences
-of independently accepted runs. Optimization acceptance additionally requires
-optimizer termination, bounds and constraints, and an accepted final process.
-The volume-only demonstration maximizes product flow within declared bounds;
-it doesn't represent a capital-cost optimum. The same cases accept
-`SolverOptions(backend="eo")` for equation-oriented flowsheet solving.
-
-## Reaction references and rate units
-
-`ReactionSet.from_reactions` checks the ordered components, element conservation,
-independent reaction vectors, kinetic dimensions implied by the input convention,
-and the shapes of the bundled reference-rate coefficients. Each reaction must
-have reactants and products. A homogeneous set declares `phase="vapor"` or
-`phase="liquid"`.
-
-The standard chemical potential uses ideal-gas formation data at 298.15 K and
-1 bar, corrected with the component heat-capacity correlations. Activities for
-chemical equilibrium and activity-based kinetics are dimensionless fugacities:
-
-```text
-ln(a_i) = ln(z_i) + ln(phi_i) + ln(P / P_REF)
-ln(K_r) = -delta_G_r(T) / (R T)
-```
-
-The package supplies phase-specific fugacities, density, and sensible/residual
-enthalpy. Liquid activity inputs include the liquid reference fugacity; they
-aren't simply `x * gamma`. Energy balances add the component formation enthalpies
-exactly once. Reference Helmholtz packages with a different energy datum are
-rejected for these reactions.
-
-`ReferenceRate` uses a reference-temperature Arrhenius expression. Its forward
-and reverse coefficients have units of `mol/(m3 s)` at unit dimensionless inputs.
-It accepts these two input conventions:
-
-| Convention | Input | Required reference |
-| --- | --- | --- |
-| `activity` | Component fugacity divided by 1 bar | Thermochemical standard state |
-| `normalized_concentration` | `z / (molar_volume * reference_concentration)` | Positive concentration in `mol/m3` |
-
-Independent reverse coefficients specify empirical kinetics. They don't imply
-thermodynamic consistency. With `detailed_balance=True`, the reverse coefficient
-is derived from `K(T)` and the forward coefficient. This requires fugacity
-activities and elementary stoichiometric orders. Saved cases reject separately
-specified reverse coefficients in this mode.
-
-Python also accepts existing `PowerLaw`, `MassActionReversible`, and `LHHW`
-objects with `rate_basis="concentration"`. Their dimensional concentration
-inputs are in `mol/m3`, and coefficient dimensions depend on reaction order.
-Saved cases use `ReferenceRate` and explicit dimensionless input conventions so
-coefficient units remain unambiguous.
-
-## Common-package reactor API
-
-```python
-import jax
 import jax.numpy as jnp
 from fugacio.sim import ReactionSet, ReferenceRate, Stream, reaction_reactor
 from fugacio.thermo import Reaction
 
-jax.config.update("jax_enable_x64", True)
 components = ("n-butane", "isobutane")
-reaction = Reaction(components, jnp.array([-1.0, 1.0]))
-law = ReferenceRate(
-    k_forward=jnp.asarray(1.0), ea_forward=jnp.asarray(20000.0),
+isomerization = Reaction(components, jnp.array([-1.0, 1.0]))
+
+rate = ReferenceRate(
+    k_forward=jnp.asarray(1.0), ea_forward=jnp.asarray(20_000.0),
     forward_orders=jnp.array([1.0, 0.0]),
     k_reverse=jnp.asarray(0.0), ea_reverse=jnp.asarray(0.0),
     reverse_orders=jnp.array([0.0, 1.0]),
     reference_temperature=jnp.asarray(400.0), detailed_balance=True,
 )
-system = ReactionSet.from_reactions(
-    reaction, [law], phase="vapor", rate_basis="activity", names=["isomerize"]
+kinetics = ReactionSet.from_reactions(
+    isomerization, [rate], phase="vapor", rate_basis="activity", names=["isomerize"]
 )
+```
+
+`from_reactions` checks that every element balances, that no reaction is a combination of the others, and that the rate coefficients have the right shape.
+
+## Run a reactor
+
+```python
 feed = Stream.from_fractions(components, [0.7, 0.3], 10.0, 400.0, 1e6)
-result = reaction_reactor(feed, system, kind="cstr", volume=1.0, t_out=400.0)
-result.check()
+
+result = reaction_reactor(feed, kinetics, kind="cstr", volume=1.0, t_out=400.0)
+result.extent    # [2.174] mol/s
+result.outlet.z  # [0.4826, 0.5174]
+result.duty      # -19763 W, the heat to remove
 ```
 
-`kind` selects `equilibrium`, `cstr`, or `pfr`. The unit wrappers
-`equilibrium_reactor`, `cstr`, and `pfr` call `reaction_reactor` with the same
-arguments and accept either reactions or a `ReactionSet` (see
-[reactions and reactors](reactions.md#reactors)). The default package is
-Peng-Robinson; `model` accepts any property package. Supply `t_out` for
-isothermal operation, or `duty` in W for a specified heat input. `duty=0` is
-adiabatic. These specifications are mutually exclusive. When both are omitted,
-the reactor retains the inlet temperature. Positive `dp` represents pressure
-loss. PFR pressure loss and specified heat are distributed uniformly in volume.
+`reaction_reactor` is the function behind `equilibrium_reactor`, `cstr`, and `pfr`, which you choose with `kind`. A few details to know:
 
-`ReactionResult` retains the outlet, extent vector, component generation,
-external duty, solver report, normalized material/element/energy errors,
-homogeneous-phase error, and component/temperature/pressure/rate profiles.
-CSTR and equilibrium profiles contain inlet and outlet points. Rate profiles
-have an empty reaction axis when no kinetic laws are supplied. The isothermal
-PFR starts its profile at the specified reactor temperature; the reported duty
-also includes conditioning the incoming feed to that temperature.
+- Give either `t_out` or `duty`. If you leave out both, the reactor holds the inlet temperature.
+- A positive `dp` is a pressure loss.
+- A failed solve raises `ConvergenceError`. Use `check=False` to get the failed result back, and [read its report](reliability.md#read-a-solve-report).
+- The contents must stay in the phase that the set declares. If they'd split, use a flash or a column.
 
-PFRs compare RK4 integrations on `steps` and `2 * steps` meshes. The returned
-profile uses the refined mesh. `integration_error` is the maximum normalized
-step-doubling error divided by 15 and must be at most one. Intermediate RK
-inventories must remain nonnegative, and the final energy balance is audited
-separately. Increase `steps` when refinement fails. This implementation doesn't
-provide an adaptive stiff integrator or certify phase behavior between mesh
-points.
+The result also holds the balance errors and the profiles of composition, temperature, pressure, and rate. A stirred tank has two points, the inlet and the outlet. A plug-flow reactor has one at each step along its length, and it solves the tube twice, at two step sizes, to estimate its own error. If that error is too large, increase `steps`.
 
-These reactors require the declared homogeneous phase at the audited states.
-Use a reactive flash or column when reaction and phase separation occur
-together. A rejected concrete result raises `ConvergenceError`, and negative
-inventories are rejected rather than clipped. `check=False` retains failed
-primals and reports. Failed outputs and
-profiles have nonfinite derivatives; callers must inspect acceptance before
-using a design gradient. A finite PT flash alone isn't a global stability proof.
-Saved runs add the existing finite-start stability audit to process streams.
+## Choose rate units
 
-## Reactive MESH and flash
+The inputs to a rate law decide the units of its coefficients:
 
-`rigorous_column(..., reactions=system, reaction_volumes=volumes)` adds
-volumetric sources to its existing material and energy equations. The
-`reactive_column` convenience function delegates to the same solver. Each stage
-uses its declared liquid or vapor composition and temperature. Material sources
-are `volume * rate @ nu`; reaction heat is `-generation @ formation_enthalpy`.
-This supports net mole changes without a constant-molar-overflow assumption.
+| `rate_basis` | Each input is | Coefficient units |
+| --- | --- | --- |
+| `"activity"` | Fugacity divided by 1 bar | mol/(m³ s) |
+| `"normalized_concentration"` | Concentration divided by a reference that you choose | mol/(m³ s) |
+| `"concentration"` | Concentration in mol/m³ | Depends on the reaction orders |
 
-A scalar volume applies to interior stages; the end stages have zero reacting
-volume. An explicit array supplies one volume per stage, including the ends.
-Volumes must be nonnegative. A total condenser cannot have reacting vapor
-volume. Reboiler and liquid-condenser reactions require explicit end volumes.
-The case format always requires the full array, with physical volume units.
+The first two are for `ReferenceRate`. The third is for `PowerLaw`, `MassActionReversible`, and `LHHW`, and it's available only in Python. Saved cases accept only the first two, so a coefficient's units are never in doubt.
 
-Reaction sources remain local to each stage, preserving the existing bordered
-block solver and implicit derivatives. Dense solving remains available for
-comparison. Nonlinear homotopy can reduce reaction volumes before solving the
-full system. Returned profiles include generation, rates, reaction heat, and
-reacting volumes as well as the usual MESH quantities. The column report checks
-the solved equations; saved cases independently audit products and overall
-balances. Internal stages don't receive an independent global-stability proof.
+### Keep the reverse rate consistent
 
-`reactive_flash` solves chemical equilibrium together with the package's PT
-flash. Its quotient uses a phase that's present, and its two products preserve
-phase inventories. The result contains duty, generation, a combined acceptance
-report, and the final PT `phase_report`. Property and thermochemical parameters
-pass explicitly through the implicit root, including under JIT differentiation.
+With `detailed_balance=True`, the reverse rate is computed from the equilibrium constant, so the reaction stops at true equilibrium. It needs the activity basis, and reaction orders equal to the stoichiometric coefficients.
 
-`batch_reactor` remains a separate closed-vessel model: an ideal-gas,
-constant-volume batch integrated in time, whose adiabatic form conserves
-internal energy.
+If you supply your own reverse coefficient instead, nothing ties it to thermodynamics. That's fine for an empirical fit inside its range, but don't extrapolate it.
 
-## Portable definitions and measurements
+### What an activity means here
 
-A case declares reusable sets under `reaction_sets`, then references a set by
-name in each unit's `settings.reaction_set`. Each set contains `phase`,
-`rate_basis`, optional `reference_concentration`, and a list of named reactions
-with `nu` vectors. An optional `rate` object holds the `ReferenceRate` fields.
-Kinetic units require rates for every reaction; equilibrium units can omit them.
-Every set is validated, including unused definitions.
+The reference is the ideal gas at 1 bar:
 
-Registered kinds are `equilibrium_reactor`, `cstr`, `pfr`, and `reactive_flash`.
-Columns retain kind `column` and add `reaction_set` and `reaction_volumes`.
-PFR cases may specify a fixed `steps` count. Parameters can reference rate
-coefficients, activation energies, reference temperatures/concentrations,
-orders, operating temperatures, and volumes. Their bindings remain dynamic
-when compiled units share a template.
+\[
+\ln a_i = \ln z_i + \ln \varphi_i + \ln \frac{P}{1\ \text{bar}}, \qquad
+\ln K_r = -\frac{\Delta G_r(T)}{R T}
+\]
 
-```json
-{"unit": "reactor", "property": "extent", "reaction": "isomerize"}
+For a liquid, this isn't the familiar \(x_i \gamma_i\), because it includes the fugacity of the pure liquid. Keep that in mind if you bring in coefficients from a paper.
+
+The energy balance adds each component's heat of formation. [Reference fluids](reference-fluids.md) measure energy from a different zero, so they can't be used for reactions.
+
+## React and separate together
+
+`reactive_flash` solves chemical and phase equilibrium together in one drum.
+
+For a column, pass the reaction set and the reacting volumes to `rigorous_column`, or use its shortcut, `reactive_column`. A single volume applies to every stage except the two ends. To make a reboiler or a condenser react, give one volume per stage, from top to bottom. The [column solver](distillation.md) needs no assumption of constant flow, so reactions that change the number of moles are fine.
+
+## Save a reactive process
+
+A [saved case](process-cases.md) can hold reaction sets too. Two complete examples come with Fugacio:
+
+--8<-- "figures/pfd-reactive.html"
+
+```bash
+fugacio example reactive-recycle reactive-recycle.json
 ```
 
-Extent measurements require a reaction name. Component generation measurements
-use `"property": "generation"` with a component name. Both use mol/s. Column and
-reactor rate profiles use `"profile": "reaction_rates"`, a one-based `stage`, and
-a reaction name, with units `mol/(m3 s)`. For PFRs, `stage` indexes a retained axial
-sample, from 1 through `2 * steps + 1`. Component-flow, temperature, and pressure
-profiles use the same indexing. These expressions work in metrics, studies,
-and copilot submissions.
+```bash
+fugacio run reactive-recycle.json --report recycle.md
+```
 
-Run artifacts include `reaction_evidence` separately from property-package
-qualification. It records the chemical reference, declared phase/input basis,
-and the absence of measured kinetic qualification. Accepted numerics don't
-turn illustrative coefficients into measured data.
+`reactive-separation`, the other example, carries out the same reaction in the liquid on the stages of a six-stage column. Both use made-up kinetics, so they show the method and not the performance of a real catalyst.
+
+Here the reactor volume is swept in Python:
+
+```python
+from fugacio.sim.cases import CaseRunner, sweep
+from fugacio.sim.cases.examples import example_case
+
+runner = CaseRunner(example_case("reactive-recycle"))
+volumes = [{"value": v, "unit": "m3"} for v in (0.25, 0.5, 1.0, 2.0)]
+study = sweep(runner, {"volume": volumes})
+
+[round(run.to_dict()["metrics"]["product_isobutane"]["value"], 2) for run in study.runs]
+# [4.38, 5.28, 6.3, 7.14]
+```
+
+Each doubling of the volume adds 0.8 to 1.0 mol/s of product. Whether that pays is a question for [an optimization with costs](process-cases.md#sweeps-sensitivities-and-optimization).
+
+### Write the reactions in JSON
+
+Define the sets under `reaction_sets`, and name one in each unit's `reaction_set` setting. The rate fields match `ReferenceRate`. An equilibrium reactor doesn't need rates, but every kinetic unit does. [Case units and settings](case-units.md) lists the settings.
+
+You can use the results of a reaction as metrics:
+
+| To measure | Expression |
+| --- | --- |
+| The extent of a reaction | `{"unit": "reactor", "property": "extent", "reaction": "isomerize"}` |
+| How fast a component forms | `{"unit": "reactor", "property": "generation", "component": "isobutane"}` |
+| The rate at one stage or step | `{"unit": "column", "profile": "reaction_rates", "stage": 3, "reaction": "isomerize"}` |
+
+Stages count from 1. In a plug-flow reactor, `stage` is a point along the tube, from 1 to `2 * steps + 1`.
+
+A run stores its kinetics as evidence, and it says plainly that they haven't been compared with measurements. An accepted run means that the balances close, not that the catalyst works.

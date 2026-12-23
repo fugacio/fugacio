@@ -1,198 +1,140 @@
-# Reactions & reactors
+---
+description: Heats of reaction, chemical equilibrium, rate laws, and reactors, all differentiable with respect to conditions and kinetics.
+api:
+  - fugacio.thermo
+  - fugacio.sim
+---
 
-Fugacio models chemical reactions end to end: standard-state thermochemistry and
-the equilibrium constant `K(T)`, chemical-equilibrium composition, reaction
-kinetics, reactor unit operations, and reactive separations. Like the rest
-of the stack everything is written in JAX, so conversions, yields, and duties are
-differentiable with respect to temperature, pressure, feed, *and* the underlying
-thermochemical / kinetic parameters.
+# Reactions and reactors
 
-For reaction sets, reactive MESH columns, saved cases, and checked design
-studies, start with [reactive process workflows](reactive-workflows.md). This
-page covers the thermochemistry, the gas-phase equilibrium solver, rate laws,
-and the reactor unit operations.
+<p class="fg-lede" markdown>Write a reaction as you would on paper. Fugacio works out its heat, its equilibrium, and what comes out of a reactor.</p>
 
-## Stoichiometry & thermochemistry
-
-A `Reaction` is a stoichiometric vector over an ordered component list. Build one
-from an equation string or from reactant/product maps:
+## Heat and equilibrium of a reaction
 
 ```python
 from fugacio.thermo import Reaction, reaction_properties
 
 components = ("nitrogen", "hydrogen", "ammonia")
-rxn = Reaction.parse("nitrogen + 3 hydrogen = 2 ammonia", components)
+synthesis = Reaction.parse("nitrogen + 3 hydrogen = 2 ammonia", components)
 
-props = reaction_properties(rxn, 298.15)
-props.delta_h   # standard enthalpy of reaction DH_rxn(T)     (J/mol)
-props.delta_g   # standard Gibbs energy of reaction DG_rxn(T) (J/mol)
-props.k         # equilibrium constant K(T) = exp(-DG_rxn / R T)
+cold = reaction_properties(synthesis, 298.15)
+cold.delta_h  # -91880 J/mol, so the reaction releases heat
+cold.k        # 558035
+
+hot = reaction_properties(synthesis, 700.0)
+hot.k         # 8.909e-05
 ```
 
-`DH_rxn`, `DS_rxn`, `DG_rxn`, and `K(T)` follow from each component's ideal-gas
-standard formation properties (`hform_ig`, `gform_ig`) corrected to temperature
-with Kirchhoff's law (integrating the ideal-gas `Cp` correlations). The standard
-state is the ideal gas at `P_REF` (1 bar), matching the tabulated formation data.
-The component-level entry points are `delta_h_rxn`, `delta_s_rxn`, `delta_g_rxn`,
-and `equilibrium_constant`.
+The equilibrium constant falls by almost ten orders of magnitude between room temperature and 700 K. Ammonia is favored when it's cold, but the reaction is then far too slow, and that conflict shapes the whole process.
 
-## Chemical-reaction equilibrium
+These values come from each component's heat and Gibbs energy of formation, corrected to temperature with its ideal-gas heat capacity. The standard state is an ideal gas at 1 bar.
 
-`equilibrium` solves for the extents of reaction that make every reaction's
-activity quotient equal to its `K(T)`. A single reaction is solved by a checked
-bracketed root; several simultaneous reactions by a damped Newton system. Both
-differentiate the converged composition with respect to `T`, `P`, and the feed by
-the implicit function theorem. The result's `report` records convergence. A
-failed solve returns NaN fields, and a composition with a negative amount is
-reported as `INFEASIBLE`.
+## Equilibrium composition
+
+`equilibrium` finds the composition at which every reaction is at rest:
 
 ```python
 import jax
 import jax.numpy as jnp
-from fugacio.thermo import Reaction
 from fugacio.thermo.reaction_equilibrium import equilibrium
 
-components = ("nitrogen", "hydrogen", "ammonia")
-rxn = Reaction.parse("nitrogen + 3 hydrogen = 2 ammonia", components)
 feed = jnp.array([1.0, 3.0, 0.0])
+result = equilibrium(synthesis, feed, 700.0, 100e5)
+result.y       # [0.2006, 0.6019, 0.1974]
+result.extent  # [0.3298], so 33% of the nitrogen reacts
 
-res = equilibrium(rxn, feed, 700.0, 100e5)
-res.y          # equilibrium mole fractions
-res.extent     # extent of each reaction
-res.report     # solve report; the fields are NaN if it failed
-
-# Le Chatelier, exactly: ammonia yield rises with pressure (Delta_n = -2).
-jax.grad(lambda p: equilibrium(rxn, feed, 700.0, p).y[2])(100e5)  # > 0
+# How much does each bar of pressure help?
+jax.grad(lambda p: equilibrium(synthesis, feed, 700.0, p).y[2])(100e5) * 1e5  # 0.001323
 ```
 
-For a real gas pass `basis="phi"` with `tc`, `pc`, `omega` (and optional `kij`) to
-use cubic-EOS fugacity coefficients in the activities instead of the ideal-gas
-`a_i = y_i P / P_ref`.
+--8<-- "figures/ammonia.html"
 
-## Kinetics
-
-Rate laws are differentiable pytrees, so their parameters are gradient leaves
-(handy for fitting): `PowerLaw` (Arrhenius pre-exponential, activation energy, and
-per-component orders), `MassActionReversible`, and `LHHW` (Langmuir-Hinshelwood).
-The temperature dependence is the `Arrhenius` form (`arrhenius`, `arrhenius_ref`).
-
-```python
-import jax.numpy as jnp
-from fugacio.thermo import PowerLaw
-
-# First-order in A: rate = A exp(-Ea/RT) * c_A
-law = PowerLaw(a=jnp.asarray(1.0e7), ea=jnp.asarray(75_000.0), orders=jnp.array([1.0, 0.0]))
-```
+Pass a list of reactions to solve several at once. The gas is ideal unless you pass `basis="phi"` with the critical constants, which adds fugacity coefficients from a cubic equation of state. If a solve fails, the fields are NaN, and `result.report` says why.
 
 ## Reactors
 
-The `fugacio.sim` reactors turn reactions into unit operations on a
-differentiable `Stream`. Their energy balances use the property package's
-enthalpy plus the formation enthalpies, so the heat of reaction is carried
-automatically. `model=` selects the package; the default is Peng-Robinson over
-the feed's components. Each reactor takes one energy specification: `t_out` for
-an isothermal outlet (the result reports the `duty` that holds it) or `duty` for
-a specified heat input, where `duty=0.0` is adiabatic and the outlet
-temperature is solved.
-
-| Unit | Model | Result |
-| --- | --- | --- |
-| `equilibrium_reactor` | Outlet at chemical equilibrium: `K(T)` from formation data, with activities from the package's fugacities | `ReactionResult` |
-| `stoichiometric_reactor` | Specified `extent` or fractional `conversion` | `StoichiometricResult` |
-| `cstr` | Continuous stirred tank, kinetics balanced over a reacting `volume` | `ReactionResult` |
-| `pfr` | Plug flow, RK4 along the volume with step-doubling error control | `ReactionResult` |
-| `batch_reactor` | Closed, constant-volume ideal-gas batch over a reaction `time` | `BatchResult` |
+The reactors in `fugacio.sim` work on streams and close an energy balance that includes the heat of reaction. Each one takes either an outlet temperature, `t_out`, or a heat input, `duty`:
 
 ```python
-import jax.numpy as jnp
-from fugacio.sim import (
-    ReactionSet, ReferenceRate, Stream, conversion, cstr, equilibrium_reactor,
-)
-from fugacio.thermo import Reaction
+from fugacio.sim import Stream, conversion, equilibrium_reactor
 
 feed = Stream.from_fractions(
-    ("nitrogen", "hydrogen", "ammonia"),
-    jnp.array([0.25, 0.75, 0.0]),
-    flow=100.0, t=700.0, p=100e5,
+    components, jnp.array([0.25, 0.75, 0.0]), flow=100.0, t=700.0, p=100e5,
 )
-rxn = Reaction.parse("nitrogen + 3 hydrogen = 2 ammonia", feed.components)
 
-# Isothermal equilibrium reactor: outlet composition and the heat to hold 700 K.
-eq = equilibrium_reactor(feed, rxn, t_out=700.0)
-eq.outlet.z, eq.duty             # about [0.198, 0.595, 0.206] and -915 kW
+isothermal = equilibrium_reactor(feed, synthesis, t_out=700.0)
+isothermal.duty / 1e3                     # -914.8 kW must be removed
+conversion(feed, isothermal.outlet, 0)    # 0.342 of the nitrogen
 
-# Adiabatic (duty=0): the outlet temperature is solved with the equilibrium.
-hot = equilibrium_reactor(feed, rxn, duty=0.0)
-hot.outlet.t                     # about 820 K
+adiabatic = equilibrium_reactor(feed, synthesis, duty=0.0)
+adiabatic.outlet.t                        # 820.3 K
+conversion(feed, adiabatic.outlet, 0)     # 0.133
+```
 
-# A CSTR needs kinetics consistent with K(T). Detailed balance derives the
-# reverse rate from the equilibrium constant, on fugacity activities.
-law = ReferenceRate(
+Without cooling, the reaction heats the gas by 120 K, and the conversion drops from 34% to 13%. That's why ammonia converters cool the gas between beds.
+
+| Reactor | What it assumes |
+| --- | --- |
+| `equilibrium_reactor` | The outlet reaches chemical equilibrium |
+| `stoichiometric_reactor` | You specify the `conversion` or the `extent` |
+| `cstr` | A well-mixed tank with a given volume and kinetics |
+| `pfr` | Plug flow through a given volume, with kinetics |
+| `batch_reactor` | A closed, rigid vessel of ideal gas over time |
+
+They use Peng-Robinson unless you pass a [property package](property-packages.md) as `model`.
+
+### Add kinetics
+
+A real reactor may not reach equilibrium. `ReferenceRate` gives the rate at a reference temperature and its activation energy. With `detailed_balance=True`, the reverse rate follows from the equilibrium constant, so the reaction always stops in the right place:
+
+```python
+from fugacio.sim import ReactionSet, ReferenceRate, cstr, pfr
+
+rate = ReferenceRate(
     k_forward=jnp.asarray(1e-7), ea_forward=jnp.asarray(80_000.0),
     forward_orders=jnp.array([1.0, 3.0, 0.0]),
     k_reverse=jnp.asarray(0.0), ea_reverse=jnp.asarray(0.0),
     reverse_orders=jnp.array([0.0, 0.0, 2.0]),
     reference_temperature=jnp.asarray(700.0), detailed_balance=True,
 )
-system = ReactionSet.from_reactions(rxn, [law], phase="vapor", rate_basis="activity")
-out = cstr(feed, system, 10.0, t_out=700.0)    # 10 m^3 of reacting vapor
-conversion(feed, out.outlet, 0)                # about 0.215 fractional N2 conversion
+kinetics = ReactionSet.from_reactions(
+    synthesis, [rate], phase="vapor", rate_basis="activity"
+)
+
+tank = cstr(feed, kinetics, 10.0, t_out=700.0)   # 10 m^3
+tube = pfr(feed, kinetics, 10.0, t_out=700.0)
+conversion(feed, tank.outlet, 0)  # 0.215
+conversion(feed, tube.outlet, 0)  # 0.274
 ```
 
-The CSTR stays below the 700 K equilibrium conversion (about 0.34) because its
-volume limits the reaction. The kinetic coefficients here are illustrative.
+Both fall short of the 34% limit. The tube does better than the tank at the same volume, because most of its gas sees a higher reactant concentration. These coefficients are made up for the example, so use your own for real work.
 
-An eager reactor solve that fails raises `ConvergenceError`. A traced one can't
-raise; it records the failure in its `report` and has nonfinite derivatives
-(see the [reliability guide](reliability.md#the-failure-contract)). An
-irreversible `PowerLaw` has no reverse term, so it can't respect `K(T)` for
-this equilibrium-limited reaction, and an adiabatic CSTR on one stalls. It
-raises `ConvergenceError` rather than returning negative flows:
+`PowerLaw`, `MassActionReversible`, and `LHHW` are also available, with concentrations in mol/m³. A plain `PowerLaw` has no reverse reaction, so it will push an equilibrium-limited reaction further than it can really go. When that leads to a state that can't exist, the solve fails:
 
+<!-- docs-test: raises ConvergenceError -->
 ```python
 from fugacio.thermo import PowerLaw
 
 irreversible = PowerLaw(
     a=jnp.asarray(5.0e3), ea=jnp.asarray(40_000.0), orders=jnp.array([1.0, 1.0, 0.0])
 )
-cstr(feed, rxn, 10.0, irreversible, duty=0.0)   # ConvergenceError: reactor failed: stalled ...
+cstr(feed, synthesis, 10.0, irreversible, duty=0.0)
+# ConvergenceError: reactor failed: stalled
 ```
 
-With `check=False`, the result keeps the failed report and its best iterate for
-diagnosis, with nonfinite derivatives. See
-[reactive process workflows](reactive-workflows.md#common-package-reactor-api)
-for the full `ReactionResult`, including balances and axial profiles.
+The parameters of a rate law are part of the gradient like any other input. You can fit them to data, or ask how much an uncertain activation energy matters.
 
-`stoichiometric_reactor` applies a specified `extent` or key-reactant
-`conversion` exactly and raises `ValueError` for an extent that consumes more of
-a reactant than the feed holds. `batch_reactor` treats `feed.n` as initial moles
-in a rigid, closed vessel and returns `BatchResult(contents, heat, extent)`.
-With `adiabatic=True` it conserves internal energy, not enthalpy; otherwise it
-holds the temperature and returns the heat `Q = Delta U`. The final pressure of
-`contents` is the ideal-gas `N R T / V`.
+[Reactive process workflows](reactive-workflows.md) covers rate units and the full set of results, such as profiles along a tube.
 
-## Reactive separations
+## React and separate together
 
-When reaction and phase separation happen together, use the `fugacio.sim`
-reactive units. Both take a property package:
+When products leave as they form, the reaction keeps going:
 
-- `reactive_flash`: simultaneous chemical *and* vapor-liquid equilibrium in a
-  single drum, returning vapor and liquid products, the vapor fraction `beta`,
-  the extents, and the duty. The reaction quotient uses the liquid fugacity
-  when a liquid is present, otherwise the vapor fugacity.
-- `reactive_column`: material- and energy-balanced MESH with volumetric kinetics.
-  It delegates to `rigorous_column(..., reactions=system, reaction_volumes=...)`,
-  retaining the structured column solver and differentiable reaction parameters.
+- `reactive_flash` finds chemical and phase equilibrium together in one drum.
+- `reactive_column` is a [rigorous column](distillation.md) with a reacting volume on each stage. Esterification with water removed overhead is the classic use.
 
-These make classic reaction-separation processes (for example, esterification
-with in-situ water removal) tractable while staying differentiable through the
-coupled solve.
+Both take a property package and a `ReactionSet`.
 
-## Validation
+## How it's checked
 
-Reaction thermochemistry and equilibrium are cross-checked against
-[Cantera](https://github.com/Cantera/cantera) in the opt-in oracle suite
-(`just oracles`). The oracle builds a Cantera ideal-gas phase from Fugacio's *own*
-formation and `Cp` data, so `DG_rxn`, `K(T)`, and the equilibrium composition agree
-to (near) machine precision and any discrepancy isolates the temperature
-integration or the equilibrium solver rather than a difference in reference data.
+`just oracles` compares the heats, equilibrium constants, and compositions with [Cantera](https://github.com/Cantera/cantera). Cantera is given Fugacio's own formation data, so any difference points to the calculation and not to the data.
