@@ -23,5 +23,5 @@ from fugacio.copilot import default_registry, run_llm_agent, MockProvider
 | LLM providers | [LLM providers](providers.md) | `LLMProvider`, `OpenAIProvider`, `AnthropicProvider`, `MockProvider` |
 | Reporting | [Reporting](report.md) | `summarize_optimization`, `summarize_economics`, `stream_table` |
 
-See the [AI design copilot section of the optimization guide](../../optimization.md#the-ai-design-copilot)
+See the [AI design copilot section of the optimization guide](../../copilot.md)
 for an end-to-end walkthrough.

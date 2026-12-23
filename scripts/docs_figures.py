@@ -459,8 +459,8 @@ def supertarget_cost() -> None:
     save(
         fig,
         "supertarget",
-        "Below 5.56 K, these streams need no utilities, so a closer approach changes nothing. "
-        "Above it, the design adds a utility exchanger, and utility cost grows as area cost falls.",
+        "Below 5.56 K, these streams need no steam, so a closer approach saves nothing. Above it, "
+        "a pinch appears, which adds exchangers and a steam bill that grows with the approach.",
     )
 
 
