@@ -64,3 +64,11 @@ docs-serve:
 # social-card plugin via CI=true, which needs Cairo/Pango installed locally.
 docs-build:
     CI=true uv run --group docs mkdocs build --strict
+
+# Run the Python examples in the docs and check the results they show.
+docs-test *pages:
+    uv run python scripts/docs_examples.py {{pages}}
+
+# Redraw the docs figures from engine results (minutes of compiles for all of them).
+docs-figures *names:
+    uv run python scripts/docs_figures.py {{names}}
