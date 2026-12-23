@@ -1,131 +1,130 @@
-# Non-ideal phase equilibrium
+---
+description: Azeotropes, liquid-liquid splits, phase stability, and residue curves with activity-coefficient models.
+api:
+  - fugacio.thermo
+  - fugacio.sim
+---
 
-Beyond cubic equations of state, Fugacio carries a full **γ–φ property system**:
-liquid-phase activity coefficients combined with a vapor-phase fugacity model,
-plus rigorous liquid-liquid and vapor-liquid-liquid equilibria. This is the route
-that captures azeotropes, partial miscibility, and strongly non-ideal mixtures,
-the regime where ideal-K and single-EOS methods give wrong answers.
+# Nonideal phase equilibrium
 
-## The γ–φ property package
+<p class="fg-lede" markdown>Alcohols, water, ketones, and acids don't mix ideally. They form azeotropes and split into two liquids, and a cubic equation of state misses both. Use an activity-coefficient model for them.</p>
 
-A `GammaPhiPackage` pairs an activity model (NRTL, UNIQUAC, Wilson, Margules, van
-Laar, UNIFAC, …) with a pure-component reference fugacity (saturation pressure,
-Poynting correction, and saturation φ) and a vapor model. It's a
-[property package](property-packages.md), so it exposes the *same* `flash_pt`,
-bubble, dew, `stability`, and energy calls as a cubic `CubicPackage`, and the
-rest of the stack switches thermodynamic method by swapping one differentiable
-object. `fugacio.sim.package_for(components, "nrtl")` (or `"uniquac"`,
-`"unifac"`, `"dortmund"`) builds one straight from component names; the
-lower-level `fugacio.thermo.gamma_phi_package` builds one from an activity model
-and component constants.
+## An azeotrope in two lines
 
-The saturation-based reference exists only below each component's critical
-temperature. A state in which a present component is supercritical is outside
-the package's domain: checked calls report `SolveStatus.OUT_OF_DOMAIN`, and the
-value-only calls return NaN.
+`package_for` builds a complete package from component names. With `"nrtl"` it finds the azeotrope that limits ethanol distillation:
+
+```python
+from fugacio.sim import azeotrope_temperature, package_for
+
+pkg = package_for(("ethanol", "water"), "nrtl")
+azeotrope = azeotrope_temperature(pkg, 101325.0)
+azeotrope.x1  # 0.9648 mole fraction of ethanol
+azeotrope.t   # 350.84 K
+```
+
+--8<-- "figures/txy.html"
+
+`txy_diagram` and `pxy_diagram` return the curves behind a plot like this one, for any binary package.
+
+## How the gamma-phi method works
+
+At equilibrium, each component has the same fugacity in both phases. The gamma-phi method writes that fugacity differently on each side:
+
+\[
+x_i\,\gamma_i(T, x)\,f_i^{\,\mathrm{L}}(T, P) = y_i\,\phi_i(T, P, y)\,P
+\]
+
+The activity coefficient \(\gamma_i\) carries the liquid's nonideality. The reference fugacity \(f_i^{\,\mathrm{L}}\) is that of the pure liquid: its saturation pressure, corrected for vapor nonideality and for pressure. The fugacity coefficient \(\phi_i\) describes the vapor.
+
+`GammaPhiPackage` holds all three parts behind the same interface as every other [property package](property-packages.md), so a flash drum or a column accepts it unchanged.
+
+!!! warning "Not for dissolved gases"
+
+    The reference is a pure saturated liquid, which exists only below a component's critical temperature. If any component in the mixture is above it, the state is outside the package's domain. A value-only call returns NaN, and a checked call reports `OUT_OF_DOMAIN`. Use a cubic package or PC-SAFT for mixtures with light gases.
+
+## Choose an activity model
+
+| Model | `package_for` name | Parameters come from |
+| --- | --- | --- |
+| NRTL | `"nrtl"` | Curated binary pairs |
+| UNIQUAC | `"uniquac"` | Curated binary pairs |
+| UNIFAC | `"unifac"` | Molecular structure |
+| Modified UNIFAC (Dortmund) | `"dortmund"` | Molecular structure |
+
+Prefer NRTL or UNIQUAC when the parameters were fitted to data for your pair. If a pair has no curated parameters, `package_for` raises an error instead of assuming an ideal mixture. UNIFAC needs no fitted pairs, so it's the one to use for screening. `nrtl_from_database` and `uniquac_from_database` return the curated parameters themselves.
+
+You can also bring your own parameters. The lower-level functions take an activity model and the pure-component constants:
 
 ```python
 import jax.numpy as jnp
 from fugacio.thermo import bubble_pressure_gamma, component_arrays, nrtl
 
-arr = component_arrays(["ethanol", "water"])
-model = nrtl(                       # NRTL with b_ij/T interactions (K), alpha = 0.3
+constants = component_arrays(["ethanol", "water"])
+model = nrtl(  # b in K, so the interaction energies are b / T
     a=jnp.zeros((2, 2)),
     b=jnp.array([[0.0, 670.0], [310.0, 0.0]]),
     alpha=jnp.array([[0.0, 0.3], [0.3, 0.0]]),
 )
-p, y = bubble_pressure_gamma(model, 350.0, jnp.array([0.3, 0.7]),
-                             arr["tc"], arr["pc"], arr["omega"])
-# p, y are differentiable w.r.t. T, x, *and* the NRTL parameters.
+bubble = bubble_pressure_gamma(
+    model, 350.0, jnp.array([0.3, 0.7]),
+    constants["tc"], constants["pc"], constants["omega"],
+)
+bubble.value        # 116698 Pa
+bubble.composition  # [0.7296, 0.2704]
 ```
 
-The activity-based phase-equilibrium entry points are `flash_pt_gamma`,
-`bubble_pressure_gamma` / `bubble_temperature_gamma`, `dew_pressure_gamma` /
-`dew_temperature_gamma`, and the low-level `gamma_phi_k_values`. Each has a
-checked `*_with_info` form that returns the best iterate and a `SolveReport`;
-the value-only form returns NaN when that report fails. The reference state is
-assembled from `liquid_reference_fugacity`, `poynting_factor`,
-`saturation_fugacity_coefficient`, and (for dissolved gases) `henry_constant`.
+`gamma_phi_package` wraps the same ingredients in a package. Margules, van Laar, and Wilson models are available this way too.
 
-## Liquid-liquid & three-phase equilibria
+## Liquid-liquid equilibrium
 
-- `flash_lle`: isoactivity liquid-liquid flash, with `tie_line`, `binodal_curve`,
-  and `binary_binodal` for the miscibility envelope. It's stability-first: a
-  liquid established as stable returns one phase (`psi = 0`), and an unstable
-  one seeds the split from its most negative trial phase, so the iteration
-  doesn't settle on the trivial solution. A collapse onto identical phases is
-  reported as `TRIVIAL`.
-- `flash_vlle`: three-phase vapor-liquid-liquid flash, plus the binary
-  `heterogeneous_azeotrope` solver.
-- **Tangent-plane stability**: `tpd_search` is the one search behind every
-  stability test. It runs damped successive substitution from several starts
-  on each trial branch, keeps absent components exactly absent, and returns a
-  `StabilityResult(stable, tpd, trial, branch, converged)`. Every property
-  package exposes it as `pkg.stability(t, p, z)`, searching liquid and vapor
-  trial phases, and `liquid_stability(model, t, z)` tests an activity-model
-  liquid for a second liquid. A finite-start search can't prove a global
-  minimum: a negative `tpd` establishes instability, but a verdict of
-  stability holds only when `converged` is also true.
+Components that dislike each other enough separate into two liquids. `flash_lle` finds the split:
 
 ```python
 import jax.numpy as jnp
 from fugacio.thermo import flash_lle, nrtl
 
-# A partially miscible binary splits into two liquid phases.
 model = nrtl(
     a=jnp.zeros((2, 2)),
     b=jnp.array([[0.0, 1200.0], [1300.0, 0.0]]),
     alpha=jnp.array([[0.0, 0.2], [0.2, 0.0]]),
 )
-res = flash_lle(model, 298.15, jnp.array([0.5, 0.5]))
-res.x_i, res.x_ii   # the two conjugate liquid compositions (a tie line)
+split = flash_lle(model, 298.15, jnp.array([0.5, 0.5]))
+split.x_i   # [0.9969, 0.0031]
+split.x_ii  # [0.0022, 0.9978]
+split.psi   # 0.4996 of the feed is in the second liquid
 ```
 
-The same search catches a vapor-liquid flash that should have found two
-liquids. Water and n-hexane are nearly immiscible, and a cubic package's
-stability test says so:
+The solver tests stability first. A stable feed comes back as one phase with `psi` equal to 0, and an unstable feed starts from its most negative trial phase. If the two phases still collapse onto each other, the report says `TRIVIAL`.
+
+| To find | Use |
+| --- | --- |
+| One tie line | `tie_line` |
+| The miscibility boundary | `binodal_curve`, `binary_binodal` |
+| Vapor and two liquids together | `flash_vlle` |
+| The boiling point of two liquids | `heterogeneous_azeotrope` |
+
+## Test phase stability
+
+A vapor-liquid flash looks for one vapor and one liquid. If the mixture really forms two liquids, the flash can converge to the wrong answer. A tangent-plane stability test catches that. It asks whether a small amount of some other phase would lower the Gibbs energy:
 
 ```python
 import jax.numpy as jnp
 from fugacio.sim import package_for
 
-pkg = package_for(("water", "n-hexane"))                      # Peng-Robinson
+pkg = package_for(("water", "n-hexane"))
 result = pkg.stability(300.0, 101325.0, jnp.array([0.5, 0.5]))
-result.stable, result.tpd   # False, and a strongly negative distance
+result.stable  # False
+result.tpd     # -2.3996
+result.trial   # [1.0, 0.0], so nearly pure water wants to separate
 ```
 
-A two-phase flash considers one liquid and one vapor, so test stability
-wherever a second liquid can form. `fugacio.sim.flash_drum` warns when an
-outlet is unstable, and `fugacio.thermo.acceptance.flash_pt_checked` rejects
-such a state.
+A negative `tpd` proves that the mixture is unstable. The opposite isn't proof, because the search starts from a finite number of trial phases. Trust a `stable` result only if `converged` is also true.
 
-## Group contribution & predicted parameters
+Every package has this method. `liquid_stability` runs the same test on a bare activity model. `flash_drum` also checks its outlets and warns when one is unstable, and `flash_pt_checked` rejects the state.
 
-When no fitted binary parameters are available, predict them. `unifac_activity`
-and the Dortmund `modified_unifac_activity` give activity coefficients straight
-from molecular structure, and the regression layer turns a UNIFAC γ-grid into
-binary NRTL / UNIQUAC parameters: `predict_nrtl_from_unifac`,
-`predict_uniquac_from_unifac`. Curated interaction parameters are available from
-the database (`nrtl_from_database`, `uniquac_from_database`, `kij_from_database`,
-`pr_kij`) where present.
+## Residue curves
 
-## Parameter regression
-
-Fit activity-model parameters to data by differentiable optimisation: a
-self-contained `levenberg_marquardt` (and `gradient_descent`) over arbitrary
-parameter pytrees, with residual builders (`bubble_pressure_residuals`,
-`activity_residuals`, `lle_residuals`) and ready fitters `fit_nrtl_binary` /
-`fit_uniquac_binary`. Experimental VLE/LLE can be read from the open
-[NIST ThermoML Archive](https://www.nist.gov/mml/acmd/trc/thermoml/thermoml-archive)
-with `read_thermoml` / `load_sample`.
-
-## Binary diagrams, azeotropes & residue curves
-
-The `fugacio.sim` layer builds the classic non-ideal diagrams from any binary
-property package: `pxy_diagram`, `txy_diagram`, and the `azeotrope_pressure` /
-`azeotrope_temperature` finders. For ternary screening, `residue_curve` integrates
-a single open-evaporation trajectory and `residue_curve_map` sweeps a family of
-them, the standard tool for laying out distillation boundaries.
+A residue curve follows the liquid left behind as a mixture slowly boils away. A set of them shows which products a ternary column can reach:
 
 ```python
 import jax.numpy as jnp
@@ -133,13 +132,21 @@ from fugacio.sim import package_for, residue_curve
 
 model = package_for(("acetone", "methanol", "water"), "nrtl")
 curve = residue_curve(model, jnp.array([0.4, 0.4, 0.2]), 101325.0)
-curve.x   # liquid-composition trajectory toward the high-boiling node (water)
+curve.x[-1]  # [0.0, 0.0, 1.0], pure water
 ```
 
-## Validation
+--8<-- "figures/residue-map.html"
 
-The activity kernels are cross-checked in the opt-in oracle suite (`just oracles`)
-against the [`thermo`](https://github.com/CalebBell/thermo) library (NRTL, UNIQUAC,
-classic & Dortmund UNIFAC, Wilson) and, when a Julia install is present, against
-[Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl), passing identical
-interaction parameters so a discrepancy isolates the kernel rather than the inputs.
+`residue_curve_map` traces a family of curves in one call.
+
+## Fit parameters to data
+
+When you have measurements, fit the model to them. `fit_nrtl_binary` and `fit_uniquac_binary` adjust a binary model to bubble pressures. For anything else, combine `levenberg_marquardt` with a residual function such as `bubble_pressure_residuals`, `activity_residuals`, or `lle_residuals`. The derivatives are exact, so the fit needs no finite-difference steps.
+
+`read_thermoml` reads measurements in the [NIST ThermoML](https://www.nist.gov/mml/acmd/trc/thermoml/thermoml-archive) format. With no data at all, `predict_nrtl_from_unifac` and `predict_uniquac_from_unifac` fit a model to UNIFAC predictions.
+
+A close fit isn't evidence that the model predicts. [Measured qualification](qualification.md) shows how to test a fit on data it hasn't seen.
+
+## How it's checked
+
+`just oracles` compares the activity models with the [`thermo`](https://github.com/CalebBell/thermo) library, and with [Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl) when Julia is installed. Both sides get identical parameters, so a difference points to the implementation and not to the data.

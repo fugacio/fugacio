@@ -1,213 +1,143 @@
+---
+description: One interface for cubic equations of state, activity models, PC-SAFT, and reference fluids, and how to choose between them.
+api:
+  - fugacio.sim
+  - fugacio.thermo
+---
+
 # Property packages
 
-A process simulator needs two things from its thermodynamics: *what splits*
-(fugacities, K-values, flashes) and *how much energy* (enthalpy, entropy,
-volume). A **property package** answers both. `fugacio.thermo.PropertyPackage`
-is one object that owns phase equilibrium and energy for a set of components,
-and it's the single model type that every unit operation, the rigorous column,
-the two-sided heat exchanger, the reactors, and the equation-oriented engine
-consume through their `model` argument. It's implemented for all four method
-classes Fugacio carries:
+<p class="fg-lede" markdown>Most wrong answers from a simulator start with the wrong thermodynamic model. A property package puts that choice in one object, so you can change it in one place.</p>
 
-| Package | Route | Energy side |
-| --- | --- | --- |
-| `CubicPackage` | phi-phi on PR, SRK, RK, or vdW | residual functions of the cubic (Peng-Robinson is the default package) |
-| `GammaPhiPackage` | activity-coefficient liquid (NRTL, UNIQUAC, Wilson, UNIFAC, Dortmund) with an ideal or EOS vapor | pure-liquid enthalpies plus the excess enthalpy from autodiff of \(g^E\) |
-| `SAFTPackage` | PC-SAFT with Wertheim association | temperature derivatives of the residual Helmholtz energy |
-| `HelmholtzPackage` | one pure reference fluid (IAPWS-95 water, Span-Wagner CO2, and the other vendored formulations) | the published multiparameter equation itself |
+A package answers two questions about a mixture: how it splits into phases, and how much energy it holds. Every unit operation, column, reactor, and flowsheet in Fugacio takes one through its `model` argument.
 
-## Build one
+## Choose a method
 
-`fugacio.sim.package_for` is the constructor a flowsheet author reaches for. It
-takes component names and a method keyword from `fugacio.sim.METHODS`:
+`package_for` builds a package from component names and a method:
 
 ```python
 from fugacio.sim import package_for
 
-pr = package_for(("propane", "n-butane", "n-pentane"))            # Peng-Robinson, the default
-srk = package_for(("methane", "ethane"), "srk", use_database_kij=True)
-nrtl = package_for(("ethanol", "water"), "nrtl")                   # curated binaries
-unifac = package_for(("acetone", "chloroform"), "unifac")          # predictive
-saft = package_for(("methanol", "n-hexane"), "pcsaft")
-steam = package_for(("water",), "iapws")                           # reference fluid
+package_for(("propane", "n-butane"))            # Peng-Robinson, the default
+package_for(("ethanol", "water"), "nrtl")
+package_for(("acetone", "chloroform"), "unifac")
+package_for(("methanol", "n-hexane"), "pcsaft")
+package_for(("water",), "iapws")
 ```
 
-Method-specific options (`kij`, `use_database_kij`, `alpha_default`,
-`vapor="eos"`, `poynting`, `phi_saturation`, and so on) are forwarded to the
-underlying factory; see `package_for` in the [API reference](api/sim/models.md).
-An option the method doesn't accept raises `TypeError`. NRTL and UNIQUAC
-packages raise `KeyError` for a pair without curated parameters unless you pass
-`parameter_policy="allow_ideal"`, which accepts zero interactions and records
-that assumption in the package's evidence. The lower-level factories in
-`fugacio.thermo` build a package without the name lookup: `cubic_package`,
-`gamma_phi_package`, and `saft_package` from component constants and model
-parameters, and `helmholtz_package` from a reference fluid.
+| Mixture | Method | Why |
+| --- | --- | --- |
+| Hydrocarbons and light gases | `"pr"`, `"srk"` | Accurate at pressure, and valid above the critical point |
+| Polar liquids at low pressure | `"nrtl"`, `"uniquac"` | Fitted to the pair, so azeotropes and splits come out right |
+| Polar liquids with no data | `"unifac"`, `"dortmund"` | Predicts from molecular structure |
+| Hydrogen bonding with gases or at pressure | `"pcsaft"` | Models association directly |
+| One pure fluid, such as steam | `"iapws"` | Reference accuracy, for any [reference fluid](reference-fluids.md) |
 
-Every `model=` argument in `fugacio.sim` takes a package, or `None` for
-Peng-Robinson over the stream's components; anything else raises `TypeError`. A
-package built by name also rejects a stream whose components differ from its
-own or come in another order.
+`"rk"` and `"vdw"` select the Redlich-Kwong and van der Waals equations, which are mainly useful for teaching.
+
+The choice can matter more than anything else in a model. This heater warms a dilute ethanol feed to 350 K:
+
+```python
+import jax.numpy as jnp
+from fugacio.sim import Stream, heater
+
+nrtl = package_for(("ethanol", "water"), "nrtl")
+feed = Stream.from_fractions(
+    ("ethanol", "water"), jnp.array([0.1, 0.9]), flow=100.0, t=300.0, p=1.5e5,
+)
+heater(feed, t_out=350.0, model=nrtl).duty / 1e3  # 445.6 kW
+heater(feed, t_out=350.0).duty / 1e3              # 784.3 kW
+```
+
+NRTL keeps the feed liquid, as it should. Peng-Robinson with no fitted interaction boils part of it, so its duty is 76% too high.
+
+### Options and missing data
+
+Each method has its own options, such as `use_database_kij=True` for a cubic package or `poynting=True` for an activity model. [`package_for`](api/sim/models.md) lists them all. An option the method doesn't accept raises an error.
+
+NRTL and UNIQUAC need parameters for every pair of components. If one is missing, `package_for` raises an error instead of assuming an ideal mixture:
+
+<!-- docs-test: raises KeyError -->
+```python
+package_for(("acetone", "n-hexane"), "nrtl")
+# KeyError: no curated NRTL parameters for pairs: [('acetone', 'n-hexane')]
+```
+
+To accept ideal behavior for the missing pairs, pass `parameter_policy="allow_ideal"`. The package records that assumption in its `evidence`.
+
+To build a package from your own constants and parameters, use `cubic_package`, `gamma_phi_package`, `saft_package`, or `helmholtz_package` from `fugacio.thermo`.
 
 ## One interface
 
-Every package exposes the same calls:
+Every package has the same methods, whichever model is behind them:
 
-* Single-phase properties at \((T, P, x)\) with an explicit `phase`:
-  `ln_phi`, `enthalpy`, `entropy`, `volume`, `gibbs`, and `heat_capacity`.
-* Phase equilibrium: `flash_pt`, `bubble_pressure`, `dew_pressure`,
-  `bubble_temperature`, `dew_temperature`, `k_values`, and `k_seed` (the
-  method's natural initial K-value estimate, which the column solver uses). The
-  saturation calls return `SaturationResult(value, composition)`, a named
-  tuple, so `p, y = pkg.bubble_pressure(t, x)` unpacks.
-* Stability: `stability(t, p, z)`, the shared tangent-plane search on the
-  package's liquid and vapor branches, returning a `StabilityResult`.
-* Two-phase-aware bulk properties, implemented once on top of the flash:
-  `mixture_enthalpy`, `mixture_entropy`, `mixture_volume`.
-* Energy-specified flashes, also generic: `flash_ph`, `flash_ps`, `flash_tv`.
-
-Each iterative calculation also has a checked `*_with_info` form
-(`flash_pt_with_info`, `bubble_pressure_with_info`, `dew_temperature_with_info`,
-`flash_ph_with_info`, and so on) that returns the best state and a
-`SolveReport`. The value-only form returns NaN whenever that report fails,
-including for a state outside the package's domain (`in_domain`), such as a
-gamma-phi state in which a present component is supercritical. See the
-[reliability guide](reliability.md#the-failure-contract) for the full contract.
+| Task | Methods |
+| --- | --- |
+| Split a mixture | `flash_pt`, `flash_ph`, `flash_ps`, `flash_tv` |
+| Find a phase boundary | `bubble_pressure`, `bubble_temperature`, `dew_pressure`, `dew_temperature` |
+| Describe one phase | `enthalpy`, `entropy`, `volume`, `gibbs`, `heat_capacity`, `ln_phi` |
+| Describe a whole mixture | `mixture_enthalpy`, `mixture_entropy`, `mixture_volume` |
+| Test for another phase | `stability` |
 
 ```python
-import jax.numpy as jnp
-
-pkg = package_for(("ethanol", "water"), "nrtl")
 x = jnp.array([0.4, 0.6])
+h = nrtl.enthalpy(350.0, 1.013e5, x, phase="liquid")  # J/mol
 
-h_liq = pkg.enthalpy(350.0, 1.013e5, x, phase="liquid")   # J/mol, ideal-gas reference
-res = pkg.flash_pt(360.0, 1.013e5, x)                      # beta, x, y, K
-
-# T and phase split at fixed P and H: about 355.9 K with 48% vapor.
-solved = pkg.flash_ph_with_info(1.013e5, h_liq + 20_000.0, x, t_min=300.0, t_max=450.0)
-solved.value.t, solved.value.beta, solved.report.converged
+# Add 20 kJ/mol to that liquid at constant pressure.
+result = nrtl.flash_ph(1.013e5, h + 20_000.0, x, t_min=300.0, t_max=450.0)
+result.t     # 355.92 K
+result.beta  # 0.483 vapor
 ```
 
-`flash_ph` and `flash_ps` search `[t_min, t_max]`, 50 K to 1500 K by default. A
-gamma-phi package is defined only below its components' critical temperatures,
-so give it a bracket inside that range; a search that ends outside the domain
-reports `OUT_OF_DOMAIN`.
+Each iterative method also has a checked form that ends in `_with_info`, which returns a report with the value. If a solve fails, the plain form returns NaN. The [failure contract](reliability.md#the-failure-contract) covers both.
 
-The solve methods run through compiled kernels cached per method and static
-options, with the package itself as a dynamic argument, so a new state or new
-parameter values reuse the compiled program. A package whose pytree holds a
-non-array leaf, such as an unregistered activity-model object, runs eagerly
-instead.
+`flash_ph` and `flash_ps` search between `t_min` and `t_max`, which are 50 K and 1,500 K by default. An activity model is defined only below its components' critical temperatures, so give it a narrower range, as above.
 
-Enthalpy and entropy are relative to the ideal-gas reference at `T_REF` and
-`P_REF` from `fugacio.thermo.constants`, except for `HelmholtzPackage`, which
-keeps the reference of the published formulation. Only differences are physical
-and any consistent reference cancels in a balance, so don't mix packages with
-different references across one energy balance (a `HelmholtzPackage` steam side
-and a cubic process side inside one *exchanger* is fine, because each side is
-balanced separately).
+!!! note "Component order"
 
-## Associating mixtures on PC-SAFT
+    A package remembers its component names in order. It rejects a stream whose components differ or come in a different order. Use `stream.reordered(...)` to match them up.
 
-A `SAFTPackage` gives the same interface to [PC-SAFT](molecular-saft.md), whose
-Wertheim association term handles hydrogen-bonding components such as methanol:
+## Energy references
 
-```python
-import jax.numpy as jnp
-from fugacio.sim import package_for
+Enthalpy and entropy are measured from an ideal gas at 298.15 K and 100 kPa. Reference fluids are the exception, because they keep the reference state of their published equation. Only differences have physical meaning, so don't mix the two in one energy balance. Steam on one side of a heat exchanger and a cubic package on the other is fine, because each side has its own balance.
 
-saft = package_for(("methanol", "n-hexane"), "pcsaft")   # methanol uses the 2B scheme
-x = jnp.array([0.4, 0.6])
+## Heat of mixing
 
-bubble = saft.bubble_pressure_with_info(320.0, x)
-bubble.report.converged                                  # True
-p, y = bubble.value                                      # about 77.7 kPa, incipient vapor
-h = saft.enthalpy(320.0, p, x, phase="liquid")           # J/mol, association included
-```
-
-The package carries no curated `k_ij` for this pair, so it's a prediction from
-the pure-component parameters.
-
-## Heat of mixing for free
-
-The gamma-phi package doesn't need a separate heat-of-mixing correlation. The
-excess enthalpy follows from the Gibbs-Helmholtz relation,
+An activity-coefficient package needs no separate heat-of-mixing model. The excess enthalpy follows from the temperature derivative of the activity coefficients:
 
 \[
-h^E = -R T^2 \,\frac{\partial}{\partial T}\!\left(\frac{g^E}{RT}\right)
-    = -R T^2 \sum_i x_i \,\frac{\partial \ln\gamma_i}{\partial T},
+h^{\mathrm{E}} = -R T^2 \sum_i x_i \,\frac{\partial \ln\gamma_i}{\partial T}
 \]
 
-and the temperature derivative is taken by automatic differentiation of the very
-`ln_gamma` the activity model already provides. The heat of mixing is therefore
-exactly consistent with the activity coefficients that decide the VLE, and it
-inherits any temperature dependence the parameters carry. `excess_enthalpy` and
-`excess_entropy` are exported from `fugacio.thermo` for direct use:
+Automatic differentiation supplies the derivative, so the heat of mixing is always consistent with the phase equilibrium. You can also ask for it directly:
 
 ```python
 from fugacio.thermo import excess_enthalpy
 
-h_e = excess_enthalpy(nrtl.activity, jnp.array([0.3, 0.7]), 320.0)  # J/mol
+excess_enthalpy(nrtl.activity, jnp.array([0.3, 0.7]), 320.0)  # 613.2 J/mol
 ```
 
-## Consistency checks
+The sign and size depend on how well the parameters capture temperature. A model fitted only to vapor-liquid data can get them wrong.
 
-`fugacio.thermo.consistency` has two data-free checks that tie a package's
-energy side to its equilibrium side. Each returns a relative residual that
-should be zero; neither raises.
+## Check a package's consistency
 
-* `gibbs_helmholtz_residual(pkg, t, p, x, *, phase)` checks
-  \(H = -T^2 \left(\partial (G/T) / \partial T\right)_P\) on one branch, from
-  the package's own enthalpy and entropy.
-* `fugacity_enthalpy_residual(pkg, t, p, x)` checks
-  \(H^V - H^L = -R T^2 \, \partial / \partial T \sum_i x_i (\ln\phi_i^V - \ln\phi_i^L)\),
-  which ties the fugacity coefficients that decide the phase split to the
-  enthalpies that close energy balances. Evaluate it where both branches exist.
+A package's fugacities and enthalpies describe the same Gibbs energy, so one can check the other. Two functions in `fugacio.thermo.consistency` return a relative error that should be zero:
 
-Cubic, PC-SAFT, and reference-fluid packages satisfy both to about \(10^{-10}\)
-or better. A gamma-phi package built with `poynting=True` and
-`phi_saturation=True` satisfies them to a few parts per million. The default
-gamma-phi package, with neither correction, deviates by about 1% in
-`fugacity_enthalpy_residual`, because its liquid fugacity and liquid enthalpy
-use different reference states. When energy balances matter, build the package
-with both corrections:
+- `gibbs_helmholtz_residual` compares the enthalpy of one phase with the temperature derivative of its Gibbs energy.
+- `fugacity_enthalpy_residual` compares the enthalpy difference between the phases with the temperature derivative of the fugacity coefficients.
+
+Cubic, PC-SAFT, and reference packages satisfy both to about 1 part in 10¹⁰. An activity-coefficient package is off by about 1% by default, because its fugacity and enthalpy use slightly different liquid references. Two corrections close the gap, and they're worth adding when the energy balance matters:
 
 ```python
 from fugacio.thermo.consistency import fugacity_enthalpy_residual
 
-nrtl_hx = package_for(("ethanol", "water"), "nrtl", poynting=True, phi_saturation=True)
-fugacity_enthalpy_residual(nrtl_hx, 350.0, 1.013e5, jnp.array([0.4, 0.6]))
+corrected = package_for(
+    ("ethanol", "water"), "nrtl", poynting=True, phi_saturation=True
+)
+fugacity_enthalpy_residual(nrtl, 350.0, 1.013e5, x)       # 0.0099
+fugacity_enthalpy_residual(corrected, 350.0, 1.013e5, x)  # 7.0e-06
 ```
 
-## Everything takes `model=`
+## Speed
 
-The unit operations in `fugacio.sim.units` (`flash_drum`, `adiabatic_flash`,
-`heater`, `valve`, `pump`, `compressor`, `turbine`, and `mix`), the stream
-property helpers (`molar_enthalpy`, `enthalpy_flow`, `vapor_density`,
-`column_diameter_for`, and the rest), the reactors, the rigorous column, the
-two-sided `heat_exchanger`, and `EOFlowsheet` all accept `model=`. Omitting it
-selects Peng-Robinson over the stream's components. `Flowsheet(model=...)`
-audits every solved stream on that package. The liquid-liquid separators,
-`decanter` and `three_phase_flash`, take a gamma-phi package as a positional
-argument.
-
-```python
-from fugacio.sim import Stream, heater
-
-feed = Stream.from_fractions(("ethanol", "water"), jnp.array([0.1, 0.9]), 100.0, 300.0, 1.5e5)
-warm = heater(feed, t_out=350.0, model=nrtl)        # NRTL liquid enthalpy, heat of mixing included
-warm.outlet, warm.duty
-```
-
-A package is a registered JAX pytree whose model parameters are leaves, so a
-flowsheet built on any of them is differentiable with respect to the
-thermodynamic parameters as well as the operating conditions: `jax.grad` of a
-column duty with respect to a `kij` or an NRTL \(\tau_{ij}\) works the same way
-as a gradient with respect to a reflux ratio.
-
-## 64-bit arithmetic is on by default
-
-Cubic-root selection, Newton iterations to \(10^{-10}\) residuals, and the
-implicit-function-theorem gradients throughout Fugacio assume double precision.
-Importing `fugacio.thermo` enables `jax_enable_x64` automatically. Set the
-environment variable `FUGACIO_X64=0` before importing if you deliberately want
-single precision and accept the loss of digits.
+Package methods compile once and then reuse the compiled code for new states and new parameter values. An activity model that JAX can't treat as a pytree runs without compilation, which is much slower. See [Performance](performance.md).

@@ -70,6 +70,12 @@ def _component_count() -> str:
     return str(len(DATABASE))
 
 
+def _fluid_count() -> str:
+    from fugacio.thermo import reference_fluid_names
+
+    return str(len(reference_fluid_names()))
+
+
 def _fluids() -> str:
     from fugacio.thermo import reference_fluid, reference_fluid_names
 
@@ -426,6 +432,7 @@ TABLES: dict[str, Callable[[], str]] = {
     "components": _components,
     "component-count": _component_count,
     "reference-fluids": _fluids,
+    "reference-fluid-count": _fluid_count,
     "copilot-tools": _tools,
     "copilot-tool-count": _tool_count,
     "case-units": _case_units,

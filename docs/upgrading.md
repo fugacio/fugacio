@@ -169,7 +169,7 @@ tuple, so `p, y = pkg.bubble_pressure(t, x)` still unpacks. New in
 matches its entropy and its fugacity coefficients; the default gamma-phi
 package deviates by about 1% in the second check unless it's built with
 `poynting=True` and `phi_saturation=True` (see
-[property packages](property-packages.md#consistency-checks)).
+[property packages](property-packages.md#check-a-packages-consistency)).
 `bracketed_root` is a thin wrapper over the checked `bracketed_root_with_info`,
 which rejects a bracket without a sign change and a residual that stays large
 across a pole. The new `scanned_root_with_info` scans a bracket for the first
