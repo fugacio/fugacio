@@ -643,15 +643,29 @@ _QUANTITY = re.compile(
     re.S,
 )
 
+#: A navigation section with a page of its own. Its label holds only an icon, so
+#: the section takes its name from the link.
+_SECTION = re.compile(
+    r'(md-nav__container">.*?md-ellipsis">\s*)([^<]+?)(\s*<.*?)aria-labelledby="__nav_\w+_label"',
+    re.S,
+)
+
 
 def on_post_page(output: str, **_: Any) -> str:
     """Tidy what the theme and the plugins write."""
     # A screen reader would announce these without a name, or with a duplicate.
-    for tag, label in (
-        ('<div class="md-search" data-md-component="search" role="dialog"', "Search"),
-        ('<div class="md-progress" data-md-component="progress" role="progressbar"', "Loading"),
-    ):
-        output = output.replace(tag, f'{tag} aria-label="{label}"')
+    search = '<div class="md-search" data-md-component="search" role="dialog"'
+    output = output.replace(search, f'{search} aria-label="Search"')
+    output = _SECTION.sub(r'\1\2\3aria-label="\2"', output)
+    # The table of contents is one landmark, not one for each of its lists.
+    output = re.sub(
+        r'<nav class="md-nav" aria-label="[^"]*">', '<nav class="md-nav" role="none">', output
+    )
+    # The loading bar is only decoration.
+    output = output.replace(
+        'data-md-component="progress" role="progressbar"',
+        'data-md-component="progress" aria-hidden="true"',
+    )
     output = output.replace(
         '<nav class="md-path" aria-label="Navigation"',
         '<nav class="md-path" aria-label="Breadcrumbs"',
