@@ -131,7 +131,8 @@ def reactive_flash(
         reactions: One reaction, a sequence, or a validated ReactionSet.
         t: Drum temperature (K).
         p: Drum pressure (Pa).
-        model: Common property package or compatible equilibrium model.
+        model: Common property package or compatible equilibrium model. ``None``
+            selects Peng-Robinson.
         tol: Chemical-equilibrium residual tolerance.
         max_iter: Root iteration cap.
         check: Raise for failed concrete solves; compiled callers inspect report.

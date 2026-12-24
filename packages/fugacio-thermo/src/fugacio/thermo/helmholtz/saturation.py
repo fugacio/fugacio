@@ -246,7 +246,9 @@ def saturation_state(
 
     Exactly one of ``t`` (K) or ``p`` (Pa) must be supplied; the other is
     solved from the Maxwell construction. All returned fields are
-    differentiable with respect to the given specification.
+    differentiable with respect to the given specification. The result means
+    something only below the critical point, which isn't checked: above it, the
+    returned pressure doesn't match a given ``p``.
     """
     if (t is None) == (p is None):
         raise ValueError("specify exactly one of t or p")
