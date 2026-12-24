@@ -19,11 +19,10 @@ JAX compiles a program the first time it sees a new structure. Fugacio arranges 
 | --- | --- | --- |
 | Unit operation | Package structure and kind of specification | Temperatures, pressures, duties, efficiencies, split fractions, and model parameters |
 | Property-package solve, such as `flash_pt` | Method and static options | State and model parameters |
-| Rigorous column | Stage count, components, and kinds of specification | Feeds and specification values |
-| Recycle loop | Flowsheet structure | Every parameter |
+| Rigorous column | Stage count, components, condenser and reboiler types, kinds of specification, and the stages of feeds, side draws, and duties | Feed streams and specification values |
 | Saved-case unit | Fixed settings of the unit | Bound parameter values, names, and the case itself |
 
-A new structure compiles again. For example, a heater on `duty` is a different program from a heater on `t_out`, and so is a package with another component. Adding a unit or a tear to a `Flowsheet` clears its cached loop.
+A new structure compiles again. For example, a heater on `duty` is a different program from a heater on `t_out`, and so is a package with another component. Adding a unit or a tear to a `Flowsheet` rebuilds its graph but keeps the compiled units.
 
 ### Keep compiled code on disk
 
@@ -47,7 +46,7 @@ The cache is keyed by the JAX version, the backend, and the exact program, so it
 
 - **Pass numbers as arguments.** A value captured in a new lambda looks like a new program to `jax.jit`.
 - **Don't wrap a whole plant in `jax.jit`.** That fuses every unit into one large program. Fugacio already compiles the pieces, so call `Flowsheet.solve` or a [case study](process-cases.md) directly.
-- **Keep the structure fixed in a loop.** Sweep operating values, not stage counts or component lists.
+- **Keep the structure fixed in a loop.** Sweep operating values where you can. Each new stage count, feed stage, or component list compiles a new column.
 - **Reuse the objects.** One `Flowsheet` or `CaseRunner` keeps its caches for as long as it lives.
 
 ## Choose solver options
@@ -165,4 +164,4 @@ observed = profile(
 
 It records first and repeated runs, linearizations, and Jacobian applications, along with the solver options and the environment. Results are synchronized before each timer stops. Peak memory is the high-water mark of the whole process, including compiled programs, so it isn't an allocation count for one phase.
 
-From the command line, use `fugacio profile CASE REQUEST`. To time a study that you're already running, pass a `PerformanceRecorder` to `sensitivities` or `optimize` as `recorder`.
+From the command line, use `fugacio profile CASE REQUEST`. To time a study as it runs, pass a `PerformanceRecorder` to `sensitivities` or `optimize` as `recorder`.

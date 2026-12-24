@@ -27,9 +27,9 @@ From a clone of the repository, put `uv run` in front of each command.
 | ---: | --- |
 | 0 | The command succeeded, and a run or study passed its checks |
 | 1 | The input was invalid, or the command couldn't finish |
-| 2 | The run or study finished but failed its checks; it's still saved |
+| 2 | The run or study finished but failed its checks; it's still saved. A mistyped command also returns 2 |
 
-A script can therefore treat status 0 as an accepted result.
+After `run`, `replay`, or a study, a script can therefore treat status 0 as an accepted result. `compare` and `inspect --report` return 0 even for a run that failed its checks.
 
 ## Study requests
 

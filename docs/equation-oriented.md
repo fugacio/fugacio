@@ -12,7 +12,7 @@ api:
 
 A sequential [flowsheet](flowsheeting.md) guesses a recycle and iterates. An equation-oriented (EO) flowsheet collects the equations of every unit into one system, \(F(x, \theta) = 0\), and solves it with Newton's method. Nothing has to be torn, and there's no calculation order to choose.
 
-The method needs the Jacobian \(\partial F/\partial x\). Other tools write it by hand or estimate it with finite differences. In Fugacio, automatic differentiation supplies it exactly.
+The method needs the Jacobian \(\partial F/\partial x\). Many simulators write it by hand or estimate it with finite differences. In Fugacio, automatic differentiation supplies it exactly.
 
 ## Solve a plant with a recycle
 
@@ -60,7 +60,7 @@ def product_flow(p_low):
 jax.grad(product_flow)(5e5) * 1e5  # 1.897 mol/s for each bar
 ```
 
-`solve` raises an error that names the block with the largest residual if it fails. With `check=False`, you get the best attempt and its `report`.
+If it fails, `solve` raises an error that names the equation with the largest residual. Blocks have no names of their own, so the label is the block's first outlet, as in `flash_gas:equation[3]`. With `check=False`, you get the best attempt and its `report`.
 
 ## Blocks
 
@@ -71,11 +71,13 @@ jax.grad(product_flow)(5e5) * 1e5  # 1.897 mol/s for each bar
 | `Heater` | `t_out` or `duty`, and `dp` |
 | `Valve` | `p_out` |
 | `Pump`, `Compressor`, `Turbine` | `p_out`, `efficiency` |
-| `Flash` | `t`, `p` |
-| `ComponentSeparator` | `split_to_top`, and the outlet conditions |
-| `HeatExchanger` | One of `duty`, `t_hot_out`, `t_cold_out`, or `ua` |
-| `StoichiometricReactor` | `nu`, `key`, `conversion`, and `t_out` or `duty` |
-| `Column` | `feed_stages`, `n_stages`, `p`, `specs` |
+| `Flash` | `t`, `p`. The outlets are vapor, then liquid |
+| `ComponentSeparator` | `split_to_top`, and the outlet conditions. The outlets are top, then bottom |
+| `HeatExchanger` | One of `duty`, `t_hot_out`, `t_cold_out`, or `ua`. Hot comes before cold in both `inlets` and `outlets` |
+| `StoichiometricReactor` | `nu`, `key`, `conversion`, and either `duty`, which is 0 by default, or `t_out` [with `duty=None`](https://github.com/fugacio/fugacio/issues/40) |
+| `Column` | `feed_stages`, `n_stages`, `p`, `specs`. The outlets are distillate, then bottoms |
+
+The `HeatExchanger` block treats the exchanger as a single section. When a stream boils or condenses, that overstates what a given `ua` can do, so use the sequential [`heat_exchanger`](flowsheeting.md#two-sided-heat-exchanger) with `zones` instead.
 
 `EOFlowsheet()` uses Peng-Robinson. For another method, pass a [property package](property-packages.md):
 
@@ -106,9 +108,7 @@ solution = train.solve({"reflux": 2.5})
 solution["distillate"].z  # benzene, toluene
 ```
 
-A `Column` holds a complete [rigorous column](distillation.md). Its stages are solved inside the block, so they don't add unknowns to the plant.
-
-The reactor block uses ideal-gas enthalpies, with heats of formation. The sequential `stoichiometric_reactor` also includes the package's departure from ideal gas, so the two agree closely only at low pressure.
+A `Column` holds a complete [rigorous column](distillation.md). Its stages are solved inside the block, so they don't add unknowns to the plant. Each specification is a pair of a kind and a value. The kinds are `reflux_ratio`, `reflux_rate`, `boilup_ratio`, `distillate_rate`, `bottoms_rate`, `condenser_duty`, and `reboiler_duty`. To reach a purity, free one of those values with a [design specification](#design-specifications). The block has no side draws.
 
 ## Design specifications
 
@@ -140,7 +140,7 @@ count.n_equations         # 48
 count.degrees_of_freedom  # 0
 ```
 
-If the count is positive, the plant needs another specification. If it's negative, it has too many. Each stream has \(2C + 2\) unknowns for \(C\) components: the total and vapor flow of each component, the temperature, and the pressure.
+If the count is positive, the plant needs another specification. If it's negative, it has too many. Each stream except a feed has \(2C + 2\) unknowns for \(C\) components: the total and vapor flow of each component, the temperature, and the pressure.
 
 Equal counts don't guarantee a solution, because two of the equations might say the same thing. `plant.diagnose(...)` examines the Jacobian at a given state and reports its rank, any empty equations, and any variables that nothing determines.
 
@@ -175,6 +175,6 @@ It offers two methods that reach the same optimum:
 
 **Missing phases.** A subcooled liquid has no vapor, so the equations of an absent phase would be meaningless. Fugacio sets that phase's flow to zero and differentiates only the phases that exist.
 
-**Reuse.** The flowsheet's structure compiles once. Later solves reuse it, even with new parameters or a new property package, and they start from the last solution. [Process runtime](process-runtime.md) describes the sparse solver underneath.
+**Reuse.** The flowsheet's structure compiles once. Later solves reuse it, even with new operating values or new model constants, and they start from the last solution. [Process runtime](process-runtime.md) describes the sparse solver underneath.
 
 If a solve doesn't converge, see [When a solve fails](reliability.md#when-a-solve-fails).

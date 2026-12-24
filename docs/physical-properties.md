@@ -32,7 +32,7 @@ liquid_viscosity(liquid)  # 0.0001129 Pa*s
 surface_tension(liquid)   # 0.008195 N/m
 ```
 
-`column_diameter_for` combines the flows and densities into a Souders-Brown diameter for a drum or a column:
+`column_diameter_for` combines the flows and densities into a Souders-Brown diameter for a drum or a column. It assumes a capacity factor of 0.07 m/s and a design at 80% of flooding, which you can change with `k_drum` and `flooding`:
 
 ```python
 column_diameter_for(vapor, liquid)  # 0.554 m
@@ -44,7 +44,9 @@ Like everything else, the diameter is differentiable with respect to the feed, t
 
 !!! warning "Dissolved gases"
 
-    The liquid correlations describe each component as a saturated liquid. None exists above a component's critical temperature, so `liquid_density` returns NaN for a liquid that holds dissolved methane or hydrogen, and so does `column_diameter_for`. [Issue 31](https://github.com/fugacio/fugacio/issues/31) tracks this. Until it's fixed, use the liquid volume of the property package. Peng-Robinson is about 5% high here:
+    The liquid correlations describe each component as a saturated liquid. None exists above a component's critical temperature, so `liquid_density` returns NaN for a liquid that holds dissolved methane or hydrogen, and so does `column_diameter_for`. [Issue 31](https://github.com/fugacio/fugacio/issues/31) tracks this. The liquid viscosity, thermal conductivity, and heat capacity are worse. They return [a finite number that's badly wrong](https://github.com/fugacio/fugacio/issues/45), with no warning.
+
+    For the density, use the liquid volume of the property package instead. Peng-Robinson is about 5% high here:
 
     ```python
     from fugacio.sim import molar_mass, package_for
@@ -56,7 +58,7 @@ Like everything else, the diameter is differentiable with respect to the feed, t
 
 ## Properties by component name
 
-The functions in `fugacio.thermo` take component names. Each one uses a fitted curve if the database has one, and otherwise an estimate from the critical constants:
+The functions in `fugacio.thermo` take component names. Most use a fitted curve if the database has one, and otherwise an estimate:
 
 ```python
 import jax
@@ -105,7 +107,7 @@ Mixtures use these rules:
 
 For diffusion, `gas_diffusivity` uses the Fuller method, and `liquid_diffusivity` uses Wilke-Chang at infinite dilution.
 
-Every method is also a function of its own, such as `costald_volume` or `chung_viscosity_gas`, and so are the DIPPR equations (`dippr100` to `dippr106`). `watson_hvap` moves a known heat of vaporization to another temperature. `translated_molar_volume` applies the Péneloux shift, which corrects the liquid volume of a cubic equation of state.
+Every method is also a function of its own, such as `costald_volume` or `chung_viscosity_gas`, and so are the DIPPR equations (`dippr100`, `dippr101`, `dippr102`, `dippr105`, and `dippr106`). `watson_hvap` moves a known heat of vaporization to another temperature. `translated_molar_volume` applies the Péneloux shift, which corrects the liquid volume of a cubic equation of state.
 
 Most of the methods follow Poling, Prausnitz, and O'Connell, *The Properties of Gases and Liquids*, fifth edition.
 

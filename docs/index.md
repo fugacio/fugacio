@@ -147,8 +147,9 @@ valve(feed, p_out=30e5)
 ```python
 from fugacio.sim import package_for
 
-pkg = package_for(("methane", "n-butane"))
-x = jnp.array([0.6, 0.4])
+# Methane is above its critical temperature.
+pkg = package_for(("methane",))
+x = jnp.array([1.0])
 
 pkg.bubble_pressure(330.0, x).value  # nan
 pkg.bubble_pressure_with_info(330.0, x).report

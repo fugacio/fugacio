@@ -41,6 +41,11 @@ exhaust.q  # 0.9306, so 7% of the exhaust is water
 
 Properties that aren't defined for a two-phase state, such as the heat capacity, are NaN there.
 
+Two things to watch for:
+
+- **Stay in range.** These functions [don't check the published limits](https://github.com/fugacio/fugacio/issues/44), so compare your state with the [table of ranges](components.md#reference-fluids). A flash through a property package does check them.
+- **Don't force a phase that isn't there.** `state_tp` picks the stable phase by itself. If you pass `phase="liquid"` or `phase="vapor"` where that phase doesn't exist, you can get [a density that solves nothing](https://github.com/fugacio/fugacio/issues/43).
+
 Units are molar SI, so enthalpy is in J/mol. Divide by `water.molar_mass`, in kg/mol, for J/kg.
 
 ## Saturation
@@ -69,7 +74,7 @@ sat.h_vaporization / (450.0 * volume_change)                    # 21774.4 Pa/K
 
 ## One function, every property
 
-A reference equation is a single function, the reduced Helmholtz energy \(\alpha(\delta, \tau)\) in terms of reduced density and inverse reduced temperature. Pressure, heat capacity, and the speed of sound are all combinations of its derivatives. Other libraries write each derivative by hand. Fugacio stores the published coefficients and lets automatic differentiation do the rest:
+A reference equation is a single function, the reduced Helmholtz energy \(\alpha(\delta, \tau)\) in terms of reduced density and inverse reduced temperature. Pressure, heat capacity, and the speed of sound are all combinations of its derivatives. Many libraries write each derivative by hand. Fugacio stores the published coefficients and lets automatic differentiation do the rest:
 
 ```python
 from fugacio.thermo.helmholtz import (
@@ -114,13 +119,13 @@ steam_turbine(10.0, p_in=40e5, t_in=723.15, p_out=1e5).power / 1e6   # 6.097 MW
 condensate_flash_fraction(42e5, 5e5)                                 # 0.219
 ```
 
-`STEAM_LEVELS` holds typical low, medium, and high header pressures: 5, 11, and 42 bar. The last line says that 22% of a high-pressure condensate turns to steam when you let it down to the low-pressure header.
+`steam_turbine` assumes an isentropic efficiency of 0.75 unless you pass another. `STEAM_LEVELS` holds typical low, medium, and high header pressures: 5, 11, and 42 bar. The last line says that 22% of a high-pressure condensate turns to steam when you let it down to the low-pressure header.
 
 Use the `"iapws"` [property package](property-packages.md) to put steam through any unit in a flowsheet.
 
 ## How it's checked
 
 - The tests compare IAPWS-95 with the values printed in its release, and the transport equations with their own check tables.
-- `just oracles` compares every fluid with [CoolProp](https://github.com/CoolProp/CoolProp) over a grid of states, to about 1 part in 10⁹.
+- `just oracles` compares six common fluids with [CoolProp](https://github.com/CoolProp/CoolProp) over a grid of states and spot-checks the rest, to about 1 part in 10⁸.
 
 The coefficients come from CoolProp's fluid library through `scripts/gen_helmholtz.py`, which keeps the citation of each original paper. Fugacio doesn't need CoolProp at run time.

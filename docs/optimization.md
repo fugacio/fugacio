@@ -54,7 +54,7 @@ jax.grad(temperature_needed)(8e5) * 1e5  # 5.37 K for each bar
 
 !!! warning "Pass what you differentiate through `theta`"
 
-    A specification's `target` is treated as a constant, and the gradient with respect to it is wrongly zero. [Issue 29](https://github.com/fugacio/fugacio/issues/29) tracks this. To vary a target, put it in `theta`, make the measurement `value - theta["target"]`, and set the target to 0.
+    A specification's `target` is treated as a constant, and the gradient with respect to it is wrongly zero. That applies to `meet_spec` too, and [issue 29](https://github.com/fugacio/fugacio/issues/29) tracks it. To vary a target, put it in `theta`, make the measurement `value - theta["target"]`, and set the target to 0.
 
 For a single equation without a flowsheet, `meet_spec` does the same job.
 
@@ -161,7 +161,7 @@ def annual_cost(area):
 jax.grad(annual_cost)(area)  # $67.50 a year for each additional m^2
 ```
 
-The equipment prices follow the bare-module method in Turton's *Analysis, Synthesis, and Design of Chemical Processes*, scaled by the CEPCI cost index. Utilities assume 8,000 operating hours a year unless you say otherwise. Estimates like these are for comparing alternatives. They aren't a budget, and they can easily be off by 30%.
+The equipment prices follow the bare-module method in Turton's *Analysis, Synthesis, and Design of Chemical Processes*, scaled by the CEPCI cost index to 2018 dollars. Pass a newer index as `cepci` to update them. Each correlation covers a range of sizes, such as 10 to 1,000 m² for a heat exchanger. Outside it, the price stays flat, so its gradient is zero. Utilities assume 8,000 operating hours a year unless you say otherwise. Estimates like these are for comparing alternatives. They aren't a budget, and they can easily be off by 30%.
 
 ## Related guides
 

@@ -44,7 +44,7 @@ The result holds the profiles behind this figure: `column.t`, `column.liquid_flo
 
 ## Choose specifications
 
-A condenser and a reboiler each leave one thing free, so a column with both needs exactly two specifications. Combine any two:
+A condenser and a reboiler each leave one thing free, so a column with both needs exactly two specifications, and a column with only one of them needs one. Choose from these:
 
 | Specification | What it fixes |
 | --- | --- |
@@ -58,7 +58,7 @@ A condenser and a reboiler each leave one thing free, so a column with both need
 | `stage_temperature(j, t)` | Temperature of stage `j` |
 | `condenser_duty(q)`, `reboiler_duty(q)` | A duty in watts, negative for heat removed |
 
-Components count from 0, in the order of the stream. Some pairs can't work, such as a purity that the column can't reach or two flows that don't add up. The solve then fails and names the specification with the largest error.
+The products are `"distillate"`, `"bottoms"`, and `"draw:0"` for the first side draw. Components count from 0, in the order of the stream. Some pairs can't work, such as a purity that the column can't reach or two flows that don't add up. The solve then fails, and the error names the equation with the largest residual, which can be a stage balance instead of the specification itself.
 
 A purity costs no more to solve than a reflux ratio, because both are simply equations in the same system. That also makes them differentiable. What does another point of purity cost in energy?
 
@@ -77,7 +77,7 @@ reboiler_duty(0.95) / 1e6            # 4.98 MW
 jax.grad(reboiler_duty)(0.95) / 1e8  # 0.547 MW for each percentage point
 ```
 
-That's 11% more energy to go from 95% to 96%.
+At 95%, each extra point costs about 11% more energy, and the price climbs quickly: 96% takes 5.67 MW, and 98% takes 10.0 MW.
 
 ## Build a more complex column
 
@@ -143,7 +143,7 @@ A [flowsheet](flowsheeting.md) unit can return a column result directly. The out
 
 ## How it's solved
 
-The method is due to Naphtali and Sandholm. The unknowns are the liquid and vapor flow of every component on every stage, and every stage temperature. The equations are the material balances, the phase equilibrium, and the energy balances, plus your specifications. Newton's method solves them together to a scaled residual of \(10^{-10}\).
+The method is due to Naphtali and Sandholm. The unknowns are the liquid and vapor flow of every component on every stage, every stage temperature, and the condenser and reboiler duties. The equations are the material balances, the phase equilibrium, and the energy balances, plus your specifications. Newton's method solves them together to a scaled residual of \(10^{-9}\).
 
 Two choices make this robust:
 

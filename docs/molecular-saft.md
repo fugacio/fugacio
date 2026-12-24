@@ -43,7 +43,7 @@ Each component needs three parameters, and an associating component needs two mo
 | `epsilon_ab` | \(\epsilon^{AB}/k\) | Strength of the bond between sites |
 | `kappa_ab` | \(\kappa^{AB}\) | Volume in which sites can bond |
 
-An associating component also has a site scheme: `2B`, `3B`, or `4C`. Fugacio bonds only unlike sites, so it rejects the self-bonding `1A` scheme.
+An associating component also has a site scheme: `2B`, `3B`, or `4C`. In your own arrays, give the number of sites of each type as `n_sites_a` and `n_sites_b`: 1 and 1 for `2B`, 2 and 1 for `3B`, or 2 and 2 for `4C`. Only unlike sites bond, so the self-bonding `1A` scheme isn't supported, and a component with one type of site doesn't associate.
 
 `saft_parameters_for` collects the published values and any binary corrections in the database. `saft_parameters` builds a set from your own arrays; pass `sigma_in_angstrom=True` if your diameters are in angstroms, as most papers give them.
 
@@ -107,4 +107,4 @@ For a mixture, `fit_saft_kij` fits the binary correction \(k_{ij}\) to bubble pr
 ## How it's checked
 
 - **Thermodynamic identities:** the pressure must equal the density derivative of the energy, and the fugacities must add up to the Gibbs energy. The tests check these and compare each gradient with finite differences.
-- **An independent implementation:** `just clapeyron-oracles` compares pressures with [Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl), using identical parameters.
+- **An independent implementation:** `just clapeyron-oracles` compares pressures with [Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl) for hydrocarbons, which don't associate, using identical parameters.

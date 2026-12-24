@@ -74,7 +74,7 @@ block.tears  # ('recycle',)
 
 Units that depend on each other form a block, and the blocks run in order. Within a block, Fugacio looks for a small set of tears that breaks every loop. It prefers streams that flow backward in the order you declared the units, because that's usually the recycle you'd choose yourself.
 
-The first guess comes from one pass around the loop with an empty recycle. To choose the tear or the guess yourself, call `plant.tear("recycle", guess)`. You need to do this if a loop has no feed to start from.
+The first guess comes from one pass around the loop with an empty recycle. To choose the tear or the guess yourself, call `plant.tear("recycle", guess)`. That helps when an empty recycle is a poor place to start.
 
 ### Tear methods
 
@@ -118,9 +118,9 @@ Give it exactly one of these:
 | --- | --- |
 | `duty`, `t_hot_out`, or `t_cold_out` | The size of the exchanger |
 | `min_approach` | The most heat you can recover at a given approach |
-| `ua` | What an existing exchanger delivers |
+| `ua`, or `area` with `u` | What an existing exchanger delivers |
 
-Always set `zones` when a stream boils or condenses. The exchanger is divided into that many sections of equal duty, each with its own temperature difference. With a single section, the example above would report a \(UA\) of 4.93 kW/K, which is 31% too small to do the job.
+Always set `zones` when a stream boils or condenses. The exchanger is divided into that many sections of equal duty, each with its own temperature difference. With a single section, the example above would report a \(UA\) of 4.93 kW/K, which is a third too small to do the job. Raise `zones` until the \(UA\) stops changing: here it levels off at 7.42 kW/K, with 20 zones or more.
 
 A request that would break the second law, such as heating the cold stream above the hot inlet, returns the most that's feasible. The result's `report` is then marked infeasible, and `check()` raises an error.
 
@@ -177,6 +177,6 @@ A unit compiles the first time it runs, and the compiled code is reused in every
 
 ## Sequential or equation-oriented?
 
-`Flowsheet` works through the units in order. An [equation-oriented](equation-oriented.md) flowsheet solves every equation at once instead. Both use the same unit models and reach the same answer.
+`Flowsheet` works through the units in order. An [equation-oriented](equation-oriented.md) flowsheet solves every equation at once instead. Both use the same unit models and reach the same answer, although a few options, such as an exchanger's `zones`, exist only for `Flowsheet`.
 
 Start with `Flowsheet`. It accepts any Python function as a unit, and it copes better with a poor initial guess. Choose the equation-oriented form for a plant with many recycles or design specifications, or to optimize a process without converging it at every step.

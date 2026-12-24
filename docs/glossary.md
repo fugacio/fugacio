@@ -45,7 +45,7 @@ K-value
 :   The ratio of a component's mole fraction in the vapor to its mole fraction in the liquid, \(K_i = y_i / x_i\).
 
 \(k_{ij}\)
-:   A binary interaction parameter that corrects a cubic equation of state for a particular pair of components.
+:   A binary interaction parameter that corrects an equation of state for a particular pair of components.
 
 Property package
 :   The object that supplies both phase equilibrium and energy for a set of components. See [Property packages](property-packages.md).

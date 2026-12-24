@@ -52,9 +52,9 @@ This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures
 
 `fit_measured_nrtl` fits four coefficients, \(\tau_{ij} = a_{ij} + b_{ij}/T\), and keeps \(\alpha\) fixed. It can use vapor-liquid and excess-enthalpy data together.
 
-Each residual is divided by the reported uncertainty where the source gives one, and otherwise by a stated default: 2% in pressure, 0.02 in vapor composition, or 100 J/mol in excess enthalpy. The measured temperature and liquid composition are treated as exact.
+Each residual is divided by the source's standard uncertainty if it gives one, and otherwise by a stated default: 2% in pressure, 0.02 in vapor composition, or 100 J/mol in excess enthalpy. None of the bundled sources gives one, so they all use the defaults. The measured temperature and liquid composition are treated as exact.
 
-The diagnostics report whether the optimizer finished, how well the data determine the parameters, and the standard errors. A fit fails if the data can't determine all four coefficients, which is always the case for measurements at one temperature. The standard errors describe the fit, not the error of the model.
+The diagnostics report whether the optimizer finished, how well the data determine the parameters, and the standard errors. A fit fails if the data can't determine all four coefficients, which is always the case for vapor-liquid data at a single temperature. The standard errors describe the fit, not the error of the model.
 
 ## Use the fit in a process
 
@@ -92,7 +92,7 @@ outside.report.failures()
 # ["outside the parameters' evidence (extrapolation)"]
 ```
 
-A rejected result keeps its values, so you can look at them, but its derivatives aren't finite. To allow extrapolation, pass `AcceptancePolicy(allow_extrapolation=True)`. The report still records it.
+A rejected result keeps its values, so you can look at them, but don't use its derivatives. Most are NaN, but a rejected result with a single phase can [give a gradient of zero](https://github.com/fugacio/fugacio/issues/42). To allow extrapolation, pass `AcceptancePolicy(allow_extrapolation=True)`. The report still records it.
 
 !!! note "Stability isn't proof"
 

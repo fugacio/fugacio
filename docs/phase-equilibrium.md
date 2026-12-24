@@ -37,11 +37,13 @@ x_i\,\gamma_i(T, x)\,f_i^{\,\mathrm{L}}(T, P) = y_i\,\phi_i(T, P, y)\,P
 
 The activity coefficient \(\gamma_i\) carries the liquid's nonideality. The reference fugacity \(f_i^{\,\mathrm{L}}\) is that of the pure liquid: its saturation pressure, corrected for vapor nonideality and for pressure. The fugacity coefficient \(\phi_i\) describes the vapor.
 
+By default, the vapor is an ideal gas and both corrections are off, which gives the familiar modified Raoult's law. Turn them on together with `vapor="eos"`, `phi_saturation=True`, and `poynting=True` when the pressure is more than a few bar. The saturation pressure comes from Peng-Robinson, not from a measured curve, so water boils at 374.6 K at 1 atm instead of 373.1 K.
+
 `GammaPhiPackage` holds all three parts behind the same interface as every other [property package](property-packages.md), so a flash drum or a column accepts it unchanged.
 
 !!! warning "Not for dissolved gases"
 
-    The reference is a pure saturated liquid, which exists only below a component's critical temperature. If any component in the mixture is above it, the state is outside the package's domain. A value-only call returns NaN, and a checked call reports `OUT_OF_DOMAIN`. Use a cubic package or PC-SAFT for mixtures with light gases.
+    The reference is a pure saturated liquid, which exists only below a component's critical temperature. If any component in the mixture is above it, the state is outside the package's domain. A flash or saturation call returns NaN, and its checked form reports `OUT_OF_DOMAIN`. The single-phase methods, such as `enthalpy`, `volume`, and `ln_phi`, don't check. They extrapolate, so don't trust them there. Use a cubic package or PC-SAFT for mixtures with light gases.
 
 ## Choose an activity model
 
@@ -95,7 +97,7 @@ split.x_ii  # [0.0022, 0.9978]
 split.psi   # 0.4996 of the feed is in the second liquid
 ```
 
-The solver tests stability first. A stable feed comes back as one phase with `psi` equal to 0, and an unstable feed starts from its most negative trial phase. If the two phases still collapse onto each other, the report says `TRIVIAL`.
+The solver tests stability first. A stable feed comes back as one phase with `psi` equal to 0, and an unstable feed starts from its most negative trial phase. If the two phases still collapse onto each other, `flash_lle` returns NaN, and `flash_lle_with_info` reports `TRIVIAL`.
 
 | To find | Use |
 | --- | --- |
@@ -150,4 +152,4 @@ A close fit isn't evidence that the model predicts. [Measured qualification](qua
 
 ## How it's checked
 
-`just oracles` compares the activity models with the [`thermo`](https://github.com/CalebBell/thermo) library, and with [Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl) when Julia is installed. Both sides get identical parameters, so a difference points to the implementation and not to the data.
+`just oracles` compares the activity models with the [`thermo`](https://github.com/CalebBell/thermo) library. Both sides get identical parameters, so a difference points to the implementation and not to the data.

@@ -6,7 +6,7 @@ description: Breaking changes in recent Fugacio releases, and what to use instea
 
 # Upgrading
 
-<p class="fg-lede" markdown>Fugacio is still before version 1.0, so a minor release can break your code. This page maps each removed or renamed interface to its replacement, newest release first.</p>
+<p class="fg-lede" markdown>Fugacio is still before version 1.0, so a minor release can break your code. This page maps the interfaces removed or renamed since version 0.8 to their replacements, newest release first.</p>
 
 The [changelog](changelog.md) lists every release. If you skipped a version, work through its section too.
 
@@ -20,7 +20,7 @@ Fugacio 0.10 runs sequential flowsheets, equation-oriented flowsheets, and saved
 | The separate equation-oriented adapter for saved cases | Nothing; `backend="eo"` now solves the shared graph |
 | Equation-oriented streams, which now have \(2C + 2\) coordinates, including the vapor inventory | Constrain the new coordinates in any custom equations |
 | Private unknowns inside equation-oriented compressors and heat exchangers | Read the unit's results instead |
-| Equation-oriented exchanger equations | Nothing; they now use the same segmented model as `heat_exchanger` |
+| Equation-oriented exchanger equations | Nothing; they now call `heat_exchanger`, with a single section |
 | Replaying runs with old numerical options, and rebuilding old column profiles | Run the saved case again with the current version |
 | `fugacio.thermo.implicit.newton_system` | Use `newton_system_with_info`, and check its report |
 
@@ -148,6 +148,8 @@ Some details also changed:
 | `ReactorResult` | `ReactionResult`, `StoichiometricResult`, or `BatchResult` |
 | `equilibrium_reactor(..., basis=, eos=, kij=)` | `equilibrium_reactor(..., model=package)` |
 | `stoichiometric_reactor(..., adiabatic=, t_lo=, t_hi=)` | `stoichiometric_reactor(..., duty=0.0, model=package)` |
+| `pfr(..., integration_rtol=, integration_atol=)` | `pfr(..., steps=)`, which now defaults to 64 instead of 200 |
+| `equilibrium_reactor(..., rate_basis=)` | Remove the argument; it had no effect on equilibrium |
 
 The flow reactors now use the package's fugacities, volumes, and enthalpies. `stoichiometric_reactor` raises `ValueError` if a reaction would use more of a reactant than the feed holds. `batch_reactor` still takes `adiabatic=True`, but it now conserves internal energy, as a closed, rigid vessel should.
 
@@ -198,7 +200,7 @@ result = package.flash_pt(320.0, 20e5, z)
 enthalpy = package.enthalpy(320.0, 20e5, z, phase="vapor")
 ```
 
-Bubble and dew calls return a named tuple, `SaturationResult`, so `p, y = package.bubble_pressure(t, x)` still works. `bracketed_root` now rejects a bracket without a sign change.
+Bubble and dew calls return a named tuple, `SaturationResult`, so `p, y = package.bubble_pressure(t, x)` still works. `bracketed_root_with_info` now reports `INVALID_INPUT` for a bracket without a sign change. The plain `bracketed_root` still returns a number there, so use the reported form if you aren't sure of your bracket.
 
 ### Saved cases and the command line
 

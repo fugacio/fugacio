@@ -98,7 +98,7 @@ unifac  359.7 K, 47% ethanol in the vapor
 pr      326.4 K, 87% ethanol in the vapor
 ```
 
-NRTL uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson without a fitted interaction parameter is wrong by 34 K. Every unit operation takes a package through its `model` argument:
+NRTL uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson without a fitted interaction parameter is wrong by 34 K. Any unit operation that needs properties takes a package through its `model` argument:
 
 ```python
 from fugacio.sim import heater

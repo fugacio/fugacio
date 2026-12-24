@@ -41,12 +41,12 @@ x = jnp.array([0.5, 0.5])
 def bubble_pressure(package):
     return package.bubble_pressure(320.0, x).value
 
-slopes = jax.grad(bubble_pressure, allow_int=True)(pkg)
+slopes = jax.grad(bubble_pressure)(pkg)
 slopes.tc  # [-13300, -5273] Pa per K of critical temperature
 slopes.pc  # [0.156, 0.084] Pa per Pa of critical pressure
 ```
 
-One reverse pass answers every question of the form "how much does this uncertain constant matter?" An error of 1 K in propane's critical temperature shifts this bubble pressure by about 13 kPa. The same mechanism drives [parameter regression](physical-properties.md#the-thermoml-parameter-bank), where the derivatives steer a fit to measured data.
+One reverse pass answers every question of the form "how much does this uncertain constant matter?" An error of 1 K in propane's critical temperature shifts this bubble pressure by about 13 kPa. The same mechanism drives [parameter regression](phase-equilibrium.md#fit-parameters-to-data), where the derivatives steer a fit to measured data.
 
 ## Differentiate an optimum
 
@@ -84,7 +84,7 @@ JAX can push derivatives forward from inputs or pull them back from outputs. The
 
 An exact derivative is only as good as the point it's taken at. Watch for these cases.
 
-**The solve failed.** A failed solve has no derivative, so Fugacio returns NaN instead of a number that looks usable. This stops an optimizer from walking off on bad information.
+**The solve failed.** A failed solve has no derivative, so Fugacio returns NaN instead of a number that looks usable. This stops an optimizer from walking off on bad information. A single-phase result is [an exception for now](https://github.com/fugacio/fugacio/issues/42): its gradient can be exactly zero, so check the solve's report if you see one.
 
 **A phase appears or disappears.** At a bubble or dew point, the vapor fraction has a kink: its slope is different on each side. Fugacio gives you the slope of the side you're on.
 

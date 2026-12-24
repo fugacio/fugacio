@@ -18,7 +18,7 @@ propane.tc, propane.pc, propane.omega  # K, Pa, and dimensionless
 propane.cp_ig                          # ideal-gas heat capacity, or None
 ```
 
-Names aren't case sensitive. Not every record is complete. Heat capacities, vapor-pressure coefficients, and formation properties are missing for some components, and a calculation that needs a missing value raises an error instead of guessing. [Physical properties](physical-properties.md) explains how to estimate missing values with group contribution.
+Names aren't case sensitive. Not every record is complete. Heat capacities, vapor-pressure coefficients, and formation properties are missing for some components, and a calculation that needs a missing value raises an error instead of guessing. To estimate missing values from the groups in a molecule, use [`joback_estimate`](api/thermo/activity.md).
 
 ## Component database
 

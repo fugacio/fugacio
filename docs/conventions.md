@@ -18,7 +18,7 @@ description: Units, signs, references, and numerical conventions used throughout
 | Molar enthalpy, Gibbs energy | J/mol | |
 | Molar entropy, heat capacity | J/(mol K) | |
 | Duty, shaft work | W | |
-| Molar mass | g/mol | The one common exception to SI; mass flows are in kg/s |
+| Molar mass | g/mol | The one common exception to SI, although reference fluids store it in kg/mol. Mass flows are in kg/s |
 | Viscosity | Pa s | |
 | Thermal conductivity | W/(m K) | |
 | Diffusivity | m²/s | |
@@ -37,13 +37,13 @@ Heat and shaft work are positive when they enter the fluid.
 | Cooler duty, condenser duty, turbine work | Negative |
 | Heat of reaction | Negative for an exothermic reaction |
 
-A two-sided [heat exchanger](flowsheeting.md#two-sided-heat-exchanger) reports a single positive `duty`, the heat that moves from the hot side to the cold side.
+A two-sided [heat exchanger](flowsheeting.md#two-sided-heat-exchanger) reports a single positive `duty`, the heat that moves from the hot side to the cold side. The utility functions, such as `steam_turbine` and `cooling_water`, also report positive amounts.
 
 ## Compositions and components
 
 Compositions are mole fractions, in the same order as the component names. Overall, liquid, and vapor compositions are written \(z\), \(x\), and \(y\).
 
-Component names are lowercase, with hyphens for isomers: `"n-butane"`, `"isobutane"`. A [property package](property-packages.md) remembers its component order and rejects a stream that lists the components in another order. Use `stream.reordered(...)` to change it. The [component table](components.md) lists every name.
+Component names are lowercase, such as `"n-butane"`, `"isobutane"`, and `"2-propanol"`. A [property package](property-packages.md) remembers its component order and rejects a stream that lists the components in another order. Use `stream.reordered(...)` to change it. The [component table](components.md) lists every name.
 
 ## Stage numbers
 

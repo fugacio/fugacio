@@ -13,7 +13,7 @@ api:
 
 ## Control a heated tank
 
-This tank holds 200 mol of water. Cold water flows in at 5 mol/s, and a controller adjusts the heater to reach 330 K:
+This tank holds 200 mol of nitrogen. Cold nitrogen flows in at 5 mol/s, and a controller adjusts the heater to reach 330 K:
 
 ```python
 import jax.numpy as jnp
@@ -22,10 +22,10 @@ from fugacio.sim.dynamics import DynamicFlowsheet, ThermalMass
 
 feed = Stream(
     n=jnp.array([5.0]), t=jnp.asarray(290.0), p=jnp.asarray(101325.0),
-    components=("water",),
+    components=("nitrogen",),
 )
 tank = ThermalMass(
-    name="tank", components=("water",), holdup=200.0,
+    name="tank", components=("nitrogen",), holdup=200.0,
     ua=20.0, t_ambient=290.0, t0=300.0,
 )
 
@@ -40,27 +40,31 @@ plant.control(
 
 result = plant.simulate(ts=jnp.linspace(0.0, 6000.0, 601))
 temperature = result.measurement("tank", "temperature")
-temperature[60]                         # 329.44 K after 10 minutes
+temperature[60]                         # 329.56 K after 10 minutes
 temperature[-1]                         # 330.00 K at the end
-result.controls["tank.duty"][-1] / 1e3  # 7.53 kW
+result.controls["tank.duty"][-1] / 1e3  # 6.63 kW
 ```
 
-A dynamic unit stores material or energy, and that inventory changes with time. Because each outlet depends on the inventory and not directly on the inlet, a recycle needs no special treatment.
+A dynamic unit stores material or energy, and that inventory changes with time. Add units in flow order, because a unit can take its inlet only from a feed or from a unit you've already added. Recycles [aren't supported yet](https://github.com/fugacio/fugacio/issues/35).
 
 | Unit | What it stores | Use it for |
 | --- | --- | --- |
 | `LevelTank` | Moles of each component | Liquid level and composition |
 | `MixingTank` | Composition | A tank with constant holdup |
-| `ThermalMass` | Temperature | A heated or cooled tank |
+| `ThermalMass` | Temperature | A heated or cooled tank of gas |
 | `DynamicCSTR` | Concentrations and temperature | A reactor that can run away |
 | `GasReceiver` | Moles of gas | Pressure in a surge drum |
 | `DynamicFlash` | Moles of liquid | Composition in a separator |
 
 A feed can be constant or a function of time.
 
+!!! warning "`ThermalMass` uses ideal-gas heat capacities"
+
+    For a liquid, that can be less than half the real value. Liquid water, for example, would need only about half the duty it should, and it would warm up about twice as fast. [Issue 32](https://github.com/fugacio/fugacio/issues/32) tracks this.
+
 ## Tune a controller
 
-There are two ways to choose the gains. The classic way is to fit a simple model to a step test, and then apply a published rule. `fit_fopdt` finds the gain, time constant, and dead time from the data:
+There are two ways to choose the gains. The classic way is to fit a simple model to a step test, and then apply a published rule. `fit_fopdt` finds the gain, time constant, and dead time from the data. It assumes a step of size 1, so pass the real size as `u_step`:
 
 ```python
 from fugacio.sim import fit_fopdt, fopdt_step
@@ -132,7 +136,7 @@ The tuned loop has 14% less accumulated error, but its overshoot rises from 1% t
 
 ### What the PID does
 
-`PID` works the way an industrial controller does. The derivative acts on a filtered measurement, so a setpoint change doesn't cause a kick. When the output hits a limit, the integral stops winding up. The gains are ordinary differentiable values, and the controller's memory is part of the simulation's state.
+`PID` works the way an industrial controller does. The derivative acts on a filtered measurement, so a setpoint change doesn't cause a derivative kick. The proportional term still jumps with the setpoint, and a `beta` below 1 softens that. When the output hits a limit, the integral stops winding up. The gains are ordinary differentiable values, and the controller's memory is part of the simulation's state.
 
 ## Integrate your own equations
 
@@ -168,6 +172,8 @@ end.y  # [-0.001536, 0.003415]
 | Gradient | Through each step | From the adjoint equation |
 | Best for | Control loops, plots, and stiff systems | Accurate end points |
 
+Check `end.success` after `integrate`. If it runs out of steps, `end.y` holds [the state where it stopped](https://github.com/fugacio/fugacio/issues/37), not the end point.
+
 Choose an implicit method for a stiff system, which has both very fast and very slow parts.
 
 ## Analyze a linear model
@@ -187,7 +193,7 @@ poles(linear)    # -0.8 + 1.83j and -0.8 - 1.83j: stable, but it oscillates
 dc_gain(linear)  # [[3.0]]
 ```
 
-From there, `is_stable`, `bode`, `controllability`, and `observability` answer the usual questions. A linear model is also what [model predictive control](advanced-control.md) needs.
+From there, `is_stable`, `bode`, `controllability`, and `observability` answer the usual questions. `is_stable` and `dc_gain` expect a continuous model, so call them before you convert it to discrete time. A linear model is also what [model predictive control](advanced-control.md) needs.
 
 ## Fit and optimize trajectories
 

@@ -10,22 +10,22 @@ api:
 
 # Reliable solves
 
-<p class="fg-lede" markdown>An iteration that stops isn't the same as an iteration that converged. Fugacio checks every solution independently, and it never returns a plausible number from a solve that failed.</p>
+<p class="fg-lede" markdown>An iteration that stops isn't the same as an iteration that converged. Fugacio checks every solution independently, and it never passes off a failed solve as an answer.</p>
 
 ## The failure contract
 
-Every equilibrium calculation comes in two forms:
+Almost every equilibrium calculation comes in two forms:
 
 - **The plain form** returns the value, or NaN if the solve failed.
-- **The checked form**, whose name ends in `_with_info`, returns its best attempt with a `SolveReport`. If the solve failed, the derivatives aren't finite, so an optimizer can't act on them by mistake.
+- **The checked form**, whose name ends in `_with_info`, returns its best attempt with a `SolveReport`. If the solve failed, the derivatives are NaN, so an optimizer can't act on them by mistake. For now, there's [one exception](https://github.com/fugacio/fugacio/issues/42): a failed or rejected result with a single phase can give a gradient of zero, so check the report before you trust a zero.
 
 ```python
 import jax
 import jax.numpy as jnp
 from fugacio.sim import package_for
 
-pkg = package_for(("methane", "n-butane"))
-x = jnp.array([0.6, 0.4])
+pkg = package_for(("methane",))
+x = jnp.array([1.0])
 
 pkg.bubble_pressure(330.0, x).value  # nan
 
@@ -33,11 +33,13 @@ solved = pkg.bubble_pressure_with_info(330.0, x)
 solved.report.to_dict()["status"]    # "trivial"
 ```
 
-This liquid has no bubble point at 330 K. The iteration did settle, but on two identical phases, and the report calls that `"trivial"`.
+Methane can't boil at 330 K, because that's far above its critical temperature of 190.6 K. The iteration did settle, but on two identical phases, and the report calls that `"trivial"`.
+
+A failed solve doesn't prove that no answer exists, though. Near a mixture's critical point, and [sometimes well below it](https://github.com/fugacio/fugacio/issues/38), the bubble-point iteration can collapse in the same way when there's a real bubble point to find. A [flash](phase-equilibrium.md) at a few pressures settles the question.
 
 Unit operations go one step further, because a failed unit in a flowsheet needs attention right away:
 
-- **Called normally**, a unit raises an error that names the cause. You get a `ConvergenceError` for a failed solve and a `ValueError` for a request that breaks an operating limit.
+- **Called normally**, a unit raises an error that names the cause. You get a `ConvergenceError` for a failed solve and a `ValueError` for a request that breaks an operating limit. The one exception is [a heat exchanger asked for too much](#accept-a-flowsheet-calculation).
 - **Inside compiled code**, such as `jax.jit` or an optimizer, nothing can raise. The outlets are NaN, and the unit's `report` records why.
 
 <!-- docs-test: raises ValueError -->
@@ -101,7 +103,7 @@ You can build on the same solvers:
 | --- | --- |
 | Several equations, with optional bounds | `newton_system_with_info` |
 | One equation, with a sign change on a known interval | `bracketed_root_with_info` |
-| One equation, undefined over part of the interval | `scanned_root_with_info` |
+| One equation that rises through zero, undefined over part of the interval | `scanned_root_with_info`, which first scans `points` values |
 
 Bounds guide the search. They don't replace an equation. A bracketed solve fails if the ends have the same sign, or if the sign changes at a pole instead of a root.
 
@@ -178,7 +180,7 @@ Work through these in order:
 
     To differentiate the result, solve once more at the end point with the accepted state as the guess. The path itself isn't differentiable.
 
-4. **Check the specification.** `EOFlowsheet.degrees_of_freedom()` counts equations and unknowns. `EOFlowsheet.diagnose(...)` examines the Jacobian and points to equations that conflict and variables that nothing determines.
+4. **Check the specification.** `EOFlowsheet.degrees_of_freedom()` counts equations and unknowns. `EOFlowsheet.diagnose(...)` reports the rank of the Jacobian, any empty equations, and any variables that nothing determines. If the rank is below the number of unknowns, some equations conflict or repeat.
 
 `continuation_solve` applies the same gradual approach to a solver of your own. A column that fails with NRTL already tries this by itself: it starts from ideal liquid and brings in the activity model step by step.
 

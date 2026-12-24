@@ -90,9 +90,9 @@ result.t     # 355.92 K
 result.beta  # 0.483 vapor
 ```
 
-Each iterative method also has a checked form that ends in `_with_info`, which returns a report with the value. If a solve fails, the plain form returns NaN. The [failure contract](reliability.md#the-failure-contract) covers both.
+Every flash and saturation method except `flash_tv` also has a checked form that ends in `_with_info`, which returns a report with the value. If a solve fails, the plain form returns NaN. The [failure contract](reliability.md#the-failure-contract) covers both.
 
-`flash_ph` and `flash_ps` search between `t_min` and `t_max`, which are 50 K and 1,500 K by default. An activity model is defined only below its components' critical temperatures, so give it a narrower range, as above.
+`flash_ph` and `flash_ps` search between `t_min` and `t_max`, which are 50 K and 1,500 K by default. An activity model is defined only below its components' critical temperatures, so give it a narrower range, as above. `flash_tv` can't solve for a boiling pure fluid, because its volume jumps at the saturation pressure.
 
 !!! note "Component order"
 
@@ -127,17 +127,20 @@ A package's fugacities and enthalpies describe the same Gibbs energy, so one can
 - `gibbs_helmholtz_residual` compares the enthalpy of one phase with the temperature derivative of its Gibbs energy.
 - `fugacity_enthalpy_residual` compares the enthalpy difference between the phases with the temperature derivative of the fugacity coefficients.
 
-Cubic, PC-SAFT, and reference packages satisfy both to about 1 part in 10¹⁰. An activity-coefficient package is off by about 1% by default, because its fugacity and enthalpy use slightly different liquid references. Two corrections close the gap, and they're worth adding when the energy balance matters:
+Cubic, PC-SAFT, and reference packages satisfy both to about 1 part in 10¹⁰. An activity-coefficient package passes the first check, but by default it's off by about 1% in the second, because its fugacity and enthalpy use slightly different liquid references. Three options close the gap together, and they're worth adding when the energy balance matters:
 
 ```python
 from fugacio.thermo.consistency import fugacity_enthalpy_residual
 
 corrected = package_for(
-    ("ethanol", "water"), "nrtl", poynting=True, phi_saturation=True
+    ("ethanol", "water"), "nrtl",
+    vapor="eos", poynting=True, phi_saturation=True,
 )
 fugacity_enthalpy_residual(nrtl, 350.0, 1.013e5, x)       # 0.0099
 fugacity_enthalpy_residual(corrected, 350.0, 1.013e5, x)  # 7.0e-06
 ```
+
+Don't use `phi_saturation` without `vapor="eos"`. The correction would then apply to the liquid but not to the vapor, and the phase split would get worse instead of better.
 
 ## Speed
 

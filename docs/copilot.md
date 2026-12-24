@@ -43,7 +43,7 @@ result.transcript   # each tool call, with its arguments and result
 result.stop_reason  # "answer", "budget", "refusal", or "max_tokens"
 ```
 
-The answer is the model's own text, so check it against the transcript. When a tool call fails, the model sees the error and can correct its arguments. Engine tools raise on a failed solve, so the model never receives an unconverged number.
+The answer is the model's own text, so check it against the transcript. When a tool call fails, the model sees the error and can correct its arguments. Most engine tools raise on a failed solve. `solve_case` returns the failed run instead, marked `accepted: false`.
 
 If the model declines or runs out of tokens, the loop stops, and `stop_reason` tells you which. Replies are capped at 16,000 tokens by default. Change that with `max_tokens`.
 
@@ -73,7 +73,7 @@ The rules that make the result accountable are enforced by code, not by the prom
 - **The metrics must be computed.** The model names metrics and doesn't supply values. A metric that only repeats an input is rejected.
 - **The report is generated.** Fugacio writes `result.answer` from the recorded run. Any other text the model produces stays in the transcript, marked as unverified.
 
-If the model uses up its budget of turns or tool calls, the result says that no design was submitted.
+The model has 12 turns and 40 tool calls, which you can change with `max_steps` and `max_calls`. If it uses them up, the result says that no design was submitted.
 
 ## Call tools yourself
 
@@ -154,7 +154,7 @@ This prints the full engineering report for the run, including a duty of 2.47 kW
 
 Most people can skip this section.
 
-- **Sampling.** The providers send a `temperature` only if you pass one, because recent reasoning models reject it.
+- **Sampling.** A provider's `chat` method sends a `temperature` only if you pass one, because recent reasoning models reject it. The agent loops never send one.
 - **Paused turns.** If a provider pauses a long turn, the loop resends the conversation so that the model can continue.
 - **Anthropic.** The provider replays thinking blocks verbatim, as the API requires. It also asks Anthropic to rerun a declined request on a fallback model. Pass `fallbacks=None` on platforms that don't support this.
 - **Your own registry.** Build a dictionary of `ToolSpec` objects, and pass it to `run_llm_agent` as `registry`. Start from `default_registry()` to extend the built-in tools.

@@ -32,7 +32,7 @@ Run `just` with no arguments to list every task.
 | Run all tests that need no external reference code | `just test` |
 | Compare against other open-source codes | `just oracles` |
 | Rebuild the measured qualification | `just qualify` |
-| Run everything CI needs except the comparisons | `just check` |
+| Run the main checks: lint, types, boundaries, tests, and qualification | `just check` |
 
 ## Find your way around
 

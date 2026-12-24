@@ -85,7 +85,7 @@ A design specification in a [case](process-cases.md) adds one unknown and one eq
 
 ## Evidence
 
-Every saved run records its solve reports and the structure of its graph under `checks.numerical.process_graph`. `fugacio diagnose CASE` adds the calculation order and describes each unit, without solving anything.
+Every saved run records its solve reports and the structure of its graph under `checks.numerical.process_graph`. `fugacio diagnose CASE` adds the calculation order and describes each column, without solving anything.
 
 A structural check can prove that a problem is badly posed. It can't prove that it's well posed, because two equations may still turn out to say the same thing at the solution. The run's [acceptance checks](process-cases.md) decide whether to trust the answer.
 

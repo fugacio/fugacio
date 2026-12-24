@@ -45,7 +45,7 @@ loop.outputs[-1]  # [1.0]
 
 --8<-- "figures/mpc-step.html"
 
-A PID controller knows nothing about its limits, so it can't plan when to start braking. This one can, because the limits are part of its problem.
+A PID controller can't look ahead to its limits, so it can't plan when to start braking. This one can, because the limits are part of its problem.
 
 To run the controller yourself, call `mpc.init_state` once and `mpc.step` at every sample:
 
@@ -58,8 +58,8 @@ u  # [0.3], the most that the rate limit allows
 What the controller does by default:
 
 - **Input limits are hard.** The plan never exceeds `u_min`, `u_max`, or `du_max`. Limits on the output are soft, so that the problem always has a solution.
-- **It removes steady offset.** It estimates a constant disturbance from the difference between the measurement and its prediction. A load change or an imperfect model therefore doesn't leave a permanent error.
-- **It accounts for what comes after the horizon.** The cost of the final state comes from the infinite-horizon solution, which keeps a short horizon stable.
+- **It removes steady offset.** It estimates a constant disturbance from the difference between the measurement and its prediction. On a stable plant, a load change or an imperfect model therefore doesn't leave a permanent error. A plant that integrates, such as the mass above, [does keep an offset](https://github.com/fugacio/fugacio/issues/36) under a steady push.
+- **It accounts for what comes after the horizon.** The cost of the final state comes from the infinite-horizon solution, which helps to keep a short horizon stable.
 
 If your model is continuous, pass `discretize=True` and `dt`, or convert it with `c2d`. To get a linear model from a nonlinear one, use [`linearize`](dynamics.md#analyze-a-linear-model).
 
@@ -72,9 +72,11 @@ A controller needs the full state of the plant, but you usually measure only par
 | `KalmanFilter` | The model is linear |
 | `ExtendedKalmanFilter` | The model is mildly nonlinear |
 | `UnscentedKalmanFilter` | The model is strongly nonlinear |
-| `moving_horizon_estimate` | You have limits on the state, or want to refit recent data |
+| `moving_horizon_estimate` | You want to refit a window of recent data at once |
 
-All of them hold a `GaussianState`, which is a mean and a covariance. This filter tracks a pendulum from its angle alone and estimates its speed:
+`moving_horizon_estimate` also accepts `state_bounds`, but for now they [limit only the oldest state](https://github.com/fugacio/fugacio/issues/33) in the window.
+
+The three filters hold a `GaussianState`, which is a mean and a covariance. This filter tracks a pendulum from its angle alone and estimates its speed:
 
 ```python
 from fugacio.sim import ExtendedKalmanFilter, GaussianState

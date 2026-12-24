@@ -24,18 +24,18 @@ streams = [
 ]
 ```
 
-A stream that cools down is hot, and one that warms up is cold. Temperatures here are in degrees Celsius. Any scale works for the energy targets, because they depend only on differences.
+Give each stream its own name, because [the network design needs it](https://github.com/fugacio/fugacio/issues/34). A stream that cools down is hot, and one that warms up is cold. Temperatures here are in degrees Celsius. Any scale works for the energy targets, because they depend only on differences.
 
-To take a stream from a flowsheet instead, use `heat_stream`. It works out the heat capacity flow from the real change in enthalpy:
+To take a stream from a flowsheet instead, use `heat_stream`. It works out the heat capacity flow from the change in enthalpy, using Peng-Robinson:
 
 ```python
 import jax.numpy as jnp
 from fugacio.sim import Stream, heat_stream
 
-condensate = Stream.from_fractions(
-    ("water",), jnp.ones(1), flow=10.0, t=380.0, p=2e5,
+product = Stream.from_fractions(
+    ("n-hexane",), jnp.ones(1), flow=10.0, t=380.0, p=5e5,
 )
-heat_stream(condensate, t_target=300.0).cp  # 817.5 W/K
+heat_stream(product, t_target=300.0, name="H3").cp  # 2096 W/K
 ```
 
 ## Find the targets
@@ -98,11 +98,13 @@ best.total_annual_cost  # $104.25 a year
 
 The curve jumps because the number of exchangers is a whole number. `optimal_dt_min` therefore scans a grid first and refines the best point, instead of following the gradient. Plot the curve before you trust an optimum near a jump, because a small change in the streams can move it.
 
-The area target assumes that heat flows straight down between the curves, and it uses the film coefficient `h` of each stream. Set those coefficients in `make_stream` if you want a meaningful cost.
+The area target assumes that heat flows straight down between the curves, and it uses the film coefficient `h` of each stream. Set those coefficients in `make_stream` if you want a meaningful cost. The default is 500 W/(m²·K).
+
+The costs here are tiny because the example's streams are. By default, heating comes from high-pressure steam and cooling from cooling water, for 8,000 hours a year. Each unit costs \(1200 A^{0.6}\) dollars for an area \(A\) in square meters, spread over 10 years at 10% interest. Every one of these is an argument.
 
 ## Design the network
 
-`synthesize_network` builds a network that reaches the targets, using the pinch design method:
+`synthesize_network` tries to build a network that reaches the targets, using the pinch design method:
 
 ```python
 from fugacio.sim import synthesize_network
@@ -125,7 +127,9 @@ heater   HU -> C1     20 W
 cooler   H2 -> CU     60 W
 ```
 
-The method starts at the pinch, where temperatures are tightest, and works outward on each side. It matches streams until one of them is finished, and then adds heaters and coolers for whatever is left. `verify_network` checks every result independently: each exchanger keeps the minimum approach, and each stream reaches its target.
+The method starts at the pinch, where temperatures are tightest, and works outward on each side. It matches streams until one of them is finished, and then adds heaters and coolers for whatever is left. `verify_network` then checks independently that each exchanger keeps the minimum approach and that each stream reaches its target.
+
+Always look at `feasible` and `achieves_mer`, which record that check. The method doesn't split streams, so for some problems it finds no valid network.
 
 This network needs six units, one fewer than the target of seven. Above the pinch, H1 has exactly the 240 W that C2 needs, so one match finishes both streams. The target can't foresee a coincidence like that.
 

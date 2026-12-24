@@ -66,7 +66,7 @@ print(f"Vapor-flow sensitivity: {d_vapor_dT:.3f} mol/(s K)")
 ```
 
 Equilibrium and recycle solvers use implicit differentiation of converged
-solutions. A failed solve never returns a plausible number: value-only calls
+solutions. A failed solve is never passed off as an answer: value-only calls
 return NaN, checked `*_with_info` calls return a solve report, and eager unit
 operations raise. The [reliability guide](docs/reliability.md) explains solve
 reports, stability checks, phase inventories, warm starts, continuation, and

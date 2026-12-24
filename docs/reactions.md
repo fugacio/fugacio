@@ -55,7 +55,7 @@ Pass a list of reactions to solve several at once. The gas is ideal unless you p
 
 ## Reactors
 
-The reactors in `fugacio.sim` work on streams and close an energy balance that includes the heat of reaction. Each one takes either an outlet temperature, `t_out`, or a heat input, `duty`:
+The reactors in `fugacio.sim` work on streams and close an energy balance that includes the heat of reaction. Give each one either an outlet temperature, `t_out`, or a heat input, `duty`:
 
 ```python
 from fugacio.sim import Stream, conversion, equilibrium_reactor
@@ -83,7 +83,7 @@ Without cooling, the reaction heats the gas by 120 K, and the conversion drops f
 | `pfr` | Plug flow through a given volume, with kinetics |
 | `batch_reactor` | A closed, rigid vessel of ideal gas over time |
 
-They use Peng-Robinson unless you pass a [property package](property-packages.md) as `model`.
+They use Peng-Robinson unless you pass a [property package](property-packages.md) as `model`. The exception is `batch_reactor`, which takes `t_out` or `adiabatic=True` and always treats its contents as an ideal gas.
 
 ### Add kinetics
 
@@ -111,9 +111,8 @@ conversion(feed, tube.outlet, 0)  # 0.274
 
 Both fall short of the 34% limit. The tube does better than the tank at the same volume, because most of its gas sees a higher reactant concentration. These coefficients are made up for the example, so use your own for real work.
 
-`PowerLaw`, `MassActionReversible`, and `LHHW` are also available, with concentrations in mol/m³. A plain `PowerLaw` has no reverse reaction, so it will push an equilibrium-limited reaction further than it can really go. When that leads to a state that can't exist, the solve fails:
+`PowerLaw`, `MassActionReversible`, and `LHHW` are also available, with concentrations in mol/m³. A plain `PowerLaw` has no reverse reaction, so it can push a reaction further than equilibrium allows:
 
-<!-- docs-test: raises ConvergenceError -->
 ```python
 from fugacio.thermo import PowerLaw
 
@@ -121,9 +120,11 @@ irreversible = PowerLaw(
     a=jnp.asarray(5.0e3), ea=jnp.asarray(40_000.0),
     orders=jnp.array([1.0, 1.0, 0.0]),
 )
-cstr(feed, synthesis, 10.0, irreversible, duty=0.0)
-# ConvergenceError: reactor failed: stalled
+runaway = cstr(feed, synthesis, 10.0, irreversible, t_out=700.0)
+conversion(feed, runaway.outlet, 0)  # 0.9995, far past the 34% limit
 ```
+
+Nothing warns you, because the solve is correct for the rate law it was given. Use `detailed_balance=True`, or a rate law with a reverse term, whenever equilibrium matters. Very fast kinetics can also be too stiff for an adiabatic `cstr`, which then raises an error [even though a steady state exists](https://github.com/fugacio/fugacio/issues/41).
 
 The parameters of a rate law are part of the gradient like any other input. You can fit them to data, or ask how much an uncertain activation energy matters.
 
@@ -134,7 +135,7 @@ The parameters of a rate law are part of the gradient like any other input. You 
 When products leave as they form, the reaction keeps going:
 
 - `reactive_flash` finds chemical and phase equilibrium together in one drum.
-- `reactive_column` is a [rigorous column](distillation.md) with a reacting volume on each stage. Esterification with water removed overhead is the classic use.
+- `reactive_column` is a [rigorous column](distillation.md) with a reacting volume on each stage. The classic example makes methyl acetate, which leaves overhead while water leaves at the bottom.
 
 Both take a property package and a `ReactionSet`.
 

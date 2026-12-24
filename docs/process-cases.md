@@ -67,9 +67,9 @@ Use the ID to work with a stored result:
 | --- | --- |
 | `fugacio inspect RUN_ID --report` | Checks that the file is intact, then prints its report |
 | `fugacio compare BASELINE_ID CANDIDATE_ID` | Shows what changed between two runs |
-| `fugacio replay RUN_ID` | Solves the case again and compares the results |
+| `fugacio replay RUN_ID` | Solves the case again with its recorded settings, and saves the new run |
 
-See [Command line](cli.md) for every option, and for the exit codes to use in a script.
+To check that a replay matches the original, compare the two runs. See [Command line](cli.md) for every option, and for the exit codes to use in a script.
 
 ## Write a case
 

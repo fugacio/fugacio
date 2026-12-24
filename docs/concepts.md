@@ -45,7 +45,7 @@ pkg.flash_pt(355.0, 101325.0, x).beta             # vapor fraction
 pkg.enthalpy(350.0, 101325.0, x, phase="liquid")  # J/mol
 ```
 
-Pass a package to any unit as `model=`. If you don't, the unit uses Peng-Robinson. [Property packages](property-packages.md) compares the methods.
+Pass a package as `model=` to any unit that needs properties. If you don't, the unit uses Peng-Robinson. [Property packages](property-packages.md) compares the methods.
 
 ## Units are functions
 
@@ -61,7 +61,7 @@ There are [two ways to solve it](equation-oriented.md): one unit at a time, or a
 
 ## Every solve has a report
 
-An iterative calculation can fail, and Fugacio never hides it. Each solver checks its own residual, and the result reaches you in one of three ways:
+An iterative calculation can fail, and Fugacio never hides it. Each equation solver checks its own residual, and the result reaches you in one of three ways:
 
 - **Call a unit directly**, and it raises an error that names the cause.
 - **Ask for a value**, such as `pkg.bubble_pressure(...)`, and a failure is NaN.
