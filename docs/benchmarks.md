@@ -12,7 +12,7 @@ The raw records for version 0.10, including the failed attempts, are in the repo
 
 Recorded in September 2026 on Linux, with four CPUs and JAX 0.10.1, under a hard limit of 8 GB.
 
-| Study | Total time, s | Peak memory, GB | Evidence |
+| Study | Time, s | Memory, GB | Evidence |
 | --- | ---: | ---: | --- |
 | Depropanizer with heat recovery, 16 stages: optimize annual cost | 367.8 | 4.795 | Six optimizer iterations, and a final cold-start audit |
 | Ethanol-water NRTL train, 12 stages: sensitivities | 1,096.2 | 7.920 | Seven audited runs and six finite-difference checks |
@@ -23,9 +23,9 @@ The ethanol train barely fits. On a hosted CI runner, the same study first excee
 
 ## Columns
 
-Recorded on September 9, 2026, on Linux, with four CPUs and JAX 0.10.1. Another study was running on the same machine, so compare these times only loosely.
+Recorded on Linux on September 9, 2026, with four CPUs and JAX 0.10.1. Another study was running on the same machine, so compare these times only loosely.
 
-| Workload | Total time, s | Peak memory, GB | Evidence |
+| Workload | Time, s | Memory, GB | Evidence |
 | --- | ---: | ---: | --- |
 | Binary column, 32 stages, block solver | 114.8 | 1.392 | Balances and finite differences |
 | Binary column, 32 stages, dense solver | 94.5 | 1.109 | Balances and finite differences |

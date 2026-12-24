@@ -613,6 +613,15 @@ def on_page_content(html: str, *, page: Any, **_: Any) -> str:
 
 _CELL_NAME = re.compile(r"(?<=<code>)[a-z0-9_.]{9,}(?=</code>)")
 
+#: A number and its unit in running text. Code, scripts, and tags are matched
+#: first, so that nothing inside them changes.
+_QUANTITY = re.compile(
+    r"<(pre|code|script|style|svg|title)\b.*?</\1>|<[^>]*>"
+    r"|(?<=\d) (?=(?:K|s|ms|h|bar|k?Pa|MPa|atm|°C|k?mol|k?g|kg/m³|mol/s|kg/s|m[²³]?|m/s"
+    r"|[kM]?W|kW/K|W/K|W/m²|k?J/mol|[GM]i?B)(?![\w/]))",
+    re.S,
+)
+
 
 def on_post_page(output: str, **_: Any) -> str:
     """Tidy what the theme and the plugins write."""
@@ -630,6 +639,8 @@ def on_post_page(output: str, **_: Any) -> str:
     output = re.sub(
         r'title="&lt;code class=[^"]*?&lt;code&gt;([\w.]+)&lt;/code&gt;\)"', r'title="\1"', output
     )
+    # A line never breaks between a number and its unit.
+    output = _QUANTITY.sub(lambda m: "\u00a0" if m[0] == " " else m[0], output)
     # On a narrow screen, a name in a table breaks after an underscore.
     return re.sub(
         r"<td.*?</td>",
