@@ -43,7 +43,7 @@ result.transcript   # each tool call, with its arguments and result
 result.stop_reason  # "answer", "budget", "refusal", or "max_tokens"
 ```
 
-The answer is the model's own text, so check it against the transcript. When a tool call fails, the model sees the error and can correct its arguments. Most engine tools raise on a failed solve. `solve_case` returns the failed run instead, marked `accepted: false`.
+The answer is the model's own text, so check it against the transcript. When a tool call fails, the model sees the error and can correct its arguments. Most engine tools raise on a failed solve. `solve_case` returns the failed run instead, marked `accepted: false`, and `saft_density` returns a density even when [the phase it was asked for](https://github.com/fugacio/fugacio/issues/52) doesn't exist.
 
 If the model declines or runs out of tokens, the loop stops, and `stop_reason` tells you which. Replies are capped at 16,000 tokens by default. Change that with `max_tokens`.
 
@@ -110,6 +110,8 @@ print(summarize_pid_tuning(tuning))
 ```
 
 Functions such as `summarize_pid_tuning`, `summarize_heat_integration`, and `summarize_mpc_simulation` turn a tool's result into Markdown. The [reporting reference](api/copilot/report.md) lists them all.
+
+When you report on a predictive controller, trust the Offset column of the table. The sentence below it [always says that the offset is zero](https://github.com/fugacio/fugacio/issues/50), even when an input limit keeps the plant from its setpoint.
 
 ## Test without a model
 
