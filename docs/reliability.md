@@ -40,7 +40,7 @@ A failed solve doesn't prove that no answer exists, though. Near a mixture's cri
 Unit operations go one step further, because a failed unit in a flowsheet needs attention right away:
 
 - **Called normally**, a unit raises an error that names the cause. You get a `ConvergenceError` for a failed solve and a `ValueError` for a request that breaks an operating limit. The one exception is [a heat exchanger asked for too much](#accept-a-flowsheet-calculation).
-- **Inside compiled code**, such as `jax.jit` or an optimizer, nothing can raise. The outlets are NaN, and the unit's `report` records why.
+- **Inside compiled code**, such as `jax.jit` or an optimizer, nothing can raise. The outlets are NaN, and the unit's `report` records why. One case [still gets through](https://github.com/fugacio/fugacio/issues/39): a `mix` with a fixed `t` and a pressure above its inlets.
 
 <!-- docs-test: raises ValueError -->
 ```python
