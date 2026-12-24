@@ -1,12 +1,13 @@
 """MkDocs hooks: generated reference tables and links from prose to the API.
 
-The hooks do three things on every build, so none of them can go stale:
+The hooks do four things on every build, so none of them can go stale:
 
 * A ``<!-- generated: NAME -->`` comment in a page becomes a table read from the
   installed packages (`TABLES` lists the names).
 * Inline code that names a public symbol links to its entry in the API
   reference. Only the first mention in each section links.
 * ``llms.txt`` lists every page with its description, for language models.
+* Parts of the theme that a screen reader would announce without a name get one.
 """
 
 from __future__ import annotations
@@ -236,7 +237,8 @@ def _tools() -> str:
                 f"`{key}`" + ("" if key in required else "?")
                 for key in schema.get("properties", {})
             )
-            rows.append([f"`{name}`", _cell(registry[name].description), arguments or "None"])
+            does = _cell(registry[name].description).replace("^2", "²").replace("^3", "³")
+            rows.append([f"`{name}`", does, arguments or "None"])
         parts.append(f"## {title}\n\n" + _table(["Tool", "What it does", "Arguments"], rows))
     return "\n\n".join(parts)
 
@@ -568,6 +570,19 @@ def on_page_markdown(markdown: str, *, page: Any, **_: Any) -> str:
 def on_page_content(html: str, *, page: Any, **_: Any) -> str:
     """Link inline code to the API reference."""
     return _link_code(html, page.meta.get("api", []))
+
+
+def on_post_page(output: str, **_: Any) -> str:
+    """Name the parts of the theme that have no accessible name of their own."""
+    for tag, label in (
+        ('<div class="md-search" data-md-component="search" role="dialog"', "Search"),
+        ('<div class="md-progress" data-md-component="progress" role="progressbar"', "Loading"),
+    ):
+        output = output.replace(tag, f'{tag} aria-label="{label}"')
+    return output.replace(
+        '<nav class="md-path" aria-label="Navigation"',
+        '<nav class="md-path" aria-label="Breadcrumbs"',
+    )
 
 
 def on_post_build(*, config: Any, **_: Any) -> None:

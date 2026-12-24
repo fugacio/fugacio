@@ -267,10 +267,15 @@
   text-underline-offset: 0.18em;
 }
 
-.md-typeset p > a:not(.md-button, .headerlink):hover,
-.md-typeset li > a:not(.md-button, .headerlink):hover,
-.md-typeset td > a:hover {
+/* Links in running text are underlined, so color isn't the only sign of them. */
+.md-typeset :is(p, li, dd, td) > a:not([class]) {
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentcolor 40%, transparent);
+  text-decoration-thickness: 1px;
+}
+
+.md-typeset :is(p, li, dd, td) > a:not([class]):hover {
+  text-decoration-color: currentcolor;
 }
 
 /* The first paragraph of a guide says what the page is for. */
@@ -285,7 +290,7 @@
   color: inherit;
 }
 
-/* Symbols linked to the API reference by docs/hooks.py. Quieter than prose
+/* Symbols linked to the API reference by scripts/docs_hooks.py. Quieter than prose
    links because there are many of them. */
 .md-typeset a.fg-api {
   color: inherit;

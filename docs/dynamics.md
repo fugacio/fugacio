@@ -159,7 +159,7 @@ end = integrate(oscillator, start, 0.0, 20.0, (1.5, 0.2), rtol=1e-8, atol=1e-10)
 end.y  # [-0.001536, 0.003415]
 ```
 
-| | `odeint` | `integrate` |
+| Feature | `odeint` | `integrate` |
 | --- | --- | --- |
 | Returns | The whole trajectory | The final state |
 | Step size | Fixed; set it with `ts` and `substeps` | Adapts to meet `rtol` and `atol` |
