@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot.">
+        <meta name="description" content="The loops that let a language model call tools, read the results, and work toward an answer or a design.">
       
       
         <meta name="author" content="Owen Carey">
@@ -24,7 +24,7 @@
         
       
       
-      <link rel="icon" href="../../../assets/images/favicon.png">
+      <link rel="icon" href="../../../assets/images/favicon.svg">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
     
     
@@ -47,17 +47,13 @@
     
     
       
-        
-        
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
-        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
-      
     
     
       <link rel="stylesheet" href="../../../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../../../styles/brand.css">
+      <link rel="stylesheet" href="https://unpkg.com/katex@0.16.25/dist/katex.min.css">
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/fugacio.css">
     
     <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -65,10 +61,16 @@
 
     
     
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&display=swap">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1617" media="(prefers-color-scheme: dark)">
+
   
 <meta property="og:type" content="website" />
 <meta property="og:title" content="Agent loops - Fugacio" />
-<meta property="og:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="og:description" content="The loops that let a language model call tools, read the results, and work toward an answer or a design." />
 <meta property="og:image" content="https://fugacio.com/assets/images/social/api/copilot/agent.png" />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
@@ -76,7 +78,7 @@
 <meta property="og:url" content="https://fugacio.com/api/copilot/agent/" />
 <meta property="twitter:card" content="summary_large_image" />
 <meta property="twitter:title" content="Agent loops - Fugacio" />
-<meta property="twitter:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="twitter:description" content="The loops that let a language model call tools, read the results, and work toward an answer or a design." />
 <meta property="twitter:image" content="https://fugacio.com/assets/images/social/api/copilot/agent.png" />
 </head>
   
@@ -88,7 +90,7 @@
     
     
     
-    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
   
     
     <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
@@ -115,8 +117,7 @@
   <nav class="md-header__inner md-grid" aria-label="Header">
     <a href="../../.." title="Fugacio" class="md-header__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../../../assets/images/logo.svg" alt="logo">
 
     </a>
     <label class="md-header__button md-icon" for="__drawer">
@@ -146,9 +147,19 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the light theme"  type="radio" name="__palette" id="__palette_0">
     
-      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+      <label class="md-header__button md-icon" title="Switch to the light theme" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the dark theme"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to the dark theme" for="__palette_2" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
       </label>
     
@@ -156,9 +167,9 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Match the system theme"  type="radio" name="__palette" id="__palette_2">
     
-      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+      <label class="md-header__button md-icon" title="Match the system theme" for="__palette_0" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
       </label>
     
@@ -177,7 +188,7 @@
           
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
         </label>
-        <div class="md-search" data-md-component="search" role="dialog">
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
   <label class="md-search__overlay" for="__search"></label>
   <div class="md-search__inner" role="search">
     <form class="md-search__form" name="search">
@@ -266,13 +277,79 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../../upgrading/" class="md-tabs__link">
+        <a href="../../../installation/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../guides/" class="md-tabs__link">
           
   
   
     
   
   Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../differentiability/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  How it works
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../cli/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
 
         </a>
       </li>
@@ -296,7 +373,29 @@
   
     
   
-  API Reference
+  API
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../upgrading/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
 
         </a>
       </li>
@@ -334,8 +433,7 @@
   <label class="md-nav__title" for="__drawer">
     <a href="../../.." title="Fugacio" class="md-nav__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../../../assets/images/logo.svg" alt="logo">
 
     </a>
     Fugacio
@@ -399,27 +497,178 @@
       
         
       
-        
+    
+    
+    
+      
       
         
       
-        
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
       
         
-      
         
-      
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
         
-      
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
         
-      
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../installation/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../quickstart/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../concepts/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../conventions/" class="md-nav__link">
         
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
       
         
       
@@ -444,12 +693,10 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
             
   
   
@@ -467,8 +714,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_2">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -485,14 +732,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../../upgrading/" class="md-nav__link">
+      <a href="../../../guides/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Upgrading to 0.9
+    Guides
   
 
     
@@ -512,15 +759,43 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../../../phase-equilibrium/" class="md-nav__link">
+    
+    
+      
         
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
   
   
   <span class="md-ellipsis">
     
   
-    Non-ideal phase equilibrium
+    Thermodynamics
   
 
     
@@ -528,11 +803,19 @@
   
   
 
-      </a>
-    </li>
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Thermodynamics
   
 
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -569,6 +852,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../../phase-equilibrium/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Phase equilibrium
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../../molecular-saft/" class="md-nav__link">
         
   
@@ -576,7 +887,7 @@
   <span class="md-ellipsis">
     
   
-    Molecular SAFT (PC-SAFT)
+    PC-SAFT
   
 
     
@@ -604,7 +915,7 @@
   <span class="md-ellipsis">
     
   
-    Reference fluids & steam tables
+    Reference fluids and steam
   
 
     
@@ -632,7 +943,7 @@
   <span class="md-ellipsis">
     
   
-    Physical & transport properties
+    Physical properties
   
 
     
@@ -646,29 +957,9 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../../reactions/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reactions & reactors
-  
-
-    
-  </span>
-  
-  
-
-      </a>
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -680,43 +971,43 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../../../reactive-workflows/" class="md-nav__link">
+    
+    
+      
         
-  
-  
-  <span class="md-ellipsis">
+      
+        
+      
+        
+      
+        
+      
+        
+      
     
-  
-    Reactive process workflows
-  
-
     
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../../optimization/" class="md-nav__link">
-        
   
   
   <span class="md-ellipsis">
     
   
-    Optimization, design & economics
+    Process simulation
   
 
     
@@ -724,67 +1015,19 @@
   
   
 
-      </a>
-    </li>
-  
-
-              
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
             
-              
-                
   
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../../process-cases/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Saved process cases & design studies
+    Process simulation
   
 
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../../distillation/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Rigorous distillation
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -800,35 +1043,7 @@
   <span class="md-ellipsis">
     
   
-    Flowsheeting, tears & exchangers
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../../process-runtime/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Shared process runtime
+    Flowsheets and recycles
   
 
     
@@ -856,7 +1071,504 @@
   <span class="md-ellipsis">
     
   
-    Equation-oriented flowsheeting
+    Equation-oriented solving
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../distillation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Distillation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reactions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactions and reactors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reactive-workflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactive workflows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../optimization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Optimization and economics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../heat-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Heat integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../process-cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../copilot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI design copilot
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_5" id="__nav_3_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Dynamics and control
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and PID control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../advanced-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it works
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    How it works
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../differentiability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Differentiability
   
 
     
@@ -884,35 +1596,7 @@
   <span class="md-ellipsis">
     
   
-    Reliability and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../../performance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process performance
+    Reliability
   
 
     
@@ -961,14 +1645,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../../dynamics/" class="md-nav__link">
+      <a href="../../../process-runtime/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Dynamics & process control
+    Process runtime
   
 
     
@@ -989,14 +1673,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../../advanced-control/" class="md-nav__link">
+      <a href="../../../performance/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Advanced control (MPC & estimation)
+    Performance
   
 
     
@@ -1017,14 +1701,225 @@
   
   
     <li class="md-nav__item">
-      <a href="../../../heat-integration/" class="md-nav__link">
+      <a href="../../../benchmarks/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Heat integration & pinch analysis
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../case-units/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case units and settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../components/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Components
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../copilot-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Copilot tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
   
 
     
@@ -1082,7 +1977,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
         
           
           <div class="md-nav__link md-nav__container">
@@ -1093,7 +1988,7 @@
   <span class="md-ellipsis">
     
   
-    API Reference
+    API
   
 
     
@@ -1104,18 +1999,18 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_3">
+        <nav class="md-nav" data-md-level="1" aria-label="API" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
-    API Reference
+    API
   
 
           </label>
@@ -1180,9 +2075,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_2" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1204,14 +2097,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6_2" id="__nav_6_2_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.thermo" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_2">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1237,7 +2130,35 @@
   <span class="md-ellipsis">
     
   
-    Components & data
+    Components and data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../thermo/packages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Property packages
   
 
     
@@ -1286,42 +2207,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../thermo/solvers/" class="md-nav__link">
+      <a href="../../thermo/activity/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Solvers and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../thermo/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Physical acceptance & provenance
+    Activity and group contribution
   
 
     
@@ -1349,7 +2242,35 @@
   <span class="md-ellipsis">
     
   
-    PC-SAFT (molecular SAFT)
+    PC-SAFT
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../thermo/helmholtz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference fluids
   
 
     
@@ -1405,35 +2326,7 @@
   <span class="md-ellipsis">
     
   
-    Liquid-liquid & VLLE
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../thermo/activity/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Activity & group contribution
+    Liquid-liquid and three-phase equilibrium
   
 
     
@@ -1461,63 +2354,7 @@
   <span class="md-ellipsis">
     
   
-    Energy & property models
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../thermo/packages/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Property packages
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../thermo/helmholtz/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reference fluids (Helmholtz)
+    Energy and property models
   
 
     
@@ -1545,7 +2382,7 @@
   <span class="md-ellipsis">
     
   
-    Transport & volumetric
+    Transport and volumetric properties
   
 
     
@@ -1573,7 +2410,7 @@
   <span class="md-ellipsis">
     
   
-    Reactions & kinetics
+    Reactions and kinetics
   
 
     
@@ -1601,7 +2438,63 @@
   <span class="md-ellipsis">
     
   
-    Regression & ThermoML
+    Regression and measured data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../thermo/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Physical acceptance and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../thermo/solvers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solvers and diagnostics
   
 
     
@@ -1686,9 +2579,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1710,14 +2601,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_3" id="__nav_3_3_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6_3" id="__nav_6_3_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_3">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.sim" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1743,7 +2634,7 @@
   <span class="md-ellipsis">
     
   
-    Streams & properties
+    Streams and properties
   
 
     
@@ -1764,14 +2655,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../sim/cases/" class="md-nav__link">
+      <a href="../../sim/models/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Process cases & studies
+    Property package builders
   
 
     
@@ -1820,62 +2711,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../../sim/flowsheet/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Flowsheet & recycle
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../sim/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process acceptance
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../../sim/heat_exchanger/" class="md-nav__link">
         
   
@@ -1884,62 +2719,6 @@
     
   
     Two-sided heat exchanger
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../sim/eo/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Equation-oriented flowsheeting
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../sim/models/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Thermodynamic models
   
 
     
@@ -1995,7 +2774,7 @@
   <span class="md-ellipsis">
     
   
-    Distillation & diagrams
+    Shortcut distillation and diagrams
   
 
     
@@ -2023,7 +2802,119 @@
   <span class="md-ellipsis">
     
   
-    Reactors & reactive separations
+    Reactors and reactive separations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/flowsheet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flowsheets and recycles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/eo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equation-oriented flowsheets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process acceptance
   
 
     
@@ -2051,7 +2942,7 @@
   <span class="md-ellipsis">
     
   
-    Optimization & design
+    Optimization and design
   
 
     
@@ -2079,63 +2970,7 @@
   <span class="md-ellipsis">
     
   
-    Economics & sizing
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../sim/dynamics/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Dynamics & control
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../sim/mpc/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Advanced control (MPC)
+    Economics and sizing
   
 
     
@@ -2191,7 +3026,63 @@
   <span class="md-ellipsis">
     
   
-    Steam & cooling utilities
+    Steam and cooling water
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/mpc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
   
 
     
@@ -2252,7 +3143,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" checked>
         
           
           <div class="md-nav__link md-nav__container">
@@ -2274,14 +3165,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="">
+              <label class="md-nav__link " for="__nav_6_4" id="__nav_6_4_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_3_4">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.copilot" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2396,8 +3287,30 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label=" agent">
+    <nav class="md-nav" role="none">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fugacio.copilot.agent.Planner" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;Planner
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;DEFAULT_SYSTEM_PROMPT
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#fugacio.copilot.agent.AgentResult" class="md-nav__link">
@@ -2460,17 +3373,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#accountable-process-design" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Accountable process design
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#fugacio.copilot.design_agent" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2479,7 +3381,7 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label=" design_agent">
+    <nav class="md-nav" role="none">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -2518,7 +3420,7 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label=" case_tools">
+    <nav class="md-nav" role="none">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -2530,7 +3432,7 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label=" DesignSession">
+    <nav class="md-nav" role="none">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -2698,7 +3600,7 @@
   <span class="md-ellipsis">
     
   
-    LLM providers
+    Model providers
   
 
     
@@ -2726,7 +3628,7 @@
   <span class="md-ellipsis">
     
   
-    Reporting
+    Reports
   
 
     
@@ -2743,6 +3645,157 @@
           </ul>
         </nav>
       
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../upgrading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2790,8 +3843,30 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label=" agent">
+    <nav class="md-nav" role="none">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fugacio.copilot.agent.Planner" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;Planner
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;DEFAULT_SYSTEM_PROMPT
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#fugacio.copilot.agent.AgentResult" class="md-nav__link">
@@ -2854,17 +3929,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#accountable-process-design" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Accountable process design
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#fugacio.copilot.design_agent" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2873,7 +3937,7 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label=" design_agent">
+    <nav class="md-nav" role="none">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -2912,7 +3976,7 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label=" case_tools">
+    <nav class="md-nav" role="none">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -2924,7 +3988,7 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label=" DesignSession">
+    <nav class="md-nav" role="none">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -3080,6 +4144,72 @@
           
             <div class="md-content" data-md-component="content">
               
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Breadcrumbs" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../../.." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../../" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    API
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    fugacio.copilot
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
               <article class="md-content__inner md-typeset">
                 
                   
@@ -3092,20 +4222,11 @@
     </a>
   
   
-    
-      
-    
-    <a href="https://github.com/fugacio/fugacio/raw/main/docs/api/copilot/agent.md" title="View source of this page" class="md-content__button md-icon">
-      
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0 8a5 5 0 0 1-5-5 5 5 0 0 1 5-5 5 5 0 0 1 5 5 5 5 0 0 1-5 5m0-12.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5"/></svg>
-    </a>
-  
 
 
 <h1 id="agent-loops">Agent loops<a class="headerlink" href="#agent-loops" title="Permanent link">&para;</a></h1>
-<p>The agent loops that drive the tool registry: a deterministic planner for tests
-and a provider-backed loop that lets a language model call tools, observe
-results, and iterate toward a design.</p>
+<p class="fg-lede">The loops that let a language model call tools, read the results, and work toward an answer or a design.</p>
+<p>Guide: <a href="../../../copilot/">AI design copilot</a></p>
 
 
 <div class="doc doc-object doc-module">
@@ -3113,7 +4234,7 @@ results, and iterate toward a design.</p>
 
 
 <h2 id="fugacio.copilot.agent" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <span class="doc doc-object-name doc-module-name">agent</span>
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <span class="doc doc-object-name doc-module-name">fugacio.copilot.agent</span>
 
 
 <a href="#fugacio.copilot.agent" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3124,7 +4245,7 @@ results, and iterate toward a design.</p>
 <p>Two complementary loops share one tool registry:</p>
 <ul>
 <li>
-<p><code>run_agent</code>: the original <em>model-agnostic</em> loop. A <strong>planner</strong> callable
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.agent.run_agent" href="#fugacio.copilot.agent.run_agent"><code>run_agent</code></a>: the original <em>model-agnostic</em> loop. A <strong>planner</strong> callable
   <code>(goal, tool_schemas, transcript) -&gt; decision</code> decides the next tool call or
   the final answer, where <code>decision</code> is <code>{"tool": name, "arguments": {...}}</code>
   or <code>{"final_answer": text}</code>, optionally with a <code>"stop_reason"</code> that
@@ -3132,8 +4253,8 @@ results, and iterate toward a design.</p>
   scripted planner and lets any decision policy drop in.</p>
 </li>
 <li>
-<p><code>run_llm_agent</code>: a real multi-turn function-calling loop over an
-  <code>LLMProvider</code> (OpenAI, Anthropic, or the test <code>MockProvider</code>). It maintains
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.agent.run_llm_agent" href="#fugacio.copilot.agent.run_llm_agent"><code>run_llm_agent</code></a>: a real multi-turn function-calling loop over an
+  <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.llm.base.LLMProvider" href="../providers/#fugacio.copilot.llm.base.LLMProvider"><code>LLMProvider</code></a> (OpenAI, Anthropic, or the test <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.llm.mock.MockProvider" href="../providers/#fugacio.copilot.llm.mock.MockProvider"><code>MockProvider</code></a>). It maintains
   the full message history with tool-call ids and provider blocks, executes
   every requested tool (validating arguments and capturing errors so the model
   can self-correct), feeds the JSON results back with failures flagged, and
@@ -3141,8 +4262,8 @@ results, and iterate toward a design.</p>
   ends the loop with an explicit outcome instead of an answer.</p>
 </li>
 </ul>
-<p><code>llm_planner</code> bridges the two: it turns a provider into a planner for the
-simple loop. A deterministic <code>heuristic_planner</code> is provided for tests and
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.agent.llm_planner" href="#fugacio.copilot.agent.llm_planner"><code>llm_planner</code></a> bridges the two: it turns a provider into a planner for the
+simple loop. A deterministic <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.agent.heuristic_planner" href="#fugacio.copilot.agent.heuristic_planner"><code>heuristic_planner</code></a> is provided for tests and
 offline use.</p>
 
 
@@ -3164,12 +4285,7 @@ offline use.</p>
       </thead>
       <tbody>
           <tr class="doc-section-item">
-            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;AgentResult&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;fugacio.copilot.agent.AgentResult&lt;/code&gt;)" href="#fugacio.copilot.agent.AgentResult">AgentResult</a></code></td>
+            <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.AgentResult" href="#fugacio.copilot.agent.AgentResult">AgentResult</a></code></td>
             <td>
               <div class="doc-md-description">
                 <p>Outcome of an agent run.</p>
@@ -3192,7 +4308,7 @@ offline use.</p>
       </thead>
       <tbody>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;run_agent&lt;/span&gt; (&lt;code&gt;fugacio.copilot.agent.run_agent&lt;/code&gt;)" href="#fugacio.copilot.agent.run_agent">run_agent</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.run_agent" href="#fugacio.copilot.agent.run_agent">run_agent</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Run the plan/act loop until the planner returns a final answer.</p>
@@ -3200,7 +4316,7 @@ offline use.</p>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;run_llm_agent&lt;/span&gt; (&lt;code&gt;fugacio.copilot.agent.run_llm_agent&lt;/code&gt;)" href="#fugacio.copilot.agent.run_llm_agent">run_llm_agent</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.run_llm_agent" href="#fugacio.copilot.agent.run_llm_agent">run_llm_agent</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Drive a real function-calling LLM through the tool registry to an answer.</p>
@@ -3208,15 +4324,15 @@ offline use.</p>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;llm_planner&lt;/span&gt; (&lt;code&gt;fugacio.copilot.agent.llm_planner&lt;/code&gt;)" href="#fugacio.copilot.agent.llm_planner">llm_planner</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.llm_planner" href="#fugacio.copilot.agent.llm_planner">llm_planner</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Adapt an <code>LLMProvider</code> into a <code>Planner</code> for <code>run_agent</code>.</p>
+                  <p>Adapt an <code>LLMProvider</code> into a <code>Planner</code> for <code>run_<wbr>agent</code>.</p>
                 </div>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;heuristic_planner&lt;/span&gt; (&lt;code&gt;fugacio.copilot.agent.heuristic_planner&lt;/code&gt;)" href="#fugacio.copilot.agent.heuristic_planner">heuristic_planner</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.heuristic_planner" href="#fugacio.copilot.agent.heuristic_planner">heuristic_planner</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>A deterministic keyword planner: fire the first rule whose keyword is in the goal.</p>
@@ -3229,6 +4345,41 @@ offline use.</p>
 
 
 
+<p><span class="doc-section-title">Attributes:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.Planner" href="#fugacio.copilot.agent.Planner">Planner</a></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Chooses the next step from a goal, the tool schemas, and the transcript so far.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT" href="#fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT">DEFAULT_SYSTEM_PROMPT</a></code></td>
+            <td>
+                  <code>str</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Default system prompt grounding the model as a chemical-engineering copilot.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
 
 <div class="doc doc-children">
 
@@ -3237,6 +4388,56 @@ offline use.</p>
 
 
 
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="fugacio.copilot.agent.Planner" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">Planner</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#fugacio.copilot.agent.Planner" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">Planner</span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Callable&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable">Callable</a></span><span class="p">[</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#list">list</a></span><span class="p">[</span><span class="n"><span title="fugacio.copilot.agent.JsonDict">JsonDict</span></span><span class="p">],</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#list">list</a></span><span class="p">[</span><span class="n"><span title="fugacio.copilot.agent.JsonDict">JsonDict</span></span><span class="p">]],</span> <span class="n"><span title="fugacio.copilot.agent.JsonDict">JsonDict</span></span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Chooses the next step from a goal, the tool schemas, and the transcript so far.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">DEFAULT_SYSTEM_PROMPT</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">DEFAULT_SYSTEM_PROMPT</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;You are Fugacio, an expert chemical-process design copilot. You answer engineering questions by calling the provided tools, which run a rigorous, differentiable thermodynamics and flowsheet engine. Prefer computing with tools over estimating from memory. Use SI units (kelvin, pascal, mol/s, watts, dollars). When you have enough information, give a concise, quantitative final answer that cites the numbers the tools returned. Treat errors and failed convergence reports as failed calculations; explain the reported cause and adjust the inputs before using those results.&quot;</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Default system prompt grounding the model as a chemical-engineering copilot.</p>
+
+    </div>
+
+</div>
 
 
 
@@ -3372,21 +4573,11 @@ offline use.</p>
 <a href="#fugacio.copilot.agent.run_agent" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">run_agent</span><span class="p">(</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">goal</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">planner</span><span class="p">:</span> <span class="n"><span title="fugacio.copilot.agent.Planner">Planner</span></span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">planner</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.Planner" href="#fugacio.copilot.agent.Planner">Planner</a></span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">registry</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ToolSpec&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;fugacio.copilot.tools.ToolSpec&lt;/code&gt;)" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">registry</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">max_steps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">6</span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;AgentResult&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;fugacio.copilot.agent.AgentResult&lt;/code&gt;)" href="#fugacio.copilot.agent.AgentResult">AgentResult</a></span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.AgentResult" href="#fugacio.copilot.agent.AgentResult">AgentResult</a></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
@@ -3426,12 +4617,12 @@ offline use.</p>
                 <code>planner</code>
             </td>
             <td>
-                  <code><span title="fugacio.copilot.agent.Planner">Planner</span></code>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.Planner" href="#fugacio.copilot.agent.Planner">Planner</a></code>
             </td>
             <td>
               <div class="doc-md-description">
                 <p>Decision function (see module docstring); inject an LLM via
-<code>llm_planner</code>, or pass a scripted/heuristic planner. A final
+<a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.agent.llm_planner" href="#fugacio.copilot.agent.llm_planner"><code>llm_<wbr>planner</code></a>, or pass a scripted/heuristic planner. A final
 decision's optional <code>"stop_reason"</code> becomes the result's.</p>
               </div>
             </td>
@@ -3444,16 +4635,11 @@ decision's optional <code>"stop_reason"</code> becomes the result's.</p>
                 <code>registry</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ToolSpec&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;fugacio.copilot.tools.ToolSpec&lt;/code&gt;)" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a>] | None</code>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a>] | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Tool registry to expose (defaults to <code>default_registry</code>).</p>
+                <p>Tool registry to expose (defaults to <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.tools.default_registry" href="../tools/#fugacio.copilot.tools.default_registry"><code>default_<wbr>registry</code></a>).</p>
               </div>
             </td>
             <td>
@@ -3462,14 +4648,14 @@ decision's optional <code>"stop_reason"</code> becomes the result's.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>max_steps</code>
+                <code>max_<wbr>steps</code>
             </td>
             <td>
                   <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Maximum number of tool calls before giving up.</p>
+                <p>Maximum number of planner turns, including the final answer.</p>
               </div>
             </td>
             <td>
@@ -3491,16 +4677,11 @@ decision's optional <code>"stop_reason"</code> becomes the result's.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;AgentResult&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;fugacio.copilot.agent.AgentResult&lt;/code&gt;)" href="#fugacio.copilot.agent.AgentResult">AgentResult</a></code>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.AgentResult" href="#fugacio.copilot.agent.AgentResult">AgentResult</a></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>An <code>AgentResult</code> with the final answer and the full transcript.</p>
+                <p>An <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.agent.AgentResult" href="#fugacio.copilot.agent.AgentResult"><code>AgentResult</code></a> with the final answer and the full transcript.</p>
               </div>
             </td>
           </tr>
@@ -3522,23 +4703,13 @@ decision's optional <code>"stop_reason"</code> becomes the result's.</p>
 <a href="#fugacio.copilot.agent.run_llm_agent" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">run_llm_agent</span><span class="p">(</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">goal</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">provider</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LLMProvider&lt;/span&gt; (&lt;code&gt;fugacio.copilot.llm.base.LLMProvider&lt;/code&gt;)" href="../providers/#fugacio.copilot.llm.LLMProvider">LLMProvider</a></span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">provider</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.llm.base.LLMProvider" href="../providers/#fugacio.copilot.llm.base.LLMProvider">LLMProvider</a></span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">registry</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ToolSpec&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;fugacio.copilot.tools.ToolSpec&lt;/code&gt;)" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">system</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">=</span> <span class="n"><span title="fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT">DEFAULT_SYSTEM_PROMPT</span></span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">registry</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">system</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT" href="#fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT">DEFAULT_SYSTEM_PROMPT</a></span><span class="p">,</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">max_steps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">8</span><span class="p">,</span>
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">max_tokens</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">16000</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;AgentResult&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;fugacio.copilot.agent.AgentResult&lt;/code&gt;)" href="#fugacio.copilot.agent.AgentResult">AgentResult</a></span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.AgentResult" href="#fugacio.copilot.agent.AgentResult">AgentResult</a></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
@@ -3586,11 +4757,11 @@ temperature is sent, so the provider's sampling defaults apply.</p>
                 <code>provider</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LLMProvider&lt;/span&gt; (&lt;code&gt;fugacio.copilot.llm.base.LLMProvider&lt;/code&gt;)" href="../providers/#fugacio.copilot.llm.LLMProvider">LLMProvider</a></code>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.copilot.llm.base.LLMProvider" href="../providers/#fugacio.copilot.llm.base.LLMProvider">LLMProvider</a></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Any <code>LLMProvider</code>.</p>
+                <p>Any <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.llm.base.LLMProvider" href="../providers/#fugacio.copilot.llm.base.LLMProvider"><code>LLMProvider</code></a>.</p>
               </div>
             </td>
             <td>
@@ -3602,16 +4773,11 @@ temperature is sent, so the provider's sampling defaults apply.</p>
                 <code>registry</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ToolSpec&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;fugacio.copilot.tools.ToolSpec&lt;/code&gt;)" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a>] | None</code>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a>] | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Tool registry (defaults to <code>default_registry</code>).</p>
+                <p>Tool registry (defaults to <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.tools.default_registry" href="../tools/#fugacio.copilot.tools.default_registry"><code>default_<wbr>registry</code></a>).</p>
               </div>
             </td>
             <td>
@@ -3631,12 +4797,12 @@ temperature is sent, so the provider's sampling defaults apply.</p>
               </div>
             </td>
             <td>
-                  <code><span title="fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT">DEFAULT_SYSTEM_PROMPT</span></code>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT" href="#fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT">DEFAULT_SYSTEM_PROMPT</a></code>
             </td>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>max_steps</code>
+                <code>max_<wbr>steps</code>
             </td>
             <td>
                   <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
@@ -3652,7 +4818,7 @@ temperature is sent, so the provider's sampling defaults apply.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>max_tokens</code>
+                <code>max_<wbr>tokens</code>
             </td>
             <td>
                   <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
@@ -3681,16 +4847,11 @@ temperature is sent, so the provider's sampling defaults apply.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;AgentResult&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;fugacio.copilot.agent.AgentResult&lt;/code&gt;)" href="#fugacio.copilot.agent.AgentResult">AgentResult</a></code>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.AgentResult" href="#fugacio.copilot.agent.AgentResult">AgentResult</a></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>An <code>AgentResult</code>.</p>
+                <p>An <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.agent.AgentResult" href="#fugacio.copilot.agent.AgentResult"><code>AgentResult</code></a>.</p>
               </div>
             </td>
           </tr>
@@ -3711,16 +4872,16 @@ temperature is sent, so the provider's sampling defaults apply.</p>
 
 <a href="#fugacio.copilot.agent.llm_planner" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">llm_planner</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">provider</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LLMProvider&lt;/span&gt; (&lt;code&gt;fugacio.copilot.llm.base.LLMProvider&lt;/code&gt;)" href="../providers/#fugacio.copilot.llm.LLMProvider">LLMProvider</a></span><span class="p">,</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">provider</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.llm.base.LLMProvider" href="../providers/#fugacio.copilot.llm.base.LLMProvider">LLMProvider</a></span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">system</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">=</span> <span class="n"><span title="fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT">DEFAULT_SYSTEM_PROMPT</span></span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">system</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT" href="#fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT">DEFAULT_SYSTEM_PROMPT</a></span><span class="p">,</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">max_tokens</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">16000</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="fugacio.copilot.agent.Planner">Planner</span></span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.Planner" href="#fugacio.copilot.agent.Planner">Planner</a></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Adapt an <code>LLMProvider</code> into a <code>Planner</code> for <code>run_agent</code>.</p>
+        <p>Adapt an <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.llm.base.LLMProvider" href="../providers/#fugacio.copilot.llm.base.LLMProvider"><code>LLMProvider</code></a> into a <code>Planner</code> for <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.agent.run_agent" href="#fugacio.copilot.agent.run_agent"><code>run_agent</code></a>.</p>
 <p>On each call it reconstructs the conversation from the goal and transcript,
 asks the model for the next step, and maps the first requested tool call to a
 <code>{"tool", "arguments"}</code> decision (or the text reply to <code>final_answer</code>).
@@ -3746,7 +4907,7 @@ the provider's sampling defaults apply.</p>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">rules</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple">tuple</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n"><span title="fugacio.copilot.agent.JsonDict">JsonDict</span></span><span class="p">]],</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="o">*</span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">default_answer</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="fugacio.copilot.agent.Planner">Planner</span></span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.Planner" href="#fugacio.copilot.agent.Planner">Planner</a></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
@@ -3768,19 +4929,14 @@ demos and tests without an LLM.</p>
 
     </div>
 
-</div><h2 id="accountable-process-design">Accountable process design<a class="headerlink" href="#accountable-process-design" title="Permanent link">&para;</a></h2>
-<p><code>run_design_agent</code> completes only through a recorded, accepted current-case
-run. Its final report is deterministic; unsupported model text is retained in
-the transcript and can't become the engineering answer. See the
-<a href="../../../process-cases/#accountable-copilot">saved-case workflow</a>.</p>
-
+</div>
 
 <div class="doc doc-object doc-module">
 
 
 
 <h2 id="fugacio.copilot.design_agent" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <span class="doc doc-object-name doc-module-name">design_agent</span>
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <span class="doc doc-object-name doc-module-name">fugacio.copilot.design_agent</span>
 
 
 <a href="#fugacio.copilot.design_agent" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3808,12 +4964,7 @@ the transcript and can't become the engineering answer. See the
       </thead>
       <tbody>
           <tr class="doc-section-item">
-            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DesignAgentResult&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;fugacio.copilot.design_agent.DesignAgentResult&lt;/code&gt;)" href="#fugacio.copilot.design_agent.DesignAgentResult">DesignAgentResult</a></code></td>
+            <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.design_agent.DesignAgentResult" href="#fugacio.copilot.design_agent.DesignAgentResult">DesignAgentResult</a></code></td>
             <td>
               <div class="doc-md-description">
                 <p>Deterministic report and structured evidence from a submitted design.</p>
@@ -3836,7 +4987,7 @@ the transcript and can't become the engineering answer. See the
       </thead>
       <tbody>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;run_design_agent&lt;/span&gt; (&lt;code&gt;fugacio.copilot.design_agent.run_design_agent&lt;/code&gt;)" href="#fugacio.copilot.design_agent.run_design_agent">run_design_agent</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.design_agent.run_design_agent" href="#fugacio.copilot.design_agent.run_design_agent">run_design_agent</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Plan and compute a process design; ignore unsupported final-text claims.</p>
@@ -3929,7 +5080,7 @@ the transcript and can't become the engineering answer. See the
             <td>
               <div class="doc-md-description">
                 <p>Tool calls with their arguments and results, plus events
-such as <code>unverified_text</code> that record model text never accepted
+such as <code>unverified_<wbr>text</code> that record model text never accepted
 as an answer.</p>
               </div>
             </td>
@@ -4005,30 +5156,182 @@ declined), or <code>"max_tokens"</code> (a reply hit the token cap).</p>
 <a href="#fugacio.copilot.design_agent.run_design_agent" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">run_design_agent</span><span class="p">(</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">goal</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">provider</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LLMProvider&lt;/span&gt; (&lt;code&gt;fugacio.copilot.llm.base.LLMProvider&lt;/code&gt;)" href="../providers/#fugacio.copilot.llm.LLMProvider">LLMProvider</a></span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">provider</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.llm.base.LLMProvider" href="../providers/#fugacio.copilot.llm.base.LLMProvider">LLMProvider</a></span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">workspace</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;CaseWorkspace&lt;/span&gt; (&lt;code&gt;fugacio.sim.cases.CaseWorkspace&lt;/code&gt;)" href="../../sim/cases/#fugacio.sim.cases.workspace.CaseWorkspace">CaseWorkspace</a></span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">workspace</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.cases.CaseWorkspace" href="../../sim/cases/#fugacio.sim.cases.workspace.CaseWorkspace">CaseWorkspace</a></span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">max_steps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">12</span><span class="p">,</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">max_calls</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">40</span><span class="p">,</span>
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">max_tokens</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">16000</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DesignAgentResult&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;fugacio.copilot.design_agent.DesignAgentResult&lt;/code&gt;)" href="#fugacio.copilot.design_agent.DesignAgentResult">DesignAgentResult</a></span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.design_agent.DesignAgentResult" href="#fugacio.copilot.design_agent.DesignAgentResult">DesignAgentResult</a></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Plan and compute a process design; ignore unsupported final-text claims.</p>
-<p>The general <code>run_llm_agent</code> remains suitable for explanatory questions.
+<p>The general <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.agent.run_llm_agent" href="#fugacio.copilot.agent.run_llm_agent"><code>run_llm_agent</code></a> remains suitable for explanatory questions.
 This stricter loop requires an accepted artifact and generates its answer
 from recorded values. Both model-turn and tool-call budgets are bounded. A
 refused or truncated reply ends the loop with that stop reason and no
 design; its content is recorded as an unaccepted event, and its tool calls
 never run. A paused reply is resent so the model can resume it. No
 temperature is sent, so the provider's sampling defaults apply.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>goal</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The design goal, in plain language.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>provider</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.copilot.llm.base.LLMProvider" href="../providers/#fugacio.copilot.llm.base.LLMProvider">LLMProvider</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The model to call.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>workspace</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.cases.CaseWorkspace" href="../../sim/cases/#fugacio.sim.cases.workspace.CaseWorkspace">CaseWorkspace</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Where cases and runs are saved.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>max_<wbr>steps</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Maximum number of model turns (1 to 100).</p>
+              </div>
+            </td>
+            <td>
+                  <code>12</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>max_<wbr>calls</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Maximum number of tool calls (1 to 200).</p>
+              </div>
+            </td>
+            <td>
+                  <code>40</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>max_<wbr>tokens</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Token cap for each reply.</p>
+              </div>
+            </td>
+            <td>
+                  <code>16000</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.copilot.design_agent.DesignAgentResult" href="#fugacio.copilot.design_agent.DesignAgentResult">DesignAgentResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.design_agent.DesignAgentResult" href="#fugacio.copilot.design_agent.DesignAgentResult"><code>DesignAgentResult</code></a>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If a budget is out of range.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -4048,7 +5351,7 @@ temperature is sent, so the provider's sampling defaults apply.</p>
 
 
 <h2 id="fugacio.copilot.case_tools" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <span class="doc doc-object-name doc-module-name">case_tools</span>
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <span class="doc doc-object-name doc-module-name">fugacio.copilot.case_tools</span>
 
 
 <a href="#fugacio.copilot.case_tools" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -4076,7 +5379,7 @@ temperature is sent, so the provider's sampling defaults apply.</p>
       </thead>
       <tbody>
           <tr class="doc-section-item">
-            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DesignSession&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.DesignSession&lt;/code&gt;)" href="#fugacio.copilot.case_tools.DesignSession">DesignSession</a></code></td>
+            <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.DesignSession" href="#fugacio.copilot.case_tools.DesignSession">DesignSession</a></code></td>
             <td>
               <div class="doc-md-description">
                 <p>Case revision and trusted run state for one accountable design-agent session.</p>
@@ -4099,7 +5402,7 @@ temperature is sent, so the provider's sampling defaults apply.</p>
       </thead>
       <tbody>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;case_format&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.case_format&lt;/code&gt;)" href="#fugacio.copilot.case_tools.case_format">case_format</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.case_format" href="#fugacio.copilot.case_tools.case_format">case_format</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Return units, registry capabilities, and a complete editable example.</p>
@@ -4107,7 +5410,7 @@ temperature is sent, so the provider's sampling defaults apply.</p>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;case_tool_specs&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.case_tool_specs&lt;/code&gt;)" href="#fugacio.copilot.case_tools.case_tool_specs">case_tool_specs</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.case_tool_specs" href="#fugacio.copilot.case_tools.case_tool_specs">case_tool_specs</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Stateless schema, validation, and audited solve tools for the general copilot.</p>
@@ -4140,7 +5443,7 @@ temperature is sent, so the provider's sampling defaults apply.</p>
 
 
 <a href="#fugacio.copilot.case_tools.DesignSession" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">DesignSession</span><span class="p">(</span><span class="n">workspace</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;CaseWorkspace&lt;/span&gt; (&lt;code&gt;fugacio.sim.cases.CaseWorkspace&lt;/code&gt;)" href="../../sim/cases/#fugacio.sim.cases.workspace.CaseWorkspace">CaseWorkspace</a></span><span class="p">)</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">DesignSession</span><span class="p">(</span><span class="n">workspace</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.cases.CaseWorkspace" href="../../sim/cases/#fugacio.sim.cases.workspace.CaseWorkspace">CaseWorkspace</a></span><span class="p">)</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
@@ -4173,7 +5476,7 @@ explicit workspace is the only storage surface exposed to model tools.</p>
       </thead>
       <tbody>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;create_case&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.DesignSession.create_case&lt;/code&gt;)" href="#fugacio.copilot.case_tools.DesignSession.create_case">create_case</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.DesignSession.create_case" href="#fugacio.copilot.case_tools.DesignSession.create_case">create_case</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Validate and select a new immutable case revision.</p>
@@ -4181,15 +5484,15 @@ explicit workspace is the only storage surface exposed to model tools.</p>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;load_case&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.DesignSession.load_case&lt;/code&gt;)" href="#fugacio.copilot.case_tools.DesignSession.load_case">load_case</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.DesignSession.load_case" href="#fugacio.copilot.case_tools.DesignSession.load_case">load_case</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Select a verified saved revision; prior submission eligibility is cleared.</p>
+                  <p>Select a verified saved revision; runs of other revisions can't be submitted.</p>
                 </div>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;update_case&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.DesignSession.update_case&lt;/code&gt;)" href="#fugacio.copilot.case_tools.DesignSession.update_case">update_case</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.DesignSession.update_case" href="#fugacio.copilot.case_tools.DesignSession.update_case">update_case</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Apply a complete reviewed replacement only to the current base revision.</p>
@@ -4197,7 +5500,7 @@ explicit workspace is the only storage surface exposed to model tools.</p>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;set_parameters&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.DesignSession.set_parameters&lt;/code&gt;)" href="#fugacio.copilot.case_tools.DesignSession.set_parameters">set_parameters</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.DesignSession.set_parameters" href="#fugacio.copilot.case_tools.DesignSession.set_parameters">set_parameters</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Create a new revision with dimension-checked parameter defaults.</p>
@@ -4205,7 +5508,7 @@ explicit workspace is the only storage surface exposed to model tools.</p>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;run_case&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.DesignSession.run_case&lt;/code&gt;)" href="#fugacio.copilot.case_tools.DesignSession.run_case">run_case</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.DesignSession.run_case" href="#fugacio.copilot.case_tools.DesignSession.run_case">run_case</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Compute, audit, and save a run, preserving failed calculation evidence.</p>
@@ -4213,7 +5516,7 @@ explicit workspace is the only storage surface exposed to model tools.</p>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;study_case&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.DesignSession.study_case&lt;/code&gt;)" href="#fugacio.copilot.case_tools.DesignSession.study_case">study_case</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.DesignSession.study_case" href="#fugacio.copilot.case_tools.DesignSession.study_case">study_case</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Run a bounded sweep, optimization, or independently checked sensitivity study.</p>
@@ -4221,7 +5524,7 @@ explicit workspace is the only storage surface exposed to model tools.</p>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;diagnose_case&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.DesignSession.diagnose_case&lt;/code&gt;)" href="#fugacio.copilot.case_tools.DesignSession.diagnose_case">diagnose_case</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.DesignSession.diagnose_case" href="#fugacio.copilot.case_tools.DesignSession.diagnose_case">diagnose_case</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Inspect topology and declared dependencies without granting run eligibility.</p>
@@ -4229,7 +5532,7 @@ explicit workspace is the only storage surface exposed to model tools.</p>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;inspect&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.DesignSession.inspect&lt;/code&gt;)" href="#fugacio.copilot.case_tools.DesignSession.inspect">inspect</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.DesignSession.inspect" href="#fugacio.copilot.case_tools.DesignSession.inspect">inspect</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Inspect a verified artifact without granting it trusted execution status.</p>
@@ -4237,7 +5540,7 @@ explicit workspace is the only storage surface exposed to model tools.</p>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;submit_design&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.DesignSession.submit_design&lt;/code&gt;)" href="#fugacio.copilot.case_tools.DesignSession.submit_design">submit_design</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.DesignSession.submit_design" href="#fugacio.copilot.case_tools.DesignSession.submit_design">submit_design</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Submit selected recorded metrics from an accepted current-case run.</p>
@@ -4245,7 +5548,7 @@ explicit workspace is the only storage surface exposed to model tools.</p>
               </td>
             </tr>
             <tr class="doc-section-item">
-              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;registry&lt;/span&gt; (&lt;code&gt;fugacio.copilot.case_tools.DesignSession.registry&lt;/code&gt;)" href="#fugacio.copilot.case_tools.DesignSession.registry">registry</a></code></td>
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.case_tools.DesignSession.registry" href="#fugacio.copilot.case_tools.DesignSession.registry">registry</a></code></td>
               <td>
                 <div class="doc-md-description">
                   <p>Create tools bound to this session's explicit workspace and revision state.</p>
@@ -4304,7 +5607,7 @@ explicit workspace is the only storage surface exposed to model tools.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Select a verified saved revision; prior submission eligibility is cleared.</p>
+        <p>Select a verified saved revision; runs of other revisions can't be submitted.</p>
 
 
     </div>
@@ -4557,6 +5860,9 @@ The report is generated deterministically from the stored artifact.</p>
 
 
 
+  
+  
+
 
 
 
@@ -4582,9 +5888,53 @@ The report is generated deterministically from the stored artifact.</p>
       
         <footer class="md-footer">
   
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../tools/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Tool registry">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Tool registry
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../providers/" class="md-footer__link md-footer__link--next" aria-label="Next: Model providers">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Model providers
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
   <div class="md-footer-meta md-typeset">
     <div class="md-footer-meta__inner md-grid">
       <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Fugacio is open source under the <a href="https://github.com/fugacio/fugacio/blob/main/LICENSE">Apache License 2.0</a>.
+    </div>
   
   
 </div>
@@ -4604,7 +5954,7 @@ The report is generated deterministically from the stored artifact.</p>
     
     
     
-    <a href="https://pypi.org/project/fugacio-thermo/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
+    <a href="https://pypi.org/project/fugacio/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
     </a>
   
@@ -4619,16 +5969,24 @@ The report is generated deterministically from the stored artifact.</p>
       <div class="md-dialog__inner md-typeset"></div>
     </div>
     
-      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+      <div class="md-progress" data-md-component="progress" aria-hidden="true"></div>
     
     
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["announce.dismiss", "content.action.edit", "content.action.view", "content.code.annotate", "content.code.copy", "content.tabs.link", "content.tooltips", "navigation.expand", "navigation.indexes", "navigation.instant", "navigation.instant.progress", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.suggest", "search.share", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["content.action.edit", "content.code.annotate", "content.code.copy", "content.footnote.tooltips", "content.tabs.link", "content.tooltips", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.instant.prefetch", "navigation.instant.progress", "navigation.path", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.share", "search.suggest", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
       <script src="../../../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+        <script src="https://unpkg.com/katex@0.16.25/dist/katex.min.js"></script>
+      
+        <script src="../../../assets/javascripts/katex.js"></script>
+      
+        <script src="../../../assets/javascripts/figures.js"></script>
+      
+        <script src="../../../assets/javascripts/accessibility.js"></script>
       
     
   </body>

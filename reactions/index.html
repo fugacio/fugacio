@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot.">
+        <meta name="description" content="Heats of reaction, chemical equilibrium, rate laws, and reactors, all differentiable with respect to conditions and kinetics.">
       
       
         <meta name="author" content="Owen Carey">
@@ -15,7 +15,7 @@
         <link rel="canonical" href="https://fugacio.com/reactions/">
       
       
-        <link rel="prev" href="../physical-properties/">
+        <link rel="prev" href="../distillation/">
       
       
         <link rel="next" href="../reactive-workflows/">
@@ -24,12 +24,12 @@
         
       
       
-      <link rel="icon" href="../assets/images/favicon.png">
+      <link rel="icon" href="../assets/images/favicon.svg">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
     
     
       
-        <title>Reactions & reactors - Fugacio</title>
+        <title>Reactions and reactors - Fugacio</title>
       
     
     
@@ -47,17 +47,13 @@
     
     
       
-        
-        
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
-        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
-      
     
     
       <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../styles/brand.css">
+      <link rel="stylesheet" href="https://unpkg.com/katex@0.16.25/dist/katex.min.css">
+    
+      <link rel="stylesheet" href="../assets/stylesheets/fugacio.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -65,18 +61,24 @@
 
     
     
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&display=swap">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1617" media="(prefers-color-scheme: dark)">
+
   
 <meta property="og:type" content="website" />
-<meta property="og:title" content="Reactions & reactors - Fugacio" />
-<meta property="og:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="og:title" content="Reactions and reactors - Fugacio" />
+<meta property="og:description" content="Heats of reaction, chemical equilibrium, rate laws, and reactors, all differentiable with respect to conditions and kinetics." />
 <meta property="og:image" content="https://fugacio.com/assets/images/social/reactions.png" />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:url" content="https://fugacio.com/reactions/" />
 <meta property="twitter:card" content="summary_large_image" />
-<meta property="twitter:title" content="Reactions & reactors - Fugacio" />
-<meta property="twitter:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="twitter:title" content="Reactions and reactors - Fugacio" />
+<meta property="twitter:description" content="Heats of reaction, chemical equilibrium, rate laws, and reactors, all differentiable with respect to conditions and kinetics." />
 <meta property="twitter:image" content="https://fugacio.com/assets/images/social/reactions.png" />
 </head>
   
@@ -88,7 +90,7 @@
     
     
     
-    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
   
     
     <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
@@ -97,7 +99,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#reactions-reactors" class="md-skip">
+        <a href="#reactions-and-reactors" class="md-skip">
           Skip to content
         </a>
       
@@ -115,8 +117,7 @@
   <nav class="md-header__inner md-grid" aria-label="Header">
     <a href=".." title="Fugacio" class="md-header__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     <label class="md-header__button md-icon" for="__drawer">
@@ -133,7 +134,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Reactions & reactors
+              Reactions and reactors
             
           </span>
         </div>
@@ -146,9 +147,19 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the light theme"  type="radio" name="__palette" id="__palette_0">
     
-      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+      <label class="md-header__button md-icon" title="Switch to the light theme" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the dark theme"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to the dark theme" for="__palette_2" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
       </label>
     
@@ -156,9 +167,9 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Match the system theme"  type="radio" name="__palette" id="__palette_2">
     
-      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+      <label class="md-header__button md-icon" title="Match the system theme" for="__palette_0" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
       </label>
     
@@ -177,7 +188,7 @@
           
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
         </label>
-        <div class="md-search" data-md-component="search" role="dialog">
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
   <label class="md-search__overlay" for="__search"></label>
   <div class="md-search__inner" role="search">
     <form class="md-search__form" name="search">
@@ -262,13 +273,35 @@
   
   
   
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../installation/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
     
   
   
     
     
       <li class="md-tabs__item md-tabs__item--active">
-        <a href="../upgrading/" class="md-tabs__link">
+        <a href="../guides/" class="md-tabs__link">
           
   
   
@@ -290,13 +323,79 @@
     
     
       <li class="md-tabs__item">
+        <a href="../differentiability/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  How it works
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../cli/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
         <a href="../api/" class="md-tabs__link">
           
   
   
     
   
-  API Reference
+  API
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../upgrading/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
 
         </a>
       </li>
@@ -334,8 +433,7 @@
   <label class="md-nav__title" for="__drawer">
     <a href=".." title="Fugacio" class="md-nav__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     Fugacio
@@ -386,8 +484,6 @@
       
   
   
-    
-  
   
   
     
@@ -401,27 +497,180 @@
       
         
       
-        
+    
+    
+    
+      
       
         
       
-        
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
       
         
-      
         
-      
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
         
-      
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
         
-      
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../conventions/" class="md-nav__link">
         
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
       
         
       
@@ -449,10 +698,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
             
   
   
@@ -470,8 +719,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_2">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -488,14 +737,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../upgrading/" class="md-nav__link">
+      <a href="../guides/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Upgrading to 0.9
+    Guides
   
 
     
@@ -515,15 +764,46 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../phase-equilibrium/" class="md-nav__link">
+    
+    
+      
         
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="">
+            
   
   
   <span class="md-ellipsis">
     
   
-    Non-ideal phase equilibrium
+    Thermodynamics
   
 
     
@@ -531,11 +811,19 @@
   
   
 
-      </a>
-    </li>
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Thermodynamics
   
 
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -572,6 +860,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../phase-equilibrium/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Phase equilibrium
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../molecular-saft/" class="md-nav__link">
         
   
@@ -579,7 +895,7 @@
   <span class="md-ellipsis">
     
   
-    Molecular SAFT (PC-SAFT)
+    PC-SAFT
   
 
     
@@ -607,7 +923,7 @@
   <span class="md-ellipsis">
     
   
-    Reference fluids & steam tables
+    Reference fluids and steam
   
 
     
@@ -635,7 +951,168 @@
   <span class="md-ellipsis">
     
   
-    Physical & transport properties
+    Physical properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process simulation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Process simulation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flowsheeting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flowsheets and recycles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../equation-oriented/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equation-oriented solving
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../distillation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Distillation
   
 
     
@@ -672,7 +1149,7 @@
   <span class="md-ellipsis">
     
   
-    Reactions & reactors
+    Reactions and reactors
   
 
     
@@ -690,7 +1167,7 @@
   <span class="md-ellipsis">
     
   
-    Reactions & reactors
+    Reactions and reactors
   
 
     
@@ -716,10 +1193,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#stoichiometry-thermochemistry" class="md-nav__link">
+  <a href="#heat-and-equilibrium-of-a-reaction" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Stoichiometry &amp; thermochemistry
+        Heat and equilibrium of a reaction
       
     </span>
   </a>
@@ -727,21 +1204,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#chemical-reaction-equilibrium" class="md-nav__link">
+  <a href="#equilibrium-composition" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Chemical-reaction equilibrium
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#kinetics" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Kinetics
+        Equilibrium composition
       
     </span>
   </a>
@@ -757,13 +1223,30 @@
     </span>
   </a>
   
+    <nav class="md-nav" role="none">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#add-kinetics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Add kinetics
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
-  <a href="#reactive-separations" class="md-nav__link">
+  <a href="#react-and-separate-together" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Reactive separations
+        React and separate together
       
     </span>
   </a>
@@ -771,10 +1254,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#validation" class="md-nav__link">
+  <a href="#how-its-checked" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Validation
+        How it's checked
       
     </span>
   </a>
@@ -804,7 +1287,108 @@
   <span class="md-ellipsis">
     
   
-    Reactive process workflows
+    Reactive workflows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Optimization and economics
   
 
     
@@ -825,14 +1409,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../optimization/" class="md-nav__link">
+      <a href="../heat-integration/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Optimization, design & economics
+    Heat integration
   
 
     
@@ -860,7 +1444,7 @@
   <span class="md-ellipsis">
     
   
-    Saved process cases & design studies
+    Saved process cases
   
 
     
@@ -881,14 +1465,111 @@
   
   
     <li class="md-nav__item">
-      <a href="../distillation/" class="md-nav__link">
+      <a href="../copilot/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Rigorous distillation
+    AI design copilot
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_5" id="__nav_3_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Dynamics and control
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and PID control
   
 
     
@@ -909,14 +1590,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../flowsheeting/" class="md-nav__link">
+      <a href="../advanced-control/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Flowsheeting, tears & exchangers
+    Model predictive control
   
 
     
@@ -930,21 +1611,66 @@
 
               
             
+          </ul>
+        </nav>
+      
+    </li>
+  
+
               
-                
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
   
   
   
   
-    <li class="md-nav__item">
-      <a href="../process-runtime/" class="md-nav__link">
+    
+    
+      
         
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
   
   
   <span class="md-ellipsis">
     
   
-    Shared process runtime
+    How it works
   
 
     
@@ -952,11 +1678,19 @@
   
   
 
-      </a>
-    </li>
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    How it works
   
 
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -965,14 +1699,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../equation-oriented/" class="md-nav__link">
+      <a href="../differentiability/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Equation-oriented flowsheeting
+    Differentiability
   
 
     
@@ -1000,35 +1734,7 @@
   <span class="md-ellipsis">
     
   
-    Reliability and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../performance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process performance
+    Reliability
   
 
     
@@ -1077,14 +1783,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../dynamics/" class="md-nav__link">
+      <a href="../process-runtime/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Dynamics & process control
+    Process runtime
   
 
     
@@ -1105,14 +1811,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../advanced-control/" class="md-nav__link">
+      <a href="../performance/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Advanced control (MPC & estimation)
+    Performance
   
 
     
@@ -1133,14 +1839,225 @@
   
   
     <li class="md-nav__item">
-      <a href="../heat-integration/" class="md-nav__link">
+      <a href="../benchmarks/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Heat integration & pinch analysis
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../case-units/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case units and settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../components/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Components
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../copilot-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Copilot tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
   
 
     
@@ -1193,9 +2110,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1206,7 +2121,7 @@
   <span class="md-ellipsis">
     
   
-    API Reference
+    API
   
 
     
@@ -1217,18 +2132,18 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3">
+        <nav class="md-nav" data-md-level="1" aria-label="API" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
-    API Reference
+    API
   
 
           </label>
@@ -1290,9 +2205,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_2" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1314,14 +2227,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_2" id="__nav_6_2_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.thermo" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_2">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1347,7 +2260,35 @@
   <span class="md-ellipsis">
     
   
-    Components & data
+    Components and data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/packages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Property packages
   
 
     
@@ -1396,42 +2337,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/thermo/solvers/" class="md-nav__link">
+      <a href="../api/thermo/activity/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Solvers and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Physical acceptance & provenance
+    Activity and group contribution
   
 
     
@@ -1459,7 +2372,35 @@
   <span class="md-ellipsis">
     
   
-    PC-SAFT (molecular SAFT)
+    PC-SAFT
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/helmholtz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference fluids
   
 
     
@@ -1515,35 +2456,7 @@
   <span class="md-ellipsis">
     
   
-    Liquid-liquid & VLLE
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/activity/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Activity & group contribution
+    Liquid-liquid and three-phase equilibrium
   
 
     
@@ -1571,63 +2484,7 @@
   <span class="md-ellipsis">
     
   
-    Energy & property models
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/packages/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Property packages
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/helmholtz/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reference fluids (Helmholtz)
+    Energy and property models
   
 
     
@@ -1655,7 +2512,7 @@
   <span class="md-ellipsis">
     
   
-    Transport & volumetric
+    Transport and volumetric properties
   
 
     
@@ -1683,7 +2540,7 @@
   <span class="md-ellipsis">
     
   
-    Reactions & kinetics
+    Reactions and kinetics
   
 
     
@@ -1711,7 +2568,63 @@
   <span class="md-ellipsis">
     
   
-    Regression & ThermoML
+    Regression and measured data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Physical acceptance and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/solvers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solvers and diagnostics
   
 
     
@@ -1793,9 +2706,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1817,14 +2728,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_3">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.sim" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1850,7 +2761,7 @@
   <span class="md-ellipsis">
     
   
-    Streams & properties
+    Streams and properties
   
 
     
@@ -1871,14 +2782,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/cases/" class="md-nav__link">
+      <a href="../api/sim/models/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Process cases & studies
+    Property package builders
   
 
     
@@ -1927,62 +2838,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/flowsheet/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Flowsheet & recycle
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process acceptance
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../api/sim/heat_exchanger/" class="md-nav__link">
         
   
@@ -1991,62 +2846,6 @@
     
   
     Two-sided heat exchanger
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/eo/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Equation-oriented flowsheeting
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/models/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Thermodynamic models
   
 
     
@@ -2102,7 +2901,7 @@
   <span class="md-ellipsis">
     
   
-    Distillation & diagrams
+    Shortcut distillation and diagrams
   
 
     
@@ -2130,7 +2929,119 @@
   <span class="md-ellipsis">
     
   
-    Reactors & reactive separations
+    Reactors and reactive separations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/flowsheet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flowsheets and recycles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/eo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equation-oriented flowsheets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process acceptance
   
 
     
@@ -2158,7 +3069,7 @@
   <span class="md-ellipsis">
     
   
-    Optimization & design
+    Optimization and design
   
 
     
@@ -2186,63 +3097,7 @@
   <span class="md-ellipsis">
     
   
-    Economics & sizing
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/dynamics/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Dynamics & control
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/mpc/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Advanced control (MPC)
+    Economics and sizing
   
 
     
@@ -2298,7 +3153,63 @@
   <span class="md-ellipsis">
     
   
-    Steam & cooling utilities
+    Steam and cooling water
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/mpc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
   
 
     
@@ -2354,9 +3265,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2378,14 +3287,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_4">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.copilot" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2467,7 +3376,7 @@
   <span class="md-ellipsis">
     
   
-    LLM providers
+    Model providers
   
 
     
@@ -2495,7 +3404,7 @@
   <span class="md-ellipsis">
     
   
-    Reporting
+    Reports
   
 
     
@@ -2512,6 +3421,157 @@
           </ul>
         </nav>
       
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2551,10 +3611,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#stoichiometry-thermochemistry" class="md-nav__link">
+  <a href="#heat-and-equilibrium-of-a-reaction" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Stoichiometry &amp; thermochemistry
+        Heat and equilibrium of a reaction
       
     </span>
   </a>
@@ -2562,21 +3622,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#chemical-reaction-equilibrium" class="md-nav__link">
+  <a href="#equilibrium-composition" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Chemical-reaction equilibrium
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#kinetics" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Kinetics
+        Equilibrium composition
       
     </span>
   </a>
@@ -2592,13 +3641,30 @@
     </span>
   </a>
   
+    <nav class="md-nav" role="none">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#add-kinetics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Add kinetics
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
-  <a href="#reactive-separations" class="md-nav__link">
+  <a href="#react-and-separate-together" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Reactive separations
+        React and separate together
       
     </span>
   </a>
@@ -2606,10 +3672,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#validation" class="md-nav__link">
+  <a href="#how-its-checked" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Validation
+        How it's checked
       
     </span>
   </a>
@@ -2627,6 +3693,72 @@
           
             <div class="md-content" data-md-component="content">
               
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Breadcrumbs" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href=".." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../guides/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Guides
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../flowsheeting/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Process simulation
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
               <article class="md-content__inner md-typeset">
                 
                   
@@ -2639,218 +3771,143 @@
     </a>
   
   
-    
-      
-    
-    <a href="https://github.com/fugacio/fugacio/raw/main/docs/reactions.md" title="View source of this page" class="md-content__button md-icon">
-      
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0 8a5 5 0 0 1-5-5 5 5 0 0 1 5-5 5 5 0 0 1 5 5 5 5 0 0 1-5 5m0-12.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5"/></svg>
-    </a>
-  
 
 
-<h1 id="reactions-reactors">Reactions &amp; reactors<a class="headerlink" href="#reactions-reactors" title="Permanent link">&para;</a></h1>
-<p>Fugacio models chemical reactions end to end: standard-state thermochemistry and
-the equilibrium constant <code>K(T)</code>, chemical-equilibrium composition, reaction
-kinetics, reactor unit operations, and reactive separations. Like the rest
-of the stack everything is written in JAX, so conversions, yields, and duties are
-differentiable with respect to temperature, pressure, feed, <em>and</em> the underlying
-thermochemical / kinetic parameters.</p>
-<p>For reaction sets, reactive MESH columns, saved cases, and checked design
-studies, start with <a href="../reactive-workflows/">reactive process workflows</a>. This
-page covers the thermochemistry, the gas-phase equilibrium solver, rate laws,
-and the reactor unit operations.</p>
-<h2 id="stoichiometry-thermochemistry">Stoichiometry &amp; thermochemistry<a class="headerlink" href="#stoichiometry-thermochemistry" title="Permanent link">&para;</a></h2>
-<p>A <code>Reaction</code> is a stoichiometric vector over an ordered component list. Build one
-from an equation string or from reactant/product maps:</p>
+<h1 id="reactions-and-reactors">Reactions and reactors<a class="headerlink" href="#reactions-and-reactors" title="Permanent link">&para;</a></h1>
+<p class="fg-lede">Write a reaction as you would on paper. Fugacio works out its heat, its equilibrium, and what comes out of a reactor.</p>
+<h2 id="heat-and-equilibrium-of-a-reaction">Heat and equilibrium of a reaction<a class="headerlink" href="#heat-and-equilibrium-of-a-reaction" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Reaction</span><span class="p">,</span> <span class="n">reaction_properties</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">components</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;nitrogen&quot;</span><span class="p">,</span> <span class="s2">&quot;hydrogen&quot;</span><span class="p">,</span> <span class="s2">&quot;ammonia&quot;</span><span class="p">)</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">rxn</span> <span class="o">=</span> <span class="n">Reaction</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="s2">&quot;nitrogen + 3 hydrogen = 2 ammonia&quot;</span><span class="p">,</span> <span class="n">components</span><span class="p">)</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">synthesis</span> <span class="o">=</span> <span class="n">Reaction</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="s2">&quot;nitrogen + 3 hydrogen = 2 ammonia&quot;</span><span class="p">,</span> <span class="n">components</span><span class="p">)</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">props</span> <span class="o">=</span> <span class="n">reaction_properties</span><span class="p">(</span><span class="n">rxn</span><span class="p">,</span> <span class="mf">298.15</span><span class="p">)</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">props</span><span class="o">.</span><span class="n">delta_h</span>   <span class="c1"># standard enthalpy of reaction DH_rxn(T)     (J/mol)</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">props</span><span class="o">.</span><span class="n">delta_g</span>   <span class="c1"># standard Gibbs energy of reaction DG_rxn(T) (J/mol)</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">props</span><span class="o">.</span><span class="n">k</span>         <span class="c1"># equilibrium constant K(T) = exp(-DG_rxn / R T)</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">cold</span> <span class="o">=</span> <span class="n">reaction_properties</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="mf">298.15</span><span class="p">)</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">cold</span><span class="o">.</span><span class="n">delta_h</span>  <span class="c1"># -91880 J/mol, so the reaction releases heat</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">cold</span><span class="o">.</span><span class="n">k</span>        <span class="c1"># 558035</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">hot</span> <span class="o">=</span> <span class="n">reaction_properties</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="mf">700.0</span><span class="p">)</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="n">hot</span><span class="o">.</span><span class="n">k</span>         <span class="c1"># 8.909e-05</span>
 </span></code></pre></div>
-<p><code>DH_rxn</code>, <code>DS_rxn</code>, <code>DG_rxn</code>, and <code>K(T)</code> follow from each component's ideal-gas
-standard formation properties (<code>hform_ig</code>, <code>gform_ig</code>) corrected to temperature
-with Kirchhoff's law (integrating the ideal-gas <code>Cp</code> correlations). The standard
-state is the ideal gas at <code>P_REF</code> (1 bar), matching the tabulated formation data.
-The component-level entry points are <code>delta_h_rxn</code>, <code>delta_s_rxn</code>, <code>delta_g_rxn</code>,
-and <code>equilibrium_constant</code>.</p>
-<h2 id="chemical-reaction-equilibrium">Chemical-reaction equilibrium<a class="headerlink" href="#chemical-reaction-equilibrium" title="Permanent link">&para;</a></h2>
-<p><code>equilibrium</code> solves for the extents of reaction that make every reaction's
-activity quotient equal to its <code>K(T)</code>. A single reaction is solved by a checked
-bracketed root; several simultaneous reactions by a damped Newton system. Both
-differentiate the converged composition with respect to <code>T</code>, <code>P</code>, and the feed by
-the implicit function theorem. The result's <code>report</code> records convergence. A
-failed solve returns NaN fields, and a composition with a negative amount is
-reported as <code>INFEASIBLE</code>.</p>
+<p>The equilibrium constant falls by almost ten orders of magnitude between room temperature and 700 K. Ammonia is favored when it's cold, but the reaction is then far too slow, and that conflict shapes the whole process.</p>
+<p>These values come from each component's heat and Gibbs energy of formation, corrected to temperature with its ideal-gas heat capacity. The standard state is an ideal gas at 1 bar.</p>
+<h2 id="equilibrium-composition">Equilibrium composition<a class="headerlink" href="#equilibrium-composition" title="Permanent link">&para;</a></h2>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.reaction_equilibrium.equilibrium" href="../api/thermo/reactions/#fugacio.thermo.reaction_equilibrium.equilibrium"><code>equilibrium</code></a> finds the composition at which every reaction is at rest:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Reaction</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.reaction_equilibrium</span><span class="w"> </span><span class="kn">import</span> <span class="n">equilibrium</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">components</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;nitrogen&quot;</span><span class="p">,</span> <span class="s2">&quot;hydrogen&quot;</span><span class="p">,</span> <span class="s2">&quot;ammonia&quot;</span><span class="p">)</span>
-</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">rxn</span> <span class="o">=</span> <span class="n">Reaction</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="s2">&quot;nitrogen + 3 hydrogen = 2 ammonia&quot;</span><span class="p">,</span> <span class="n">components</span><span class="p">)</span>
-</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">feed</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">])</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.reaction_equilibrium</span><span class="w"> </span><span class="kn">import</span> <span class="n">equilibrium</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">feed</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">])</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">result</span> <span class="o">=</span> <span class="n">equilibrium</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="n">feed</span><span class="p">,</span> <span class="mf">700.0</span><span class="p">,</span> <span class="mf">100e5</span><span class="p">)</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">result</span><span class="o">.</span><span class="n">y</span>       <span class="c1"># [0.2006, 0.6019, 0.1974]</span>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">result</span><span class="o">.</span><span class="n">extent</span>  <span class="c1"># [0.3298], so 33% of the nitrogen reacts</span>
 </span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>
-</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">res</span> <span class="o">=</span> <span class="n">equilibrium</span><span class="p">(</span><span class="n">rxn</span><span class="p">,</span> <span class="n">feed</span><span class="p">,</span> <span class="mf">700.0</span><span class="p">,</span> <span class="mf">100e5</span><span class="p">)</span>
-</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="n">res</span><span class="o">.</span><span class="n">y</span>          <span class="c1"># equilibrium mole fractions</span>
-</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="n">res</span><span class="o">.</span><span class="n">extent</span>     <span class="c1"># extent of each reaction</span>
-</span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="n">res</span><span class="o">.</span><span class="n">report</span>     <span class="c1"># solve report; the fields are NaN if it failed</span>
-</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>
-</span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="c1"># Le Chatelier, exactly: ammonia yield rises with pressure (Delta_n = -2).</span>
-</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">equilibrium</span><span class="p">(</span><span class="n">rxn</span><span class="p">,</span> <span class="n">feed</span><span class="p">,</span> <span class="mf">700.0</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span><span class="o">.</span><span class="n">y</span><span class="p">[</span><span class="mi">2</span><span class="p">])(</span><span class="mf">100e5</span><span class="p">)</span>  <span class="c1"># &gt; 0</span>
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="c1"># How much does each bar of pressure help?</span>
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="n">slope</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">equilibrium</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="n">feed</span><span class="p">,</span> <span class="mf">700.0</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span><span class="o">.</span><span class="n">y</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span>
+</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="n">slope</span><span class="p">(</span><span class="mf">100e5</span><span class="p">)</span> <span class="o">*</span> <span class="mf">1e5</span>  <span class="c1"># 0.001323</span>
 </span></code></pre></div>
-<p>For a real gas pass <code>basis="phi"</code> with <code>tc</code>, <code>pc</code>, <code>omega</code> (and optional <code>kij</code>) to
-use cubic-EOS fugacity coefficients in the activities instead of the ideal-gas
-<code>a_i = y_i P / P_ref</code>.</p>
-<h2 id="kinetics">Kinetics<a class="headerlink" href="#kinetics" title="Permanent link">&para;</a></h2>
-<p>Rate laws are differentiable pytrees, so their parameters are gradient leaves
-(handy for fitting): <code>PowerLaw</code> (Arrhenius pre-exponential, activation energy, and
-per-component orders), <code>MassActionReversible</code>, and <code>LHHW</code> (Langmuir-Hinshelwood).
-The temperature dependence is the <code>Arrhenius</code> form (<code>arrhenius</code>, <code>arrhenius_ref</code>).</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">PowerLaw</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="c1"># First-order in A: rate = A exp(-Ea/RT) * c_A</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">law</span> <span class="o">=</span> <span class="n">PowerLaw</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">1.0e7</span><span class="p">),</span> <span class="n">ea</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">75_000.0</span><span class="p">),</span> <span class="n">orders</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]))</span>
-</span></code></pre></div>
+<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 330" role="img" aria-label="Equilibrium ammonia mole fraction against temperature." data-plot="[{&quot;box&quot;:[44,40,440,232],&quot;xlim&quot;:[550,900],&quot;ylim&quot;:[0,0.8],&quot;xname&quot;:&quot;Temperature, K&quot;,&quot;series&quot;:[{&quot;name&quot;:&quot;300 bar&quot;,&quot;cls&quot;:&quot;vapor&quot;,&quot;unit&quot;:&quot;&quot;,&quot;digits&quot;:3,&quot;x&quot;:[550.0,555.0,560.0,565.0,570.0,575.0,580.0,585.0,590.0,595.0,600.0,605.0,610.0,615.0,620.0,625.0,630.0,635.0,640.0,645.0,650.0,655.0,660.0,665.0,670.0,675.0,680.0,685.0,690.0,695.0,700.0,705.0,710.0,715.0,720.0,725.0,730.0,735.0,740.0,745.0,750.0,755.0,760.0,765.0,770.0,775.0,780.0,785.0,790.0,795.0,800.0,805.0,810.0,815.0,820.0,825.0,830.0,835.0,840.0,845.0,850.0,855.0,860.0,865.0,870.0,875.0,880.0,885.0,890.0,895.0,900.0],&quot;y&quot;:[0.7338,0.72236,0.71074,0.69895,0.687,0.67491,0.66268,0.65034,0.6379,0.62537,0.61276,0.6001,0.58739,0.57466,0.56191,0.54917,0.53644,0.52374,0.51109,0.4985,0.48599,0.47356,0.46124,0.44903,0.43694,0.42499,0.41319,0.40155,0.39008,0.37879,0.36768,0.35676,0.34605,0.33554,0.32524,0.31516,0.3053,0.29566,0.28625,0.27707,0.26812,0.2594,0.25091,0.24266,0.23463,0.22683,0.21926,0.21191,0.20478,0.19788,0.19118,0.18471,0.17844,0.17237,0.16651,0.16084,0.15536,0.15007,0.14496,0.14003,0.13527,0.13068,0.12625,0.12198,0.11786,0.1139,0.11007,0.10639,0.10283,0.099412,0.096115]},{&quot;name&quot;:&quot;100 bar&quot;,&quot;cls&quot;:&quot;liquid&quot;,&quot;unit&quot;:&quot;&quot;,&quot;digits&quot;:3,&quot;x&quot;:[550.0,555.0,560.0,565.0,570.0,575.0,580.0,585.0,590.0,595.0,600.0,605.0,610.0,615.0,620.0,625.0,630.0,635.0,640.0,645.0,650.0,655.0,660.0,665.0,670.0,675.0,680.0,685.0,690.0,695.0,700.0,705.0,710.0,715.0,720.0,725.0,730.0,735.0,740.0,745.0,750.0,755.0,760.0,765.0,770.0,775.0,780.0,785.0,790.0,795.0,800.0,805.0,810.0,815.0,820.0,825.0,830.0,835.0,840.0,845.0,850.0,855.0,860.0,865.0,870.0,875.0,880.0,885.0,890.0,895.0,900.0],&quot;y&quot;:[0.58746,0.57206,0.55662,0.54118,0.52574,0.51035,0.49503,0.47981,0.4647,0.44973,0.43493,0.42032,0.40591,0.39174,0.37781,0.36414,0.35075,0.33766,0.32487,0.31239,0.30024,0.28841,0.27693,0.26579,0.25499,0.24454,0.23443,0.22467,0.21525,0.20618,0.19744,0.18903,0.18095,0.17318,0.16573,0.15858,0.15173,0.14517,0.13889,0.13288,0.12713,0.12163,0.11638,0.11136,0.10657,0.102,0.09763,0.093464,0.089489,0.085697,0.082081,0.078632,0.075343,0.072206,0.069215,0.066363,0.063644,0.06105,0.058577,0.056218,0.053968,0.051821,0.049773,0.047819,0.045955,0.044175,0.042476,0.040853,0.039304,0.037824,0.036411]},{&quot;name&quot;:&quot;20 bar&quot;,&quot;cls&quot;:&quot;third&quot;,&quot;unit&quot;:&quot;&quot;,&quot;digits&quot;:3,&quot;x&quot;:[550.0,555.0,560.0,565.0,570.0,575.0,580.0,585.0,590.0,595.0,600.0,605.0,610.0,615.0,620.0,625.0,630.0,635.0,640.0,645.0,650.0,655.0,660.0,665.0,670.0,675.0,680.0,685.0,690.0,695.0,700.0,705.0,710.0,715.0,720.0,725.0,730.0,735.0,740.0,745.0,750.0,755.0,760.0,765.0,770.0,775.0,780.0,785.0,790.0,795.0,800.0,805.0,810.0,815.0,820.0,825.0,830.0,835.0,840.0,845.0,850.0,855.0,860.0,865.0,870.0,875.0,880.0,885.0,890.0,895.0,900.0],&quot;y&quot;:[0.3196,0.30327,0.28749,0.27228,0.25764,0.24359,0.23013,0.21727,0.20499,0.19331,0.1822,0.17165,0.16166,0.1522,0.14327,0.13483,0.12687,0.11938,0.11232,0.10569,0.09945,0.093592,0.088093,0.082932,0.078091,0.073551,0.069295,0.065304,0.061565,0.058059,0.054774,0.051694,0.048808,0.046102,0.043564,0.041184,0.038952,0.036858,0.034892,0.033047,0.031314,0.029686,0.028156,0.026717,0.025365,0.024092,0.022894,0.021766,0.020704,0.019703,0.018759,0.017869,0.017029,0.016236,0.015487,0.01478,0.014111,0.013479,0.01288,0.012314,0.011778,0.01127,0.010788,0.010332,0.0098988,0.0094878,0.0090977,0.0087272,0.0083751,0.0080405,0.0077222]}]}]"><path class="grid" d="M44 272H484"/><text x="36" y="276" class="tick" text-anchor="end">0</text><path class="grid" d="M44 214H484"/><text x="36" y="218" class="tick" text-anchor="end">0.2</text><path class="grid" d="M44 156H484"/><text x="36" y="160" class="tick" text-anchor="end">0.4</text><path class="grid" d="M44 98H484"/><text x="36" y="102" class="tick" text-anchor="end">0.6</text><path class="grid" d="M44 40H484"/><text x="36" y="44" class="tick" text-anchor="end">0.8</text><path class="axis" d="M44 272H484"/><path class="axis" d="M106.9 272v5"/><text x="106.9" y="291" class="tick" text-anchor="middle">600</text><path class="axis" d="M232.6 272v5"/><text x="232.6" y="291" class="tick" text-anchor="middle">700</text><path class="axis" d="M358.3 272v5"/><text x="358.3" y="291" class="tick" text-anchor="middle">800</text><text x="484" y="310" text-anchor="end">Temperature, K</text><text x="4" y="26">Ammonia mole fraction at equilibrium</text><path class="line vapor" d="M44 59.2L50.3 62.5L56.6 65.9L62.9 69.3L69.1 72.8L75.4 76.3L81.7 79.8L88 83.4L94.3 87L100.6 90.6L106.9 94.3L113.1 98L119.4 101.7L125.7 105.3L132 109L138.3 112.7L144.6 116.4L150.9 120.1L157.1 123.8L163.4 127.4L169.7 131.1L176 134.7L182.3 138.2L188.6 141.8L194.9 145.3L201.1 148.8L207.4 152.2L213.7 155.5L220 158.9L226.3 162.2L232.6 165.4L238.9 168.5L245.1 171.6L251.4 174.7L257.7 177.7L264 180.6L270.3 183.5L276.6 186.3L282.9 189L289.1 191.6L295.4 194.2L301.7 196.8L308 199.2L314.3 201.6L320.6 204L326.9 206.2L333.1 208.4L339.4 210.5L345.7 212.6L352 214.6L358.3 216.6L364.6 218.4L370.9 220.3L377.1 222L383.4 223.7L389.7 225.4L396 226.9L402.3 228.5L408.6 230L414.9 231.4L421.1 232.8L427.4 234.1L433.7 235.4L440 236.6L446.3 237.8L452.6 239L458.9 240.1L465.1 241.1L471.4 242.2L477.7 243.2L484 244.1"/><text x="492" y="246.1" class="strong">300 bar</text><path class="line liquid" d="M44 101.6L50.3 106.1L56.6 110.6L62.9 115.1L69.1 119.5L75.4 124L81.7 128.4L88 132.9L94.3 137.2L100.6 141.6L106.9 145.9L113.1 150.1L119.4 154.3L125.7 158.4L132 162.4L138.3 166.4L144.6 170.3L150.9 174.1L157.1 177.8L163.4 181.4L169.7 184.9L176 188.4L182.3 191.7L188.6 194.9L194.9 198.1L201.1 201.1L207.4 204L213.7 206.8L220 209.6L226.3 212.2L232.6 214.7L238.9 217.2L245.1 219.5L251.4 221.8L257.7 223.9L264 226L270.3 228L276.6 229.9L282.9 231.7L289.1 233.5L295.4 235.1L301.7 236.7L308 238.3L314.3 239.7L320.6 241.1L326.9 242.4L333.1 243.7L339.4 244.9L345.7 246L352 247.1L358.3 248.2L364.6 249.2L370.9 250.2L377.1 251.1L383.4 251.9L389.7 252.8L396 253.5L402.3 254.3L408.6 255L414.9 255.7L421.1 256.3L427.4 257L433.7 257.6L440 258.1L446.3 258.7L452.6 259.2L458.9 259.7L465.1 260.2L471.4 260.6L477.7 261L484 261.4"/><text x="492" y="264.4" class="strong">100 bar</text><path class="line third" d="M44 179.3L50.3 184.1L56.6 188.6L62.9 193L69.1 197.3L75.4 201.4L81.7 205.3L88 209L94.3 212.6L100.6 215.9L106.9 219.2L113.1 222.2L119.4 225.1L125.7 227.9L132 230.5L138.3 232.9L144.6 235.2L150.9 237.4L157.1 239.4L163.4 241.4L169.7 243.2L176 244.9L182.3 246.5L188.6 247.9L194.9 249.4L201.1 250.7L207.4 251.9L213.7 253.1L220 254.1L226.3 255.2L232.6 256.1L238.9 257L245.1 257.8L251.4 258.6L257.7 259.4L264 260.1L270.3 260.7L276.6 261.3L282.9 261.9L289.1 262.4L295.4 262.9L301.7 263.4L308 263.8L314.3 264.3L320.6 264.6L326.9 265L333.1 265.4L339.4 265.7L345.7 266L352 266.3L358.3 266.6L364.6 266.8L370.9 267.1L377.1 267.3L383.4 267.5L389.7 267.7L396 267.9L402.3 268.1L408.6 268.3L414.9 268.4L421.1 268.6L427.4 268.7L433.7 268.9L440 269L446.3 269.1L452.6 269.2L458.9 269.4L465.1 269.5L471.4 269.6L477.7 269.7L484 269.8"/><text x="492" y="282.8" class="strong">20 bar</text></svg></div><figcaption>Ammonia synthesis from a stoichiometric feed. High pressure favors the side with fewer moles, and the exothermic reaction loses yield as the temperature rises.</figcaption></figure>
+
+<p>Pass a list of reactions to solve several at once. The gas is ideal unless you pass <code>basis="phi"</code> with the critical constants, which adds fugacity coefficients from a cubic equation of state. If a solve fails, the fields are NaN, and <code>result.report</code> says why.</p>
 <h2 id="reactors">Reactors<a class="headerlink" href="#reactors" title="Permanent link">&para;</a></h2>
-<p>The <code>fugacio.sim</code> reactors turn reactions into unit operations on a
-differentiable <code>Stream</code>. Their energy balances use the property package's
-enthalpy plus the formation enthalpies, so the heat of reaction is carried
-automatically. <code>model=</code> selects the package; the default is Peng-Robinson over
-the feed's components. Each reactor takes one energy specification: <code>t_out</code> for
-an isothermal outlet (the result reports the <code>duty</code> that holds it) or <code>duty</code> for
-a specified heat input, where <code>duty=0.0</code> is adiabatic and the outlet
-temperature is solved.</p>
+<p>The reactors in <code>fugacio.sim</code> work on streams and close an energy balance that includes the heat of reaction. Give each one either an outlet temperature, <code>t_out</code>, or a heat input, <code>duty</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Stream</span><span class="p">,</span> <span class="n">conversion</span><span class="p">,</span> <span class="n">equilibrium_reactor</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">feed</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_fractions</span><span class="p">(</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>    <span class="n">components</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.25</span><span class="p">,</span> <span class="mf">0.75</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]),</span> <span class="n">flow</span><span class="o">=</span><span class="mf">100.0</span><span class="p">,</span> <span class="n">t</span><span class="o">=</span><span class="mf">700.0</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="mf">100e5</span><span class="p">,</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="p">)</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">isothermal</span> <span class="o">=</span> <span class="n">equilibrium_reactor</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">synthesis</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">700.0</span><span class="p">)</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">isothermal</span><span class="o">.</span><span class="n">duty</span> <span class="o">/</span> <span class="mf">1e3</span>                     <span class="c1"># -914.8 kW must be removed</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">conversion</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">isothermal</span><span class="o">.</span><span class="n">outlet</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>    <span class="c1"># 0.342 of the nitrogen</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="n">adiabatic</span> <span class="o">=</span> <span class="n">equilibrium_reactor</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">synthesis</span><span class="p">,</span> <span class="n">duty</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="n">adiabatic</span><span class="o">.</span><span class="n">outlet</span><span class="o">.</span><span class="n">t</span>                        <span class="c1"># 820.3 K</span>
+</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="n">conversion</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">adiabatic</span><span class="o">.</span><span class="n">outlet</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>     <span class="c1"># 0.133</span>
+</span></code></pre></div>
+<p>Without cooling, the reaction heats the gas by 120 K, and the conversion drops from 34% to 13%. That's why ammonia converters cool the gas between beds.</p>
 <table>
 <thead>
 <tr>
-<th>Unit</th>
-<th>Model</th>
-<th>Result</th>
+<th>Reactor</th>
+<th>What it assumes</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>equilibrium_reactor</code></td>
-<td>Outlet at chemical equilibrium: <code>K(T)</code> from formation data, with activities from the package's fugacities</td>
-<td><code>ReactionResult</code></td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactors.equilibrium_reactor" href="../api/sim/reactors/#fugacio.sim.reactors.equilibrium_reactor"><code>equilibrium_<wbr>reactor</code></a></td>
+<td>The outlet reaches chemical equilibrium</td>
 </tr>
 <tr>
-<td><code>stoichiometric_reactor</code></td>
-<td>Specified <code>extent</code> or fractional <code>conversion</code></td>
-<td><code>StoichiometricResult</code></td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactors.stoichiometric_reactor" href="../api/sim/reactors/#fugacio.sim.reactors.stoichiometric_reactor"><code>stoichiometric_<wbr>reactor</code></a></td>
+<td>You specify the <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.reaction_equilibrium.conversion" href="../api/thermo/reactions/#fugacio.thermo.reaction_equilibrium.conversion"><code>conversion</code></a> or the <code>extent</code></td>
 </tr>
 <tr>
-<td><code>cstr</code></td>
-<td>Continuous stirred tank, kinetics balanced over a reacting <code>volume</code></td>
-<td><code>ReactionResult</code></td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactors.cstr" href="../api/sim/reactors/#fugacio.sim.reactors.cstr"><code>cstr</code></a></td>
+<td>A well-mixed tank with a given volume and kinetics</td>
 </tr>
 <tr>
-<td><code>pfr</code></td>
-<td>Plug flow, RK4 along the volume with step-doubling error control</td>
-<td><code>ReactionResult</code></td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactors.pfr" href="../api/sim/reactors/#fugacio.sim.reactors.pfr"><code>pfr</code></a></td>
+<td>Plug flow through a given volume, with kinetics</td>
 </tr>
 <tr>
-<td><code>batch_reactor</code></td>
-<td>Closed, constant-volume ideal-gas batch over a reaction <code>time</code></td>
-<td><code>BatchResult</code></td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactors.batch_reactor" href="../api/sim/reactors/#fugacio.sim.reactors.batch_reactor"><code>batch_<wbr>reactor</code></a></td>
+<td>A closed, rigid vessel of ideal gas over time</td>
 </tr>
 </tbody>
 </table>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>    <span class="n">ReactionSet</span><span class="p">,</span> <span class="n">ReferenceRate</span><span class="p">,</span> <span class="n">Stream</span><span class="p">,</span> <span class="n">conversion</span><span class="p">,</span> <span class="n">cstr</span><span class="p">,</span> <span class="n">equilibrium_reactor</span><span class="p">,</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="p">)</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Reaction</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">feed</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_fractions</span><span class="p">(</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>    <span class="p">(</span><span class="s2">&quot;nitrogen&quot;</span><span class="p">,</span> <span class="s2">&quot;hydrogen&quot;</span><span class="p">,</span> <span class="s2">&quot;ammonia&quot;</span><span class="p">),</span>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>    <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.25</span><span class="p">,</span> <span class="mf">0.75</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]),</span>
-</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>    <span class="n">flow</span><span class="o">=</span><span class="mf">100.0</span><span class="p">,</span> <span class="n">t</span><span class="o">=</span><span class="mf">700.0</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="mf">100e5</span><span class="p">,</span>
-</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="p">)</span>
-</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">rxn</span> <span class="o">=</span> <span class="n">Reaction</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="s2">&quot;nitrogen + 3 hydrogen = 2 ammonia&quot;</span><span class="p">,</span> <span class="n">feed</span><span class="o">.</span><span class="n">components</span><span class="p">)</span>
+<p>They use Peng-Robinson unless you pass a <a href="../property-packages/">property package</a> as <code>model</code>. The exception is <code>batch_reactor</code>, which takes <code>t_out</code> or <code>adiabatic=True</code> and always treats its contents as an ideal gas.</p>
+<h3 id="add-kinetics">Add kinetics<a class="headerlink" href="#add-kinetics" title="Permanent link">&para;</a></h3>
+<p>A real reactor may not reach equilibrium. <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.reaction_system.ReferenceRate" href="../api/thermo/reactions/#fugacio.thermo.reaction_system.ReferenceRate"><code>ReferenceRate</code></a> gives the rate at a reference temperature and its activation energy. With <code>detailed_balance=True</code>, the reverse rate follows from the equilibrium constant, so the reaction always stops in the right place:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReactionSet</span><span class="p">,</span> <span class="n">ReferenceRate</span><span class="p">,</span> <span class="n">cstr</span><span class="p">,</span> <span class="n">pfr</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">rate</span> <span class="o">=</span> <span class="n">ReferenceRate</span><span class="p">(</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="n">k_forward</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">1e-7</span><span class="p">),</span> <span class="n">ea_forward</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">80_000.0</span><span class="p">),</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="n">forward_orders</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]),</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="n">k_reverse</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">0.0</span><span class="p">),</span> <span class="n">ea_reverse</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">0.0</span><span class="p">),</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="n">reverse_orders</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">]),</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>    <span class="n">reference_temperature</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">700.0</span><span class="p">),</span> <span class="n">detailed_balance</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="p">)</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="n">kinetics</span> <span class="o">=</span> <span class="n">ReactionSet</span><span class="o">.</span><span class="n">from_reactions</span><span class="p">(</span>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>    <span class="n">synthesis</span><span class="p">,</span> <span class="p">[</span><span class="n">rate</span><span class="p">],</span> <span class="n">phase</span><span class="o">=</span><span class="s2">&quot;vapor&quot;</span><span class="p">,</span> <span class="n">rate_basis</span><span class="o">=</span><span class="s2">&quot;activity&quot;</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="p">)</span>
 </span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>
-</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="c1"># Isothermal equilibrium reactor: outlet composition and the heat to hold 700 K.</span>
-</span><span id="__span-3-15"><a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="n">eq</span> <span class="o">=</span> <span class="n">equilibrium_reactor</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">rxn</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">700.0</span><span class="p">)</span>
-</span><span id="__span-3-16"><a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a><span class="n">eq</span><span class="o">.</span><span class="n">outlet</span><span class="o">.</span><span class="n">z</span><span class="p">,</span> <span class="n">eq</span><span class="o">.</span><span class="n">duty</span>             <span class="c1"># about [0.198, 0.595, 0.206] and -915 kW</span>
-</span><span id="__span-3-17"><a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>
-</span><span id="__span-3-18"><a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a><span class="c1"># Adiabatic (duty=0): the outlet temperature is solved with the equilibrium.</span>
-</span><span id="__span-3-19"><a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="n">hot</span> <span class="o">=</span> <span class="n">equilibrium_reactor</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">rxn</span><span class="p">,</span> <span class="n">duty</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
-</span><span id="__span-3-20"><a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a><span class="n">hot</span><span class="o">.</span><span class="n">outlet</span><span class="o">.</span><span class="n">t</span>                     <span class="c1"># about 820 K</span>
-</span><span id="__span-3-21"><a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a>
-</span><span id="__span-3-22"><a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a><span class="c1"># A CSTR needs kinetics consistent with K(T). Detailed balance derives the</span>
-</span><span id="__span-3-23"><a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="c1"># reverse rate from the equilibrium constant, on fugacity activities.</span>
-</span><span id="__span-3-24"><a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a><span class="n">law</span> <span class="o">=</span> <span class="n">ReferenceRate</span><span class="p">(</span>
-</span><span id="__span-3-25"><a id="__codelineno-3-25" name="__codelineno-3-25" href="#__codelineno-3-25"></a>    <span class="n">k_forward</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">1e-7</span><span class="p">),</span> <span class="n">ea_forward</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">80_000.0</span><span class="p">),</span>
-</span><span id="__span-3-26"><a id="__codelineno-3-26" name="__codelineno-3-26" href="#__codelineno-3-26"></a>    <span class="n">forward_orders</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]),</span>
-</span><span id="__span-3-27"><a id="__codelineno-3-27" name="__codelineno-3-27" href="#__codelineno-3-27"></a>    <span class="n">k_reverse</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">0.0</span><span class="p">),</span> <span class="n">ea_reverse</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">0.0</span><span class="p">),</span>
-</span><span id="__span-3-28"><a id="__codelineno-3-28" name="__codelineno-3-28" href="#__codelineno-3-28"></a>    <span class="n">reverse_orders</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">]),</span>
-</span><span id="__span-3-29"><a id="__codelineno-3-29" name="__codelineno-3-29" href="#__codelineno-3-29"></a>    <span class="n">reference_temperature</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">700.0</span><span class="p">),</span> <span class="n">detailed_balance</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-3-30"><a id="__codelineno-3-30" name="__codelineno-3-30" href="#__codelineno-3-30"></a><span class="p">)</span>
-</span><span id="__span-3-31"><a id="__codelineno-3-31" name="__codelineno-3-31" href="#__codelineno-3-31"></a><span class="n">system</span> <span class="o">=</span> <span class="n">ReactionSet</span><span class="o">.</span><span class="n">from_reactions</span><span class="p">(</span><span class="n">rxn</span><span class="p">,</span> <span class="p">[</span><span class="n">law</span><span class="p">],</span> <span class="n">phase</span><span class="o">=</span><span class="s2">&quot;vapor&quot;</span><span class="p">,</span> <span class="n">rate_basis</span><span class="o">=</span><span class="s2">&quot;activity&quot;</span><span class="p">)</span>
-</span><span id="__span-3-32"><a id="__codelineno-3-32" name="__codelineno-3-32" href="#__codelineno-3-32"></a><span class="n">out</span> <span class="o">=</span> <span class="n">cstr</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">system</span><span class="p">,</span> <span class="mf">10.0</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">700.0</span><span class="p">)</span>    <span class="c1"># 10 m^3 of reacting vapor</span>
-</span><span id="__span-3-33"><a id="__codelineno-3-33" name="__codelineno-3-33" href="#__codelineno-3-33"></a><span class="n">conversion</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">out</span><span class="o">.</span><span class="n">outlet</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>                <span class="c1"># about 0.215 fractional N2 conversion</span>
+</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="n">tank</span> <span class="o">=</span> <span class="n">cstr</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">kinetics</span><span class="p">,</span> <span class="mf">10.0</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">700.0</span><span class="p">)</span>   <span class="c1"># 10 m^3</span>
+</span><span id="__span-3-15"><a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="n">tube</span> <span class="o">=</span> <span class="n">pfr</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">kinetics</span><span class="p">,</span> <span class="mf">10.0</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">700.0</span><span class="p">)</span>
+</span><span id="__span-3-16"><a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a><span class="n">conversion</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">tank</span><span class="o">.</span><span class="n">outlet</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>  <span class="c1"># 0.215</span>
+</span><span id="__span-3-17"><a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a><span class="n">conversion</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">tube</span><span class="o">.</span><span class="n">outlet</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>  <span class="c1"># 0.274</span>
 </span></code></pre></div>
-<p>The CSTR stays below the 700 K equilibrium conversion (about 0.34) because its
-volume limits the reaction. The kinetic coefficients here are illustrative.</p>
-<p>An eager reactor solve that fails raises <code>ConvergenceError</code>. A traced one can't
-raise; it records the failure in its <code>report</code> and has nonfinite derivatives
-(see the <a href="../reliability/#the-failure-contract">reliability guide</a>). An
-irreversible <code>PowerLaw</code> has no reverse term, so it can't respect <code>K(T)</code> for
-this equilibrium-limited reaction, and an adiabatic CSTR on one stalls. It
-raises <code>ConvergenceError</code> rather than returning negative flows:</p>
+<p>Both fall short of the 34% limit. The tube does better than the tank at the same volume, because most of its gas sees a higher reactant concentration. Here, <code>k_forward</code> is in mol/(m³ s), and <code>ea_forward</code> is in J/mol. The values are made up for the example, so use your own for real work.</p>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.kinetics.PowerLaw" href="../api/thermo/reactions/#fugacio.thermo.kinetics.PowerLaw"><code>PowerLaw</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.kinetics.MassActionReversible" href="../api/thermo/reactions/#fugacio.thermo.kinetics.MassActionReversible"><code>MassActionReversible</code></a>, and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.kinetics.LHHW" href="../api/thermo/reactions/#fugacio.thermo.kinetics.LHHW"><code>LHHW</code></a> are also available, with concentrations in mol/m³. A plain <code>PowerLaw</code> has no reverse reaction, so it can push a reaction further than equilibrium allows:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">PowerLaw</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">irreversible</span> <span class="o">=</span> <span class="n">PowerLaw</span><span class="p">(</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    <span class="n">a</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">5.0e3</span><span class="p">),</span> <span class="n">ea</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">40_000.0</span><span class="p">),</span> <span class="n">orders</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">])</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="p">)</span>
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">cstr</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">rxn</span><span class="p">,</span> <span class="mf">10.0</span><span class="p">,</span> <span class="n">irreversible</span><span class="p">,</span> <span class="n">duty</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>   <span class="c1"># ConvergenceError: reactor failed: stalled ...</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    <span class="n">a</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">5.0e3</span><span class="p">),</span> <span class="n">ea</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">40_000.0</span><span class="p">),</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="n">orders</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]),</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="p">)</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">runaway</span> <span class="o">=</span> <span class="n">cstr</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">synthesis</span><span class="p">,</span> <span class="mf">10.0</span><span class="p">,</span> <span class="n">irreversible</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">700.0</span><span class="p">)</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="n">conversion</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">runaway</span><span class="o">.</span><span class="n">outlet</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>  <span class="c1"># 0.9995, far past the 34% limit</span>
 </span></code></pre></div>
-<p>With <code>check=False</code>, the result keeps the failed report and its best iterate for
-diagnosis, with nonfinite derivatives. See
-<a href="../reactive-workflows/#common-package-reactor-api">reactive process workflows</a>
-for the full <code>ReactionResult</code>, including balances and axial profiles.</p>
-<p><code>stoichiometric_reactor</code> applies a specified <code>extent</code> or key-reactant
-<code>conversion</code> exactly and raises <code>ValueError</code> for an extent that consumes more of
-a reactant than the feed holds. <code>batch_reactor</code> treats <code>feed.n</code> as initial moles
-in a rigid, closed vessel and returns <code>BatchResult(contents, heat, extent)</code>.
-With <code>adiabatic=True</code> it conserves internal energy, not enthalpy; otherwise it
-holds the temperature and returns the heat <code>Q = Delta U</code>. The final pressure of
-<code>contents</code> is the ideal-gas <code>N R T / V</code>.</p>
-<h2 id="reactive-separations">Reactive separations<a class="headerlink" href="#reactive-separations" title="Permanent link">&para;</a></h2>
-<p>When reaction and phase separation happen together, use the <code>fugacio.sim</code>
-reactive units. Both take a property package:</p>
+<p>Nothing warns you, because the solve is correct for the rate law it was given. Use <code>detailed_balance=True</code>, or a rate law with a reverse term, whenever equilibrium matters. Very fast kinetics can also be too stiff for an adiabatic <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactors.cstr" href="../api/sim/reactors/#fugacio.sim.reactors.cstr"><code>cstr</code></a>, which then raises an error <a href="https://github.com/fugacio/fugacio/issues/41">even though a steady state exists</a>.</p>
+<p>The parameters of a rate law are part of the gradient like any other input. You can fit them to data, or ask how much an uncertain activation energy matters.</p>
+<p><a href="../reactive-workflows/">Reactive workflows</a> covers rate units and the full set of results, such as profiles along a tube.</p>
+<h2 id="react-and-separate-together">React and separate together<a class="headerlink" href="#react-and-separate-together" title="Permanent link">&para;</a></h2>
+<p>When products leave as they form, the reaction keeps going:</p>
 <ul>
-<li><code>reactive_flash</code>: simultaneous chemical <em>and</em> vapor-liquid equilibrium in a
-  single drum, returning vapor and liquid products, the vapor fraction <code>beta</code>,
-  the extents, and the duty. The reaction quotient uses the liquid fugacity
-  when a liquid is present, otherwise the vapor fugacity.</li>
-<li><code>reactive_column</code>: material- and energy-balanced MESH with volumetric kinetics.
-  It delegates to <code>rigorous_column(..., reactions=system, reaction_volumes=...)</code>,
-  retaining the structured column solver and differentiable reaction parameters.</li>
+<li><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactive.reactive_flash" href="../api/sim/reactors/#fugacio.sim.reactive.reactive_flash"><code>reactive_flash</code></a> finds chemical and phase equilibrium together in one drum.</li>
+<li><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactive.reactive_column" href="../api/sim/reactors/#fugacio.sim.reactive.reactive_column"><code>reactive_column</code></a> is a <a href="../distillation/">rigorous column</a> with a reacting volume on each stage. The classic example makes methyl acetate, which leaves overhead while water leaves at the bottom.</li>
 </ul>
-<p>These make classic reaction-separation processes (for example, esterification
-with in-situ water removal) tractable while staying differentiable through the
-coupled solve.</p>
-<h2 id="validation">Validation<a class="headerlink" href="#validation" title="Permanent link">&para;</a></h2>
-<p>Reaction thermochemistry and equilibrium are cross-checked against
-<a href="https://github.com/Cantera/cantera">Cantera</a> in the opt-in oracle suite
-(<code>just oracles</code>). The oracle builds a Cantera ideal-gas phase from Fugacio's <em>own</em>
-formation and <code>Cp</code> data, so <code>DG_rxn</code>, <code>K(T)</code>, and the equilibrium composition agree
-to (near) machine precision and any discrepancy isolates the temperature
-integration or the equilibrium solver rather than a difference in reference data.</p>
+<p>Both take a property package and a <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.reaction_system.ReactionSet" href="../api/thermo/reactions/#fugacio.thermo.reaction_system.ReactionSet"><code>ReactionSet</code></a>.</p>
+<h2 id="how-its-checked">How it's checked<a class="headerlink" href="#how-its-checked" title="Permanent link">&para;</a></h2>
+<p><a href="../contributing/#set-up"><code>just oracles</code></a> compares the heats, equilibrium constants, and compositions with <a href="https://github.com/Cantera/cantera">Cantera</a>. Cantera is given Fugacio's own formation data, so any difference points to the calculation and not to the data.</p>
 
 
 
 
 
 
+
+  
+  
 
 
 
@@ -2877,9 +3934,53 @@ integration or the equilibrium solver rather than a difference in reference data
       
         <footer class="md-footer">
   
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../distillation/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Distillation">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Distillation
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../reactive-workflows/" class="md-footer__link md-footer__link--next" aria-label="Next: Reactive workflows">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Reactive workflows
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
   <div class="md-footer-meta md-typeset">
     <div class="md-footer-meta__inner md-grid">
       <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Fugacio is open source under the <a href="https://github.com/fugacio/fugacio/blob/main/LICENSE">Apache License 2.0</a>.
+    </div>
   
   
 </div>
@@ -2899,7 +4000,7 @@ integration or the equilibrium solver rather than a difference in reference data
     
     
     
-    <a href="https://pypi.org/project/fugacio-thermo/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
+    <a href="https://pypi.org/project/fugacio/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
     </a>
   
@@ -2914,16 +4015,24 @@ integration or the equilibrium solver rather than a difference in reference data
       <div class="md-dialog__inner md-typeset"></div>
     </div>
     
-      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+      <div class="md-progress" data-md-component="progress" aria-hidden="true"></div>
     
     
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["announce.dismiss", "content.action.edit", "content.action.view", "content.code.annotate", "content.code.copy", "content.tabs.link", "content.tooltips", "navigation.expand", "navigation.indexes", "navigation.instant", "navigation.instant.progress", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.suggest", "search.share", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.action.edit", "content.code.annotate", "content.code.copy", "content.footnote.tooltips", "content.tabs.link", "content.tooltips", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.instant.prefetch", "navigation.instant.progress", "navigation.path", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.share", "search.suggest", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
       <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+        <script src="https://unpkg.com/katex@0.16.25/dist/katex.min.js"></script>
+      
+        <script src="../assets/javascripts/katex.js"></script>
+      
+        <script src="../assets/javascripts/figures.js"></script>
+      
+        <script src="../assets/javascripts/accessibility.js"></script>
       
     
   </body>

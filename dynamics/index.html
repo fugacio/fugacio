@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot.">
+        <meta name="description" content="Simulate processes through time, tune PID controllers, fit models to step data, and optimize trajectories with gradients.">
       
       
         <meta name="author" content="Owen Carey">
@@ -15,7 +15,7 @@
         <link rel="canonical" href="https://fugacio.com/dynamics/">
       
       
-        <link rel="prev" href="../qualification/">
+        <link rel="prev" href="../copilot/">
       
       
         <link rel="next" href="../advanced-control/">
@@ -24,12 +24,12 @@
         
       
       
-      <link rel="icon" href="../assets/images/favicon.png">
+      <link rel="icon" href="../assets/images/favicon.svg">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
     
     
       
-        <title>Dynamics & process control - Fugacio</title>
+        <title>Dynamics and PID control - Fugacio</title>
       
     
     
@@ -47,17 +47,13 @@
     
     
       
-        
-        
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
-        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
-      
     
     
       <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../styles/brand.css">
+      <link rel="stylesheet" href="https://unpkg.com/katex@0.16.25/dist/katex.min.css">
+    
+      <link rel="stylesheet" href="../assets/stylesheets/fugacio.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -65,18 +61,24 @@
 
     
     
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&display=swap">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1617" media="(prefers-color-scheme: dark)">
+
   
 <meta property="og:type" content="website" />
-<meta property="og:title" content="Dynamics & process control - Fugacio" />
-<meta property="og:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="og:title" content="Dynamics and PID control - Fugacio" />
+<meta property="og:description" content="Simulate processes through time, tune PID controllers, fit models to step data, and optimize trajectories with gradients." />
 <meta property="og:image" content="https://fugacio.com/assets/images/social/dynamics.png" />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:url" content="https://fugacio.com/dynamics/" />
 <meta property="twitter:card" content="summary_large_image" />
-<meta property="twitter:title" content="Dynamics & process control - Fugacio" />
-<meta property="twitter:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="twitter:title" content="Dynamics and PID control - Fugacio" />
+<meta property="twitter:description" content="Simulate processes through time, tune PID controllers, fit models to step data, and optimize trajectories with gradients." />
 <meta property="twitter:image" content="https://fugacio.com/assets/images/social/dynamics.png" />
 </head>
   
@@ -88,7 +90,7 @@
     
     
     
-    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
   
     
     <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
@@ -97,7 +99,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#dynamics-process-control" class="md-skip">
+        <a href="#dynamics-and-pid-control" class="md-skip">
           Skip to content
         </a>
       
@@ -115,8 +117,7 @@
   <nav class="md-header__inner md-grid" aria-label="Header">
     <a href=".." title="Fugacio" class="md-header__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     <label class="md-header__button md-icon" for="__drawer">
@@ -133,7 +134,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Dynamics & process control
+              Dynamics and PID control
             
           </span>
         </div>
@@ -146,9 +147,19 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the light theme"  type="radio" name="__palette" id="__palette_0">
     
-      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+      <label class="md-header__button md-icon" title="Switch to the light theme" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the dark theme"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to the dark theme" for="__palette_2" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
       </label>
     
@@ -156,9 +167,9 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Match the system theme"  type="radio" name="__palette" id="__palette_2">
     
-      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+      <label class="md-header__button md-icon" title="Match the system theme" for="__palette_0" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
       </label>
     
@@ -177,7 +188,7 @@
           
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
         </label>
-        <div class="md-search" data-md-component="search" role="dialog">
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
   <label class="md-search__overlay" for="__search"></label>
   <div class="md-search__inner" role="search">
     <form class="md-search__form" name="search">
@@ -262,13 +273,35 @@
   
   
   
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../installation/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
     
   
   
     
     
       <li class="md-tabs__item md-tabs__item--active">
-        <a href="../upgrading/" class="md-tabs__link">
+        <a href="../guides/" class="md-tabs__link">
           
   
   
@@ -290,13 +323,79 @@
     
     
       <li class="md-tabs__item">
+        <a href="../differentiability/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  How it works
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../cli/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
         <a href="../api/" class="md-tabs__link">
           
   
   
     
   
-  API Reference
+  API
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../upgrading/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
 
         </a>
       </li>
@@ -334,8 +433,7 @@
   <label class="md-nav__title" for="__drawer">
     <a href=".." title="Fugacio" class="md-nav__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     Fugacio
@@ -386,8 +484,6 @@
       
   
   
-    
-  
   
   
     
@@ -401,27 +497,180 @@
       
         
       
-        
+    
+    
+    
+      
       
         
       
-        
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
       
         
-      
         
-      
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
         
-      
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
         
-      
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../conventions/" class="md-nav__link">
         
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
       
         
       
@@ -449,10 +698,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
             
   
   
@@ -470,8 +719,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_2">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -488,14 +737,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../upgrading/" class="md-nav__link">
+      <a href="../guides/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Upgrading to 0.9
+    Guides
   
 
     
@@ -515,15 +764,46 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../phase-equilibrium/" class="md-nav__link">
+    
+    
+      
         
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="">
+            
   
   
   <span class="md-ellipsis">
     
   
-    Non-ideal phase equilibrium
+    Thermodynamics
   
 
     
@@ -531,11 +811,19 @@
   
   
 
-      </a>
-    </li>
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Thermodynamics
   
 
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -572,6 +860,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../phase-equilibrium/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Phase equilibrium
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../molecular-saft/" class="md-nav__link">
         
   
@@ -579,7 +895,7 @@
   <span class="md-ellipsis">
     
   
-    Molecular SAFT (PC-SAFT)
+    PC-SAFT
   
 
     
@@ -607,7 +923,7 @@
   <span class="md-ellipsis">
     
   
-    Reference fluids & steam tables
+    Reference fluids and steam
   
 
     
@@ -635,7 +951,7 @@
   <span class="md-ellipsis">
     
   
-    Physical & transport properties
+    Physical properties
   
 
     
@@ -649,29 +965,9 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../reactions/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reactions & reactors
-  
-
-    
-  </span>
-  
-  
-
-      </a>
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -683,43 +979,46 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../reactive-workflows/" class="md-nav__link">
+    
+    
+      
         
-  
-  
-  <span class="md-ellipsis">
+      
+        
+      
+        
+      
+        
+      
+        
+      
     
-  
-    Reactive process workflows
-  
-
     
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="">
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../optimization/" class="md-nav__link">
-        
   
   
   <span class="md-ellipsis">
     
   
-    Optimization, design & economics
+    Process simulation
   
 
     
@@ -727,67 +1026,19 @@
   
   
 
-      </a>
-    </li>
-  
-
-              
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
             
-              
-                
   
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process-cases/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Saved process cases & design studies
+    Process simulation
   
 
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../distillation/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Rigorous distillation
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -803,35 +1054,7 @@
   <span class="md-ellipsis">
     
   
-    Flowsheeting, tears & exchangers
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process-runtime/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Shared process runtime
+    Flowsheets and recycles
   
 
     
@@ -859,7 +1082,631 @@
   <span class="md-ellipsis">
     
   
-    Equation-oriented flowsheeting
+    Equation-oriented solving
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../distillation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Distillation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reactions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactions and reactors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reactive-workflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactive workflows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Optimization and economics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../heat-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Heat integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process-cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../copilot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI design copilot
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3_5" id="__nav_3_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Dynamics and control
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and PID control
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and PID control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#control-a-heated-tank" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Control a heated tank
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tune-a-controller" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tune a controller
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" role="none">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-the-pid-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the PID does
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#integrate-your-own-equations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Integrate your own equations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#analyze-a-linear-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Analyze a linear model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fit-and-optimize-trajectories" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fit and optimize trajectories
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../advanced-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it works
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    How it works
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../differentiability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Differentiability
   
 
     
@@ -887,35 +1734,7 @@
   <span class="md-ellipsis">
     
   
-    Reliability and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../performance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process performance
+    Reliability
   
 
     
@@ -961,26 +1780,136 @@
                 
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../process-runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
     
   
+    Process runtime
+  
+
+    
+  </span>
   
   
-    <li class="md-nav__item md-nav__item--active">
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
       
-      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
       
       
         
       
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
       
-        <label class="md-nav__link md-nav__link--active" for="__toc">
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
           
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
   
   
   <span class="md-ellipsis">
     
   
-    Dynamics & process control
+    Reference
   
 
     
@@ -988,137 +1917,19 @@
   
   
 
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
-      <a href="./" class="md-nav__link md-nav__link--active">
+            <span class="md-nav__icon md-icon"></span>
+          </label>
         
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
   
-  
-  <span class="md-ellipsis">
-    
-  
-    Dynamics & process control
-  
-
-    
-  </span>
-  
+    Reference
   
 
-      </a>
-      
-        
-
-<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
-  
-  
-  
-    
-  
-  
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      Table of contents
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#differentiable-ode-integration" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Differentiable ODE integration
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#a-differentiable-pid-controller" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        A differentiable PID controller
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#linear-blocks-response-metrics-linearization" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Linear blocks, response metrics &amp; linearization
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#pid-tuning" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        PID tuning
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#dynamic-unit-operations" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Dynamic unit operations
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#assembling-a-dynamic-flowsheet" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Assembling a dynamic flowsheet
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#dynamic-optimization-estimation" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Dynamic optimization &amp; estimation
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#the-ai-copilot-dynamically" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        The AI copilot, dynamically
-      
-    </span>
-  </a>
-  
-</li>
-      
-    </ul>
-  
-</nav>
-      
-    </li>
-  
-
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -1127,14 +1938,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../advanced-control/" class="md-nav__link">
+      <a href="../cli/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Advanced control (MPC & estimation)
+    Command line
   
 
     
@@ -1155,14 +1966,98 @@
   
   
     <li class="md-nav__item">
-      <a href="../heat-integration/" class="md-nav__link">
+      <a href="../case-units/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Heat integration & pinch analysis
+    Case units and settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../components/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Components
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../copilot-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Copilot tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
   
 
     
@@ -1215,9 +2110,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1228,7 +2121,7 @@
   <span class="md-ellipsis">
     
   
-    API Reference
+    API
   
 
     
@@ -1239,18 +2132,18 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3">
+        <nav class="md-nav" data-md-level="1" aria-label="API" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
-    API Reference
+    API
   
 
           </label>
@@ -1312,9 +2205,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_2" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1336,14 +2227,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_2" id="__nav_6_2_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.thermo" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_2">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1369,7 +2260,35 @@
   <span class="md-ellipsis">
     
   
-    Components & data
+    Components and data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/packages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Property packages
   
 
     
@@ -1418,42 +2337,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/thermo/solvers/" class="md-nav__link">
+      <a href="../api/thermo/activity/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Solvers and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Physical acceptance & provenance
+    Activity and group contribution
   
 
     
@@ -1481,7 +2372,35 @@
   <span class="md-ellipsis">
     
   
-    PC-SAFT (molecular SAFT)
+    PC-SAFT
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/helmholtz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference fluids
   
 
     
@@ -1537,35 +2456,7 @@
   <span class="md-ellipsis">
     
   
-    Liquid-liquid & VLLE
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/activity/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Activity & group contribution
+    Liquid-liquid and three-phase equilibrium
   
 
     
@@ -1593,63 +2484,7 @@
   <span class="md-ellipsis">
     
   
-    Energy & property models
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/packages/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Property packages
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/helmholtz/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reference fluids (Helmholtz)
+    Energy and property models
   
 
     
@@ -1677,7 +2512,7 @@
   <span class="md-ellipsis">
     
   
-    Transport & volumetric
+    Transport and volumetric properties
   
 
     
@@ -1705,7 +2540,7 @@
   <span class="md-ellipsis">
     
   
-    Reactions & kinetics
+    Reactions and kinetics
   
 
     
@@ -1733,7 +2568,63 @@
   <span class="md-ellipsis">
     
   
-    Regression & ThermoML
+    Regression and measured data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Physical acceptance and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/solvers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solvers and diagnostics
   
 
     
@@ -1815,9 +2706,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1839,14 +2728,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_3">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.sim" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1872,7 +2761,7 @@
   <span class="md-ellipsis">
     
   
-    Streams & properties
+    Streams and properties
   
 
     
@@ -1893,14 +2782,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/cases/" class="md-nav__link">
+      <a href="../api/sim/models/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Process cases & studies
+    Property package builders
   
 
     
@@ -1949,62 +2838,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/flowsheet/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Flowsheet & recycle
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process acceptance
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../api/sim/heat_exchanger/" class="md-nav__link">
         
   
@@ -2013,62 +2846,6 @@
     
   
     Two-sided heat exchanger
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/eo/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Equation-oriented flowsheeting
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/models/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Thermodynamic models
   
 
     
@@ -2124,7 +2901,7 @@
   <span class="md-ellipsis">
     
   
-    Distillation & diagrams
+    Shortcut distillation and diagrams
   
 
     
@@ -2152,7 +2929,119 @@
   <span class="md-ellipsis">
     
   
-    Reactors & reactive separations
+    Reactors and reactive separations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/flowsheet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flowsheets and recycles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/eo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equation-oriented flowsheets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process acceptance
   
 
     
@@ -2180,7 +3069,7 @@
   <span class="md-ellipsis">
     
   
-    Optimization & design
+    Optimization and design
   
 
     
@@ -2208,63 +3097,7 @@
   <span class="md-ellipsis">
     
   
-    Economics & sizing
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/dynamics/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Dynamics & control
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/mpc/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Advanced control (MPC)
+    Economics and sizing
   
 
     
@@ -2320,7 +3153,63 @@
   <span class="md-ellipsis">
     
   
-    Steam & cooling utilities
+    Steam and cooling water
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/mpc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
   
 
     
@@ -2376,9 +3265,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2400,14 +3287,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_4">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.copilot" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2489,7 +3376,7 @@
   <span class="md-ellipsis">
     
   
-    LLM providers
+    Model providers
   
 
     
@@ -2517,7 +3404,7 @@
   <span class="md-ellipsis">
     
   
-    Reporting
+    Reports
   
 
     
@@ -2534,6 +3421,157 @@
           </ul>
         </nav>
       
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2573,10 +3611,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#differentiable-ode-integration" class="md-nav__link">
+  <a href="#control-a-heated-tank" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Differentiable ODE integration
+        Control a heated tank
       
     </span>
   </a>
@@ -2584,10 +3622,38 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#a-differentiable-pid-controller" class="md-nav__link">
+  <a href="#tune-a-controller" class="md-nav__link">
     <span class="md-ellipsis">
       
-        A differentiable PID controller
+        Tune a controller
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" role="none">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-the-pid-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the PID does
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#integrate-your-own-equations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Integrate your own equations
       
     </span>
   </a>
@@ -2595,10 +3661,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#linear-blocks-response-metrics-linearization" class="md-nav__link">
+  <a href="#analyze-a-linear-model" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Linear blocks, response metrics &amp; linearization
+        Analyze a linear model
       
     </span>
   </a>
@@ -2606,54 +3672,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#pid-tuning" class="md-nav__link">
+  <a href="#fit-and-optimize-trajectories" class="md-nav__link">
     <span class="md-ellipsis">
       
-        PID tuning
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#dynamic-unit-operations" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Dynamic unit operations
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#assembling-a-dynamic-flowsheet" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Assembling a dynamic flowsheet
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#dynamic-optimization-estimation" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Dynamic optimization &amp; estimation
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#the-ai-copilot-dynamically" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        The AI copilot, dynamically
+        Fit and optimize trajectories
       
     </span>
   </a>
@@ -2671,6 +3693,72 @@
           
             <div class="md-content" data-md-component="content">
               
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Breadcrumbs" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href=".." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../guides/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Guides
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="./" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Dynamics and control
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
               <article class="md-content__inner md-typeset">
                 
                   
@@ -2683,251 +3771,248 @@
     </a>
   
   
-    
-      
-    
-    <a href="https://github.com/fugacio/fugacio/raw/main/docs/dynamics.md" title="View source of this page" class="md-content__button md-icon">
-      
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0 8a5 5 0 0 1-5-5 5 5 0 0 1 5-5 5 5 0 0 1 5 5 5 5 0 0 1-5 5m0-12.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5"/></svg>
-    </a>
-  
 
 
-<h1 id="dynamics-process-control">Dynamics &amp; process control<a class="headerlink" href="#dynamics-process-control" title="Permanent link">&para;</a></h1>
-<p>Everything else in <code>fugacio.sim</code> is <strong>steady state</strong>: a flash, a column, a
-recycle loop is the solution of an algebraic system. The <code>fugacio.sim.dynamics</code>
-and <code>fugacio.sim.control</code> layers add the missing dimension, <strong>time</strong>, while
-keeping the whole stack end-to-end differentiable. You can simulate how a plant
-<em>gets</em> to steady state, close PID loops around it, and take a gradient of any
-trajectory feature (a settling time, an off-spec integral, a peak temperature)
-with respect to controller gains, setpoints, feed schedules, or equipment
-parameters.</p>
-<h2 id="differentiable-ode-integration">Differentiable ODE integration<a class="headerlink" href="#differentiable-ode-integration" title="Permanent link">&para;</a></h2>
-<p>Two complementary integrators sit at the core, and the split is deliberate.</p>
-<p><code>odeint</code> integrates <code>dy/dt = f(t, y, theta)</code> on a <strong>fixed output grid</strong> with a
-<code>jax.lax.scan</code>, so it returns the whole trajectory and is differentiable in both
-forward and reverse mode out of the box. Steppers include explicit Euler, classic
-RK4, a fixed Dormand–Prince 5(4), and the A-stable implicit Euler / trapezoidal
-methods (each implicit step solved by a short, unrolled Newton iteration so the
-march stays reverse-differentiable) for stiff systems. The state <code>y</code> and the
-parameters <code>theta</code> are arbitrary JAX pytrees.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax</span><span class="o">,</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">odeint</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># A decaying oscillator; integrate on a uniform grid and differentiate the result.</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="k">def</span><span class="w"> </span><span class="nf">rhs</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">theta</span><span class="p">):</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">omega</span><span class="p">,</span> <span class="n">zeta</span> <span class="o">=</span> <span class="n">theta</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="k">return</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">y</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="o">-</span><span class="n">omega</span><span class="o">**</span><span class="mi">2</span> <span class="o">*</span> <span class="n">y</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">zeta</span> <span class="o">*</span> <span class="n">omega</span> <span class="o">*</span> <span class="n">y</span><span class="p">[</span><span class="mi">1</span><span class="p">]])</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">ts</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">20.0</span><span class="p">,</span> <span class="mi">401</span><span class="p">)</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">traj</span> <span class="o">=</span> <span class="n">odeint</span><span class="p">(</span><span class="n">rhs</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]),</span> <span class="n">ts</span><span class="p">,</span> <span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">1.5</span><span class="p">),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">0.2</span><span class="p">)),</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>              <span class="n">method</span><span class="o">=</span><span class="s2">&quot;dopri5&quot;</span><span class="p">,</span> <span class="n">substeps</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="c1"># d(final position) / d(damping ratio), straight through the solve:</span>
-</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="n">g</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="k">lambda</span> <span class="n">zeta</span><span class="p">:</span> <span class="n">odeint</span><span class="p">(</span><span class="n">rhs</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]),</span> <span class="n">ts</span><span class="p">,</span>
-</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>                                 <span class="p">(</span><span class="mf">1.5</span><span class="p">,</span> <span class="n">zeta</span><span class="p">),</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;rk4&quot;</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">])(</span><span class="mf">0.2</span><span class="p">)</span>
+<h1 id="dynamics-and-pid-control">Dynamics and <abbr title="Proportional-integral-derivative control">PID</abbr> control<a class="headerlink" href="#dynamics-and-pid-control" title="Permanent link">&para;</a></h1>
+<p class="fg-lede">A steady-state model tells you where a plant settles. A dynamic model tells you how it gets there, how long that takes, and whether the controller overshoots on the way.</p>
+<h2 id="control-a-heated-tank">Control a heated tank<a class="headerlink" href="#control-a-heated-tank" title="Permanent link">&para;</a></h2>
+<p>This tank holds 200 mol of nitrogen. Cold nitrogen flows in at 5 mol/s, and a controller adjusts the heater to reach 330 K:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Stream</span><span class="p">,</span> <span class="n">pi</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.dynamics</span><span class="w"> </span><span class="kn">import</span> <span class="n">DynamicFlowsheet</span><span class="p">,</span> <span class="n">ThermalMass</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">feed</span> <span class="o">=</span> <span class="n">Stream</span><span class="p">(</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">n</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">5.0</span><span class="p">]),</span> <span class="n">t</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">290.0</span><span class="p">),</span> <span class="n">p</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">101325.0</span><span class="p">),</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">components</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;nitrogen&quot;</span><span class="p">,),</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="p">)</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">tank</span> <span class="o">=</span> <span class="n">ThermalMass</span><span class="p">(</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">&quot;tank&quot;</span><span class="p">,</span> <span class="n">components</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;nitrogen&quot;</span><span class="p">,),</span> <span class="n">holdup</span><span class="o">=</span><span class="mf">200.0</span><span class="p">,</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">ua</span><span class="o">=</span><span class="mf">20.0</span><span class="p">,</span> <span class="n">t_ambient</span><span class="o">=</span><span class="mf">290.0</span><span class="p">,</span> <span class="n">t0</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="p">)</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="n">plant</span> <span class="o">=</span> <span class="n">DynamicFlowsheet</span><span class="p">()</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="n">plant</span><span class="o">.</span><span class="n">feed</span><span class="p">(</span><span class="s2">&quot;feed&quot;</span><span class="p">,</span> <span class="n">feed</span><span class="p">)</span>
+</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="n">plant</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">tank</span><span class="p">,</span> <span class="n">inputs</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;feed&quot;</span><span class="p">])</span>
+</span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a><span class="n">plant</span><span class="o">.</span><span class="n">control</span><span class="p">(</span>
+</span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    <span class="n">pi</span><span class="p">(</span><span class="n">kc</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span> <span class="n">tau_i</span><span class="o">=</span><span class="mf">120.0</span><span class="p">,</span> <span class="n">u_min</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">u_max</span><span class="o">=</span><span class="mf">5e4</span><span class="p">),</span>
+</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    <span class="n">measurement</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;tank&quot;</span><span class="p">,</span> <span class="s2">&quot;temperature&quot;</span><span class="p">),</span> <span class="n">setpoint</span><span class="o">=</span><span class="mf">330.0</span><span class="p">,</span>
+</span><span id="__span-0-20"><a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    <span class="n">actuator</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;tank&quot;</span><span class="p">,</span> <span class="s2">&quot;duty&quot;</span><span class="p">),</span>
+</span><span id="__span-0-21"><a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a><span class="p">)</span>
+</span><span id="__span-0-22"><a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>
+</span><span id="__span-0-23"><a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a><span class="n">result</span> <span class="o">=</span> <span class="n">plant</span><span class="o">.</span><span class="n">simulate</span><span class="p">(</span><span class="n">ts</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">6000.0</span><span class="p">,</span> <span class="mi">601</span><span class="p">))</span>
+</span><span id="__span-0-24"><a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a><span class="n">temperature</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">measurement</span><span class="p">(</span><span class="s2">&quot;tank&quot;</span><span class="p">,</span> <span class="s2">&quot;temperature&quot;</span><span class="p">)</span>
+</span><span id="__span-0-25"><a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a><span class="n">temperature</span><span class="p">[</span><span class="mi">60</span><span class="p">]</span>                         <span class="c1"># 329.56 K after 10 minutes</span>
+</span><span id="__span-0-26"><a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a><span class="n">temperature</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>                         <span class="c1"># 330.00 K at the end</span>
+</span><span id="__span-0-27"><a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a><span class="n">result</span><span class="o">.</span><span class="n">controls</span><span class="p">[</span><span class="s2">&quot;tank.duty&quot;</span><span class="p">][</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">/</span> <span class="mf">1e3</span>  <span class="c1"># 6.63 kW</span>
 </span></code></pre></div>
-<p><code>integrate</code> is an <strong>adaptive-step</strong> Dormand–Prince 5(4) with a PI step-size
-controller, for when only the final state matters and efficiency or stiffness
-control does. Its data-dependent step count rules out naive reverse-mode, so
-gradients come from the <strong>continuous-adjoint</strong> method (a hand-written
-<code>custom_vjp</code> that integrates the adjoint ODE backwards), exactly the
-"differentiate the converged solution, not the iteration" philosophy used for the
-algebraic solvers elsewhere in the stack. The cost of the gradient is one adjoint
-solve, independent of how many forward steps the controller took.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">integrate</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">res</span> <span class="o">=</span> <span class="n">integrate</span><span class="p">(</span><span class="n">rhs</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]),</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">20.0</span><span class="p">,</span> <span class="p">(</span><span class="mf">1.5</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">),</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>                <span class="n">rtol</span><span class="o">=</span><span class="mf">1e-8</span><span class="p">,</span> <span class="n">atol</span><span class="o">=</span><span class="mf">1e-10</span><span class="p">)</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">res</span><span class="o">.</span><span class="n">y</span><span class="p">,</span> <span class="n">res</span><span class="o">.</span><span class="n">n_accepted</span><span class="p">,</span> <span class="n">res</span><span class="o">.</span><span class="n">success</span>
-</span></code></pre></div>
-<h2 id="a-differentiable-pid-controller">A differentiable PID controller<a class="headerlink" href="#a-differentiable-pid-controller" title="Permanent link">&para;</a></h2>
-<p><code>PID</code> is a registered JAX pytree, so the <em>gains themselves</em> are differentiable. It
-is written to live <strong>inside</strong> a flowsheet ODE: its integral action and filtered
-derivative are carried as ODE states, so a closed loop is just a larger ODE. Two
-things make it production-grade rather than a toy: a realizable, <strong>filtered
-derivative</strong> (acting on the measurement, so no derivative kick on setpoint
-changes), and <strong>back-calculation anti-windup</strong> that unwinds the integrator while
-the output is saturated.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">pi</span><span class="p">,</span> <span class="n">odeint</span><span class="p">,</span> <span class="n">iae</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">controller</span> <span class="o">=</span> <span class="n">pi</span><span class="p">(</span><span class="n">kc</span><span class="o">=</span><span class="mf">1.2</span><span class="p">,</span> <span class="n">tau_i</span><span class="o">=</span><span class="mf">8.0</span><span class="p">,</span> <span class="n">u_min</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">u_max</span><span class="o">=</span><span class="mf">100.0</span><span class="p">)</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">kp</span><span class="p">,</span> <span class="n">taup</span><span class="p">,</span> <span class="n">sp</span> <span class="o">=</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">5.0</span><span class="p">,</span> <span class="mf">1.0</span>          <span class="c1"># a first-order plant and a unit setpoint</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="k">def</span><span class="w"> </span><span class="nf">loop</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="n">st</span><span class="p">,</span> <span class="n">theta</span><span class="p">):</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">y</span><span class="p">,</span> <span class="n">ctrl</span> <span class="o">=</span> <span class="n">st</span><span class="p">[</span><span class="s2">&quot;y&quot;</span><span class="p">],</span> <span class="n">st</span><span class="p">[</span><span class="s2">&quot;c&quot;</span><span class="p">]</span>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="n">u</span> <span class="o">=</span> <span class="n">controller</span><span class="o">.</span><span class="n">output</span><span class="p">(</span><span class="n">ctrl</span><span class="p">,</span> <span class="n">sp</span><span class="p">,</span> <span class="n">y</span><span class="p">)</span>
-</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="p">(</span><span class="o">-</span><span class="n">y</span> <span class="o">+</span> <span class="n">kp</span> <span class="o">*</span> <span class="n">u</span><span class="p">)</span> <span class="o">/</span> <span class="n">taup</span><span class="p">,</span> <span class="s2">&quot;c&quot;</span><span class="p">:</span> <span class="n">controller</span><span class="o">.</span><span class="n">derivative</span><span class="p">(</span><span class="n">ctrl</span><span class="p">,</span> <span class="n">sp</span><span class="p">,</span> <span class="n">y</span><span class="p">)}</span>
-</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>
-</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="n">ts</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">40.0</span><span class="p">,</span> <span class="mi">401</span><span class="p">)</span>
-</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="n">st0</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">0.0</span><span class="p">),</span> <span class="s2">&quot;c&quot;</span><span class="p">:</span> <span class="n">controller</span><span class="o">.</span><span class="n">init_state</span><span class="p">(</span><span class="mf">0.0</span><span class="p">)}</span>
-</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="n">pv</span> <span class="o">=</span> <span class="n">odeint</span><span class="p">(</span><span class="n">loop</span><span class="p">,</span> <span class="n">st0</span><span class="p">,</span> <span class="n">ts</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;rk4&quot;</span><span class="p">,</span> <span class="n">substeps</span><span class="o">=</span><span class="mi">4</span><span class="p">)[</span><span class="s2">&quot;y&quot;</span><span class="p">]</span>
-</span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="n">iae</span><span class="p">(</span><span class="n">ts</span><span class="p">,</span> <span class="n">pv</span><span class="p">,</span> <span class="n">sp</span><span class="p">)</span>                       <span class="c1"># integral absolute error of the response</span>
-</span></code></pre></div>
-<h2 id="linear-blocks-response-metrics-linearization">Linear blocks, response metrics &amp; linearization<a class="headerlink" href="#linear-blocks-response-metrics-linearization" title="Permanent link">&para;</a></h2>
-<p>The classical building blocks come with closed-form <strong>step responses</strong>
-(<code>first_order_step</code>, <code>fopdt_step</code>, <code>second_order_step</code>, <code>lead_lag</code>) and
-<strong>state-space realizations</strong> (<code>first_order_ss</code>, <code>second_order_ss</code>), plus the
-static actuator nonlinearities (<code>saturate</code>, <code>dead_band</code>, <code>rate_limit</code>). Response
-<strong>metrics</strong> (<code>overshoot</code>, <code>rise_time</code>, <code>settling_time</code>, the error integrals
-<code>iae</code> / <code>ise</code> / <code>itae</code>, and the <code>step_info</code> bundle) turn a trajectory into the
-figures of merit you actually tune for; the error integrals are smooth, so they
-are the natural objectives for gradient-based tuning.</p>
-<p><code>linearize</code> reduces any nonlinear <code>f(y, u, theta)</code> to a local <code>StateSpace</code>
-<code>(A, B, C, D)</code> by autodiff (no finite differences), and from there you get
-<code>poles</code>, <code>is_stable</code>, <code>dc_gain</code>, <code>frequency_response</code> / <code>bode</code>, and the
-<code>controllability</code> / <code>observability</code> matrices and rank tests.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.control</span><span class="w"> </span><span class="kn">import</span> <span class="n">linearize</span><span class="p">,</span> <span class="n">poles</span><span class="p">,</span> <span class="n">dc_gain</span><span class="p">,</span> <span class="n">second_order_ss</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">d</span> <span class="o">=</span> <span class="n">second_order_ss</span><span class="p">(</span><span class="n">gain</span><span class="o">=</span><span class="mf">3.0</span><span class="p">,</span> <span class="n">wn</span><span class="o">=</span><span class="mf">2.0</span><span class="p">,</span> <span class="n">zeta</span><span class="o">=</span><span class="mf">0.4</span><span class="p">)</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">ss</span> <span class="o">=</span> <span class="n">linearize</span><span class="p">(</span><span class="k">lambda</span> <span class="n">x</span><span class="p">,</span> <span class="n">u</span><span class="p">,</span> <span class="n">th</span><span class="p">:</span> <span class="n">a</span> <span class="o">@</span> <span class="n">x</span> <span class="o">+</span> <span class="n">b</span> <span class="o">@</span> <span class="n">jnp</span><span class="o">.</span><span class="n">atleast_1d</span><span class="p">(</span><span class="n">u</span><span class="p">),</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>               <span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">output</span><span class="o">=</span><span class="k">lambda</span> <span class="n">x</span><span class="p">,</span> <span class="n">u</span><span class="p">,</span> <span class="n">th</span><span class="p">:</span> <span class="n">c</span> <span class="o">@</span> <span class="n">x</span><span class="p">)</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">poles</span><span class="p">(</span><span class="n">ss</span><span class="p">)</span>          <span class="c1"># -0.8 +/- 1.83j  (=&gt; stable, underdamped)</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">dc_gain</span><span class="p">(</span><span class="n">ss</span><span class="p">)</span>        <span class="c1"># 3.0</span>
-</span></code></pre></div>
-<h2 id="pid-tuning">PID tuning<a class="headerlink" href="#pid-tuning" title="Permanent link">&para;</a></h2>
-<p>Classical tuning is a two-step recipe: reduce the process to a first-order-plus-
-dead-time (FOPDT) model, then apply a correlation. <code>fit_fopdt</code> identifies
-<code>(K, tau, L)</code> from a measured step response by differentiable least squares, and
-<code>ziegler_nichols</code>, <code>cohen_coon</code>, <code>imc_tuning</code> (lambda tuning) and <code>amigo</code> turn an
-FOPDT model into a ready <code>PID</code>.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_fopdt</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.control</span><span class="w"> </span><span class="kn">import</span> <span class="n">imc_tuning</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">model</span> <span class="o">=</span> <span class="n">fit_fopdt</span><span class="p">(</span><span class="n">t_data</span><span class="p">,</span> <span class="n">y_data</span><span class="p">)</span>            <span class="c1"># -&gt; FOPDTModel(gain, tau, dead_time)</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">controller</span> <span class="o">=</span> <span class="n">imc_tuning</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">controller</span><span class="o">=</span><span class="s2">&quot;PI&quot;</span><span class="p">,</span> <span class="n">tau_c</span><span class="o">=</span><span class="mf">2.0</span><span class="p">)</span>
-</span></code></pre></div>
-<p>For a closed-loop, performance-index-optimal tune that exploits the fully
-differentiable plant, <code>tune_pid</code> descends an IAE / ISE / ITAE objective directly
-on the gains: gradients flow through the whole simulated loop, so it's exact
-first-order, not a grid search.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">tune_pid</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">res</span> <span class="o">=</span> <span class="n">tune_pid</span><span class="p">(</span><span class="n">loop_response</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;kc&quot;</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">,</span> <span class="s2">&quot;tau_i&quot;</span><span class="p">:</span> <span class="mf">8.0</span><span class="p">},</span> <span class="n">setpoint</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">ts</span><span class="o">=</span><span class="n">ts</span><span class="p">,</span>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>               <span class="n">bounds</span><span class="o">=</span><span class="p">({</span><span class="s2">&quot;kc&quot;</span><span class="p">:</span> <span class="mf">0.05</span><span class="p">,</span> <span class="s2">&quot;tau_i&quot;</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">},</span> <span class="p">{</span><span class="s2">&quot;kc&quot;</span><span class="p">:</span> <span class="mf">20.0</span><span class="p">,</span> <span class="s2">&quot;tau_i&quot;</span><span class="p">:</span> <span class="mf">50.0</span><span class="p">}))</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">res</span><span class="o">.</span><span class="n">x</span>        <span class="c1"># the tuned gains</span>
-</span></code></pre></div>
-<h2 id="dynamic-unit-operations">Dynamic unit operations<a class="headerlink" href="#dynamic-unit-operations" title="Permanent link">&para;</a></h2>
-<p>A steady-state unit maps inlets to outlets instantaneously; a <strong>dynamic</strong> unit has
-memory (inventory of material and energy), so its outlets depend on accumulated
-holdup, and its behaviour is an ODE. Every model follows the same recipe: the
-<strong>state</strong> is a conserved holdup (component moles, an energy state) with a clean
-balance <code>d(holdup)/dt = in − out + generation</code>, while the <strong>constitutive
-relations</strong> (phase split, density, reaction rate, pressure) are evaluated
-instantaneously from the holdup with the steady-state <code>fugacio.thermo</code> kernels, so
-a dynamic flash reuses <code>flash_pt</code>, a dynamic reactor reuses the reaction
-thermochemistry and rate laws, and so on.</p>
+<p>A dynamic unit stores material or energy, and that inventory changes with time. Add units in flow order, because a unit can take its inlet only from a feed or from a unit you've already added. Recycles <a href="https://github.com/fugacio/fugacio/issues/35">aren't supported yet</a>.</p>
 <table>
 <thead>
 <tr>
 <th>Unit</th>
-<th>State</th>
-<th>Captures</th>
+<th>What it stores</th>
+<th>Use it for</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>LevelTank</code></td>
-<td>component holdup</td>
-<td>liquid level &amp; composition (pump or Torricelli valve outlet)</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.dynamics.units.LevelTank" href="../api/sim/dynamics/#fugacio.sim.dynamics.units.LevelTank"><code>LevelTank</code></a></td>
+<td>Moles of each component</td>
+<td>Liquid level and composition, until it <a href="https://github.com/fugacio/fugacio/issues/51">runs empty</a></td>
 </tr>
 <tr>
-<td><code>MixingTank</code></td>
-<td>mole fractions</td>
-<td>constant-holdup blending (composition lag at the residence time)</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.dynamics.units.MixingTank" href="../api/sim/dynamics/#fugacio.sim.dynamics.units.MixingTank"><code>MixingTank</code></a></td>
+<td>Composition</td>
+<td>A tank with constant holdup</td>
 </tr>
 <tr>
-<td><code>ThermalMass</code></td>
-<td>temperature</td>
-<td>heated/cooled stirred tank, sensible + ambient loss</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.dynamics.units.ThermalMass" href="../api/sim/dynamics/#fugacio.sim.dynamics.units.ThermalMass"><code>ThermalMass</code></a></td>
+<td>Temperature</td>
+<td>A heated or cooled tank of gas</td>
 </tr>
 <tr>
-<td><code>DynamicCSTR</code></td>
-<td>concentrations + T</td>
-<td>non-isothermal reactor (ignition/extinction, limit cycles)</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.dynamics.units.DynamicCSTR" href="../api/sim/dynamics/#fugacio.sim.dynamics.units.DynamicCSTR"><code>DynamicCSTR</code></a></td>
+<td>Concentrations and temperature</td>
+<td>A reactor that can run away, with <a href="https://github.com/fugacio/fugacio/issues/49">one inlet</a></td>
 </tr>
 <tr>
-<td><code>GasReceiver</code></td>
-<td>gas holdup</td>
-<td>surge-drum pressure (ideal-gas, flow or valve outlet)</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.dynamics.units.GasReceiver" href="../api/sim/dynamics/#fugacio.sim.dynamics.units.GasReceiver"><code>GasReceiver</code></a></td>
+<td>Moles of gas</td>
+<td>Pressure in a surge drum</td>
 </tr>
 <tr>
-<td><code>DynamicFlash</code></td>
-<td>liquid holdup</td>
-<td>separator composition with equilibrium vapour draw</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.dynamics.units.DynamicFlash" href="../api/sim/dynamics/#fugacio.sim.dynamics.units.DynamicFlash"><code>DynamicFlash</code></a></td>
+<td>Moles of liquid</td>
+<td>Composition in a separator</td>
 </tr>
 </tbody>
 </table>
-<h2 id="assembling-a-dynamic-flowsheet">Assembling a dynamic flowsheet<a class="headerlink" href="#assembling-a-dynamic-flowsheet" title="Permanent link">&para;</a></h2>
-<p><code>DynamicFlowsheet</code> is the dynamic counterpart of <code>Flowsheet</code>: register feeds
-(constant or <code>(t, theta) -&gt; Stream</code>), connect dynamic units port-to-port, and
-close control loops, then <code>simulate</code> over a horizon. Internally every unit holdup
-<em>and</em> every controller state is concatenated into one global state with a single
-right-hand side, handed to <code>odeint</code>. Holdups break algebraic recycle loops, so a
-dynamic flowsheet needs <strong>no tear solver</strong>. The whole simulation is differentiable
-in <code>theta</code> and the initial state.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Stream</span><span class="p">,</span> <span class="n">pi</span>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.dynamics</span><span class="w"> </span><span class="kn">import</span> <span class="n">DynamicFlowsheet</span><span class="p">,</span> <span class="n">ThermalMass</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">feed</span> <span class="o">=</span> <span class="n">Stream</span><span class="p">(</span><span class="n">n</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">5.0</span><span class="p">]),</span> <span class="n">t</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">290.0</span><span class="p">),</span> <span class="n">p</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">101325.0</span><span class="p">),</span>
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>              <span class="n">components</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;water&quot;</span><span class="p">,))</span>
-</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="n">tank</span> <span class="o">=</span> <span class="n">ThermalMass</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;H&quot;</span><span class="p">,</span> <span class="n">components</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;water&quot;</span><span class="p">,),</span> <span class="n">holdup</span><span class="o">=</span><span class="mf">200.0</span><span class="p">,</span> <span class="n">ua</span><span class="o">=</span><span class="mf">20.0</span><span class="p">,</span>
-</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>                   <span class="n">t_ambient</span><span class="o">=</span><span class="mf">290.0</span><span class="p">,</span> <span class="n">t0</span><span class="o">=</span><span class="mf">300.0</span><span class="p">)</span>
-</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>
-</span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="n">fs</span> <span class="o">=</span> <span class="n">DynamicFlowsheet</span><span class="p">()</span>
-</span><span id="__span-6-11"><a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a><span class="n">fs</span><span class="o">.</span><span class="n">feed</span><span class="p">(</span><span class="s2">&quot;feed&quot;</span><span class="p">,</span> <span class="n">feed</span><span class="p">)</span>
-</span><span id="__span-6-12"><a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a><span class="n">fs</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">tank</span><span class="p">,</span> <span class="n">inputs</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;feed&quot;</span><span class="p">])</span>
-</span><span id="__span-6-13"><a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a><span class="n">fs</span><span class="o">.</span><span class="n">control</span><span class="p">(</span><span class="n">pi</span><span class="p">(</span><span class="n">kc</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span> <span class="n">tau_i</span><span class="o">=</span><span class="mf">120.0</span><span class="p">,</span> <span class="n">u_min</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">u_max</span><span class="o">=</span><span class="mf">5e4</span><span class="p">),</span>
-</span><span id="__span-6-14"><a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a>           <span class="n">measurement</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;H&quot;</span><span class="p">,</span> <span class="s2">&quot;temperature&quot;</span><span class="p">),</span> <span class="n">setpoint</span><span class="o">=</span><span class="mf">330.0</span><span class="p">,</span> <span class="n">actuator</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;H&quot;</span><span class="p">,</span> <span class="s2">&quot;duty&quot;</span><span class="p">))</span>
-</span><span id="__span-6-15"><a id="__codelineno-6-15" name="__codelineno-6-15" href="#__codelineno-6-15"></a>
-</span><span id="__span-6-16"><a id="__codelineno-6-16" name="__codelineno-6-16" href="#__codelineno-6-16"></a><span class="n">result</span> <span class="o">=</span> <span class="n">fs</span><span class="o">.</span><span class="n">simulate</span><span class="p">(</span><span class="n">ts</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">6000.0</span><span class="p">,</span> <span class="mi">601</span><span class="p">))</span>
-</span><span id="__span-6-17"><a id="__codelineno-6-17" name="__codelineno-6-17" href="#__codelineno-6-17"></a><span class="n">result</span><span class="o">.</span><span class="n">measurement</span><span class="p">(</span><span class="s2">&quot;H&quot;</span><span class="p">,</span> <span class="s2">&quot;temperature&quot;</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>    <span class="c1"># -&gt; 330 K (loop holds the setpoint)</span>
-</span><span id="__span-6-18"><a id="__codelineno-6-18" name="__codelineno-6-18" href="#__codelineno-6-18"></a><span class="n">result</span><span class="o">.</span><span class="n">controls</span><span class="p">[</span><span class="s2">&quot;H.duty&quot;</span><span class="p">]</span>                      <span class="c1"># the manipulated duty trajectory</span>
+<p>A feed can be constant or a function of time.</p>
+<p>A controller can read only what follows from a unit's contents, such as its level, temperature, pressure, or composition. Flows and heat release are recorded in the results, but they can't drive a controller. A valve that nothing drives stays shut.</p>
+<div class="admonition warning">
+<p class="admonition-title"><code>ThermalMass</code> uses ideal-gas heat capacities</p>
+<p>For a liquid, that can be less than half the real value. Liquid water, for example, would need only about half the duty it should, and it would warm up about twice as fast. <a href="https://github.com/fugacio/fugacio/issues/32">Issue 32</a> tracks this.</p>
+</div>
+<h2 id="tune-a-controller">Tune a controller<a class="headerlink" href="#tune-a-controller" title="Permanent link">&para;</a></h2>
+<p>There are two ways to choose the gains. The classic way is to fit a simple model to a step test, and then apply a published rule. <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.tuning.fit_fopdt" href="../api/sim/dynamics/#fugacio.sim.control.tuning.fit_fopdt"><code>fit_fopdt</code></a> finds the gain, time constant, and dead time from the data. It assumes a step of size 1, so pass the real size as <code>u_step</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_fopdt</span><span class="p">,</span> <span class="n">fopdt_step</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.control</span><span class="w"> </span><span class="kn">import</span> <span class="n">imc_tuning</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">t</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">40.0</span><span class="p">,</span> <span class="mi">81</span><span class="p">)</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">measured</span> <span class="o">=</span> <span class="n">fopdt_step</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">5.0</span><span class="p">,</span> <span class="mf">1.5</span><span class="p">)</span>  <span class="c1"># stands in for your plant data</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">model</span> <span class="o">=</span> <span class="n">fit_fopdt</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="n">measured</span><span class="p">)</span>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">model</span><span class="o">.</span><span class="n">gain</span>       <span class="c1"># 2.0</span>
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="n">model</span><span class="o">.</span><span class="n">tau</span>        <span class="c1"># 5.0 s</span>
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">model</span><span class="o">.</span><span class="n">dead_time</span>  <span class="c1"># 1.5 s</span>
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>
+</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="n">controller</span> <span class="o">=</span> <span class="n">imc_tuning</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">controller</span><span class="o">=</span><span class="s2">&quot;PI&quot;</span><span class="p">,</span> <span class="n">tau_c</span><span class="o">=</span><span class="mf">2.0</span><span class="p">)</span>
+</span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="n">controller</span><span class="o">.</span><span class="n">kc</span>     <span class="c1"># 0.714</span>
+</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="n">controller</span><span class="o">.</span><span class="n">tau_i</span>  <span class="c1"># 5.0 s</span>
 </span></code></pre></div>
-<h2 id="dynamic-optimization-estimation">Dynamic optimization &amp; estimation<a class="headerlink" href="#dynamic-optimization-estimation" title="Permanent link">&para;</a></h2>
-<p>Because the integrator is end-to-end differentiable, the three classic
-"optimization over a dynamic model" problems collapse to gradients through a
-simulation composed with the existing optimizers:</p>
-<ul>
-<li><code>optimal_control</code> chooses a piecewise-constant input trajectory to minimize a
-  running-plus-terminal cost (minimum-energy transitions, set-point moves);</li>
-<li><code>estimate_dynamics</code> fits model parameters (and optionally the initial state) to
-  time-series measurements by Levenberg–Marquardt through the integrator
-  (parameter estimation / data reconciliation);</li>
-<li><code>tune_pid</code> descends a closed-loop performance index on the controller gains.</li>
-</ul>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.dynamics</span><span class="w"> </span><span class="kn">import</span> <span class="n">estimate_dynamics</span>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="c1"># Recover a first-order rate constant from a measured decay.</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="n">ts</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">6.0</span><span class="p">,</span> <span class="mi">60</span><span class="p">)</span>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="n">data</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="o">-</span><span class="mf">0.7</span> <span class="o">*</span> <span class="n">ts</span><span class="p">)</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="n">fit</span> <span class="o">=</span> <span class="n">estimate_dynamics</span><span class="p">(</span><span class="k">lambda</span> <span class="n">t</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">th</span><span class="p">:</span> <span class="o">-</span><span class="n">th</span><span class="p">[</span><span class="s2">&quot;k&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="n">y</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">1.0</span><span class="p">),</span> <span class="n">ts</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span>
-</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>                        <span class="p">{</span><span class="s2">&quot;k&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">0.2</span><span class="p">)})</span>
-</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="n">fit</span><span class="o">.</span><span class="n">theta</span><span class="p">[</span><span class="s2">&quot;k&quot;</span><span class="p">]</span>      <span class="c1"># -&gt; 0.7</span>
+<p>The other rules are <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.tuning.ziegler_nichols" href="../api/sim/dynamics/#fugacio.sim.control.tuning.ziegler_nichols"><code>ziegler_nichols</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.tuning.cohen_coon" href="../api/sim/dynamics/#fugacio.sim.control.tuning.cohen_coon"><code>cohen_coon</code></a>, and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.tuning.amigo" href="../api/sim/dynamics/#fugacio.sim.control.tuning.amigo"><code>amigo</code></a>. They trade speed for safety in different ways:</p>
+<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 330" role="img" aria-label="Closed-loop step responses for three PI tuning rules." data-plot="[{&quot;box&quot;:[44,40,496,232],&quot;xlim&quot;:[0,30],&quot;ylim&quot;:[0,1.5],&quot;xname&quot;:&quot;Time, s&quot;,&quot;series&quot;:[{&quot;name&quot;:&quot;Ziegler-Nichols&quot;,&quot;cls&quot;:&quot;vapor&quot;,&quot;unit&quot;:&quot;&quot;,&quot;digits&quot;:2,&quot;x&quot;:[0.0,0.2,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0,2.2,2.4,2.6,2.8,3.0,3.2,3.4,3.6,3.8,4.0,4.2,4.4,4.6,4.8,5.0,5.2,5.4,5.6,5.8,6.0,6.2,6.4,6.6,6.8,7.0,7.2,7.4,7.6,7.8,8.0,8.2,8.4,8.6,8.8,9.0,9.2,9.4,9.6,9.8,10.0,10.2,10.4,10.6,10.8,11.0,11.2,11.4,11.6,11.8,12.0,12.2,12.4,12.6,12.8,13.0,13.2,13.4,13.6,13.8,14.0,14.2,14.4,14.6,14.8,15.0,15.2,15.4,15.6,15.8,16.0,16.2,16.4,16.6,16.8,17.0,17.2,17.4,17.6,17.8,18.0,18.2,18.4,18.6,18.8,19.0,19.2,19.4,19.6,19.8,20.0,20.2,20.4,20.6,20.8,21.0,21.2,21.4,21.6,21.8,22.0,22.2,22.4,22.6,22.8,23.0,23.2,23.4,23.6,23.8,24.0,24.2,24.4,24.6,24.8,25.0,25.2,25.4,25.6,25.8,26.0,26.2,26.4,26.6,26.8,27.0,27.2,27.4,27.6,27.8,28.0,28.2,28.4,28.6,28.8,29.0,29.2,29.4,29.6,29.8,30.0],&quot;y&quot;:[0.0,1.3829e-09,2.9955e-06,0.00015756,0.0018503,0.0097371,0.031395,0.073423,0.1379,0.22219,0.32109,0.42907,0.5414,0.65434,0.76486,0.87036,0.96859,1.0577,1.1361,1.2027,1.257,1.2987,1.3279,1.3452,1.3513,1.3472,1.334,1.313,1.2857,1.2533,1.2174,1.1792,1.14,1.101,1.0633,1.0277,0.99505,0.96586,0.9406,0.91955,0.90287,0.89056,0.8825,0.87848,0.8782,0.88127,0.88728,0.89575,0.9062,0.91814,0.9311,0.9446,0.95824,0.97162,0.98441,0.99631,1.0071,1.0166,1.0246,1.0312,1.0362,1.0397,1.0418,1.0425,1.042,1.0404,1.0379,1.0346,1.0307,1.0263,1.0217,1.0169,1.0122,1.0076,1.0033,0.99938,0.99585,0.99279,0.99025,0.98823,0.98675,0.98577,0.98529,0.98526,0.98564,0.98636,0.98739,0.98866,0.99011,0.99167,0.99331,0.99496,0.99658,0.99813,0.99957,1.0009,1.002,1.003,1.0038,1.0044,1.0048,1.0051,1.0052,1.0051,1.0049,1.0046,1.0042,1.0037,1.0032,1.0026,1.002,1.0015,1.0009,1.0004,0.99992,0.9995,0.99913,0.99882,0.99858,0.9984,0.99828,0.99822,0.99822,0.99826,0.99835,0.99848,0.99863,0.9988,0.99899,0.99919,0.99939,0.99959,0.99978,0.99995,1.0001,1.0002,1.0004,1.0005,1.0005,1.0006,1.0006,1.0006,1.0006,1.0006,1.0006,1.0005,1.0004,1.0004,1.0003,1.0002,1.0002]},{&quot;name&quot;:&quot;IMC&quot;,&quot;cls&quot;:&quot;liquid&quot;,&quot;unit&quot;:&quot;&quot;,&quot;digits&quot;:2,&quot;x&quot;:[0.0,0.2,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0,2.2,2.4,2.6,2.8,3.0,3.2,3.4,3.6,3.8,4.0,4.2,4.4,4.6,4.8,5.0,5.2,5.4,5.6,5.8,6.0,6.2,6.4,6.6,6.8,7.0,7.2,7.4,7.6,7.8,8.0,8.2,8.4,8.6,8.8,9.0,9.2,9.4,9.6,9.8,10.0,10.2,10.4,10.6,10.8,11.0,11.2,11.4,11.6,11.8,12.0,12.2,12.4,12.6,12.8,13.0,13.2,13.4,13.6,13.8,14.0,14.2,14.4,14.6,14.8,15.0,15.2,15.4,15.6,15.8,16.0,16.2,16.4,16.6,16.8,17.0,17.2,17.4,17.6,17.8,18.0,18.2,18.4,18.6,18.8,19.0,19.2,19.4,19.6,19.8,20.0,20.2,20.4,20.6,20.8,21.0,21.2,21.4,21.6,21.8,22.0,22.2,22.4,22.6,22.8,23.0,23.2,23.4,23.6,23.8,24.0,24.2,24.4,24.6,24.8,25.0,25.2,25.4,25.6,25.8,26.0,26.2,26.4,26.6,26.8,27.0,27.2,27.4,27.6,27.8,28.0,28.2,28.4,28.6,28.8,29.0,29.2,29.4,29.6,29.8,30.0],&quot;y&quot;:[0.0,8.5364e-10,1.849e-06,9.726e-05,0.0011422,0.0060104,0.019379,0.045322,0.085124,0.13717,0.19827,0.26511,0.33493,0.40569,0.47586,0.54428,0.61,0.67225,0.73042,0.78408,0.83294,0.87688,0.91587,0.94998,0.97939,1.0043,1.025,1.0418,1.055,1.065,1.0721,1.0766,1.0789,1.0794,1.0782,1.0758,1.0723,1.068,1.0631,1.0579,1.0524,1.0468,1.0413,1.0359,1.0307,1.0258,1.0212,1.017,1.0131,1.0096,1.0066,1.0039,1.0016,0.99961,0.99798,0.99666,0.99563,0.99485,0.99429,0.99394,0.99376,0.99373,0.99382,0.99402,0.9943,0.99463,0.99502,0.99544,0.99587,0.99631,0.99675,0.99718,0.99759,0.99797,0.99834,0.99867,0.99897,0.99924,0.99949,0.9997,0.99988,1.0,1.0002,1.0003,1.0003,1.0004,1.0005,1.0005,1.0005,1.0005,1.0005,1.0005,1.0005,1.0004,1.0004,1.0004,1.0003,1.0003,1.0003,1.0002,1.0002,1.0002,1.0001,1.0001,1.0001,1.0001,1.0,1.0,1.0,1.0,0.99999,0.99998,0.99997,0.99997,0.99996,0.99996,0.99996,0.99996,0.99996,0.99996,0.99996,0.99997,0.99997,0.99997,0.99997,0.99998,0.99998,0.99998,0.99999,0.99999,0.99999,0.99999,0.99999,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0]},{&quot;name&quot;:&quot;AMIGO&quot;,&quot;cls&quot;:&quot;third&quot;,&quot;unit&quot;:&quot;&quot;,&quot;digits&quot;:2,&quot;x&quot;:[0.0,0.2,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0,2.2,2.4,2.6,2.8,3.0,3.2,3.4,3.6,3.8,4.0,4.2,4.4,4.6,4.8,5.0,5.2,5.4,5.6,5.8,6.0,6.2,6.4,6.6,6.8,7.0,7.2,7.4,7.6,7.8,8.0,8.2,8.4,8.6,8.8,9.0,9.2,9.4,9.6,9.8,10.0,10.2,10.4,10.6,10.8,11.0,11.2,11.4,11.6,11.8,12.0,12.2,12.4,12.6,12.8,13.0,13.2,13.4,13.6,13.8,14.0,14.2,14.4,14.6,14.8,15.0,15.2,15.4,15.6,15.8,16.0,16.2,16.4,16.6,16.8,17.0,17.2,17.4,17.6,17.8,18.0,18.2,18.4,18.6,18.8,19.0,19.2,19.4,19.6,19.8,20.0,20.2,20.4,20.6,20.8,21.0,21.2,21.4,21.6,21.8,22.0,22.2,22.4,22.6,22.8,23.0,23.2,23.4,23.6,23.8,24.0,24.2,24.4,24.6,24.8,25.0,25.2,25.4,25.6,25.8,26.0,26.2,26.4,26.6,26.8,27.0,27.2,27.4,27.6,27.8,28.0,28.2,28.4,28.6,28.8,29.0,29.2,29.4,29.6,29.8,30.0],&quot;y&quot;:[0.0,3.3436e-10,7.2473e-07,3.8151e-05,0.00044844,0.0023625,0.0076276,0.017866,0.033617,0.054283,0.078656,0.10548,0.13375,0.16276,0.19205,0.22132,0.25036,0.27901,0.30714,0.33468,0.36157,0.38774,0.41319,0.43788,0.46182,0.48499,0.50742,0.52909,0.55003,0.57025,0.58975,0.60856,0.62669,0.64415,0.66097,0.67716,0.69273,0.70771,0.72211,0.73595,0.74924,0.762,0.77425,0.78601,0.79727,0.80808,0.81843,0.82835,0.83784,0.84693,0.85562,0.86393,0.87187,0.87946,0.88671,0.89363,0.90023,0.90652,0.91252,0.91824,0.92368,0.92886,0.93379,0.93847,0.94292,0.94715,0.95116,0.95497,0.95857,0.96199,0.96522,0.96828,0.97118,0.97391,0.97649,0.97892,0.98122,0.98338,0.98541,0.98732,0.98911,0.99079,0.99237,0.99384,0.99522,0.9965,0.9977,0.99882,0.99985,1.0008,1.0017,1.0025,1.0033,1.004,1.0046,1.0052,1.0057,1.0062,1.0067,1.0071,1.0074,1.0077,1.008,1.0083,1.0085,1.0087,1.0088,1.0089,1.009,1.0091,1.0092,1.0092,1.0092,1.0092,1.0092,1.0092,1.0092,1.0091,1.009,1.009,1.0089,1.0088,1.0087,1.0086,1.0084,1.0083,1.0082,1.008,1.0079,1.0078,1.0076,1.0075,1.0073,1.0072,1.007,1.0069,1.0067,1.0065,1.0064,1.0062,1.0061,1.0059,1.0058,1.0056,1.0055,1.0053,1.0052,1.005,1.0049,1.0047,1.0046]}]}]"><path class="grid" d="M44 272H540"/><text x="36" y="276" class="tick" text-anchor="end">0</text><path class="grid" d="M44 194.7H540"/><text x="36" y="198.7" class="tick" text-anchor="end">0.5</text><path class="grid" d="M44 117.3H540"/><text x="36" y="121.3" class="tick" text-anchor="end">1</text><path class="grid" d="M44 40H540"/><text x="36" y="44" class="tick" text-anchor="end">1.5</text><path class="axis" d="M44 272H540"/><path class="axis" d="M44 272v5"/><text x="44" y="291" class="tick" text-anchor="middle">0</text><path class="axis" d="M126.7 272v5"/><text x="126.7" y="291" class="tick" text-anchor="middle">5</text><path class="axis" d="M209.3 272v5"/><text x="209.3" y="291" class="tick" text-anchor="middle">10</text><path class="axis" d="M292 272v5"/><text x="292" y="291" class="tick" text-anchor="middle">15</text><path class="axis" d="M374.7 272v5"/><text x="374.7" y="291" class="tick" text-anchor="middle">20</text><path class="axis" d="M457.3 272v5"/><text x="457.3" y="291" class="tick" text-anchor="middle">25</text><path class="axis" d="M540 272v5"/><text x="540" y="291" class="tick" text-anchor="middle">30</text><text x="540" y="310" text-anchor="end">Time, s</text><text x="4" y="26">Measured value</text><path class="ref" d="M44 117.3L540 117.3"/><text x="540" y="109.3" class="halo" text-anchor="end">Setpoint</text><path class="line vapor" d="M44 272L47.3 272L50.6 272L53.9 272L57.2 271.7L60.5 270.5L63.8 267.1L67.1 260.6L70.5 250.7L73.8 237.6L77.1 222.3L80.4 205.6L83.7 188.3L87 170.8L90.3 153.7L93.6 137.4L96.9 122.2L100.2 108.4L103.5 96.3L106.8 86L110.1 77.6L113.4 71.1L116.7 66.6L120.1 63.9L123.4 63L126.7 63.6L130 65.7L133.3 68.9L136.6 73.2L139.9 78.2L143.2 83.7L146.5 89.6L149.8 95.7L153.1 101.7L156.4 107.5L159.7 113L163 118.1L166.3 122.6L169.7 126.5L173 129.8L176.3 132.4L179.6 134.3L182.9 135.5L186.2 136.1L189.5 136.2L192.8 135.7L196.1 134.8L199.4 133.5L202.7 131.8L206 130L209.3 128L212.6 125.9L215.9 123.8L219.3 121.7L222.6 119.7L225.9 117.9L229.2 116.2L232.5 114.8L235.8 113.5L239.1 112.5L242.4 111.7L245.7 111.2L249 110.9L252.3 110.8L255.6 110.8L258.9 111.1L262.2 111.5L265.5 112L268.9 112.6L272.2 113.3L275.5 114L278.8 114.7L282.1 115.4L285.4 116.2L288.7 116.8L292 117.4L295.3 118L298.6 118.4L301.9 118.8L305.2 119.2L308.5 119.4L311.8 119.5L315.1 119.6L318.5 119.6L321.8 119.6L325.1 119.4L328.4 119.3L331.7 119.1L335 118.9L338.3 118.6L341.6 118.4L344.9 118.1L348.2 117.9L351.5 117.6L354.8 117.4L358.1 117.2L361.4 117L364.7 116.9L368.1 116.7L371.4 116.7L374.7 116.6L378 116.5L381.3 116.5L384.6 116.5L387.9 116.6L391.2 116.6L394.5 116.7L397.8 116.8L401.1 116.8L404.4 116.9L407.7 117L411 117.1L414.3 117.2L417.7 117.3L421 117.3L424.3 117.4L427.6 117.5L430.9 117.5L434.2 117.6L437.5 117.6L440.8 117.6L444.1 117.6L447.4 117.6L450.7 117.6L454 117.6L457.3 117.6L460.6 117.5L463.9 117.5L467.3 117.5L470.6 117.5L473.9 117.4L477.2 117.4L480.5 117.4L483.8 117.3L487.1 117.3L490.4 117.3L493.7 117.3L497 117.3L500.3 117.3L503.6 117.2L506.9 117.2L510.2 117.2L513.5 117.2L516.9 117.2L520.2 117.2L523.5 117.3L526.8 117.3L530.1 117.3L533.4 117.3L536.7 117.3L540 117.3"/><text x="123.4" y="53" class="strong halo" text-anchor="middle">Ziegler-Nichols</text><path class="line liquid" d="M44 272L47.3 272L50.6 272L53.9 272L57.2 271.8L60.5 271.1L63.8 269L67.1 265L70.5 258.8L73.8 250.8L77.1 241.3L80.4 231L83.7 220.2L87 209.3L90.3 198.4L93.6 187.8L96.9 177.7L100.2 168L103.5 159L106.8 150.7L110.1 143.2L113.4 136.4L116.7 130.3L120.1 125.1L123.4 120.5L126.7 116.7L130 113.5L133.3 110.9L136.6 108.8L139.9 107.3L143.2 106.2L146.5 105.5L149.8 105.1L153.1 105.1L156.4 105.2L159.7 105.6L163 106.2L166.3 106.8L169.7 107.6L173 108.4L176.3 109.2L179.6 110.1L182.9 110.9L186.2 111.8L189.5 112.6L192.8 113.3L196.1 114.1L199.4 114.7L202.7 115.3L206 115.8L209.3 116.3L212.6 116.7L215.9 117.1L219.3 117.4L222.6 117.6L225.9 117.8L229.2 118L232.5 118.1L235.8 118.2L239.1 118.3L242.4 118.3L245.7 118.3L249 118.3L252.3 118.3L255.6 118.2L258.9 118.2L262.2 118.1L265.5 118L268.9 118L272.2 117.9L275.5 117.8L278.8 117.8L282.1 117.7L285.4 117.6L288.7 117.6L292 117.5L295.3 117.5L298.6 117.5L301.9 117.4L305.2 117.4L308.5 117.4L311.8 117.3L315.1 117.3L318.5 117.3L321.8 117.3L325.1 117.3L328.4 117.3L331.7 117.3L335 117.3L338.3 117.3L341.6 117.3L344.9 117.3L348.2 117.3L351.5 117.3L354.8 117.3L358.1 117.3L361.4 117.3L364.7 117.3L368.1 117.3L371.4 117.3L374.7 117.3L378 117.3L381.3 117.3L384.6 117.3L387.9 117.3L391.2 117.3L394.5 117.3L397.8 117.3L401.1 117.3L404.4 117.3L407.7 117.3L411 117.3L414.3 117.3L417.7 117.3L421 117.3L424.3 117.3L427.6 117.3L430.9 117.3L434.2 117.3L437.5 117.3L440.8 117.3L444.1 117.3L447.4 117.3L450.7 117.3L454 117.3L457.3 117.3L460.6 117.3L463.9 117.3L467.3 117.3L470.6 117.3L473.9 117.3L477.2 117.3L480.5 117.3L483.8 117.3L487.1 117.3L490.4 117.3L493.7 117.3L497 117.3L500.3 117.3L503.6 117.3L506.9 117.3L510.2 117.3L513.5 117.3L516.9 117.3L520.2 117.3L523.5 117.3L526.8 117.3L530.1 117.3L533.4 117.3L536.7 117.3L540 117.3"/><text x="176.3" y="101.2" class="strong halo">IMC</text><path class="line third" d="M44 272L47.3 272L50.6 272L53.9 272L57.2 271.9L60.5 271.6L63.8 270.8L67.1 269.2L70.5 266.8L73.8 263.6L77.1 259.8L80.4 255.7L83.7 251.3L87 246.8L90.3 242.3L93.6 237.8L96.9 233.3L100.2 228.8L103.5 224.5L106.8 220.2L110.1 216.1L113.4 212L116.7 208.1L120.1 204.3L123.4 200.6L126.7 197L130 193.5L133.3 190.2L136.6 186.9L139.9 183.8L143.2 180.8L146.5 177.9L149.8 175.1L153.1 172.4L156.4 169.8L159.7 167.3L163 164.9L166.3 162.5L169.7 160.3L173 158.2L176.3 156.1L179.6 154.1L182.9 152.2L186.2 150.4L189.5 148.7L192.8 147L196.1 145.4L199.4 143.9L202.7 142.4L206 141L209.3 139.7L212.6 138.4L215.9 137.2L219.3 136L222.6 134.9L225.9 133.8L229.2 132.8L232.5 131.8L235.8 130.9L239.1 130L242.4 129.1L245.7 128.3L249 127.6L252.3 126.8L255.6 126.2L258.9 125.5L262.2 124.9L265.5 124.3L268.9 123.7L272.2 123.2L275.5 122.7L278.8 122.2L282.1 121.8L285.4 121.4L288.7 121L292 120.6L295.3 120.2L298.6 119.9L301.9 119.6L305.2 119.3L308.5 119L311.8 118.8L315.1 118.5L318.5 118.3L321.8 118.1L325.1 117.9L328.4 117.7L331.7 117.5L335 117.4L338.3 117.2L341.6 117.1L344.9 116.9L348.2 116.8L351.5 116.7L354.8 116.6L358.1 116.5L361.4 116.4L364.7 116.4L368.1 116.3L371.4 116.2L374.7 116.2L378 116.1L381.3 116.1L384.6 116.1L387.9 116L391.2 116L394.5 116L397.8 115.9L401.1 115.9L404.4 115.9L407.7 115.9L411 115.9L414.3 115.9L417.7 115.9L421 115.9L424.3 115.9L427.6 115.9L430.9 115.9L434.2 115.9L437.5 115.9L440.8 116L444.1 116L447.4 116L450.7 116L454 116L457.3 116L460.6 116.1L463.9 116.1L467.3 116.1L470.6 116.1L473.9 116.2L477.2 116.2L480.5 116.2L483.8 116.2L487.1 116.2L490.4 116.3L493.7 116.3L497 116.3L500.3 116.3L503.6 116.4L506.9 116.4L510.2 116.4L513.5 116.4L516.9 116.5L520.2 116.5L523.5 116.5L526.8 116.5L530.1 116.6L533.4 116.6L536.7 116.6L540 116.6"/><text x="153.2" y="196.8" class="strong halo">AMIGO</text></svg></div><figcaption>Three PI tunings of the same process: a gain of 2, a 5 s time constant, and 1.5 s of dead time. The dead time is approximated by a chain of 12 first-order lags.</figcaption></figure>
+
+<p>Ziegler-Nichols is quick but overshoots by 35%. AMIGO is slow but tolerates a poor model.</p>
+<p>The second way uses the gradient. Because the whole simulation is differentiable, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.dynamics.optimize.tune_pid" href="../api/sim/dynamics/#fugacio.sim.dynamics.optimize.tune_pid"><code>tune_pid</code></a> can improve the gains directly. Here the dead time is a chain of six short lags:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">iae</span><span class="p">,</span> <span class="n">odeint</span><span class="p">,</span> <span class="n">tune_pid</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">ts</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">30.0</span><span class="p">,</span> <span class="mi">151</span><span class="p">)</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">lags</span> <span class="o">=</span> <span class="mi">6</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="k">def</span><span class="w"> </span><span class="nf">response</span><span class="p">(</span><span class="n">gains</span><span class="p">):</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="n">pid</span> <span class="o">=</span> <span class="n">pi</span><span class="p">(</span><span class="n">kc</span><span class="o">=</span><span class="n">gains</span><span class="p">[</span><span class="s2">&quot;kc&quot;</span><span class="p">],</span> <span class="n">tau_i</span><span class="o">=</span><span class="n">gains</span><span class="p">[</span><span class="s2">&quot;tau_i&quot;</span><span class="p">])</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">rhs</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">theta</span><span class="p">):</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>        <span class="n">u</span> <span class="o">=</span> <span class="n">pid</span><span class="o">.</span><span class="n">output</span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="s2">&quot;pid&quot;</span><span class="p">],</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">s</span><span class="p">[</span><span class="s2">&quot;lags&quot;</span><span class="p">][</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>        <span class="n">inflow</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">s</span><span class="p">[</span><span class="s2">&quot;y&quot;</span><span class="p">][</span><span class="kc">None</span><span class="p">],</span> <span class="n">s</span><span class="p">[</span><span class="s2">&quot;lags&quot;</span><span class="p">][:</span><span class="o">-</span><span class="mi">1</span><span class="p">]])</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>        <span class="k">return</span> <span class="p">{</span>
+</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>            <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="p">(</span><span class="mf">2.0</span> <span class="o">*</span> <span class="n">u</span> <span class="o">-</span> <span class="n">s</span><span class="p">[</span><span class="s2">&quot;y&quot;</span><span class="p">])</span> <span class="o">/</span> <span class="mf">5.0</span><span class="p">,</span>
+</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>            <span class="s2">&quot;lags&quot;</span><span class="p">:</span> <span class="p">(</span><span class="n">inflow</span> <span class="o">-</span> <span class="n">s</span><span class="p">[</span><span class="s2">&quot;lags&quot;</span><span class="p">])</span> <span class="o">*</span> <span class="n">lags</span> <span class="o">/</span> <span class="mf">1.5</span><span class="p">,</span>
+</span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a>            <span class="s2">&quot;pid&quot;</span><span class="p">:</span> <span class="n">pid</span><span class="o">.</span><span class="n">derivative</span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="s2">&quot;pid&quot;</span><span class="p">],</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">s</span><span class="p">[</span><span class="s2">&quot;lags&quot;</span><span class="p">][</span><span class="o">-</span><span class="mi">1</span><span class="p">]),</span>
+</span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a>        <span class="p">}</span>
+</span><span id="__span-2-17"><a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a>
+</span><span id="__span-2-18"><a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a>    <span class="n">rest</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-2-19"><a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a>        <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">0.0</span><span class="p">),</span>
+</span><span id="__span-2-20"><a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a>        <span class="s2">&quot;lags&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">lags</span><span class="p">),</span>
+</span><span id="__span-2-21"><a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a>        <span class="s2">&quot;pid&quot;</span><span class="p">:</span> <span class="n">pid</span><span class="o">.</span><span class="n">init_state</span><span class="p">(</span><span class="mf">0.0</span><span class="p">),</span>
+</span><span id="__span-2-22"><a id="__codelineno-2-22" name="__codelineno-2-22" href="#__codelineno-2-22"></a>    <span class="p">}</span>
+</span><span id="__span-2-23"><a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a>    <span class="k">return</span> <span class="n">odeint</span><span class="p">(</span><span class="n">rhs</span><span class="p">,</span> <span class="n">rest</span><span class="p">,</span> <span class="n">ts</span><span class="p">,</span> <span class="n">substeps</span><span class="o">=</span><span class="mi">4</span><span class="p">)[</span><span class="s2">&quot;lags&quot;</span><span class="p">][:,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+</span><span id="__span-2-24"><a id="__codelineno-2-24" name="__codelineno-2-24" href="#__codelineno-2-24"></a>
+</span><span id="__span-2-25"><a id="__codelineno-2-25" name="__codelineno-2-25" href="#__codelineno-2-25"></a><span class="n">start</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;kc&quot;</span><span class="p">:</span> <span class="mf">0.714</span><span class="p">,</span> <span class="s2">&quot;tau_i&quot;</span><span class="p">:</span> <span class="mf">5.0</span><span class="p">}</span>
+</span><span id="__span-2-26"><a id="__codelineno-2-26" name="__codelineno-2-26" href="#__codelineno-2-26"></a><span class="n">tuned</span> <span class="o">=</span> <span class="n">tune_pid</span><span class="p">(</span>
+</span><span id="__span-2-27"><a id="__codelineno-2-27" name="__codelineno-2-27" href="#__codelineno-2-27"></a>    <span class="n">response</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">setpoint</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">ts</span><span class="o">=</span><span class="n">ts</span><span class="p">,</span>
+</span><span id="__span-2-28"><a id="__codelineno-2-28" name="__codelineno-2-28" href="#__codelineno-2-28"></a>    <span class="n">bounds</span><span class="o">=</span><span class="p">({</span><span class="s2">&quot;kc&quot;</span><span class="p">:</span> <span class="mf">0.05</span><span class="p">,</span> <span class="s2">&quot;tau_i&quot;</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">},</span> <span class="p">{</span><span class="s2">&quot;kc&quot;</span><span class="p">:</span> <span class="mf">20.0</span><span class="p">,</span> <span class="s2">&quot;tau_i&quot;</span><span class="p">:</span> <span class="mf">50.0</span><span class="p">}),</span>
+</span><span id="__span-2-29"><a id="__codelineno-2-29" name="__codelineno-2-29" href="#__codelineno-2-29"></a><span class="p">)</span>
+</span><span id="__span-2-30"><a id="__codelineno-2-30" name="__codelineno-2-30" href="#__codelineno-2-30"></a><span class="n">tuned</span><span class="o">.</span><span class="n">x</span><span class="p">[</span><span class="s2">&quot;kc&quot;</span><span class="p">]</span>                         <span class="c1"># 1.16</span>
+</span><span id="__span-2-31"><a id="__codelineno-2-31" name="__codelineno-2-31" href="#__codelineno-2-31"></a><span class="n">iae</span><span class="p">(</span><span class="n">ts</span><span class="p">,</span> <span class="n">response</span><span class="p">(</span><span class="n">start</span><span class="p">),</span> <span class="mf">1.0</span><span class="p">)</span>         <span class="c1"># 3.60</span>
+</span><span id="__span-2-32"><a id="__codelineno-2-32" name="__codelineno-2-32" href="#__codelineno-2-32"></a><span class="n">iae</span><span class="p">(</span><span class="n">ts</span><span class="p">,</span> <span class="n">response</span><span class="p">(</span><span class="n">tuned</span><span class="o">.</span><span class="n">x</span><span class="p">),</span> <span class="mf">1.0</span><span class="p">)</span>       <span class="c1"># 3.09</span>
 </span></code></pre></div>
-<h2 id="the-ai-copilot-dynamically">The AI copilot, dynamically<a class="headerlink" href="#the-ai-copilot-dynamically" title="Permanent link">&para;</a></h2>
-<p><code>fugacio.copilot</code> exposes the layer to an LLM design agent as deterministic,
-JSON-in/JSON-out tools: <code>identify_fopdt</code> (fit an FOPDT model from step data),
-<code>tune_pid</code> (gains by a named rule, with the resulting closed-loop metrics),
-<code>closed_loop_response</code> (simulate a servo response for explicit gains), and
-<code>recommend_pid_tuning</code> (compare the rules and pick the lowest-IAE one).
-<code>summarize_pid_tuning</code> renders the comparison as a Markdown table.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.copilot</span><span class="w"> </span><span class="kn">import</span> <span class="n">call_tool</span><span class="p">,</span> <span class="n">summarize_pid_tuning</span>
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>
-</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">rec</span> <span class="o">=</span> <span class="n">call_tool</span><span class="p">(</span><span class="s2">&quot;recommend_pid_tuning&quot;</span><span class="p">,</span>
-</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>                <span class="p">{</span><span class="s2">&quot;gain&quot;</span><span class="p">:</span> <span class="mf">2.0</span><span class="p">,</span> <span class="s2">&quot;tau&quot;</span><span class="p">:</span> <span class="mf">5.0</span><span class="p">,</span> <span class="s2">&quot;dead_time&quot;</span><span class="p">:</span> <span class="mf">1.5</span><span class="p">,</span> <span class="s2">&quot;controller&quot;</span><span class="p">:</span> <span class="s2">&quot;PI&quot;</span><span class="p">})</span>
-</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="nb">print</span><span class="p">(</span><span class="n">summarize_pid_tuning</span><span class="p">(</span><span class="n">rec</span><span class="p">))</span>     <span class="c1"># ranked rules + the recommended one</span>
+<p>The tuned loop has 14% less accumulated error, but its overshoot rises from 1% to 13%. A controller does exactly what its objective asks, so choose the objective with care. You can minimize the absolute error (<code>"iae"</code>), the squared error (<code>"ise"</code>), or the time-weighted error (<code>"itae"</code>), which punishes a slow finish.</p>
+<div class="admonition note">
+<p class="admonition-title">Check the result, not only the flag</p>
+<p>A tuning run often stops at its iteration limit, so <code>converged</code> can be false for a perfectly good result, as it is here. The absolute error also has a kink wherever the response crosses the setpoint, which keeps the gradient from settling at zero. Compare the error before and after, and look at the response.</p>
+</div>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.metrics.step_info" href="../api/sim/dynamics/#fugacio.sim.control.metrics.step_info"><code>step_info</code></a> summarizes any response: overshoot, rise time, settling time, and error.</p>
+<h3 id="what-the-pid-does">What the <abbr title="Proportional-integral-derivative control">PID</abbr> does<a class="headerlink" href="#what-the-pid-does" title="Permanent link">&para;</a></h3>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.pid.PID" href="../api/sim/dynamics/#fugacio.sim.control.pid.PID"><code>PID</code></a> works the way an industrial controller does. The derivative acts on a filtered measurement, so a setpoint change doesn't cause a derivative kick. The proportional term still jumps with the setpoint, and a <code>beta</code> below 1 softens that. When the output hits a limit, the integral stops winding up. The gains are ordinary differentiable values, and the controller's memory is part of the simulation's state.</p>
+<h2 id="integrate-your-own-equations">Integrate your own equations<a class="headerlink" href="#integrate-your-own-equations" title="Permanent link">&para;</a></h2>
+<p>Any function of the form <code>f(t, y, theta)</code> will do. The state can be an array or a dictionary:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">integrate</span><span class="p">,</span> <span class="n">odeint</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="k">def</span><span class="w"> </span><span class="nf">oscillator</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">theta</span><span class="p">):</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="n">frequency</span><span class="p">,</span> <span class="n">damping</span> <span class="o">=</span> <span class="n">theta</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="n">position</span><span class="p">,</span> <span class="n">velocity</span> <span class="o">=</span> <span class="n">y</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="k">return</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>        <span class="n">velocity</span><span class="p">,</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>        <span class="o">-</span><span class="n">frequency</span><span class="o">**</span><span class="mi">2</span> <span class="o">*</span> <span class="n">position</span> <span class="o">-</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">damping</span> <span class="o">*</span> <span class="n">frequency</span> <span class="o">*</span> <span class="n">velocity</span><span class="p">,</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>    <span class="p">])</span>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">start</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">])</span>
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="n">ts</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">20.0</span><span class="p">,</span> <span class="mi">401</span><span class="p">)</span>
+</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a>
+</span><span id="__span-3-15"><a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="n">path</span> <span class="o">=</span> <span class="n">odeint</span><span class="p">(</span><span class="n">oscillator</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">ts</span><span class="p">,</span> <span class="p">(</span><span class="mf">1.5</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">))</span>  <span class="c1"># every point in ts</span>
+</span><span id="__span-3-16"><a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a><span class="n">path</span><span class="o">.</span><span class="n">shape</span>                                        <span class="c1"># (401, 2)</span>
+</span><span id="__span-3-17"><a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>
+</span><span id="__span-3-18"><a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a><span class="n">end</span> <span class="o">=</span> <span class="n">integrate</span><span class="p">(</span><span class="n">oscillator</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">20.0</span><span class="p">,</span> <span class="p">(</span><span class="mf">1.5</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">),</span> <span class="n">rtol</span><span class="o">=</span><span class="mf">1e-8</span><span class="p">,</span> <span class="n">atol</span><span class="o">=</span><span class="mf">1e-10</span><span class="p">)</span>
+</span><span id="__span-3-19"><a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="n">end</span><span class="o">.</span><span class="n">y</span>  <span class="c1"># [-0.001536, 0.003415]</span>
 </span></code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.dynamics.integrate.odeint" href="../api/sim/dynamics/#fugacio.sim.dynamics.integrate.odeint"><code>odeint</code></a></th>
+<th><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.dynamics.integrate.integrate" href="../api/sim/dynamics/#fugacio.sim.dynamics.integrate.integrate"><code>integrate</code></a></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Returns</td>
+<td>The whole trajectory</td>
+<td>The final state</td>
+</tr>
+<tr>
+<td>Step size</td>
+<td>Fixed; set it with <code>ts</code> and <code>substeps</code></td>
+<td>Adapts to meet <code>rtol</code> and <code>atol</code></td>
+</tr>
+<tr>
+<td>Methods</td>
+<td>Euler, RK4, Dormand-Prince, implicit Euler, trapezoidal</td>
+<td>Dormand-Prince</td>
+</tr>
+<tr>
+<td>Gradient</td>
+<td>Through each step</td>
+<td>From the adjoint equation</td>
+</tr>
+<tr>
+<td>Best for</td>
+<td>Control loops, plots, and stiff systems</td>
+<td>Accurate end points</td>
+</tr>
+</tbody>
+</table>
+<p>Check <code>end.success</code> after <code>integrate</code>. If it runs out of steps, <code>end.y</code> holds <a href="https://github.com/fugacio/fugacio/issues/37">the state where it stopped</a>, not the end point.</p>
+<p>Choose an implicit method for a stiff system, which has both very fast and very slow parts. If the system is also strongly nonlinear, raise <code>substeps</code> until the result stops changing, because a step that <a href="https://github.com/fugacio/fugacio/issues/56">fails to converge</a> gives no warning.</p>
+<h2 id="analyze-a-linear-model">Analyze a linear model<a class="headerlink" href="#analyze-a-linear-model" title="Permanent link">&para;</a></h2>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.linearize.linearize" href="../api/sim/dynamics/#fugacio.sim.control.linearize.linearize"><code>linearize</code></a> turns any model into a linear one around an operating point, with exact derivatives:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.control</span><span class="w"> </span><span class="kn">import</span> <span class="n">dc_gain</span><span class="p">,</span> <span class="n">linearize</span><span class="p">,</span> <span class="n">poles</span><span class="p">,</span> <span class="n">second_order_ss</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">second_order_ss</span><span class="p">(</span><span class="n">gain</span><span class="o">=</span><span class="mf">3.0</span><span class="p">,</span> <span class="n">wn</span><span class="o">=</span><span class="mf">2.0</span><span class="p">,</span> <span class="n">zeta</span><span class="o">=</span><span class="mf">0.4</span><span class="p">)</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">linear</span> <span class="o">=</span> <span class="n">linearize</span><span class="p">(</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="k">lambda</span> <span class="n">x</span><span class="p">,</span> <span class="n">u</span><span class="p">,</span> <span class="n">theta</span><span class="p">:</span> <span class="n">a</span> <span class="o">@</span> <span class="n">x</span> <span class="o">+</span> <span class="n">b</span> <span class="o">@</span> <span class="n">jnp</span><span class="o">.</span><span class="n">atleast_1d</span><span class="p">(</span><span class="n">u</span><span class="p">),</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="n">output</span><span class="o">=</span><span class="k">lambda</span> <span class="n">x</span><span class="p">,</span> <span class="n">u</span><span class="p">,</span> <span class="n">theta</span><span class="p">:</span> <span class="n">c</span> <span class="o">@</span> <span class="n">x</span><span class="p">,</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="p">)</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="n">poles</span><span class="p">(</span><span class="n">linear</span><span class="p">)</span>    <span class="c1"># -0.8 + 1.83j and -0.8 - 1.83j: stable, but it oscillates</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="n">dc_gain</span><span class="p">(</span><span class="n">linear</span><span class="p">)</span>  <span class="c1"># [[3.0]]</span>
+</span></code></pre></div>
+<p>From there, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.linearize.is_stable" href="../api/sim/dynamics/#fugacio.sim.control.linearize.is_stable"><code>is_stable</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.linearize.bode" href="../api/sim/dynamics/#fugacio.sim.control.linearize.bode"><code>bode</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.linearize.controllability" href="../api/sim/dynamics/#fugacio.sim.control.linearize.controllability"><code>controllability</code></a>, and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.linearize.observability" href="../api/sim/dynamics/#fugacio.sim.control.linearize.observability"><code>observability</code></a> answer the usual questions. <code>is_stable</code> and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.control.linearize.dc_gain" href="../api/sim/dynamics/#fugacio.sim.control.linearize.dc_gain"><code>dc_gain</code></a> expect a continuous model, so call them before you convert it to discrete time. A linear model is also what <a href="../advanced-control/">model predictive control</a> needs.</p>
+<h2 id="fit-and-optimize-trajectories">Fit and optimize trajectories<a class="headerlink" href="#fit-and-optimize-trajectories" title="Permanent link">&para;</a></h2>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.dynamics.optimize.estimate_dynamics" href="../api/sim/dynamics/#fugacio.sim.dynamics.optimize.estimate_dynamics"><code>estimate_dynamics</code></a> adjusts a model's parameters until its simulation matches measurements. This one recovers a decay rate:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.dynamics</span><span class="w"> </span><span class="kn">import</span> <span class="n">estimate_dynamics</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">t</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">6.0</span><span class="p">,</span> <span class="mi">60</span><span class="p">)</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">data</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="o">-</span><span class="mf">0.7</span> <span class="o">*</span> <span class="n">t</span><span class="p">)</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="n">fit</span> <span class="o">=</span> <span class="n">estimate_dynamics</span><span class="p">(</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="k">lambda</span> <span class="n">t</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">theta</span><span class="p">:</span> <span class="o">-</span><span class="n">theta</span><span class="p">[</span><span class="s2">&quot;k&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="n">y</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">1.0</span><span class="p">),</span> <span class="n">t</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    <span class="p">{</span><span class="s2">&quot;k&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">0.2</span><span class="p">)},</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="p">)</span>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="n">fit</span><span class="o">.</span><span class="n">theta</span><span class="p">[</span><span class="s2">&quot;k&quot;</span><span class="p">]</span>  <span class="c1"># 0.7</span>
+</span></code></pre></div>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.dynamics.optimize.optimal_control" href="../api/sim/dynamics/#fugacio.sim.dynamics.optimize.optimal_control"><code>optimal_control</code></a> goes the other way. It finds the sequence of inputs that gives the best trajectory, such as the cheapest way to move between two operating points.</p>
 
 
 
 
 
 
+
+  
+  
 
 
 
@@ -2954,9 +4039,53 @@ JSON-in/JSON-out tools: <code>identify_fopdt</code> (fit an FOPDT model from ste
       
         <footer class="md-footer">
   
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../copilot/" class="md-footer__link md-footer__link--prev" aria-label="Previous: AI design copilot">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                AI design copilot
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../advanced-control/" class="md-footer__link md-footer__link--next" aria-label="Next: Model predictive control">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Model predictive control
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
   <div class="md-footer-meta md-typeset">
     <div class="md-footer-meta__inner md-grid">
       <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Fugacio is open source under the <a href="https://github.com/fugacio/fugacio/blob/main/LICENSE">Apache License 2.0</a>.
+    </div>
   
   
 </div>
@@ -2976,7 +4105,7 @@ JSON-in/JSON-out tools: <code>identify_fopdt</code> (fit an FOPDT model from ste
     
     
     
-    <a href="https://pypi.org/project/fugacio-thermo/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
+    <a href="https://pypi.org/project/fugacio/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
     </a>
   
@@ -2991,16 +4120,24 @@ JSON-in/JSON-out tools: <code>identify_fopdt</code> (fit an FOPDT model from ste
       <div class="md-dialog__inner md-typeset"></div>
     </div>
     
-      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+      <div class="md-progress" data-md-component="progress" aria-hidden="true"></div>
     
     
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["announce.dismiss", "content.action.edit", "content.action.view", "content.code.annotate", "content.code.copy", "content.tabs.link", "content.tooltips", "navigation.expand", "navigation.indexes", "navigation.instant", "navigation.instant.progress", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.suggest", "search.share", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.action.edit", "content.code.annotate", "content.code.copy", "content.footnote.tooltips", "content.tabs.link", "content.tooltips", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.instant.prefetch", "navigation.instant.progress", "navigation.path", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.share", "search.suggest", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
       <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+        <script src="https://unpkg.com/katex@0.16.25/dist/katex.min.js"></script>
+      
+        <script src="../assets/javascripts/katex.js"></script>
+      
+        <script src="../assets/javascripts/figures.js"></script>
+      
+        <script src="../assets/javascripts/accessibility.js"></script>
       
     
   </body>

@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot.">
+        <meta name="description" content="What Fugacio compiles and when, how to reuse compiled code, and how the structured solvers keep large columns and plants fast.">
       
       
         <meta name="author" content="Owen Carey">
@@ -15,21 +15,21 @@
         <link rel="canonical" href="https://fugacio.com/performance/">
       
       
-        <link rel="prev" href="../reliability/">
+        <link rel="prev" href="../process-runtime/">
       
       
-        <link rel="next" href="../qualification/">
+        <link rel="next" href="../benchmarks/">
       
       
         
       
       
-      <link rel="icon" href="../assets/images/favicon.png">
+      <link rel="icon" href="../assets/images/favicon.svg">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
     
     
       
-        <title>Process performance - Fugacio</title>
+        <title>Performance - Fugacio</title>
       
     
     
@@ -47,17 +47,13 @@
     
     
       
-        
-        
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
-        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
-      
     
     
       <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../styles/brand.css">
+      <link rel="stylesheet" href="https://unpkg.com/katex@0.16.25/dist/katex.min.css">
+    
+      <link rel="stylesheet" href="../assets/stylesheets/fugacio.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -65,18 +61,24 @@
 
     
     
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&display=swap">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1617" media="(prefers-color-scheme: dark)">
+
   
 <meta property="og:type" content="website" />
-<meta property="og:title" content="Process performance - Fugacio" />
-<meta property="og:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="og:title" content="Performance - Fugacio" />
+<meta property="og:description" content="What Fugacio compiles and when, how to reuse compiled code, and how the structured solvers keep large columns and plants fast." />
 <meta property="og:image" content="https://fugacio.com/assets/images/social/performance.png" />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:url" content="https://fugacio.com/performance/" />
 <meta property="twitter:card" content="summary_large_image" />
-<meta property="twitter:title" content="Process performance - Fugacio" />
-<meta property="twitter:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="twitter:title" content="Performance - Fugacio" />
+<meta property="twitter:description" content="What Fugacio compiles and when, how to reuse compiled code, and how the structured solvers keep large columns and plants fast." />
 <meta property="twitter:image" content="https://fugacio.com/assets/images/social/performance.png" />
 </head>
   
@@ -88,7 +90,7 @@
     
     
     
-    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
   
     
     <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
@@ -97,7 +99,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#process-performance-and-reusable-derivatives" class="md-skip">
+        <a href="#performance" class="md-skip">
           Skip to content
         </a>
       
@@ -115,8 +117,7 @@
   <nav class="md-header__inner md-grid" aria-label="Header">
     <a href=".." title="Fugacio" class="md-header__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     <label class="md-header__button md-icon" for="__drawer">
@@ -133,7 +134,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Process performance
+              Performance
             
           </span>
         </div>
@@ -146,9 +147,19 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the light theme"  type="radio" name="__palette" id="__palette_0">
     
-      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+      <label class="md-header__button md-icon" title="Switch to the light theme" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the dark theme"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to the dark theme" for="__palette_2" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
       </label>
     
@@ -156,9 +167,9 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Match the system theme"  type="radio" name="__palette" id="__palette_2">
     
-      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+      <label class="md-header__button md-icon" title="Match the system theme" for="__palette_0" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
       </label>
     
@@ -177,7 +188,7 @@
           
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
         </label>
-        <div class="md-search" data-md-component="search" role="dialog">
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
   <label class="md-search__overlay" for="__search"></label>
   <div class="md-search__inner" role="search">
     <form class="md-search__form" name="search">
@@ -262,19 +273,85 @@
   
   
   
+  
     
+    
+      <li class="md-tabs__item">
+        <a href="../installation/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
   
   
     
     
-      <li class="md-tabs__item md-tabs__item--active">
-        <a href="../upgrading/" class="md-tabs__link">
+      <li class="md-tabs__item">
+        <a href="../guides/" class="md-tabs__link">
           
   
   
     
   
   Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../differentiability/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  How it works
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../cli/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
 
         </a>
       </li>
@@ -296,7 +373,29 @@
   
     
   
-  API Reference
+  API
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../upgrading/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
 
         </a>
       </li>
@@ -334,8 +433,7 @@
   <label class="md-nav__title" for="__drawer">
     <a href=".." title="Fugacio" class="md-nav__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     Fugacio
@@ -386,44 +484,10 @@
       
   
   
-    
   
   
-  
     
     
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
       
         
       
@@ -437,22 +501,202 @@
     
     
       
-        
-        
-      
       
         
       
     
     
-    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../conventions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
             
   
   
@@ -470,8 +714,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_2">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -488,14 +732,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../upgrading/" class="md-nav__link">
+      <a href="../guides/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Upgrading to 0.9
+    Guides
   
 
     
@@ -515,15 +759,43 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../phase-equilibrium/" class="md-nav__link">
+    
+    
+      
         
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
   
   
   <span class="md-ellipsis">
     
   
-    Non-ideal phase equilibrium
+    Thermodynamics
   
 
     
@@ -531,11 +803,19 @@
   
   
 
-      </a>
-    </li>
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Thermodynamics
   
 
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -572,6 +852,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../phase-equilibrium/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Phase equilibrium
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../molecular-saft/" class="md-nav__link">
         
   
@@ -579,7 +887,7 @@
   <span class="md-ellipsis">
     
   
-    Molecular SAFT (PC-SAFT)
+    PC-SAFT
   
 
     
@@ -607,7 +915,7 @@
   <span class="md-ellipsis">
     
   
-    Reference fluids & steam tables
+    Reference fluids and steam
   
 
     
@@ -635,7 +943,7 @@
   <span class="md-ellipsis">
     
   
-    Physical & transport properties
+    Physical properties
   
 
     
@@ -649,29 +957,9 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../reactions/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reactions & reactors
-  
-
-    
-  </span>
-  
-  
-
-      </a>
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -683,43 +971,43 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../reactive-workflows/" class="md-nav__link">
+    
+    
+      
         
-  
-  
-  <span class="md-ellipsis">
+      
+        
+      
+        
+      
+        
+      
+        
+      
     
-  
-    Reactive process workflows
-  
-
     
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../optimization/" class="md-nav__link">
-        
   
   
   <span class="md-ellipsis">
     
   
-    Optimization, design & economics
+    Process simulation
   
 
     
@@ -727,67 +1015,19 @@
   
   
 
-      </a>
-    </li>
-  
-
-              
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
             
-              
-                
   
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process-cases/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Saved process cases & design studies
+    Process simulation
   
 
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../distillation/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Rigorous distillation
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -803,35 +1043,7 @@
   <span class="md-ellipsis">
     
   
-    Flowsheeting, tears & exchangers
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process-runtime/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Shared process runtime
+    Flowsheets and recycles
   
 
     
@@ -859,7 +1071,509 @@
   <span class="md-ellipsis">
     
   
-    Equation-oriented flowsheeting
+    Equation-oriented solving
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../distillation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Distillation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reactions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactions and reactors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reactive-workflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactive workflows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Optimization and economics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../heat-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Heat integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process-cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../copilot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI design copilot
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_5" id="__nav_3_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Dynamics and control
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and PID control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../advanced-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it works
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    How it works
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../differentiability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Differentiability
   
 
     
@@ -887,7 +1601,7 @@
   <span class="md-ellipsis">
     
   
-    Reliability and diagnostics
+    Reliability
   
 
     
@@ -896,214 +1610,6 @@
   
 
       </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-    
-  
-  
-  
-    <li class="md-nav__item md-nav__item--active">
-      
-      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
-      
-      
-        
-      
-      
-        <label class="md-nav__link md-nav__link--active" for="__toc">
-          
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process performance
-  
-
-    
-  </span>
-  
-  
-
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
-      <a href="./" class="md-nav__link md-nav__link--active">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process performance
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-      
-        
-
-<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
-  
-  
-  
-    
-  
-  
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      Table of contents
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#compile-once-kernels" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Compile-once kernels
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#numerical-choices" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Numerical choices
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Numerical choices">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#rigorous-columns" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Rigorous columns
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#flowsheet-assembly-and-diagnostics" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Flowsheet assembly and diagnostics
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#derivative-studies" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Derivative studies
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#recorded-performance-observations" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Recorded performance observations
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#measured-behavior" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Measured behavior
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Measured behavior">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#shared-runtime-observations" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Shared runtime observations
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#earlier-observations" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Earlier observations
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#measurements-before-the-shared-graph" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Measurements before the shared graph
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#reproducible-benchmarks" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Reproducible benchmarks
-      
-    </span>
-  </a>
-  
-</li>
-      
-    </ul>
-  
-</nav>
-      
     </li>
   
 
@@ -1144,14 +1650,321 @@
   
   
     <li class="md-nav__item">
-      <a href="../dynamics/" class="md-nav__link">
+      <a href="../process-runtime/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Dynamics & process control
+    Process runtime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#compile-once-kernels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compile-once kernels
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" role="none">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keep-compiled-code-on-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keep compiled code on disk
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#habits-that-avoid-recompiling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Habits that avoid recompiling
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choose-solver-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose solver options
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#rigorous-columns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rigorous columns
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#whole-flowsheets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Whole flowsheets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#derivative-studies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Derivative studies
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limit-memory-use" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limit memory use
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#profile-a-case" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Profile a case
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
   
 
     
@@ -1172,14 +1985,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../advanced-control/" class="md-nav__link">
+      <a href="../case-units/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Advanced control (MPC & estimation)
+    Case units and settings
   
 
     
@@ -1200,14 +2013,70 @@
   
   
     <li class="md-nav__item">
-      <a href="../heat-integration/" class="md-nav__link">
+      <a href="../components/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Heat integration & pinch analysis
+    Components
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../copilot-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Copilot tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
   
 
     
@@ -1260,9 +2129,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1273,7 +2140,7 @@
   <span class="md-ellipsis">
     
   
-    API Reference
+    API
   
 
     
@@ -1284,18 +2151,18 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3">
+        <nav class="md-nav" data-md-level="1" aria-label="API" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
-    API Reference
+    API
   
 
           </label>
@@ -1357,9 +2224,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_2" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1381,14 +2246,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_2" id="__nav_6_2_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.thermo" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_2">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1414,7 +2279,35 @@
   <span class="md-ellipsis">
     
   
-    Components & data
+    Components and data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/packages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Property packages
   
 
     
@@ -1463,42 +2356,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/thermo/solvers/" class="md-nav__link">
+      <a href="../api/thermo/activity/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Solvers and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Physical acceptance & provenance
+    Activity and group contribution
   
 
     
@@ -1526,7 +2391,35 @@
   <span class="md-ellipsis">
     
   
-    PC-SAFT (molecular SAFT)
+    PC-SAFT
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/helmholtz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference fluids
   
 
     
@@ -1582,35 +2475,7 @@
   <span class="md-ellipsis">
     
   
-    Liquid-liquid & VLLE
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/activity/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Activity & group contribution
+    Liquid-liquid and three-phase equilibrium
   
 
     
@@ -1638,63 +2503,7 @@
   <span class="md-ellipsis">
     
   
-    Energy & property models
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/packages/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Property packages
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/helmholtz/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reference fluids (Helmholtz)
+    Energy and property models
   
 
     
@@ -1722,7 +2531,7 @@
   <span class="md-ellipsis">
     
   
-    Transport & volumetric
+    Transport and volumetric properties
   
 
     
@@ -1750,7 +2559,7 @@
   <span class="md-ellipsis">
     
   
-    Reactions & kinetics
+    Reactions and kinetics
   
 
     
@@ -1778,7 +2587,63 @@
   <span class="md-ellipsis">
     
   
-    Regression & ThermoML
+    Regression and measured data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Physical acceptance and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/solvers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solvers and diagnostics
   
 
     
@@ -1860,9 +2725,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1884,14 +2747,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_3">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.sim" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1917,7 +2780,7 @@
   <span class="md-ellipsis">
     
   
-    Streams & properties
+    Streams and properties
   
 
     
@@ -1938,14 +2801,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/cases/" class="md-nav__link">
+      <a href="../api/sim/models/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Process cases & studies
+    Property package builders
   
 
     
@@ -1994,62 +2857,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/flowsheet/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Flowsheet & recycle
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process acceptance
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../api/sim/heat_exchanger/" class="md-nav__link">
         
   
@@ -2058,62 +2865,6 @@
     
   
     Two-sided heat exchanger
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/eo/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Equation-oriented flowsheeting
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/models/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Thermodynamic models
   
 
     
@@ -2169,7 +2920,7 @@
   <span class="md-ellipsis">
     
   
-    Distillation & diagrams
+    Shortcut distillation and diagrams
   
 
     
@@ -2197,7 +2948,119 @@
   <span class="md-ellipsis">
     
   
-    Reactors & reactive separations
+    Reactors and reactive separations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/flowsheet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flowsheets and recycles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/eo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equation-oriented flowsheets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process acceptance
   
 
     
@@ -2225,7 +3088,7 @@
   <span class="md-ellipsis">
     
   
-    Optimization & design
+    Optimization and design
   
 
     
@@ -2253,63 +3116,7 @@
   <span class="md-ellipsis">
     
   
-    Economics & sizing
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/dynamics/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Dynamics & control
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/mpc/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Advanced control (MPC)
+    Economics and sizing
   
 
     
@@ -2365,7 +3172,63 @@
   <span class="md-ellipsis">
     
   
-    Steam & cooling utilities
+    Steam and cooling water
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/mpc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
   
 
     
@@ -2421,9 +3284,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2445,14 +3306,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_4">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.copilot" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2534,7 +3395,7 @@
   <span class="md-ellipsis">
     
   
-    LLM providers
+    Model providers
   
 
     
@@ -2562,7 +3423,7 @@
   <span class="md-ellipsis">
     
   
-    Reporting
+    Reports
   
 
     
@@ -2579,6 +3440,157 @@
           </ul>
         </nav>
       
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2626,21 +3638,48 @@
     </span>
   </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#numerical-choices" class="md-nav__link">
+    <nav class="md-nav" role="none">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keep-compiled-code-on-disk" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Numerical choices
+        Keep compiled code on disk
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Numerical choices">
-      <ul class="md-nav__list">
+</li>
         
           <li class="md-nav__item">
+  <a href="#habits-that-avoid-recompiling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Habits that avoid recompiling
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choose-solver-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose solver options
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#rigorous-columns" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2650,20 +3689,15 @@
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
-  <a href="#flowsheet-assembly-and-diagnostics" class="md-nav__link">
+      
+        <li class="md-nav__item">
+  <a href="#whole-flowsheets" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Flowsheet assembly and diagnostics
+        Whole flowsheets
       
     </span>
   </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -2679,10 +3713,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#recorded-performance-observations" class="md-nav__link">
+  <a href="#limit-memory-use" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Recorded performance observations
+        Limit memory use
       
     </span>
   </a>
@@ -2690,60 +3724,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#measured-behavior" class="md-nav__link">
+  <a href="#profile-a-case" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Measured behavior
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Measured behavior">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#shared-runtime-observations" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Shared runtime observations
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#earlier-observations" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Earlier observations
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#measurements-before-the-shared-graph" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Measurements before the shared graph
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#reproducible-benchmarks" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Reproducible benchmarks
+        Profile a case
       
     </span>
   </a>
@@ -2761,6 +3745,54 @@
           
             <div class="md-content" data-md-component="content">
               
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Breadcrumbs" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href=".." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../differentiability/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    How it works
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
               <article class="md-content__inner md-typeset">
                 
                   
@@ -2773,68 +3805,64 @@
     </a>
   
   
-    
-      
-    
-    <a href="https://github.com/fugacio/fugacio/raw/main/docs/performance.md" title="View source of this page" class="md-content__button md-icon">
-      
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0 8a5 5 0 0 1-5-5 5 5 0 0 1 5-5 5 5 0 0 1 5 5 5 5 0 0 1-5 5m0-12.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5"/></svg>
-    </a>
-  
 
 
-<h1 id="process-performance-and-reusable-derivatives">Process performance and reusable derivatives<a class="headerlink" href="#process-performance-and-reusable-derivatives" title="Permanent link">&para;</a></h1>
-<p>Fugacio separates physical acceptance from performance observations. The
-structured solvers solve the same residual equations as their dense references.
-A short runtime doesn't establish convergence, derivative accuracy, or measured
-qualification. Failed runs and resource limits remain visible in saved evidence.</p>
+<h1 id="performance">Performance<a class="headerlink" href="#performance" title="Permanent link">&para;</a></h1>
+<p class="fg-lede">Most of the time you spend waiting is compilation, not arithmetic. This page shows how to compile once, how to keep the result, and which solver options matter for large problems.</p>
+<p>The structured solvers described here solve the same equations as their dense references, so a faster option never changes what counts as converged or accepted. For measured timings and memory use, see <a href="../benchmarks/">Benchmarks</a>.</p>
 <h2 id="compile-once-kernels">Compile-once kernels<a class="headerlink" href="#compile-once-kernels" title="Permanent link">&para;</a></h2>
-<p>JAX compiles a program the first time it sees a new structure, and that
-compilation, not the arithmetic, dominates the first call to a process
-calculation. Fugacio arranges its calculations so a structure compiles once:</p>
-<ul>
-<li>Every unit operation in <code>fugacio.sim.units</code> is one compiled kernel. The
-  property package and every operating value (temperatures, pressures, duties,
-  efficiencies, split fractions) are dynamic arguments, so a unit compiles once
-  per package structure and specification kind. A new operating point, or new
-  package parameters such as fitted NRTL coefficients, reuses the executable.
-  Changing the specification kind (a heater on <code>t_out</code> instead of <code>duty</code>) or the
-  package structure (another component count or method) compiles a new kernel.</li>
-<li>Property-package solve methods (<code>flash_pt</code>, <code>stability</code>, the bubble and dew
-  calls, <code>flash_ph</code>, <code>mixture_enthalpy</code>, and so on) run through kernels cached
-  per method and static options, with the package as a dynamic argument. A
-  package whose pytree holds a non-array leaf, such as an unregistered
-  activity-model object, runs eagerly instead.</li>
-<li><code>Flowsheet</code> caches each recycle block's map. Concrete iterations reuse the
-  compiled unit kernels; an explicitly staged iteration also retains its
-  function identity across operating points. Registering a unit or a tear
-  clears the structural cache.</li>
-<li>Saved-case unit templates are shared by every <code>CaseRunner</code> in a process,
-  keyed by the template's fixed settings, so another case with the same unit
-  structure reuses them.</li>
-</ul>
-<p>A new process compiles again. To keep compiled programs on disk and reuse them
-across processes (a CLI run, a sweep worker, a notebook restart), enable JAX's
-persistent compilation cache before the first calculation:</p>
+<p>JAX compiles a program the first time it sees a new structure. Fugacio arranges its calculations so that each structure compiles once:</p>
+<table>
+<thead>
+<tr>
+<th>Kernel</th>
+<th>Compiled once per</th>
+<th>Reused when these change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unit operation</td>
+<td>Package structure and kind of specification</td>
+<td>Temperatures, pressures, duties, efficiencies, split fractions, and model parameters</td>
+</tr>
+<tr>
+<td>Property-package solve, such as <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.equilibrium.flash_pt" href="../api/thermo/equilibrium/#fugacio.thermo.equilibrium.flash_pt"><code>flash_pt</code></a></td>
+<td>Method and static options</td>
+<td>State and model parameters</td>
+</tr>
+<tr>
+<td>Rigorous column</td>
+<td>Stage count, components, condenser and reboiler types, kinds of specification, and the stages of feeds, side draws, and duties</td>
+<td>Feed streams and specification values</td>
+</tr>
+<tr>
+<td>Saved-case unit</td>
+<td>Fixed settings of the unit</td>
+<td>Bound parameter values, names, and the case itself</td>
+</tr>
+</tbody>
+</table>
+<p>A new structure compiles again. For example, a heater on <code>duty</code> is a different program from a heater on <code>t_out</code>, and so is a package with another component. Adding a unit or a tear to a <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.flowsheet.Flowsheet" href="../api/sim/flowsheet/#fugacio.sim.flowsheet.Flowsheet"><code>Flowsheet</code></a> rebuilds its graph but keeps the compiled units.</p>
+<h3 id="keep-compiled-code-on-disk">Keep compiled code on disk<a class="headerlink" href="#keep-compiled-code-on-disk" title="Permanent link">&para;</a></h3>
+<p>A new Python process starts with nothing compiled. To reuse programs across processes, notebooks, and command-line runs, turn on the persistent cache before the first calculation:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">enable_compilation_cache</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">enable_compilation_cache</span><span class="p">(</span><span class="s2">&quot;.jax_cache&quot;</span><span class="p">)</span>   <span class="c1"># created if missing; returns the resolved path</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">enable_compilation_cache</span><span class="p">(</span><span class="s2">&quot;.jax_cache&quot;</span><span class="p">)</span>  <span class="c1"># returns the resolved path</span>
 </span></code></pre></div>
-<p>By default it stores every program, however quickly it compiled, because
-process kernels are small individually but numerous; pass
-<code>min_compile_time_s</code> to store only slower ones. A later call also works: the
-cache is reinitialized so the next compilation uses it. The cache is keyed by
-the JAX version, the backend, and the exact program, so a stale entry is never
-reused for a different computation. It grows with every distinct program, so
-it's opt-in. The CLI enables it with <code>--jax-cache DIR</code> on <code>run</code>, <code>sweep</code>,
-<code>optimize</code>, <code>sensitivities</code>, <code>profile</code>, and <code>replay</code>, or with the
-<code>FUGACIO_JAX_CACHE</code> environment variable:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>uv<span class="w"> </span>run<span class="w"> </span>fugacio<span class="w"> </span>run<span class="w"> </span>examples/process-cases/depropanizer.json<span class="w"> </span>--jax-cache<span class="w"> </span>.jax_cache
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">FUGACIO_JAX_CACHE</span><span class="o">=</span><span class="s2">&quot;</span><span class="nv">$PWD</span><span class="s2">/.jax_cache&quot;</span><span class="w">      </span><span class="c1"># or set it once for every command</span>
+<p>The <a href="../cli/">command line</a> does the same with <code>--jax-cache DIR</code>, or with an environment variable that covers every command:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">FUGACIO_JAX_CACHE</span><span class="o">=</span><span class="s2">&quot;</span><span class="nv">$PWD</span><span class="s2">/.jax_cache&quot;</span>
 </span></code></pre></div>
-<p>A warm cache reduces compilation time, not the peak memory each compilation
-needs.</p>
-<h2 id="numerical-choices">Numerical choices<a class="headerlink" href="#numerical-choices" title="Permanent link">&para;</a></h2>
+<p>The cache is keyed by the JAX version, the backend, and the exact program, so it can't return a stale result. It stores every program and grows over time, which is why it's off by default. Pass <code>min_compile_time_s</code> to store only the slow ones. A warm cache saves time, but each compilation that still happens needs as much memory as before.</p>
+<h3 id="habits-that-avoid-recompiling">Habits that avoid recompiling<a class="headerlink" href="#habits-that-avoid-recompiling" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Pass numbers as arguments.</strong> A value captured in a new lambda looks like a new program to <code>jax.jit</code>.</li>
+<li><strong>Don't wrap a whole plant in <code>jax.jit</code>.</strong> That fuses every unit into one large program. Fugacio already compiles the pieces, so call <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.flowsheet.Flowsheet.solve" href="../api/sim/flowsheet/#fugacio.sim.flowsheet.Flowsheet.solve"><code>Flowsheet.solve</code></a> or a <a href="../process-cases/">case study</a> directly.</li>
+<li><strong>Keep the structure fixed in a loop.</strong> Sweep operating values where you can. Each new stage count, feed stage, or component list compiles a new column.</li>
+<li><strong>Reuse the objects.</strong> One <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.flowsheet.Flowsheet" href="../api/sim/flowsheet/#fugacio.sim.flowsheet.Flowsheet"><code>Flowsheet</code></a> or <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.runtime.CaseRunner" href="../api/sim/cases/#fugacio.sim.cases.runtime.CaseRunner"><code>CaseRunner</code></a> keeps its caches for as long as it lives.</li>
+</ul>
+<h2 id="choose-solver-options">Choose solver options<a class="headerlink" href="#choose-solver-options" title="Permanent link">&para;</a></h2>
+<p>The defaults suit almost every case. Saved cases take their options through <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.runtime.SolverOptions" href="../api/sim/cases/#fugacio.sim.cases.runtime.SolverOptions"><code>SolverOptions</code></a>, which each run records:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases</span><span class="w"> </span><span class="kn">import</span> <span class="n">CaseRunner</span><span class="p">,</span> <span class="n">SolverOptions</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases.examples</span><span class="w"> </span><span class="kn">import</span> <span class="n">example_case</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
@@ -2847,419 +3875,133 @@ needs.</p>
 </span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="p">),</span>
 </span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="p">)</span>
 </span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="n">structure</span> <span class="o">=</span> <span class="n">runner</span><span class="o">.</span><span class="n">diagnose_structure</span><span class="p">()</span>
-</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="n">run</span> <span class="o">=</span> <span class="n">runner</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span></code></pre></div>
-<p><code>column_solver="block"</code> is the default for saved cases. The direct
-<code>rigorous_column</code> API calls this option <code>linear_solver</code>. Set either option to
-<code>"dense"</code> to use the reference assembly and solve. <code>plant_solver="sparse"</code>
-uses local unit assembly and sparse CPU factorization. <code>"dense"</code> selects a
-small reference matrix. These choices are recorded in runs independently of
-case identity. Old numerical-option replay defaults have been removed.</p>
-<h3 id="rigorous-columns">Rigorous columns<a class="headerlink" href="#rigorous-columns" title="Permanent link">&para;</a></h3>
-<p>For N stages and C components, each stage has b = 2C + 1 unknowns.
-The condenser and reboiler add a border of size k, at most two. A stage's MESH
-equations depend on its own and adjacent stages. Specifications form the
-unrestricted border. Total-condenser and reboiler duties exchange coordinates
-with endpoint flow variables so the local blocks can be eliminated. This
-permutation doesn't change any physical equation or specification.</p>
-<p>Three stage colors assemble the local Jacobian in at most 3b + k forward
-directions, plus k reverse directions for the specification rows. A
-three-component, 16-stage column has 114 unknowns but needs 23 forward and two
-reverse directions. Increasing it to 64 stages gives 450 unknowns with the same
-direction count. Storage for the normal block representation grows linearly in
-stage count, with fixed component count.</p>
-<p>Block elimination pivots within each stage. Every solve checks its linear
-residual against the original structured matrix. It records the infinity-norm
-backward error, <code>norm(Ax - b) / (norm(A) * norm(x) + norm(b))</code>, and also requires
-<code>norm(Ax - b) / norm(b)</code> to pass. Each right-hand side has its own scale and an
-underflow guard. The latter check catches inaccurate Newton directions whose
-backward error looks small because the solution has very large components.
-Both checks use complete vectors, so tiny individual equations and exactly
-zero solution components don't impose spurious componentwise relative accuracy.
-They keep adjoint acceptance independent of whether a metric is expressed in
-watts or megawatts. If the block result is nonfinite or inaccurate, a pivoted
-dense solve is checked against the same equations. An unresolved result returns
-nonfinite sensitivities. The fallback
-can still require quadratic storage; this isn't a guarantee of bounded memory
-for every ill-conditioned system.</p>
-<p>Forward and transposed solves use implicit differentiation. Pivot decisions,
-iteration histories, and warm-start selection don't carry derivatives. The
-converged matrix and factors can be retained by a local linearization for later
-directions. Tests compare dense and block assembly, cross-block pivot fallback,
-material and energy balances, finite differences, and higher derivatives.</p>
-<p><code>result.solver_info()</code> describes the selected strategy and direction count. It
-isn't a count of actual fallback events. A direct
-<code>BorderedBlockJacobian.solve_with_info</code> call returns its actual fallback flag,
-backward error, and relative residual. Full stage component flows are retained
-for exact warm starts, including columns with side products.</p>
-<h3 id="flowsheet-assembly-and-diagnostics">Flowsheet assembly and diagnostics<a class="headerlink" href="#flowsheet-assembly-and-diagnostics" title="Permanent link">&para;</a></h3>
-<p>The <a href="../process-runtime/">shared process runtime</a> preserves local unit
-compilation during concrete process iterations and differentiation. Both
-sequential and simultaneous saved-case execution use one process graph.
-Native EO built-ins call the same physical kernels; custom residual blocks
-use local sparse assembly with declared dependencies.</p>
-<p>The process Jacobian stores outlet identities and local unit input blocks.
-Forward and transposed solves use checked sparse CPU LU with bounded factor
-reuse. There is no automatic dense process fallback. Design specifications
-add a small border to this system, so specification trials evaluate unit and
-metric equations without repeatedly solving the complete plant.</p>
-<p><code>CaseRunner.diagnose_structure()</code> reports <code>process_graph</code>, including stored
-coefficients, scalar coordinates, matching, and specification variables.
-<code>EOFlowsheet.diagnose_structure()</code> reports custom equation incidence, and
-<code>diagnose()</code> adds a state-dependent dense rank diagnostic. Matching alone
-doesn't establish a solvable or physically accepted state.</p>
-<p>Column internals retain structured MESH solves. The connection matrix doesn't
-expand their stages. Parameter and feed derivatives pass through the same
-local kernels, and numerical seeds never carry derivatives.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>uv<span class="w"> </span>run<span class="w"> </span>fugacio<span class="w"> </span>diagnose<span class="w"> </span>examples/process-cases/depropanizer.json
-</span></code></pre></div>
-<p>Case runners in one process share compiled unit templates when their numerical
-structure and fixed settings match. Each instance binds its own parameter values; renaming
-units, streams, or parameters doesn't require another executable. Scalar inputs
-keep their precision but use consistent JAX scalar types across cold starts,
-recycles, and derivative replays. Structural diagnostics report the instance
-and template counts.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>Alternative</th>
+<th>Use the alternative to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>column_<wbr>solver</code> (<code>linear_<wbr>solver</code> in <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.rigorous_column" href="../api/sim/distillation/#fugacio.sim.distillation.rigorous_column"><code>rigorous_<wbr>column</code></a>)</td>
+<td><code>"block"</code></td>
+<td><code>"dense"</code></td>
+<td>Cross-check a column, or <a href="../benchmarks/#columns">solve one just once</a></td>
+</tr>
+<tr>
+<td><code>plant_<wbr>solver</code> (<code>linear_<wbr>solver</code> in <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.eo.flowsheet.EOFlowsheet" href="../api/sim/eo/#fugacio.sim.eo.flowsheet.EOFlowsheet"><code>EOFlowsheet</code></a>)</td>
+<td><code>"sparse"</code></td>
+<td><code>"dense"</code></td>
+<td>Cross-check a small process</td>
+</tr>
+<tr>
+<td><code>recycle_<wbr>method</code></td>
+<td><code>"broyden"</code></td>
+<td><code>"wegstein"</code>, <code>"newton"</code></td>
+<td>Handle an <a href="../flowsheeting/#tear-methods">unusual recycle</a></td>
+</tr>
+</tbody>
+</table>
+<p><code>fugacio diagnose CASE</code> reports the size and sparsity of the systems that a case will solve, without solving them.</p>
+<h2 id="rigorous-columns">Rigorous columns<a class="headerlink" href="#rigorous-columns" title="Permanent link">&para;</a></h2>
+<p>In a column with <span class="arithmatex">\(C\)</span> components, each stage has <span class="arithmatex">\(b = 2C + 1\)</span> unknowns, and its equations involve only that stage and its neighbors. The condenser and reboiler specifications add a border of at most <span class="arithmatex">\(k = 2\)</span> unknowns. The block solver uses this structure in two ways:</p>
+<ul>
+<li><strong>Assembly.</strong> Stages that don't interact are differentiated together, so the Jacobian needs at most <span class="arithmatex">\(3b + k\)</span> forward directions and <span class="arithmatex">\(k\)</span> reverse directions, however many stages there are.</li>
+<li><strong>Elimination.</strong> Storage grows linearly with the number of stages.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th style="text-align: right;">Unknowns</th>
+<th style="text-align: right;">Forward directions</th>
+<th style="text-align: right;">Reverse directions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3 components, 16 stages</td>
+<td style="text-align: right;">114</td>
+<td style="text-align: right;">23</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td>3 components, 64 stages</td>
+<td style="text-align: right;">450</td>
+<td style="text-align: right;">23</td>
+<td style="text-align: right;">2</td>
+</tr>
+</tbody>
+</table>
+<p>Every linear solve is checked against the original matrix, by its backward error and by its residual relative to each right-hand side. If the block result fails either check, Fugacio tries a pivoted dense solve and checks that too. If both fail, the sensitivities are nonfinite. The dense fallback needs quadratic storage, so a badly conditioned column can use far more memory than its size suggests.</p>
+<p><code>result.solver_info()</code> describes the strategy and the direction counts.</p>
+<h2 id="whole-flowsheets">Whole flowsheets<a class="headerlink" href="#whole-flowsheets" title="Permanent link">&para;</a></h2>
+<p>A process Jacobian is sparse, because each unit depends only on its own inlets. Fugacio differentiates each unit once, assembles the small blocks, and factors the result with SciPy's SuperLU on the CPU. Factors are cached and reused for repeated right-hand sides and for the transposed system that reverse mode needs. <a href="../process-runtime/">Process runtime</a> has the details.</p>
+<p>A column's internal stages stay inside its own solver and don't enlarge the process matrix.</p>
 <h2 id="derivative-studies">Derivative studies<a class="headerlink" href="#derivative-studies" title="Permanent link">&para;</a></h2>
-<p>Sensitivities and optimization build one local plant linearization per operating
-point. They reuse it across derivative directions and retain the compiled unit
-boundaries. <code>derivative_mode="auto"</code> chooses forward mode when there are no more
-inputs than outputs, and reverse mode otherwise. The choice minimizes direction
-count; it isn't a hardware-specific timing prediction. Explicit <code>"forward"</code> and
-<code>"reverse"</code> modes support comparisons and unusual models.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases</span><span class="w"> </span><span class="kn">import</span> <span class="n">sensitivities</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases.examples</span><span class="w"> </span><span class="kn">import</span> <span class="n">heater_bank_case</span>
+<p>A sensitivity study or an optimization linearizes the plant once at each operating point, then applies that linearization in as many directions as it needs. With <code>derivative_mode="auto"</code>, it goes forward when there are no more inputs than outputs, and backward otherwise. Here, 24 inputs and one output take a single direction:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases</span><span class="w"> </span><span class="kn">import</span> <span class="n">sensitivities</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases.examples</span><span class="w"> </span><span class="kn">import</span> <span class="n">heater_bank_case</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">bank</span> <span class="o">=</span> <span class="n">CaseRunner</span><span class="p">(</span><span class="n">heater_bank_case</span><span class="p">(</span><span class="mi">24</span><span class="p">))</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">study</span> <span class="o">=</span> <span class="n">sensitivities</span><span class="p">(</span><span class="n">bank</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">bank</span><span class="o">.</span><span class="n">parameters</span><span class="p">),</span> <span class="p">[</span><span class="s2">&quot;duty&quot;</span><span class="p">])</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">study</span><span class="o">.</span><span class="n">accepted</span>                              <span class="c1"># True</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">study</span><span class="o">.</span><span class="n">artifact</span><span class="p">[</span><span class="s2">&quot;derivatives&quot;</span><span class="p">][</span><span class="s2">&quot;directions&quot;</span><span class="p">]</span>  <span class="c1"># 1</span>
+</span></code></pre></div>
+<p><code>derivative_batch_size</code> sets how many directions run at once. The default of 1 needs the least memory.</p>
+<p>For your own numerical functions, <code>linearize</code> exposes the same reusable object:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.sensitivity</span><span class="w"> </span><span class="kn">import</span> <span class="n">linearize</span>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">bank</span> <span class="o">=</span> <span class="n">CaseRunner</span><span class="p">(</span><span class="n">heater_bank_case</span><span class="p">(</span><span class="mi">24</span><span class="p">))</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">study</span> <span class="o">=</span> <span class="n">sensitivities</span><span class="p">(</span>
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="n">bank</span><span class="p">,</span>
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="nb">list</span><span class="p">(</span><span class="n">bank</span><span class="o">.</span><span class="n">parameters</span><span class="p">),</span>
-</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>    <span class="p">[</span><span class="s2">&quot;duty&quot;</span><span class="p">],</span>
-</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>    <span class="n">derivative_mode</span><span class="o">=</span><span class="s2">&quot;auto&quot;</span><span class="p">,</span>
-</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>    <span class="n">derivative_batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
-</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="p">)</span>
-</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="k">assert</span> <span class="n">study</span><span class="o">.</span><span class="n">accepted</span>
-</span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="k">assert</span> <span class="n">study</span><span class="o">.</span><span class="n">artifact</span><span class="p">[</span><span class="s2">&quot;derivatives&quot;</span><span class="p">][</span><span class="s2">&quot;directions&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">local</span> <span class="o">=</span> <span class="n">linearize</span><span class="p">(</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">x</span><span class="p">)),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]))</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">local</span><span class="o">.</span><span class="n">value</span>                          <span class="c1"># 0.678</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">local</span><span class="o">.</span><span class="n">jvp</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]))</span>     <span class="c1"># 0.980</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">local</span><span class="o">.</span><span class="n">vjp</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="mf">1.0</span><span class="p">))</span>            <span class="c1"># [0.980, 0.878]</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="n">local</span><span class="o">.</span><span class="n">jacobian</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;reverse&quot;</span><span class="p">)</span>       <span class="c1"># [0.980, 0.878]</span>
 </span></code></pre></div>
-<p>The default batch size of one limits tangent storage. Larger batches may trade
-memory for throughput. Each new operating point gets a new linearization;
-there's no global point cache that could return a stale derivative. Study
-artifacts record the selected orientation, dimensions, and direction count.
-Finite differences still use independently audited perturbations, and an
-optimization's final candidate still starts cold and receives its physical
-audit.</p>
-<p>For array-valued numerical kernels, <code>fugacio.thermo.sensitivity.linearize</code>
-exposes the reusable map directly:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.sensitivity</span><span class="w"> </span><span class="kn">import</span> <span class="n">linearize</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">local</span> <span class="o">=</span> <span class="n">linearize</span><span class="p">(</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">x</span><span class="p">)),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]))</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">value</span> <span class="o">=</span> <span class="n">local</span><span class="o">.</span><span class="n">value</span>
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="n">direction</span> <span class="o">=</span> <span class="n">local</span><span class="o">.</span><span class="n">jvp</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]))</span>
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">adjoint</span> <span class="o">=</span> <span class="n">local</span><span class="o">.</span><span class="n">vjp</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="mf">1.0</span><span class="p">))</span>
-</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="n">jacobian</span> <span class="o">=</span> <span class="n">local</span><span class="o">.</span><span class="n">jacobian</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;reverse&quot;</span><span class="p">)</span>
+<p>The object belongs to one point and keeps the intermediate results for it. Delete it when you move on, to free that memory.</p>
+<h2 id="limit-memory-use">Limit memory use<a class="headerlink" href="#limit-memory-use" title="Permanent link">&para;</a></h2>
+<p>Compiling the derivative of a large plant can take several gigabytes. If a study runs out of memory:</p>
+<ol>
+<li>Keep <code>derivative_batch_size</code> at 1.</li>
+<li>Pass <code>release_caches=True</code> to <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.studies.sensitivities" href="../api/sim/cases/#fugacio.sim.cases.studies.sensitivities"><code>sensitivities</code></a> or <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.studies.optimize" href="../api/sim/cases/#fugacio.sim.cases.studies.optimize"><code>optimize</code></a>. It clears JAX's in-memory caches between the baseline, the derivatives, and the final audit. Later phases may compile again, unless the persistent cache is on.</li>
+<li>
+<p>On Linux, set these variables before Python starts. They make the C library return freed compiler memory to the operating system:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MALLOC_ARENA_MAX</span><span class="o">=</span><span class="m">2</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MALLOC_MMAP_THRESHOLD_</span><span class="o">=</span><span class="m">131072</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MALLOC_TRIM_THRESHOLD_</span><span class="o">=</span><span class="m">131072</span>
 </span></code></pre></div>
-<p>The map belongs to that point and the model captured by the function. Release
-it when those inputs change to release its retained residuals. <code>has_aux=True</code>
-keeps numerical reports separate from differentiated outputs.</p>
-<h2 id="recorded-performance-observations">Recorded performance observations<a class="headerlink" href="#recorded-performance-observations" title="Permanent link">&para;</a></h2>
-<p><code>profile</code> saves timings in a separate content-addressed artifact. Ordinary run
-identities don't acquire timestamps or timing fields.</p>
+</li>
+</ol>
+<p>None of these changes the equations or the acceptance checks. The single largest compilation still sets the floor. The <a href="../benchmarks/">benchmarks</a> give an idea of where that is.</p>
+<h2 id="profile-a-case">Profile a case<a class="headerlink" href="#profile-a-case" title="Permanent link">&para;</a></h2>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.profiling.profile" href="../api/sim/cases/#fugacio.sim.cases.profiling.profile"><code>profile</code></a> measures a run and its derivatives, and saves the result as its own artifact:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases</span><span class="w"> </span><span class="kn">import</span> <span class="n">CaseWorkspace</span><span class="p">,</span> <span class="n">profile</span>
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
 </span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">observed</span> <span class="o">=</span> <span class="n">profile</span><span class="p">(</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="n">runner</span><span class="p">,</span>
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="n">parameters</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;pressure&quot;</span><span class="p">,</span> <span class="s2">&quot;approach&quot;</span><span class="p">],</span>
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    <span class="n">metrics</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;annual_cost&quot;</span><span class="p">],</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="n">CaseRunner</span><span class="p">(</span><span class="n">example_case</span><span class="p">(</span><span class="s2">&quot;heater&quot;</span><span class="p">)),</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="n">parameters</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;temperature&quot;</span><span class="p">],</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    <span class="n">metrics</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;duty&quot;</span><span class="p">],</span>
 </span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>    <span class="n">warm_repeats</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
 </span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>    <span class="n">workspace</span><span class="o">=</span><span class="n">CaseWorkspace</span><span class="p">(</span><span class="s2">&quot;.fugacio-cases&quot;</span><span class="p">),</span>
 </span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="p">)</span>
 </span></code></pre></div>
-<p>The artifact records the first and repeated audited runs, first and repeated
-linearizations, Jacobian applications, environment, solver configuration, and
-process peak RSS. Operations synchronize device results before stopping their
-timers. RSS is the process-lifetime high-water mark, including compiled
-executables; it isn't a per-phase allocation count. A profile's finite
-derivatives and repeatability don't replace the independent finite-difference
-checks in <code>sensitivities</code>.</p>
-<p>The Python <code>sensitivities</code> and <code>optimize</code> APIs also accept a
-<code>PerformanceRecorder</code> through <code>recorder</code>. It measures each linearization and
-Jacobian application while keeping timings outside ordinary study identities.
-The standalone benchmark includes these phases in its progress checkpoints.</p>
-<p>The CLI accepts <code>fugacio profile CASE REQUEST.json</code>, and the design copilot's
-<code>study_case</code> accepts <code>kind="profile"</code>. Its <code>diagnose_case</code> tool inspects
-structure without creating a trusted run. Solver options and study derivative
-options are available through the same CLI and copilot routes as ordinary runs.</p>
-<h2 id="measured-behavior">Measured behavior<a class="headerlink" href="#measured-behavior" title="Permanent link">&para;</a></h2>
-<h3 id="shared-runtime-observations">Shared runtime observations<a class="headerlink" href="#shared-runtime-observations" title="Permanent link">&para;</a></h3>
-<p>The September 23, 2026, observations in
-<code>benchmarks/shared-process-runtime.json</code> retain source digests, solver settings,
-phase timings, study results, and independently audited runs. Each study uses a
-fresh process and retains JAX kernels across baseline, derivative, and audit
-phases. The Linux container has four CPUs, an 8,000,000,000-byte hard memory
-limit, no additional swap allowance, and <code>MALLOC_ARENA_MAX=2</code>.
-GB means 1,000,000,000 bytes.</p>
-<table>
-<thead>
-<tr>
-<th>Workload</th>
-<th>Environment</th>
-<th>Disk cache</th>
-<th style="text-align: right;">Total, seconds</th>
-<th style="text-align: right;">Peak RSS, GB</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>12-stage NRTL train sensitivities</td>
-<td>Linux, JAX 0.10.1</td>
-<td>Empty</td>
-<td style="text-align: right;">1,096.2</td>
-<td style="text-align: right;">7.920</td>
-</tr>
-<tr>
-<td>16-stage depropanizer optimization</td>
-<td>Linux, JAX 0.10.1</td>
-<td>Empty</td>
-<td style="text-align: right;">367.8</td>
-<td style="text-align: right;">4.795</td>
-</tr>
-</tbody>
-</table>
-<p>The NRTL train passes all seven physical audits and all six finite-difference
-comparisons. Its largest derivative relative error is 0.00000908. The process
-matrix has 30 connection unknowns and 210 stored coefficients; the column
-retains its own structured stage solve. The audited baseline peaks at 3.308 GB,
-and the first complete linearization peaks at 7.920 GB. Its compilation remains
-the dominant cost: 712.0 seconds, followed by 66.1 seconds to apply the Jacobian.
-This observation leaves little headroom below 8 GB; it doesn't establish that
-every host, allocator, or larger process will fit that budget.</p>
-<p>On September 29, a GitHub runner exceeded the same 8 GB budget during the
-first NRTL linearization, reaching 8.067 GB. The workflow now fixes glibc's
-mmap and trim thresholds as described below. A fresh Ubuntu 24.04 container
-with Python 3.12.3, JAX 0.10.1, four assigned CPUs, and the same hard memory
-limit completed the full study in 1,762.6 seconds at 7.883 GB. All seven
-physical audits and six finite-difference comparisons passed, with the same
-maximum relative error of 0.00000908. <code>benchmarks/ci-memory-regression.json</code>
-preserves both the failed CI observation and this accepted local run. The
-remaining headroom is small, and different hosts aren't a controlled comparison
-of allocator effects or elapsed time.</p>
-<p>The allocator-only update still exceeded the CI limit at 8.030 GB. Exchanger
-energy-balance reports now detach their inputs before evaluating diagnostic
-enthalpies. Previously, eager differentiation could linearize those property
-calls before discarding their derivatives in the finished report. Both energy
-balances and their acceptance tolerances are unchanged; physical exchanger
-outputs retain their derivatives. The second CI failure is also retained in
-the regression record.</p>
-<p>The depropanizer optimization completes six SLSQP iterations and passes its
-final cold-start physical audit. The first linearization takes 229.4 seconds;
-later linearizations settle near 3.1 seconds, with Jacobian applications near
-0.54 seconds. Peak RSS remains near 4.795 GB across the later optimizer points.
-Separate compile-event regression tests verify kernel reuse across changed
-operating points on JAX 0.4.38 and 0.10.1.</p>
-<p>Peak RSS uses the largest retained process observation, including samples after
-the study's final timer. The runs shared their physical host with other
-validation work, so elapsed times include that contention. Stage counts, cache
-states, and platforms are recorded separately for each observation.</p>
-<h3 id="earlier-observations">Earlier observations<a class="headerlink" href="#earlier-observations" title="Permanent link">&para;</a></h3>
-<p>The September 9, 2026, observations are recorded in
-<code>benchmarks/process-performance.json</code>, including source digests, environments,
-phase timings, acceptance checks, and failures. The following measurements
-used Linux, JAX 0.10.1, float64, four CPUs, and <code>MALLOC_ARENA_MAX=2</code>. Each row
-used a fresh process and empty persistent cache. A macOS NRTL study shared
-the physical host during these runs, so elapsed times aren't isolated hardware
-comparisons. GB means 1,000,000,000 bytes.</p>
-<table>
-<thead>
-<tr>
-<th>Workload</th>
-<th style="text-align: right;">Cold total, seconds</th>
-<th style="text-align: right;">Peak RSS, GB</th>
-<th>Acceptance evidence</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>32-stage binary column, block</td>
-<td style="text-align: right;">114.8</td>
-<td style="text-align: right;">1.392</td>
-<td>Balances and finite differences</td>
-</tr>
-<tr>
-<td>32-stage binary column, dense</td>
-<td style="text-align: right;">94.5</td>
-<td style="text-align: right;">1.109</td>
-<td>Balances and finite differences</td>
-</tr>
-<tr>
-<td>64-stage binary column, block</td>
-<td style="text-align: right;">110.7</td>
-<td style="text-align: right;">1.408</td>
-<td>Balances and finite differences</td>
-</tr>
-<tr>
-<td>24 independent heater variables</td>
-<td style="text-align: right;">43.5</td>
-<td style="text-align: right;">0.861</td>
-<td>Audited runs and repeatable reverse derivatives</td>
-</tr>
-</tbody>
-</table>
-<p>The 32-stage column outputs agree between algorithms. The block assembler
-uses 17 forward and two border reverse directions for 162 unknowns, and keeps
-that direction count at 64 stages and 322 unknowns. Its warmed derivative
-executions took 14–15 ms at 32 stages, compared with 25–26 ms for dense, and
-105–106 ms at 64 stages. Dense compilation was faster for the 32-stage case.
-The 64-stage block solve also agrees with its dense reference and converges
-in seven Newton iterations. All column finite-difference relative errors
-were below 0.00003. These observations don't establish a universal crossover
-or a 3x cold-gradient speedup against v0.6.0. Dense fallback can change the
-cost of a structured solve, so direction counts alone don't predict runtime.</p>
-<p>The heater bank uses one compiled template for 24 independently bound
-temperatures and one reverse direction for its total-duty derivative. The
-profile checks finite, repeatable derivatives; separate regression tests check
-the template bindings against independently audited finite differences.</p>
-<p>The full depropanizer optimization passed in a Linux container with a hard
-7,000,000,000-byte memory limit and no swap allowance, using JAX 0.10.1,
-four CPUs, and <code>MALLOC_ARENA_MAX=2</code> at process startup. Its cold total was
-832.9 seconds and peak RSS was 6.590 GB. SLSQP
-completed six iterations; every point had accepted numerical derivatives,
-and the final candidate passed its independent cold-start physical audit.
-Modeled annual cost fell 7.9% and reboiler duty fell 10.6%, with propane purity
-at 95% and recovery at 98%. These are screening-economics results for the
-saved case, not measured operating savings.</p>
-<p>The first plant linearization took 506.0 seconds and its Jacobian application
-took 43.3 seconds. Subsequent linearizations took 3.1–3.8 seconds and Jacobian
-applications took 0.8–0.9 seconds. Neither other hosts nor additional study
-outputs inherit a 7 GB guarantee. The default-allocator cold run reached
-7.006 GB at its fifth optimizer point; warm-cache runs also exceeded 7 GB.
-Failed resource observations remain in the benchmark record. A warm persistent
-cache can reduce compilation time without reducing peak resident memory.</p>
-<h3 id="measurements-before-the-shared-graph">Measurements before the shared graph<a class="headerlink" href="#measurements-before-the-shared-graph" title="Permanent link">&para;</a></h3>
-<p>Checked solves, retained reports, and per-unit kernels enlarge the compiled
-process graph, so the same studies need more compile memory and time than they
-did before the engine reported every failure. Measured on the same CI runner,
-same case, and same JAX 0.10.1: the depropanizer optimization's audited
-baseline run went from 2.533 GB and 88 seconds to 3.148 GB and 139 seconds, and
-its first plant linearization from 6.104 GB to more than 7 GB, which is why
-the earlier job used a 9 GB limit. The 12-stage ethanol/water train's audited run
-went from 5.984 GB and 379 seconds to 8.041 GB and 654 seconds, and its first
-linearization no longer fits a 16 GB runner at all (it passed 12 GB before
-completing), so the earlier workflow skipped that benchmark on pull requests.
-Shrinking the column didn't recover it: at eight stages the same train had to work harder for the
-same distillate rate, and its audited run peaked higher still, at 10.494 GB.
-That implementation completed its depropanizer optimization in 639 seconds at
-8.043 GB, within its 9 GB limit. A local comparison on one macOS host attributed
-the increase to the process graph rather than to the
-retained kernels: the same depropanizer solve moved from 3.794 GB and 122
-seconds to 4.758 GB and 158 seconds, while its per-unit kernels <em>reduced</em> peak
-memory (4.755 GB with them, 4.987 GB without), and the heat exchanger's
-compiled program is about three times smaller yet still costs 24% more memory
-to build.</p>
-<p>The Linux memory-budget workflow limits glibc's allocation arenas and fixes
-its mmap and trim thresholds to reduce retained allocation memory. Set
-<code>MALLOC_ARENA_MAX=2</code>, <code>MALLOC_MMAP_THRESHOLD_=131072</code>, and
-<code>MALLOC_TRIM_THRESHOLD_=131072</code> before starting Python to reproduce that
-runtime configuration. Fixing the thresholds disables glibc's adaptive
-increases, allowing freed compiler buffers to return to the operating system.
-It doesn't clear JAX caches or change the process equations or their acceptance
-tolerances. Profiles record all three settings alongside thread and XLA
-settings. See the
-<a href="https://sourceware.org/glibc/manual/latest/html_node/Memory-Allocation-Tunables.html">glibc allocation tunables</a>.</p>
-<p>The separate two-parameter, two-output depropanizer sensitivity study passed
-all four independent finite-difference comparisons. With an existing cache,
-it took 270.8 seconds and peaked at 7.654 GB. Its container allowed 7.8 GB of
-RAM and 9 GB of RAM plus swap, within a local VM with about 8.2 GB of RAM and
-1.1 GB of swap. That observation uses a larger allowance than the optimization
-target; it isn't evidence that every study fits within 7 GB.</p>
-<p>The 12-stage ethanol/water NRTL train passed all seven physical audits and all
-six finite-difference comparisons across approach temperature, pressure, and
-reflux. The final numerical implementation took 2,184.5 seconds with an existing
-persistent cache on macOS with JAX 0.4.38 and peaked at 9.246 GB. Its largest
-derivative relative error was 0.000055. An earlier cold run passed in 2,820.2
-seconds at 8.234 GB, before the linear acceptance check changed from rowwise
-to global normwise scaling. The benchmark record labels those implementations
-separately; these aren't a controlled cold/warm comparison. Both observations
-use the train's separate 12 GB budget and existing curated thermodynamic data.</p>
-<h2 id="reproducible-benchmarks">Reproducible benchmarks<a class="headerlink" href="#reproducible-benchmarks" title="Permanent link">&para;</a></h2>
-<p>The benchmark runner starts a fresh subprocess and uses an empty persistent
-cache in cold mode. It samples peak RSS every 0.2 seconds and stops a worker
-above its declared budget. This sampled limit can overshoot briefly. The parent
-also checks the completed worker's high-water mark, so an over-budget final
-allocation can't pass between samples. The parent enforces elapsed time and
-records termination, including the last completed
-phase. On Linux, it also records available cgroup memory-event counters, which
-can identify an OOM kill before the worker's watchdog records its own peak.
-A successful benchmark requires accepted numerical/physical evidence
-and completion within the resource limits.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="c1"># Linux/glibc settings used by the memory-budget workflow.</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MALLOC_ARENA_MAX</span><span class="o">=</span><span class="m">2</span>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MALLOC_MMAP_THRESHOLD_</span><span class="o">=</span><span class="m">131072</span>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MALLOC_TRIM_THRESHOLD_</span><span class="o">=</span><span class="m">131072</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/benchmark_process.py<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="w">  </span>--scenario<span class="w"> </span>column<span class="w"> </span>--stages<span class="w"> </span><span class="m">32</span><span class="w"> </span>--column-solver<span class="w"> </span>block<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="w">  </span>--output<span class="w"> </span>artifacts/performance/column32-block
-</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>
-</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/benchmark_process.py<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="w">  </span>--scenario<span class="w"> </span>column<span class="w"> </span>--stages<span class="w"> </span><span class="m">32</span><span class="w"> </span>--column-solver<span class="w"> </span>dense<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="w">  </span>--output<span class="w"> </span>artifacts/performance/column32-dense
-</span><span id="__span-7-13"><a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a>
-</span><span id="__span-7-14"><a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/benchmark_process.py<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-15"><a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a><span class="w">  </span>--scenario<span class="w"> </span>depropanizer<span class="w"> </span>--study<span class="w"> </span>optimization<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-16"><a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a><span class="w">  </span>--max-rss-gb<span class="w"> </span><span class="m">8</span><span class="w"> </span>--timeout-seconds<span class="w"> </span><span class="m">3000</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-17"><a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a><span class="w">  </span>--output<span class="w"> </span>artifacts/performance/depropanizer-optimization
-</span><span id="__span-7-18"><a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a>
-</span><span id="__span-7-19"><a id="__codelineno-7-19" name="__codelineno-7-19" href="#__codelineno-7-19"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/benchmark_process.py<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-20"><a id="__codelineno-7-20" name="__codelineno-7-20" href="#__codelineno-7-20"></a><span class="w">  </span>--scenario<span class="w"> </span>ethanol-train<span class="w"> </span>--stages<span class="w"> </span><span class="m">12</span><span class="w"> </span>--study<span class="w"> </span>sensitivities<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-21"><a id="__codelineno-7-21" name="__codelineno-7-21" href="#__codelineno-7-21"></a><span class="w">  </span>--max-rss-gb<span class="w"> </span><span class="m">8</span><span class="w"> </span>--timeout-seconds<span class="w"> </span><span class="m">3000</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-22"><a id="__codelineno-7-22" name="__codelineno-7-22" href="#__codelineno-7-22"></a><span class="w">  </span>--output<span class="w"> </span>artifacts/performance/ethanol-train
-</span><span id="__span-7-23"><a id="__codelineno-7-23" name="__codelineno-7-23" href="#__codelineno-7-23"></a>
-</span><span id="__span-7-24"><a id="__codelineno-7-24" name="__codelineno-7-24" href="#__codelineno-7-24"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/benchmark_process.py<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-25"><a id="__codelineno-7-25" name="__codelineno-7-25" href="#__codelineno-7-25"></a><span class="w">  </span>--scenario<span class="w"> </span>heater-bank<span class="w"> </span>--variables<span class="w"> </span><span class="m">24</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-7-26"><a id="__codelineno-7-26" name="__codelineno-7-26" href="#__codelineno-7-26"></a><span class="w">  </span>--output<span class="w"> </span>artifacts/performance/many-variable
-</span></code></pre></div>
-<p>Output directories must be empty. They retain the report, incremental progress,
-worker log, cache, and any audited case artifacts. To measure persistent-cache
-reuse, select <code>--cache warm --cache-dir PATH_TO_PRIOR_CACHE</code> and a new output
-directory. Reports include the revision, dirty-tree status, and a source digest
-covering code, bundled model data, and dependency declarations, captured before
-starting the worker. Benchmark a stable checkout and avoid
-competing workloads when comparing timings.
-<code>--release-caches</code> applies the study API's explicit cache-release option
-between baseline, derivative, and final-audit phases. Optimization retains its
-compiled kernels across design points and collects unreachable Python objects
-after each completed point. The host value/Jacobian pair remains cached for
-repeated optimizer callbacks at that same point. Clearing compiler caches
-between individual points increased both compilation time and peak memory in
-the Linux depropanizer experiment. The option retains the persistent cache and
-recorded runs. The shared-runtime CI studies leave it disabled to check
-retained-kernel memory across the complete study.</p>
-<p>The standalone column benchmark separates tracing and lowering, compilation,
-first execution, and repeated execution for both the primal and derivative
-kernels. Its derivative is compared with centered finite differences. Modular
-plant profiles report their actual phase boundaries; the first plant
-linearization can compile individual units, so its time mustn't be labeled
-pure execution time.</p>
-<p>The process-performance CI workflow runs 32- and 64-stage columns, the saved
-depropanizer optimization, the NRTL train, and a 24-variable study in separate
-jobs on pull requests and manual dispatch. The columns and heater bank have
-a 7 GB process limit; both complete plant studies have an 8 GB target. These
-are enforced budgets, not guarantees for other processes, hosts, or JAX
-versions. All Linux jobs use the three glibc settings shown above at process
-startup; earlier observations retain their original runtime settings.
-Select a host with additional memory for the runner and operating system;
-private forks may have different runner resources. See the
-<a href="https://docs.github.com/en/actions/reference/runners/github-hosted-runners">GitHub-hosted runner specifications</a>.
-The workflow preserves failed observations. Timing
-observations are hardware dependent; the CI gates completion and correctness,
-not a universal speedup ratio. The NRTL train uses existing curated parameters
-and doesn't expand the measured qualification matrix.</p>
+<p>It records first and repeated runs, linearizations, and Jacobian applications, along with the solver options and the environment. Results are synchronized before each timer stops. Peak memory is the high-water mark of the whole process, including compiled programs, so it isn't an allocation count for one phase.</p>
+<p>From the command line, use <code>fugacio profile CASE REQUEST</code>. To time a study as it runs, pass a <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.profiling.PerformanceRecorder" href="../api/sim/cases/#fugacio.sim.cases.profiling.PerformanceRecorder"><code>PerformanceRecorder</code></a> to <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.studies.sensitivities" href="../api/sim/cases/#fugacio.sim.cases.studies.sensitivities"><code>sensitivities</code></a> or <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.studies.optimize" href="../api/sim/cases/#fugacio.sim.cases.studies.optimize"><code>optimize</code></a> as <code>recorder</code>.</p>
 
 
 
 
 
 
+
+  
+  
 
 
 
@@ -3286,9 +4028,53 @@ and doesn't expand the measured qualification matrix.</p>
       
         <footer class="md-footer">
   
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../process-runtime/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Process runtime">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Process runtime
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../benchmarks/" class="md-footer__link md-footer__link--next" aria-label="Next: Benchmarks">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Benchmarks
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
   <div class="md-footer-meta md-typeset">
     <div class="md-footer-meta__inner md-grid">
       <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Fugacio is open source under the <a href="https://github.com/fugacio/fugacio/blob/main/LICENSE">Apache License 2.0</a>.
+    </div>
   
   
 </div>
@@ -3308,7 +4094,7 @@ and doesn't expand the measured qualification matrix.</p>
     
     
     
-    <a href="https://pypi.org/project/fugacio-thermo/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
+    <a href="https://pypi.org/project/fugacio/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
     </a>
   
@@ -3323,16 +4109,24 @@ and doesn't expand the measured qualification matrix.</p>
       <div class="md-dialog__inner md-typeset"></div>
     </div>
     
-      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+      <div class="md-progress" data-md-component="progress" aria-hidden="true"></div>
     
     
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["announce.dismiss", "content.action.edit", "content.action.view", "content.code.annotate", "content.code.copy", "content.tabs.link", "content.tooltips", "navigation.expand", "navigation.indexes", "navigation.instant", "navigation.instant.progress", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.suggest", "search.share", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.action.edit", "content.code.annotate", "content.code.copy", "content.footnote.tooltips", "content.tabs.link", "content.tooltips", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.instant.prefetch", "navigation.instant.progress", "navigation.path", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.share", "search.suggest", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
       <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+        <script src="https://unpkg.com/katex@0.16.25/dist/katex.min.js"></script>
+      
+        <script src="../assets/javascripts/katex.js"></script>
+      
+        <script src="../assets/javascripts/figures.js"></script>
+      
+        <script src="../assets/javascripts/accessibility.js"></script>
       
     
   </body>

@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot.">
+        <meta name="description" content="What Fugacio does when a solve fails, how to read a solve report, and how to accept a result before you rely on it.">
       
       
         <meta name="author" content="Owen Carey">
@@ -15,21 +15,21 @@
         <link rel="canonical" href="https://fugacio.com/reliability/">
       
       
-        <link rel="prev" href="../equation-oriented/">
+        <link rel="prev" href="../differentiability/">
       
       
-        <link rel="next" href="../performance/">
+        <link rel="next" href="../qualification/">
       
       
         
       
       
-      <link rel="icon" href="../assets/images/favicon.png">
+      <link rel="icon" href="../assets/images/favicon.svg">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
     
     
       
-        <title>Reliability and diagnostics - Fugacio</title>
+        <title>Reliability - Fugacio</title>
       
     
     
@@ -47,17 +47,13 @@
     
     
       
-        
-        
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
-        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
-      
     
     
       <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../styles/brand.css">
+      <link rel="stylesheet" href="https://unpkg.com/katex@0.16.25/dist/katex.min.css">
+    
+      <link rel="stylesheet" href="../assets/stylesheets/fugacio.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -65,18 +61,24 @@
 
     
     
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&display=swap">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1617" media="(prefers-color-scheme: dark)">
+
   
 <meta property="og:type" content="website" />
-<meta property="og:title" content="Reliability and diagnostics - Fugacio" />
-<meta property="og:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="og:title" content="Reliability - Fugacio" />
+<meta property="og:description" content="What Fugacio does when a solve fails, how to read a solve report, and how to accept a result before you rely on it." />
 <meta property="og:image" content="https://fugacio.com/assets/images/social/reliability.png" />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:url" content="https://fugacio.com/reliability/" />
 <meta property="twitter:card" content="summary_large_image" />
-<meta property="twitter:title" content="Reliability and diagnostics - Fugacio" />
-<meta property="twitter:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="twitter:title" content="Reliability - Fugacio" />
+<meta property="twitter:description" content="What Fugacio does when a solve fails, how to read a solve report, and how to accept a result before you rely on it." />
 <meta property="twitter:image" content="https://fugacio.com/assets/images/social/reliability.png" />
 </head>
   
@@ -88,7 +90,7 @@
     
     
     
-    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
   
     
     <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
@@ -97,7 +99,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#reliable-solves-and-phase-preserving-streams" class="md-skip">
+        <a href="#reliability" class="md-skip">
           Skip to content
         </a>
       
@@ -115,8 +117,7 @@
   <nav class="md-header__inner md-grid" aria-label="Header">
     <a href=".." title="Fugacio" class="md-header__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     <label class="md-header__button md-icon" for="__drawer">
@@ -133,7 +134,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Reliability and diagnostics
+              Reliability
             
           </span>
         </div>
@@ -146,9 +147,19 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the light theme"  type="radio" name="__palette" id="__palette_0">
     
-      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+      <label class="md-header__button md-icon" title="Switch to the light theme" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the dark theme"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to the dark theme" for="__palette_2" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
       </label>
     
@@ -156,9 +167,9 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Match the system theme"  type="radio" name="__palette" id="__palette_2">
     
-      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+      <label class="md-header__button md-icon" title="Match the system theme" for="__palette_0" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
       </label>
     
@@ -177,7 +188,7 @@
           
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
         </label>
-        <div class="md-search" data-md-component="search" role="dialog">
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
   <label class="md-search__overlay" for="__search"></label>
   <div class="md-search__inner" role="search">
     <form class="md-search__form" name="search">
@@ -262,19 +273,85 @@
   
   
   
+  
     
+    
+      <li class="md-tabs__item">
+        <a href="../installation/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
   
   
     
     
-      <li class="md-tabs__item md-tabs__item--active">
-        <a href="../upgrading/" class="md-tabs__link">
+      <li class="md-tabs__item">
+        <a href="../guides/" class="md-tabs__link">
           
   
   
     
   
   Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../differentiability/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  How it works
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../cli/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
 
         </a>
       </li>
@@ -296,7 +373,29 @@
   
     
   
-  API Reference
+  API
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../upgrading/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
 
         </a>
       </li>
@@ -334,8 +433,7 @@
   <label class="md-nav__title" for="__drawer">
     <a href=".." title="Fugacio" class="md-nav__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     Fugacio
@@ -386,44 +484,10 @@
       
   
   
-    
   
   
-  
     
     
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
       
         
       
@@ -437,22 +501,202 @@
     
     
       
-        
-        
-      
       
         
       
     
     
-    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../conventions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
             
   
   
@@ -470,8 +714,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_2">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -488,14 +732,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../upgrading/" class="md-nav__link">
+      <a href="../guides/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Upgrading to 0.9
+    Guides
   
 
     
@@ -515,15 +759,43 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../phase-equilibrium/" class="md-nav__link">
+    
+    
+      
         
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
   
   
   <span class="md-ellipsis">
     
   
-    Non-ideal phase equilibrium
+    Thermodynamics
   
 
     
@@ -531,11 +803,19 @@
   
   
 
-      </a>
-    </li>
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Thermodynamics
   
 
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -572,6 +852,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../phase-equilibrium/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Phase equilibrium
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../molecular-saft/" class="md-nav__link">
         
   
@@ -579,7 +887,7 @@
   <span class="md-ellipsis">
     
   
-    Molecular SAFT (PC-SAFT)
+    PC-SAFT
   
 
     
@@ -607,7 +915,7 @@
   <span class="md-ellipsis">
     
   
-    Reference fluids & steam tables
+    Reference fluids and steam
   
 
     
@@ -635,7 +943,7 @@
   <span class="md-ellipsis">
     
   
-    Physical & transport properties
+    Physical properties
   
 
     
@@ -649,29 +957,9 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../reactions/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reactions & reactors
-  
-
-    
-  </span>
-  
-  
-
-      </a>
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -683,43 +971,43 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../reactive-workflows/" class="md-nav__link">
+    
+    
+      
         
-  
-  
-  <span class="md-ellipsis">
+      
+        
+      
+        
+      
+        
+      
+        
+      
     
-  
-    Reactive process workflows
-  
-
     
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../optimization/" class="md-nav__link">
-        
   
   
   <span class="md-ellipsis">
     
   
-    Optimization, design & economics
+    Process simulation
   
 
     
@@ -727,67 +1015,19 @@
   
   
 
-      </a>
-    </li>
-  
-
-              
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
             
-              
-                
   
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process-cases/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Saved process cases & design studies
+    Process simulation
   
 
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../distillation/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Rigorous distillation
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -803,35 +1043,7 @@
   <span class="md-ellipsis">
     
   
-    Flowsheeting, tears & exchangers
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process-runtime/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Shared process runtime
+    Flowsheets and recycles
   
 
     
@@ -859,7 +1071,509 @@
   <span class="md-ellipsis">
     
   
-    Equation-oriented flowsheeting
+    Equation-oriented solving
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../distillation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Distillation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reactions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactions and reactors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reactive-workflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactive workflows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Optimization and economics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../heat-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Heat integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process-cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../copilot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI design copilot
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_5" id="__nav_3_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Dynamics and control
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and PID control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../advanced-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it works
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    How it works
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../differentiability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Differentiability
   
 
     
@@ -896,7 +1610,7 @@
   <span class="md-ellipsis">
     
   
-    Reliability and diagnostics
+    Reliability
   
 
     
@@ -914,7 +1628,7 @@
   <span class="md-ellipsis">
     
   
-    Reliability and diagnostics
+    Reliability
   
 
     
@@ -959,13 +1673,30 @@
     </span>
   </a>
   
+    <nav class="md-nav" role="none">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#root-finders" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Root finders
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
-  <a href="#test-stability-first" class="md-nav__link">
+  <a href="#test-for-phases-you-didnt-ask-for" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Test stability first
+        Test for phases you didn't ask for
       
     </span>
   </a>
@@ -995,10 +1726,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#improve-convergence-and-inspect-specifications" class="md-nav__link">
+  <a href="#when-a-solve-fails" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Improve convergence and inspect specifications
+        When a solve fails
       
     </span>
   </a>
@@ -1006,10 +1737,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#differentiate-only-valid-solutions" class="md-nav__link">
+  <a href="#when-a-derivative-doesnt-exist" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Differentiate only valid solutions
+        When a derivative doesn't exist
       
     </span>
   </a>
@@ -1017,10 +1748,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#run-the-plant-acceptance-cases" class="md-nav__link">
+  <a href="#plant-level-tests" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Run the plant acceptance cases
+        Plant-level tests
       
     </span>
   </a>
@@ -1031,34 +1762,6 @@
   
 </nav>
       
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../performance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process performance
-  
-
-    
-  </span>
-  
-  
-
-      </a>
     </li>
   
 
@@ -1099,14 +1802,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../dynamics/" class="md-nav__link">
+      <a href="../process-runtime/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Dynamics & process control
+    Process runtime
   
 
     
@@ -1127,14 +1830,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../advanced-control/" class="md-nav__link">
+      <a href="../performance/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Advanced control (MPC & estimation)
+    Performance
   
 
     
@@ -1155,14 +1858,225 @@
   
   
     <li class="md-nav__item">
-      <a href="../heat-integration/" class="md-nav__link">
+      <a href="../benchmarks/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Heat integration & pinch analysis
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../case-units/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case units and settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../components/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Components
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../copilot-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Copilot tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
   
 
     
@@ -1215,9 +2129,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1228,7 +2140,7 @@
   <span class="md-ellipsis">
     
   
-    API Reference
+    API
   
 
     
@@ -1239,18 +2151,18 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3">
+        <nav class="md-nav" data-md-level="1" aria-label="API" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
-    API Reference
+    API
   
 
           </label>
@@ -1312,9 +2224,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_2" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1336,14 +2246,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_2" id="__nav_6_2_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.thermo" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_2">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1369,7 +2279,35 @@
   <span class="md-ellipsis">
     
   
-    Components & data
+    Components and data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/packages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Property packages
   
 
     
@@ -1418,42 +2356,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/thermo/solvers/" class="md-nav__link">
+      <a href="../api/thermo/activity/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Solvers and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Physical acceptance & provenance
+    Activity and group contribution
   
 
     
@@ -1481,7 +2391,35 @@
   <span class="md-ellipsis">
     
   
-    PC-SAFT (molecular SAFT)
+    PC-SAFT
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/helmholtz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference fluids
   
 
     
@@ -1537,35 +2475,7 @@
   <span class="md-ellipsis">
     
   
-    Liquid-liquid & VLLE
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/activity/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Activity & group contribution
+    Liquid-liquid and three-phase equilibrium
   
 
     
@@ -1593,63 +2503,7 @@
   <span class="md-ellipsis">
     
   
-    Energy & property models
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/packages/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Property packages
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/helmholtz/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reference fluids (Helmholtz)
+    Energy and property models
   
 
     
@@ -1677,7 +2531,7 @@
   <span class="md-ellipsis">
     
   
-    Transport & volumetric
+    Transport and volumetric properties
   
 
     
@@ -1705,7 +2559,7 @@
   <span class="md-ellipsis">
     
   
-    Reactions & kinetics
+    Reactions and kinetics
   
 
     
@@ -1733,7 +2587,63 @@
   <span class="md-ellipsis">
     
   
-    Regression & ThermoML
+    Regression and measured data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Physical acceptance and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/solvers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solvers and diagnostics
   
 
     
@@ -1815,9 +2725,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1839,14 +2747,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_3">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.sim" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1872,7 +2780,7 @@
   <span class="md-ellipsis">
     
   
-    Streams & properties
+    Streams and properties
   
 
     
@@ -1893,14 +2801,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/cases/" class="md-nav__link">
+      <a href="../api/sim/models/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Process cases & studies
+    Property package builders
   
 
     
@@ -1949,62 +2857,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/flowsheet/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Flowsheet & recycle
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process acceptance
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../api/sim/heat_exchanger/" class="md-nav__link">
         
   
@@ -2013,62 +2865,6 @@
     
   
     Two-sided heat exchanger
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/eo/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Equation-oriented flowsheeting
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/models/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Thermodynamic models
   
 
     
@@ -2124,7 +2920,7 @@
   <span class="md-ellipsis">
     
   
-    Distillation & diagrams
+    Shortcut distillation and diagrams
   
 
     
@@ -2152,7 +2948,119 @@
   <span class="md-ellipsis">
     
   
-    Reactors & reactive separations
+    Reactors and reactive separations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/flowsheet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flowsheets and recycles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/eo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equation-oriented flowsheets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process acceptance
   
 
     
@@ -2180,7 +3088,7 @@
   <span class="md-ellipsis">
     
   
-    Optimization & design
+    Optimization and design
   
 
     
@@ -2208,63 +3116,7 @@
   <span class="md-ellipsis">
     
   
-    Economics & sizing
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/dynamics/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Dynamics & control
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/mpc/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Advanced control (MPC)
+    Economics and sizing
   
 
     
@@ -2320,7 +3172,63 @@
   <span class="md-ellipsis">
     
   
-    Steam & cooling utilities
+    Steam and cooling water
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/mpc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
   
 
     
@@ -2376,9 +3284,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2400,14 +3306,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_4">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.copilot" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2489,7 +3395,7 @@
   <span class="md-ellipsis">
     
   
-    LLM providers
+    Model providers
   
 
     
@@ -2517,7 +3423,7 @@
   <span class="md-ellipsis">
     
   
-    Reporting
+    Reports
   
 
     
@@ -2534,6 +3440,157 @@
           </ul>
         </nav>
       
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2592,13 +3649,30 @@
     </span>
   </a>
   
+    <nav class="md-nav" role="none">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#root-finders" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Root finders
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
-  <a href="#test-stability-first" class="md-nav__link">
+  <a href="#test-for-phases-you-didnt-ask-for" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Test stability first
+        Test for phases you didn't ask for
       
     </span>
   </a>
@@ -2628,10 +3702,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#improve-convergence-and-inspect-specifications" class="md-nav__link">
+  <a href="#when-a-solve-fails" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Improve convergence and inspect specifications
+        When a solve fails
       
     </span>
   </a>
@@ -2639,10 +3713,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#differentiate-only-valid-solutions" class="md-nav__link">
+  <a href="#when-a-derivative-doesnt-exist" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Differentiate only valid solutions
+        When a derivative doesn't exist
       
     </span>
   </a>
@@ -2650,10 +3724,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#run-the-plant-acceptance-cases" class="md-nav__link">
+  <a href="#plant-level-tests" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Run the plant acceptance cases
+        Plant-level tests
       
     </span>
   </a>
@@ -2671,6 +3745,54 @@
           
             <div class="md-content" data-md-component="content">
               
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Breadcrumbs" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href=".." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../differentiability/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    How it works
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
               <article class="md-content__inner md-typeset">
                 
                   
@@ -2683,350 +3805,242 @@
     </a>
   
   
-    
-      
-    
-    <a href="https://github.com/fugacio/fugacio/raw/main/docs/reliability.md" title="View source of this page" class="md-content__button md-icon">
-      
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0 8a5 5 0 0 1-5-5 5 5 0 0 1 5-5 5 5 0 0 1 5 5 5 5 0 0 1-5 5m0-12.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5"/></svg>
-    </a>
-  
 
 
-<h1 id="reliable-solves-and-phase-preserving-streams">Reliable solves and phase-preserving streams<a class="headerlink" href="#reliable-solves-and-phase-preserving-streams" title="Permanent link">&para;</a></h1>
-<p>A finite outlet temperature doesn't establish that a calculation converged.
-Fugacio provides numerical reports for roots, recycles, rigorous columns,
-equation-oriented flowsheets, energy-balanced units, and optimization. Use these
-reports when accepting a design or presenting a result.</p>
+<h1 id="reliability">Reliability<a class="headerlink" href="#reliability" title="Permanent link">&para;</a></h1>
+<p class="fg-lede">An iteration that stops isn't the same as an iteration that converged. Fugacio checks solutions independently, so that a failed solve doesn't pass for an answer. This page also points out the few known exceptions.</p>
 <h2 id="the-failure-contract">The failure contract<a class="headerlink" href="#the-failure-contract" title="Permanent link">&para;</a></h2>
-<p>No public call returns a plausible number from a failed solve. Every
-equilibrium calculation comes in two forms:</p>
+<p>Almost every equilibrium calculation comes in two forms:</p>
 <ul>
-<li>A checked <code>*_with_info</code> form returns the best iterate and a <code>SolveReport</code>.
-  Its derivatives are nonfinite unless the report converged, so an optimizer
-  can't consume a failed sensitivity.</li>
-<li>A value-only form returns NaN whenever that report fails.</li>
+<li><strong>The plain form</strong> returns the value, or NaN if the solve failed.</li>
+<li><strong>The checked form</strong>, whose name ends in <code>_with_info</code>, returns its best attempt with a <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.diagnostics.SolveReport" href="../api/thermo/solvers/#fugacio.thermo.diagnostics.SolveReport"><code>SolveReport</code></a>. If the solve failed, the derivatives are NaN, so an optimizer can't act on them by mistake. For now, there's <a href="https://github.com/fugacio/fugacio/issues/42">one exception</a>: a failed or rejected result with a single phase can give a gradient of zero, so check the report before you trust a zero.</li>
 </ul>
-<p>This covers the cubic, gamma-phi, liquid-liquid, three-phase, and PC-SAFT
-flashes and saturation calls, reaction equilibrium, and every
-<a href="../property-packages/">property-package</a> method (<code>flash_pt</code>, <code>bubble_pressure</code>,
-<code>dew_temperature</code>, <code>flash_ph</code>, and so on).</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">package_for</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">pkg</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;methane&quot;</span><span class="p">,</span> <span class="s2">&quot;n-butane&quot;</span><span class="p">))</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">x</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.6</span><span class="p">,</span> <span class="mf">0.4</span><span class="p">])</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">pkg</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;methane&quot;</span><span class="p">,))</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">x</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">])</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">solved</span> <span class="o">=</span> <span class="n">pkg</span><span class="o">.</span><span class="n">bubble_pressure_with_info</span><span class="p">(</span><span class="mf">330.0</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">solved</span><span class="o">.</span><span class="n">report</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()[</span><span class="s2">&quot;status&quot;</span><span class="p">]</span>     <span class="c1"># &quot;trivial&quot;: the iteration found y = x</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">pkg</span><span class="o">.</span><span class="n">bubble_pressure</span><span class="p">(</span><span class="mf">330.0</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">value</span>   <span class="c1"># nan</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="c1"># Above the cricondenbar there&#39;s no bubble point, and no usable derivative.</span>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">pkg</span><span class="o">.</span><span class="n">bubble_temperature</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">value</span><span class="p">)(</span><span class="mf">200e5</span><span class="p">)</span>   <span class="c1"># nan</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">pkg</span><span class="o">.</span><span class="n">bubble_pressure</span><span class="p">(</span><span class="mf">330.0</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">value</span>  <span class="c1"># nan</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">solved</span> <span class="o">=</span> <span class="n">pkg</span><span class="o">.</span><span class="n">bubble_pressure_with_info</span><span class="p">(</span><span class="mf">330.0</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="n">solved</span><span class="o">.</span><span class="n">report</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()[</span><span class="s2">&quot;status&quot;</span><span class="p">]</span>    <span class="c1"># &quot;trivial&quot;</span>
 </span></code></pre></div>
-<p><code>SolveStatus</code> names the outcome:</p>
+<p>Methane can't boil at 330 K, because that's far above its critical temperature of 190.6 K. The iteration did settle, but on two identical phases, and the report calls that <code>"trivial"</code>.</p>
+<p>A failed solve doesn't prove that no answer exists, though. Near a mixture's critical point, and <a href="https://github.com/fugacio/fugacio/issues/38">sometimes well below it</a>, the bubble-point iteration can collapse in the same way when there's a real bubble point to find. A <a href="../phase-equilibrium/">flash</a> at a few pressures settles the question.</p>
+<p>Unit operations go one step further, because a failed unit in a flowsheet needs attention right away:</p>
+<ul>
+<li><strong>Called normally</strong>, a unit raises an error that names the cause. You get a <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.diagnostics.ConvergenceError" href="../api/thermo/solvers/#fugacio.thermo.diagnostics.ConvergenceError"><code>ConvergenceError</code></a> for a failed solve and a <code>ValueError</code> for a request that breaks an operating limit. The one exception is <a href="#accept-a-flowsheet-calculation">a heat exchanger asked for too much</a>.</li>
+<li><strong>Inside compiled code</strong>, such as <code>jax.jit</code> or an optimizer, nothing can raise. The outlets are NaN, and the unit's <code>report</code> records why. One case <a href="https://github.com/fugacio/fugacio/issues/39">still gets through</a>: a <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.units.mix" href="../api/sim/units/#fugacio.sim.units.mix"><code>mix</code></a> with a fixed <code>t</code> and a pressure above its inlets.</li>
+</ul>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Stream</span><span class="p">,</span> <span class="n">valve</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">feed</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_fractions</span><span class="p">(</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    <span class="p">(</span><span class="s2">&quot;methane&quot;</span><span class="p">,</span> <span class="s2">&quot;propane&quot;</span><span class="p">),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">]),</span> <span class="n">flow</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">t</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="mf">20e5</span><span class="p">,</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="p">)</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">valve</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="mf">30e5</span><span class="p">)</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="c1"># ValueError: valve: a unit without shaft work can&#39;t raise pressure</span>
+</span></code></pre></div>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">jax</span><span class="o">.</span><span class="n">jit</span><span class="p">(</span><span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">valve</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span><span class="o">.</span><span class="n">t</span><span class="p">)(</span><span class="mf">30e5</span><span class="p">)</span>  <span class="c1"># nan</span>
+</span></code></pre></div>
+<p>The operating limits are the ones you'd expect. A valve, mixer, drum, or turbine can't raise the pressure, and a pump or compressor can't lower it. A pump can't take in vapor, and split fractions must lie between 0 and 1 and add up to 1.</p>
+<p>Columns and reactors follow the same contract. Where a unit accepts <code>check=False</code>, it returns its best attempt for you to diagnose, so look at its <code>report</code> before you use the numbers.</p>
+<h2 id="read-a-solve-report">Read a solve report<a class="headerlink" href="#read-a-solve-report" title="Permanent link">&para;</a></h2>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">newton_system_with_info</span><span class="p">,</span> <span class="n">require_converged</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">result</span> <span class="o">=</span> <span class="n">newton_system_with_info</span><span class="p">(</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="k">lambda</span> <span class="n">x</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="n">x</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">target</span><span class="p">,</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">]),</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">4.0</span><span class="p">]),</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="n">lower</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.0</span><span class="p">]),</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="p">)</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">result</span><span class="o">.</span><span class="n">value</span>  <span class="c1"># [2.0]</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="n">report</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">report</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">report</span><span class="p">[</span><span class="s2">&quot;status&quot;</span><span class="p">]</span>      <span class="c1"># &quot;converged&quot;</span>
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="n">report</span><span class="p">[</span><span class="s2">&quot;iterations&quot;</span><span class="p">]</span>  <span class="c1"># 5</span>
+</span></code></pre></div>
+<p>A report also holds the largest scaled residual, the size of the last step, and the index of the worst equation. <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.diagnostics.require_converged" href="../api/thermo/solvers/#fugacio.thermo.diagnostics.require_converged"><code>require_converged</code></a> raises a readable error if the solve failed. The status is one of these:</p>
 <table>
 <thead>
 <tr>
 <th>Status</th>
+<th>Code</th>
 <th>Meaning</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>CONVERGED</code> (0)</td>
-<td>The independently checked residual passed its tolerance.</td>
+<td><code>CONVERGED</code></td>
+<td>0</td>
+<td>The residual passed an independent check</td>
 </tr>
 <tr>
-<td><code>MAX_ITERATIONS</code> (1)</td>
-<td>The iteration cap was reached first.</td>
+<td><code>MAX_ITERATIONS</code></td>
+<td>1</td>
+<td>The iteration limit came first</td>
 </tr>
 <tr>
-<td><code>NONFINITE</code> (2)</td>
-<td>A NaN or infinite value appeared.</td>
+<td><code>NONFINITE</code></td>
+<td>2</td>
+<td>A NaN or an infinity appeared</td>
 </tr>
 <tr>
-<td><code>SINGULAR</code> (3)</td>
-<td>A linear system was singular.</td>
+<td><code>SINGULAR</code></td>
+<td>3</td>
+<td>A linear system had no unique solution</td>
 </tr>
 <tr>
-<td><code>STALLED</code> (4)</td>
-<td>The residual stopped decreasing.</td>
+<td><code>STALLED</code></td>
+<td>4</td>
+<td>The residual stopped decreasing</td>
 </tr>
 <tr>
-<td><code>INVALID_INPUT</code> (5)</td>
-<td>The specification is invalid or violates an operating limit.</td>
+<td><code>INVALID_INPUT</code></td>
+<td>5</td>
+<td>The request breaks an operating limit or isn't valid</td>
 </tr>
 <tr>
-<td><code>INFEASIBLE</code> (6)</td>
-<td>No physical solution satisfies the specification, such as one that needs negative amounts.</td>
+<td><code>INFEASIBLE</code></td>
+<td>6</td>
+<td>No physical state meets the request</td>
 </tr>
 <tr>
-<td><code>OUT_OF_DOMAIN</code> (7)</td>
-<td>A well-posed request lies outside the model's domain, such as a vapor pressure above the critical temperature.</td>
+<td><code>OUT_OF_DOMAIN</code></td>
+<td>7</td>
+<td>The request makes sense, but lies outside the model</td>
 </tr>
 <tr>
-<td><code>TRIVIAL</code> (8)</td>
-<td>An equilibrium iteration collapsed onto identical phases where a distinct phase was required.</td>
+<td><code>TRIVIAL</code></td>
+<td>8</td>
+<td>Two phases that should differ became identical</td>
 </tr>
 </tbody>
 </table>
-<p>Unit operations share one contract (see <code>fugacio.sim.units</code>). Every unit is a
-compiled kernel that returns its outlets with a report, and a failed kernel's
-outlets are NaN:</p>
-<ul>
-<li>An eager call raises <code>ConvergenceError</code> for a failed solve, or <code>ValueError</code>
-  for a violated operating limit from <code>fugacio.sim.unit_limits</code>: a valve,
-  mixer, drum, or turbine that would raise pressure, a pump or compressor that
-  would lower it, split fractions outside <code>[0, 1]</code> or not summing to one, or a
-  pump with a vapor inlet.</li>
-<li>A traced call (inside <code>jax.jit</code>, a flowsheet recycle, or an optimizer)
-  can't raise. It returns NaN outlets with nonfinite derivatives; the unit's
-  <code>report</code>, and each NaN outlet's <code>Stream.report</code>, record the failure.</li>
-</ul>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Stream</span><span class="p">,</span> <span class="n">valve</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">feed</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_fractions</span><span class="p">((</span><span class="s2">&quot;methane&quot;</span><span class="p">,</span> <span class="s2">&quot;propane&quot;</span><span class="p">),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">]),</span> <span class="mf">10.0</span><span class="p">,</span> <span class="mf">300.0</span><span class="p">,</span> <span class="mf">20e5</span><span class="p">)</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">valve</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="mf">30e5</span><span class="p">)</span>                            <span class="c1"># ValueError: a valve can&#39;t raise pressure</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">jax</span><span class="o">.</span><span class="n">jit</span><span class="p">(</span><span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">valve</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span><span class="o">.</span><span class="n">t</span><span class="p">)(</span><span class="mf">30e5</span><span class="p">)</span>    <span class="c1"># nan: the traced limit fails the report</span>
-</span></code></pre></div>
-<p>The saved-case audit (<code>fugacio.sim.cases</code>) checks solved streams against the
-same <code>unit_limits</code> predicates, so a limit can't be enforced in one place and
-forgotten in another.</p>
-<p><code>rigorous_column</code>, <code>stoichiometric_reactor</code>, the flow reactors
-(<code>equilibrium_reactor</code>, <code>cstr</code>, and <code>pfr</code>), and <code>reactive_flash</code> follow the same
-contract; a failed reactor also keeps its report, balances, and profiles for
-diagnosis. Where a unit offers <code>check=False</code>, it returns its best iterate
-instead, with a failed <code>report</code> and nonfinite derivatives, so check
-<code>result.report</code> (or <code>result.converged</code>) before using it.</p>
-<h2 id="read-a-solve-report">Read a solve report<a class="headerlink" href="#read-a-solve-report" title="Permanent link">&para;</a></h2>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">newton_system_with_info</span><span class="p">,</span> <span class="n">require_converged</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">result</span> <span class="o">=</span> <span class="n">newton_system_with_info</span><span class="p">(</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    <span class="k">lambda</span> <span class="n">x</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="n">x</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">target</span><span class="p">,</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">]),</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">4.0</span><span class="p">]),</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">lower</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.0</span><span class="p">]),</span>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="p">)</span>
-</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="n">require_converged</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">report</span><span class="p">,</span> <span class="s2">&quot;design equation&quot;</span><span class="p">,</span> <span class="p">(</span><span class="s2">&quot;target relation&quot;</span><span class="p">,))</span>
-</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="n">result</span><span class="o">.</span><span class="n">value</span>                       <span class="c1"># [2.0]</span>
-</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="n">result</span><span class="o">.</span><span class="n">report</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>             <span class="c1"># Strict JSON on the host</span>
-</span></code></pre></div>
-<p>Reports contain a status, an iteration count, the maximum absolute scaled
-residual, the last scaled step, and the index of the largest residual. A small
-step alone doesn't establish convergence. <code>ConvergenceError</code> retains the report
-and calculation context. Units that independently verify an energy balance
-report zero numerical iterations for that verification; this isn't a count of
-their internal flash iterations. <code>nan_unless_converged(value, report)</code> applies
-the value-only contract to your own calculations, and
-<code>fugacio.thermo.diagnostics.with_status</code> overrides a report's status where a
-condition fails.</p>
-<p><code>newton_system_with_info</code> accepts characteristic variable and equation scales and
-optional bounds. Its Newton search reduces the actual residual and keeps trial
-variables within the bounds. Bounds aid the search; they don't replace any
-original equation. The scalar <code>bracketed_root_with_info</code> checks both a valid
-bracket and the resulting residual: a bracket without a sign change is
-<code>INVALID_INPUT</code>, and a sign change across a pole, whose residual stays large as
-the bracket shrinks, fails. <code>scanned_root_with_info</code> first scans a wide bracket
-for the first finite sign change, so a residual that's undefined over part of
-the bracket still works. <code>bracketed_root</code> returns the same checked root without
-its report; its derivative is nonfinite when the check fails, so use the
-reporting variant to accept a value.</p>
-<p>Access results by attribute: most carry a <code>report</code> field alongside their
-values, and a unit result also exposes its outlets as <code>outlets</code>.</p>
-<h2 id="test-stability-first">Test stability first<a class="headerlink" href="#test-stability-first" title="Permanent link">&para;</a></h2>
-<p>A converged two-phase flash can still be wrong: it considers one liquid and one
-vapor, so a feed that splits into two liquids can return a converged
-vapor-liquid answer. Fugacio checks stability with one shared tangent-plane
-search, <code>fugacio.thermo.stability.tpd_search</code>, which starts from the feed, the
-Wilson-like estimates, and an enrichment toward every component, on both the
-liquid and the vapor branch:</p>
-<ul>
-<li><code>pkg.stability(t, p, z)</code> on every property package returns a
-  <code>StabilityResult(stable, tpd, trial, branch, converged)</code>.</li>
-<li><code>flash_lle</code> and <code>decanter</code> test stability before they split a liquid.</li>
-<li>An eager <code>flash_drum</code> warns with <code>PhysicalAcceptanceWarning</code> when an outlet
-  is unstable, and <code>fugacio.sim.acceptance.flash_drum_checked</code> audits both
-  outlets; its <code>check()</code> raises <code>PhysicalAcceptanceError</code>.</li>
-<li><code>flash_pt_checked</code>, <code>audit_stream</code>, and flowsheet audits reject a state with a
-  negative tangent-plane distance, and <code>PhysicalReport.failures()</code> explains
-  each rejection in plain language.</li>
-</ul>
-<p>A finite-start search can't prove a global minimum. A negative distance
-establishes instability; a verdict of stability also requires every trial to
-reach a stationary point (<code>converged</code>).</p>
-<h2 id="keep-a-streams-phase-state">Keep a stream's phase state<a class="headerlink" href="#keep-a-streams-phase-state" title="Permanent link">&para;</a></h2>
-<p>Temperature and pressure don't determine the quality of a pure saturated fluid.
-<code>Stream</code> therefore carries optional vapor component flows, <code>vapor_n</code>, in addition
-to total component flows. Heater, valve, machine, flash, and rigorous-column
-outputs retain their resolved phase inventories. Splitters scale both inventories.
-Stream enthalpy, entropy, and volume use those inventories instead of repeating a
-PT flash that would discard saturation quality.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Stream</span><span class="p">,</span> <span class="n">package_for</span><span class="p">,</span> <span class="n">splitter</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">steam</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">([</span><span class="s2">&quot;water&quot;</span><span class="p">],</span> <span class="s2">&quot;iapws&quot;</span><span class="p">)</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">wet</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_ph</span><span class="p">(</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="p">(</span><span class="s2">&quot;water&quot;</span><span class="p">,),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">1e5</span><span class="p">,</span> <span class="mf">25000.0</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">steam</span><span class="p">,</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="p">)</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">splitter</span><span class="p">(</span><span class="n">wet</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.7</span><span class="p">]))</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">wet</span><span class="o">.</span><span class="n">check</span><span class="p">()</span>
-</span></code></pre></div>
-<p><code>Stream.from_ps</code> accepts pressure and molar entropy. For known saturated endpoints,
-<code>Stream.from_fractions(..., phase="liquid")</code> or <code>phase="vapor"</code> selects the branch.
-The default constructor retains PT behavior. Empty streams have zero extensive
-properties and use a finite trial composition during property evaluation.</p>
-<p>Use the same property package and energy reference throughout an energy balance.
-The stream doesn't store a property package. Named package factories bind the
-component order and reject a mismatched stream. <code>stream.reordered(components)</code>
-reorders material and phase inventories together. Packages constructed directly
-from arrays can't infer component names; the caller must keep their order aligned.</p>
-<p>Pure-fluid PH and PS flashes on mixture packages solve quality and temperature
-together inside the saturation region. The reference-fluid package uses its
-published PH and PS state functions. Equation-oriented pure-fluid streams use
-molar enthalpy as their thermal coordinate so that quality remains an unknown
-when saturation temperature is fixed.</p>
-<p>For the same reason, <code>heater(feed, t_out=...)</code> on a pure fluid raises
-<code>ValueError</code> when <code>t_out</code> is exactly its saturation temperature at the outlet
-pressure: the quality is undetermined. Specify <code>vapor_fraction</code> (0 for
-saturated liquid, 1 for saturated vapor, or any quality in between) or <code>duty</code>
-instead. <code>adiabatic_flash(feed, p, duty=...)</code> separates a letdown or a heated
-pure fluid on its saturation line, where a temperature can't fix the phase
-amounts.</p>
-<h2 id="accept-a-flowsheet-calculation">Accept a flowsheet calculation<a class="headerlink" href="#accept-a-flowsheet-calculation" title="Permanent link">&para;</a></h2>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">result</span> <span class="o">=</span> <span class="n">fs</span><span class="o">.</span><span class="n">solve_with_info</span><span class="p">(</span><span class="n">parameters</span><span class="p">)</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">result</span><span class="o">.</span><span class="n">check</span><span class="p">()</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">streams</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">streams</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">report</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">reports</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">report</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>
-</span></code></pre></div>
-<p>Sequential flowsheet reports identify recycle blocks, units, and invalid named
-streams, and <code>result.units</code> keeps the heat, work, and report each unit returned.
-<code>fs.solve()</code> checks those reports by default. <code>solve_with_info</code> retains best
-iterates for diagnosis; a unit that fails outside a recycle iteration can still
-raise a <code>ConvergenceError</code>, naming the unit, before a complete flowsheet result
-exists. Recycles converge with Broyden's method unless you pass another
-<code>method</code>.</p>
-<p>With a property package, <code>Flowsheet(model=pkg)</code> audits every solved stream for
-equilibrium, stability, and parameter applicability after convergence.
-<code>result.accepted</code> combines convergence with those audits, <code>result.audits</code> holds
-each stream's <code>PhysicalReport</code>, and <code>fs.solve()</code> raises
-<code>PhysicalAcceptanceError</code> for a stream that fails. The audits run once, outside
-the recycle iterations, so they don't slow the solve itself.</p>
-<p><code>EOFlowsheet.solve()</code> returns an <code>EOSolution</code> with a report and checks concrete
-failures by default. <code>check=False</code> exposes its best iterate. Errors identify the
-responsible block equation or design specification. EO flash blocks impose zero
-flow for an absent phase instead of imposing equifugacity on a phase that doesn't
-exist. Rigorous-column errors identify stage material, equilibrium, or energy
-rows and column specifications.</p>
-<p>Heat exchangers retain their documented second-law cap for an infeasible request.
-Their <code>report</code> marks a missed specification as infeasible, and <code>result.check()</code>
-raises. This lets an interactive caller inspect the capped result explicitly.
-The copilot checks this report and returns structured errors instead of using the
-capped result as a successful specification. Tool inputs and outputs must be
-strict JSON; nonfinite numbers cause an error.</p>
-<p>Exchanger temperature curves preserve the supplied inlet states. Pressure drops
-are distributed linearly along each stream's flow direction, and each outlet's
-PH state closes the shared duty. Single-phase bulk properties differentiate the
-existing phase directly, so an absent phase's equilibrium derivative can't
-invalidate an otherwise regular property sensitivity.</p>
-<p>Single-phase PH and PS results retain absent-phase trial compositions and K
-values for inspection, but those trial values don't carry derivatives. Present
-phase amounts follow the material balance, and energy sensitivities follow the
-existing phase's property equations.</p>
-<h2 id="improve-convergence-and-inspect-specifications">Improve convergence and inspect specifications<a class="headerlink" href="#improve-convergence-and-inspect-specifications" title="Permanent link">&para;</a></h2>
-<p>EO solves reuse their most recent concrete converged state by default.
-<code>warm_start=False</code> disables reuse, and <code>guess=...</code> supplies named stream guesses.
-The property-package parameters remain dynamic inputs to the cached solve.
-Sequential solves accept <code>guess=previous.streams</code> for their recycle seeds.
-A rigorous column's <code>warm_start()</code> method returns the full stage state accepted
-by its <code>guess</code> argument. If a direct NRTL column solve fails, the solver can
-start at ideal activity and restore the activity parameters in increments.
-<code>homotopy=False</code> disables this fallback. Each increment has its own Newton
-iteration limit; the final report verifies the requested model's equations.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">path</span> <span class="o">=</span> <span class="n">fs</span><span class="o">.</span><span class="n">solve_path</span><span class="p">(</span><span class="n">start_parameters</span><span class="p">,</span> <span class="n">target_parameters</span><span class="p">)</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">path</span><span class="o">.</span><span class="n">check</span><span class="p">()</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">endpoint</span> <span class="o">=</span> <span class="n">path</span><span class="o">.</span><span class="n">value</span>
-</span></code></pre></div>
-<p>Both flowsheet engines support this host-side continuation method. Failed trials
-reduce the step and retain the previous accepted state; successful steps advance
-toward the requested endpoint. The result records every trial and its report.
-If the endpoint isn't reached, the result isn't marked converged, even when the
-last accepted intermediate point solved successfully. <code>continuation_solve</code>
-accepts a custom solver callback for other problems. <code>solve_path</code> accepts
-recycle methods and tolerances through <code>solve_options</code>.
-Differentiate a separate endpoint solve, using the accepted state as its guess;
-the adaptive path selection itself isn't differentiable.</p>
-<p><code>EOFlowsheet.degrees_of_freedom()</code> checks equation counts. A square system can
-still be singular. <code>EOFlowsheet.diagnose(parameters, guess=...)</code> evaluates the
-scaled Jacobian and reports numerical rank, conditioning, zero equation rows, and
-unconstrained variables. This is a local numerical diagnostic at the supplied
-state, not a global proof of structural solvability.</p>
-<h2 id="differentiate-only-valid-solutions">Differentiate only valid solutions<a class="headerlink" href="#differentiate-only-valid-solutions" title="Permanent link">&para;</a></h2>
-<p>The shared vector Newton, fixed-point, and recycle solves use implicit JVP rules.
-JAX transposes the linearized residual solve for reverse derivatives; the adjoint
-doesn't repeat a possibly divergent fixed-point iteration. The rules support JVP,
-VJP, JIT, batching, and higher derivatives at smooth, nonsingular solutions.
-Nested thermodynamic models must also support the requested transformation.</p>
-<p><code>argmin</code> differentiates a fixed-size KKT system containing equalities, active
-inequalities, and active bounds. Inactive multiplier equations have identity
-rows, preventing inactive constraints from making the matrix singular. Optimizer
-reports check constrained stationarity and feasibility. Failed optimization can't
-supply a valid solution sensitivity.</p>
-<p>Host-side checked calculations raise on failure. Inside compiled calculations,
-checked flowsheet values and failed implicit sensitivities become nonfinite, and
-reporting APIs retain the failure status. Carry the report through JIT and inspect
-it before accepting results. For an acceptance check of your own, made after a
-solve, <code>fugacio.thermo.implicit.gate_derivative(value, valid)</code> keeps the value
-but makes its derivative nonfinite unless <code>valid</code>; <code>gate_tree</code> applies it to
-every floating leaf of a pytree. Phase transitions, active-set changes, redundant
-constraints, and singular roots can make a derivative undefined even when the
-primal residual is small. A successful residual check doesn't prove smoothness
-or global optimality.</p>
-<h2 id="run-the-plant-acceptance-cases">Run the plant acceptance cases<a class="headerlink" href="#run-the-plant-acceptance-cases" title="Permanent link">&para;</a></h2>
-<p>The plant tests exercise public stream properties across unit boundaries. They
-check the converged process, including its external material and energy balances.</p>
+<p>To apply the same rules to your own calculation, use <code>nan_unless_converged(value, report)</code>. To accept a solution on a condition of your own, use <code>gate_derivative(value, valid)</code>, which keeps the value and makes its derivative nonfinite unless <code>valid</code> is true.</p>
+<h3 id="root-finders">Root finders<a class="headerlink" href="#root-finders" title="Permanent link">&para;</a></h3>
+<p>You can build on the same solvers:</p>
 <table>
 <thead>
 <tr>
-<th>Case</th>
-<th>Acceptance checks</th>
+<th>Problem</th>
+<th>Solver</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>HDA with hydrogen recycle</td>
-<td>Carbon and hydrogen closure, reaction formation enthalpy, furnace and cooler duties, pressure letdown, and benzene recovery.</td>
+<td>Several equations, with optional bounds</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.implicit.newton_system_with_info" href="../api/thermo/solvers/#fugacio.thermo.implicit.newton_system_with_info"><code>newton_<wbr>system_<wbr>with_<wbr>info</code></a></td>
 </tr>
 <tr>
-<td>Depropanizer with feed preheat</td>
-<td>Purity and recovery specifications, column and exchanger energy closure, recycle closure, and heat-recovery sensitivity against finite differences.</td>
+<td>One equation, with a sign change on a known interval</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.implicit.bracketed_root_with_info" href="../api/thermo/solvers/#fugacio.thermo.implicit.bracketed_root_with_info"><code>bracketed_<wbr>root_<wbr>with_<wbr>info</code></a></td>
 </tr>
 <tr>
-<td>Ethanol/water with NRTL</td>
-<td>A rigorous column inside a converged economizer loop, product composition, heat recovery, and the whole-train energy balance.</td>
-</tr>
-<tr>
-<td>Phase-changing water utility</td>
-<td>Preserved quality through heating and letdown, condensation and pumping energy closure on PR and IAPWS, and an operating-point optimization checked against finite differences.</td>
+<td>One equation that rises through zero, undefined over part of the interval</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.implicit.scanned_root_with_info" href="../api/thermo/solvers/#fugacio.thermo.implicit.scanned_root_with_info"><code>scanned_<wbr>root_<wbr>with_<wbr>info</code></a>, which first scans <code>points</code> values</td>
 </tr>
 </tbody>
 </table>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>packages/fugacio-sim/tests/test_plants.py
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>packages/fugacio-sim/tests/test_utility_reliability.py
+<p>Bounds guide the search. They don't replace an equation. A bracketed solve fails if the ends have the same sign, or if the sign changes at a pole instead of a root.</p>
+<h2 id="test-for-phases-you-didnt-ask-for">Test for phases you didn't ask for<a class="headerlink" href="#test-for-phases-you-didnt-ask-for" title="Permanent link">&para;</a></h2>
+<p>A vapor-liquid flash considers one vapor and one liquid. If a mixture really forms two liquids, the flash can converge perfectly to the wrong answer. A <a href="../phase-equilibrium/#test-phase-stability">stability test</a> finds these cases, and several parts of Fugacio run one for you:</p>
+<ul>
+<li><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.units.flash_drum" href="../api/sim/units/#fugacio.sim.units.flash_drum"><code>flash_drum</code></a> warns when an outlet is unstable. <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.acceptance.flash_drum_checked" href="../api/sim/acceptance/#fugacio.sim.acceptance.flash_drum_checked"><code>flash_drum_checked</code></a> audits both outlets, and its <code>check()</code> raises an error.</li>
+<li><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.lle.flash_lle" href="../api/thermo/lle/#fugacio.thermo.lle.flash_lle"><code>flash_lle</code></a> and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.separations.decanter" href="../api/sim/units/#fugacio.sim.separations.decanter"><code>decanter</code></a> test a liquid before they split it.</li>
+<li><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.acceptance.flash_pt_checked" href="../api/thermo/acceptance/#fugacio.thermo.acceptance.flash_pt_checked"><code>flash_pt_checked</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.acceptance.audit_stream" href="../api/sim/acceptance/#fugacio.sim.acceptance.audit_stream"><code>audit_stream</code></a>, and flowsheet audits reject an unstable state and explain why.</li>
+</ul>
+<h2 id="keep-a-streams-phase-state">Keep a stream's phase state<a class="headerlink" href="#keep-a-streams-phase-state" title="Permanent link">&para;</a></h2>
+<p>Temperature and pressure don't fully describe a pure fluid that's boiling, because its vapor fraction can be anything. A <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.stream.Stream" href="../api/sim/streams/#fugacio.sim.stream.Stream"><code>Stream</code></a> therefore carries its vapor flows, <code>vapor_n</code>, as well as its total flows. Units pass that information on, so wet steam stays wet:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">splitter</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">steam</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;water&quot;</span><span class="p">,),</span> <span class="s2">&quot;iapws&quot;</span><span class="p">)</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">wet</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_ph</span><span class="p">((</span><span class="s2">&quot;water&quot;</span><span class="p">,),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">1e5</span><span class="p">,</span> <span class="mf">25_000.0</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">steam</span><span class="p">)</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">wet</span><span class="o">.</span><span class="n">vapor_n</span> <span class="o">/</span> <span class="n">wet</span><span class="o">.</span><span class="n">n</span>    <span class="c1"># [0.4298]</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">first</span><span class="p">,</span> <span class="n">second</span> <span class="o">=</span> <span class="n">splitter</span><span class="p">(</span><span class="n">wet</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.7</span><span class="p">]))</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="n">first</span><span class="o">.</span><span class="n">vapor_n</span> <span class="o">/</span> <span class="n">first</span><span class="o">.</span><span class="n">n</span>  <span class="c1"># [0.4298]</span>
 </span></code></pre></div>
-<p>These cases carry the <code>plant</code> marker and run in CI. Their nested JAX solvers can
-take several minutes to compile on the first run. The HDA case uses a specified
-conversion and an ideal component separator; its energy accounting includes the
-heat required by that separator.</p>
+<p>Create a stream from enthalpy with <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.stream.Stream.from_ph" href="../api/sim/streams/#fugacio.sim.stream.Stream.from_ph"><code>Stream.from_ph</code></a> or from entropy with <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.stream.Stream.from_ps" href="../api/sim/streams/#fugacio.sim.stream.Stream.from_ps"><code>Stream.from_ps</code></a>. For a saturated stream, <code>Stream.from_fractions(..., phase="liquid")</code> or <code>phase="vapor"</code> picks the side.</p>
+<p>For the same reason, you can't heat a pure fluid <em>to</em> its boiling point and expect one answer. <code>heater(feed, t_out=...)</code> raises an error at exactly the saturation temperature. Give it a <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.vapor_fraction" href="../api/sim/streams/#fugacio.sim.properties.vapor_fraction"><code>vapor_fraction</code></a> or a <code>duty</code> instead.</p>
+<p>A stream doesn't remember which package made it, so use the same package throughout an energy balance. A package built by name rejects a stream whose components are in another order, and <code>stream.reordered(components)</code> fixes the order. A package built from raw arrays can't check that, so keep its order aligned yourself.</p>
+<h2 id="accept-a-flowsheet-calculation">Accept a flowsheet calculation<a class="headerlink" href="#accept-a-flowsheet-calculation" title="Permanent link">&para;</a></h2>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.flowsheet.Flowsheet.solve" href="../api/sim/flowsheet/#fugacio.sim.flowsheet.Flowsheet.solve"><code>Flowsheet.solve</code></a> raises an error if anything failed. <code>solve_with_info</code> returns the whole picture instead:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">result</span> <span class="o">=</span> <span class="n">fs</span><span class="o">.</span><span class="n">solve_with_info</span><span class="p">(</span><span class="n">parameters</span><span class="p">)</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">result</span><span class="o">.</span><span class="n">converged</span>  <span class="c1"># True: every unit and recycle converged</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">result</span><span class="o">.</span><span class="n">accepted</span>   <span class="c1"># True: every stream also passed its physical audit</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">report</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">reports</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">report</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()[</span><span class="s2">&quot;status&quot;</span><span class="p">])</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="n">result</span><span class="o">.</span><span class="n">check</span><span class="p">()</span>    <span class="c1"># raises an error if anything above failed</span>
+</span></code></pre></div>
+<p>The physical audit runs when the flowsheet has a package: <code>Flowsheet(model=pkg)</code>. That package is only for the audit, so pass <code>model=pkg</code> to each unit too. It checks each solved stream for equilibrium, stability, and the range of the model's parameters. <code>result.audits</code> holds the details. The audit runs once, after the recycles converge, so it doesn't slow them down.</p>
+<p>An <a href="../equation-oriented/">equation-oriented</a> solve reports in the same way, and its errors name the block equation or design specification that failed.</p>
+<p>A heat exchanger asked for more than the second law allows returns the best it can do, with its <code>report</code> marked infeasible. Its <code>check()</code> raises an error.</p>
+<h2 id="when-a-solve-fails">When a solve fails<a class="headerlink" href="#when-a-solve-fails" title="Permanent link">&para;</a></h2>
+<p>Work through these in order:</p>
+<ol>
+<li><strong>Read the report.</strong> The status and the worst equation often name the problem. <code>INFEASIBLE</code> or <code>OUT_OF_DOMAIN</code> means that no amount of iteration will help.</li>
+<li><strong>Give it a better start.</strong> Pass <code>guess=previous.streams</code> to a flowsheet, or <code>guess=column.warm_start()</code> to a column. An equation-oriented flowsheet reuses its last solution automatically.</li>
+<li>
+<p><strong>Move there gradually.</strong> If one set of conditions works and another doesn't, <code>solve_path</code> steps from the first to the second, and shortens its steps when one fails:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">path</span> <span class="o">=</span> <span class="n">fs</span><span class="o">.</span><span class="n">solve_path</span><span class="p">({</span><span class="s2">&quot;T&quot;</span><span class="p">:</span> <span class="mf">250.0</span><span class="p">},</span> <span class="p">{</span><span class="s2">&quot;T&quot;</span><span class="p">:</span> <span class="mf">230.0</span><span class="p">})</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="n">path</span><span class="o">.</span><span class="n">check</span><span class="p">()</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">endpoint</span> <span class="o">=</span> <span class="n">path</span><span class="o">.</span><span class="n">value</span>
+</span></code></pre></div>
+<p>To differentiate the result, solve once more at the end point with the accepted state as the guess. The path itself isn't differentiable.</p>
+</li>
+<li>
+<p><strong>Check the specification.</strong> <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.eo.flowsheet.EOFlowsheet.degrees_of_freedom" href="../api/sim/eo/#fugacio.sim.eo.flowsheet.EOFlowsheet.degrees_of_freedom"><code>EOFlowsheet.degrees_of_freedom()</code></a> counts equations and unknowns. <code>EOFlowsheet.diagnose(...)</code> reports the rank of the Jacobian, any empty equations, and any variables that nothing determines. If the rank is below the number of unknowns, some equations conflict or repeat.</p>
+</li>
+</ol>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.continuation.continuation_solve" href="../api/sim/flowsheet/#fugacio.sim.continuation.continuation_solve"><code>continuation_solve</code></a> applies the same gradual approach to a solver of your own. A column that fails with <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> already tries this by itself: it starts from ideal liquid and brings in the activity model step by step.</p>
+<h2 id="when-a-derivative-doesnt-exist">When a derivative doesn't exist<a class="headerlink" href="#when-a-derivative-doesnt-exist" title="Permanent link">&para;</a></h2>
+<p>A small residual proves that the solution is right. It doesn't prove that the solution changes smoothly. The derivative is undefined where a phase appears or disappears, where a constraint starts or stops being active, and where two solutions merge. <a href="../differentiability/">Differentiability</a> explains how Fugacio handles each case.</p>
+<p>A small gradient doesn't prove that an optimum is the best one, either. Start an optimization from several points if you suspect more than one.</p>
+<h2 id="plant-level-tests">Plant-level tests<a class="headerlink" href="#plant-level-tests" title="Permanent link">&para;</a></h2>
+<p>The test suite solves complete processes and checks their overall material and energy balances from the outside:</p>
+<table>
+<thead>
+<tr>
+<th>Process</th>
+<th>What the tests check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hydrodealkylation of toluene with a hydrogen recycle</td>
+<td>Carbon and hydrogen balances, heat of reaction, furnace and cooler duties, and benzene recovery</td>
+</tr>
+<tr>
+<td>Depropanizer with feed preheat</td>
+<td>Product specifications, energy balances, and sensitivities against finite differences</td>
+</tr>
+<tr>
+<td>Ethanol and water column with an economizer</td>
+<td><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> inside a recycle, heat recovery, and the energy balance of the whole train</td>
+</tr>
+<tr>
+<td>Steam that condenses and boils again</td>
+<td>Vapor quality through every unit, on Peng-Robinson and IAPWS-95</td>
+</tr>
+</tbody>
+</table>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nb">cd</span><span class="w"> </span>packages/fugacio-sim
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>tests/test_plants.py<span class="w"> </span>tests/test_utility_reliability.py
+</span></code></pre></div>
+<p>CI runs them on every pull request. The first run takes several minutes, because the solvers have to compile.</p>
 
 
 
 
 
 
+
+  
+  
 
 
 
@@ -3053,9 +4067,53 @@ heat required by that separator.</p>
       
         <footer class="md-footer">
   
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../differentiability/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Differentiability">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Differentiability
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../qualification/" class="md-footer__link md-footer__link--next" aria-label="Next: Measured qualification">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Measured qualification
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
   <div class="md-footer-meta md-typeset">
     <div class="md-footer-meta__inner md-grid">
       <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Fugacio is open source under the <a href="https://github.com/fugacio/fugacio/blob/main/LICENSE">Apache License 2.0</a>.
+    </div>
   
   
 </div>
@@ -3075,7 +4133,7 @@ heat required by that separator.</p>
     
     
     
-    <a href="https://pypi.org/project/fugacio-thermo/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
+    <a href="https://pypi.org/project/fugacio/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
     </a>
   
@@ -3090,16 +4148,24 @@ heat required by that separator.</p>
       <div class="md-dialog__inner md-typeset"></div>
     </div>
     
-      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+      <div class="md-progress" data-md-component="progress" aria-hidden="true"></div>
     
     
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["announce.dismiss", "content.action.edit", "content.action.view", "content.code.annotate", "content.code.copy", "content.tabs.link", "content.tooltips", "navigation.expand", "navigation.indexes", "navigation.instant", "navigation.instant.progress", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.suggest", "search.share", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.action.edit", "content.code.annotate", "content.code.copy", "content.footnote.tooltips", "content.tabs.link", "content.tooltips", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.instant.prefetch", "navigation.instant.progress", "navigation.path", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.share", "search.suggest", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
       <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+        <script src="https://unpkg.com/katex@0.16.25/dist/katex.min.js"></script>
+      
+        <script src="../assets/javascripts/katex.js"></script>
+      
+        <script src="../assets/javascripts/figures.js"></script>
+      
+        <script src="../assets/javascripts/accessibility.js"></script>
       
     
   </body>

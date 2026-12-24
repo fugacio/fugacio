@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot.">
+        <meta name="description" content="Find the minimum utilities for a set of streams, choose the approach temperature, and design a heat exchanger network that achieves both.">
       
       
         <meta name="author" content="Owen Carey">
@@ -15,21 +15,21 @@
         <link rel="canonical" href="https://fugacio.com/heat-integration/">
       
       
-        <link rel="prev" href="../advanced-control/">
+        <link rel="prev" href="../optimization/">
       
       
-        <link rel="next" href="../api/">
+        <link rel="next" href="../process-cases/">
       
       
         
       
       
-      <link rel="icon" href="../assets/images/favicon.png">
+      <link rel="icon" href="../assets/images/favicon.svg">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
     
     
       
-        <title>Heat integration & pinch analysis - Fugacio</title>
+        <title>Heat integration - Fugacio</title>
       
     
     
@@ -47,17 +47,13 @@
     
     
       
-        
-        
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
-        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
-      
     
     
       <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../styles/brand.css">
+      <link rel="stylesheet" href="https://unpkg.com/katex@0.16.25/dist/katex.min.css">
+    
+      <link rel="stylesheet" href="../assets/stylesheets/fugacio.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -65,18 +61,24 @@
 
     
     
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&display=swap">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1617" media="(prefers-color-scheme: dark)">
+
   
 <meta property="og:type" content="website" />
-<meta property="og:title" content="Heat integration & pinch analysis - Fugacio" />
-<meta property="og:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="og:title" content="Heat integration - Fugacio" />
+<meta property="og:description" content="Find the minimum utilities for a set of streams, choose the approach temperature, and design a heat exchanger network that achieves both." />
 <meta property="og:image" content="https://fugacio.com/assets/images/social/heat-integration.png" />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:url" content="https://fugacio.com/heat-integration/" />
 <meta property="twitter:card" content="summary_large_image" />
-<meta property="twitter:title" content="Heat integration & pinch analysis - Fugacio" />
-<meta property="twitter:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="twitter:title" content="Heat integration - Fugacio" />
+<meta property="twitter:description" content="Find the minimum utilities for a set of streams, choose the approach temperature, and design a heat exchanger network that achieves both." />
 <meta property="twitter:image" content="https://fugacio.com/assets/images/social/heat-integration.png" />
 </head>
   
@@ -88,7 +90,7 @@
     
     
     
-    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
   
     
     <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
@@ -97,7 +99,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#heat-integration-pinch-analysis" class="md-skip">
+        <a href="#heat-integration" class="md-skip">
           Skip to content
         </a>
       
@@ -115,8 +117,7 @@
   <nav class="md-header__inner md-grid" aria-label="Header">
     <a href=".." title="Fugacio" class="md-header__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     <label class="md-header__button md-icon" for="__drawer">
@@ -133,7 +134,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Heat integration & pinch analysis
+              Heat integration
             
           </span>
         </div>
@@ -146,9 +147,19 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the light theme"  type="radio" name="__palette" id="__palette_0">
     
-      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+      <label class="md-header__button md-icon" title="Switch to the light theme" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the dark theme"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to the dark theme" for="__palette_2" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
       </label>
     
@@ -156,9 +167,9 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Match the system theme"  type="radio" name="__palette" id="__palette_2">
     
-      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+      <label class="md-header__button md-icon" title="Match the system theme" for="__palette_0" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
       </label>
     
@@ -177,7 +188,7 @@
           
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
         </label>
-        <div class="md-search" data-md-component="search" role="dialog">
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
   <label class="md-search__overlay" for="__search"></label>
   <div class="md-search__inner" role="search">
     <form class="md-search__form" name="search">
@@ -262,13 +273,35 @@
   
   
   
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../installation/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
     
   
   
     
     
       <li class="md-tabs__item md-tabs__item--active">
-        <a href="../upgrading/" class="md-tabs__link">
+        <a href="../guides/" class="md-tabs__link">
           
   
   
@@ -290,13 +323,79 @@
     
     
       <li class="md-tabs__item">
+        <a href="../differentiability/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  How it works
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../cli/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
         <a href="../api/" class="md-tabs__link">
           
   
   
     
   
-  API Reference
+  API
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../upgrading/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
 
         </a>
       </li>
@@ -334,8 +433,7 @@
   <label class="md-nav__title" for="__drawer">
     <a href=".." title="Fugacio" class="md-nav__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     Fugacio
@@ -386,8 +484,6 @@
       
   
   
-    
-  
   
   
     
@@ -401,27 +497,180 @@
       
         
       
-        
+    
+    
+    
+      
       
         
       
-        
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
       
         
-      
         
-      
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
         
-      
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
         
-      
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../conventions/" class="md-nav__link">
         
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
       
         
       
@@ -449,10 +698,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
             
   
   
@@ -470,8 +719,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_2">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -488,14 +737,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../upgrading/" class="md-nav__link">
+      <a href="../guides/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Upgrading to 0.9
+    Guides
   
 
     
@@ -515,15 +764,46 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../phase-equilibrium/" class="md-nav__link">
+    
+    
+      
         
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="">
+            
   
   
   <span class="md-ellipsis">
     
   
-    Non-ideal phase equilibrium
+    Thermodynamics
   
 
     
@@ -531,11 +811,19 @@
   
   
 
-      </a>
-    </li>
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Thermodynamics
   
 
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -572,6 +860,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../phase-equilibrium/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Phase equilibrium
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../molecular-saft/" class="md-nav__link">
         
   
@@ -579,7 +895,7 @@
   <span class="md-ellipsis">
     
   
-    Molecular SAFT (PC-SAFT)
+    PC-SAFT
   
 
     
@@ -607,7 +923,7 @@
   <span class="md-ellipsis">
     
   
-    Reference fluids & steam tables
+    Reference fluids and steam
   
 
     
@@ -635,7 +951,7 @@
   <span class="md-ellipsis">
     
   
-    Physical & transport properties
+    Physical properties
   
 
     
@@ -649,29 +965,9 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../reactions/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reactions & reactors
-  
-
-    
-  </span>
-  
-  
-
-      </a>
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -683,43 +979,46 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../reactive-workflows/" class="md-nav__link">
+    
+    
+      
         
-  
-  
-  <span class="md-ellipsis">
+      
+        
+      
+        
+      
+        
+      
+        
+      
     
-  
-    Reactive process workflows
-  
-
     
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="">
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../optimization/" class="md-nav__link">
-        
   
   
   <span class="md-ellipsis">
     
   
-    Optimization, design & economics
+    Process simulation
   
 
     
@@ -727,67 +1026,19 @@
   
   
 
-      </a>
-    </li>
-  
-
-              
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
             
-              
-                
   
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process-cases/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Saved process cases & design studies
+    Process simulation
   
 
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../distillation/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Rigorous distillation
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -803,35 +1054,7 @@
   <span class="md-ellipsis">
     
   
-    Flowsheeting, tears & exchangers
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process-runtime/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Shared process runtime
+    Flowsheets and recycles
   
 
     
@@ -859,7 +1082,614 @@
   <span class="md-ellipsis">
     
   
-    Equation-oriented flowsheeting
+    Equation-oriented solving
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../distillation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Distillation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reactions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactions and reactors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reactive-workflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactive workflows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Optimization and economics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Heat integration
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Heat integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#describe-the-streams" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Describe the streams
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#find-the-targets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Find the targets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choose-the-approach-temperature" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose the approach temperature
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#design-the-network" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Design the network
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-targets-to-a-flowsheet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From targets to a flowsheet
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process-cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../copilot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI design copilot
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_5" id="__nav_3_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Dynamics and control
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and PID control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../advanced-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it works
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    How it works
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../differentiability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Differentiability
   
 
     
@@ -887,35 +1717,7 @@
   <span class="md-ellipsis">
     
   
-    Reliability and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../performance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process performance
+    Reliability
   
 
     
@@ -964,14 +1766,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../dynamics/" class="md-nav__link">
+      <a href="../process-runtime/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Dynamics & process control
+    Process runtime
   
 
     
@@ -992,14 +1794,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../advanced-control/" class="md-nav__link">
+      <a href="../performance/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Advanced control (MPC & estimation)
+    Performance
   
 
     
@@ -1017,44 +1819,17 @@
                 
   
   
-    
   
   
-  
-    <li class="md-nav__item md-nav__item--active">
-      
-      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
-      
-      
-        
-      
-      
-        <label class="md-nav__link md-nav__link--active" for="__toc">
-          
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Heat integration & pinch analysis
-  
-
-    
-  </span>
-  
-  
-
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
-      <a href="./" class="md-nav__link md-nav__link--active">
+    <li class="md-nav__item">
+      <a href="../benchmarks/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Heat integration & pinch analysis
+    Benchmarks
   
 
     
@@ -1063,103 +1838,217 @@
   
 
       </a>
-      
-        
+    </li>
+  
 
-<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
   
   
   
     
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
   
   
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      Table of contents
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#heat-streams" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Heat streams
-      
-    </span>
-  </a>
+  <span class="md-ellipsis">
+    
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#energy-targets-the-pinch" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Energy targets &amp; the pinch
-      
-    </span>
-  </a>
+    Reference
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#composite-grand-composite-curves" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Composite &amp; grand composite curves
-      
-    </span>
-  </a>
+
+    
+  </span>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#area-units-cost-targets" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Area, units &amp; cost targets
-      
-    </span>
-  </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#supertargeting-the-optimal-dt_min" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Supertargeting: the optimal dt_min
-      
-    </span>
-  </a>
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#heat-exchanger-network-synthesis" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Heat-exchanger-network synthesis
-      
-    </span>
-  </a>
+    Reference
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#the-ai-copilot-integrated" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        The AI copilot, integrated
-      
-    </span>
-  </a>
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
   
-</li>
-      
-    </ul>
   
-</nav>
-      
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../case-units/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case units and settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../components/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Components
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../copilot-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Copilot tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1204,9 +2093,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1217,7 +2104,7 @@
   <span class="md-ellipsis">
     
   
-    API Reference
+    API
   
 
     
@@ -1228,18 +2115,18 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3">
+        <nav class="md-nav" data-md-level="1" aria-label="API" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
-    API Reference
+    API
   
 
           </label>
@@ -1301,9 +2188,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_2" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1325,14 +2210,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_2" id="__nav_6_2_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.thermo" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_2">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1358,7 +2243,35 @@
   <span class="md-ellipsis">
     
   
-    Components & data
+    Components and data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/packages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Property packages
   
 
     
@@ -1407,42 +2320,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/thermo/solvers/" class="md-nav__link">
+      <a href="../api/thermo/activity/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Solvers and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Physical acceptance & provenance
+    Activity and group contribution
   
 
     
@@ -1470,7 +2355,35 @@
   <span class="md-ellipsis">
     
   
-    PC-SAFT (molecular SAFT)
+    PC-SAFT
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/helmholtz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference fluids
   
 
     
@@ -1526,35 +2439,7 @@
   <span class="md-ellipsis">
     
   
-    Liquid-liquid & VLLE
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/activity/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Activity & group contribution
+    Liquid-liquid and three-phase equilibrium
   
 
     
@@ -1582,63 +2467,7 @@
   <span class="md-ellipsis">
     
   
-    Energy & property models
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/packages/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Property packages
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/helmholtz/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reference fluids (Helmholtz)
+    Energy and property models
   
 
     
@@ -1666,7 +2495,7 @@
   <span class="md-ellipsis">
     
   
-    Transport & volumetric
+    Transport and volumetric properties
   
 
     
@@ -1694,7 +2523,7 @@
   <span class="md-ellipsis">
     
   
-    Reactions & kinetics
+    Reactions and kinetics
   
 
     
@@ -1722,7 +2551,63 @@
   <span class="md-ellipsis">
     
   
-    Regression & ThermoML
+    Regression and measured data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Physical acceptance and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/solvers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solvers and diagnostics
   
 
     
@@ -1804,9 +2689,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1828,14 +2711,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_3">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.sim" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1861,7 +2744,7 @@
   <span class="md-ellipsis">
     
   
-    Streams & properties
+    Streams and properties
   
 
     
@@ -1882,14 +2765,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/cases/" class="md-nav__link">
+      <a href="../api/sim/models/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Process cases & studies
+    Property package builders
   
 
     
@@ -1938,62 +2821,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/flowsheet/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Flowsheet & recycle
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process acceptance
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../api/sim/heat_exchanger/" class="md-nav__link">
         
   
@@ -2002,62 +2829,6 @@
     
   
     Two-sided heat exchanger
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/eo/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Equation-oriented flowsheeting
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/models/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Thermodynamic models
   
 
     
@@ -2113,7 +2884,7 @@
   <span class="md-ellipsis">
     
   
-    Distillation & diagrams
+    Shortcut distillation and diagrams
   
 
     
@@ -2141,7 +2912,119 @@
   <span class="md-ellipsis">
     
   
-    Reactors & reactive separations
+    Reactors and reactive separations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/flowsheet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flowsheets and recycles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/eo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equation-oriented flowsheets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process acceptance
   
 
     
@@ -2169,7 +3052,7 @@
   <span class="md-ellipsis">
     
   
-    Optimization & design
+    Optimization and design
   
 
     
@@ -2197,63 +3080,7 @@
   <span class="md-ellipsis">
     
   
-    Economics & sizing
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/dynamics/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Dynamics & control
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/mpc/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Advanced control (MPC)
+    Economics and sizing
   
 
     
@@ -2309,7 +3136,63 @@
   <span class="md-ellipsis">
     
   
-    Steam & cooling utilities
+    Steam and cooling water
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/mpc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
   
 
     
@@ -2365,9 +3248,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2389,14 +3270,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_4">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.copilot" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2478,7 +3359,7 @@
   <span class="md-ellipsis">
     
   
-    LLM providers
+    Model providers
   
 
     
@@ -2506,7 +3387,7 @@
   <span class="md-ellipsis">
     
   
-    Reporting
+    Reports
   
 
     
@@ -2523,6 +3404,157 @@
           </ul>
         </nav>
       
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2562,10 +3594,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#heat-streams" class="md-nav__link">
+  <a href="#describe-the-streams" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Heat streams
+        Describe the streams
       
     </span>
   </a>
@@ -2573,10 +3605,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#energy-targets-the-pinch" class="md-nav__link">
+  <a href="#find-the-targets" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Energy targets &amp; the pinch
+        Find the targets
       
     </span>
   </a>
@@ -2584,10 +3616,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#composite-grand-composite-curves" class="md-nav__link">
+  <a href="#choose-the-approach-temperature" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Composite &amp; grand composite curves
+        Choose the approach temperature
       
     </span>
   </a>
@@ -2595,10 +3627,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#area-units-cost-targets" class="md-nav__link">
+  <a href="#design-the-network" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Area, units &amp; cost targets
+        Design the network
       
     </span>
   </a>
@@ -2606,32 +3638,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#supertargeting-the-optimal-dt_min" class="md-nav__link">
+  <a href="#from-targets-to-a-flowsheet" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Supertargeting: the optimal dt_min
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#heat-exchanger-network-synthesis" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Heat-exchanger-network synthesis
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#the-ai-copilot-integrated" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        The AI copilot, integrated
+        From targets to a flowsheet
       
     </span>
   </a>
@@ -2649,6 +3659,72 @@
           
             <div class="md-content" data-md-component="content">
               
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Breadcrumbs" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href=".." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../guides/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Guides
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../optimization/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Design
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
               <article class="md-content__inner md-typeset">
                 
                   
@@ -2661,181 +3737,114 @@
     </a>
   
   
-    
-      
-    
-    <a href="https://github.com/fugacio/fugacio/raw/main/docs/heat-integration.md" title="View source of this page" class="md-content__button md-icon">
-      
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0 8a5 5 0 0 1-5-5 5 5 0 0 1 5-5 5 5 0 0 1 5 5 5 5 0 0 1-5 5m0-12.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5"/></svg>
-    </a>
-  
 
 
-<h1 id="heat-integration-pinch-analysis">Heat integration &amp; pinch analysis<a class="headerlink" href="#heat-integration-pinch-analysis" title="Permanent link">&para;</a></h1>
-<p>Most of the energy bill of a chemical plant is set before a single exchanger is
-drawn: it's fixed by <em>how much</em> heat the hot streams must reject and the cold
-streams must absorb, and by how cleverly the two are matched. <strong>Pinch analysis</strong>
-answers the first question (the thermodynamic minimum hot- and cold-utility
-duties for a chosen minimum approach temperature <code>dt_min</code>, and the <strong>pinch</strong> that
-divides the problem) before any network exists. <code>fugacio.sim.integration</code> builds
-the whole pinch-technology workflow (targets, composite curves, area/cost
-supertargeting, and network synthesis) and keeps it <strong>end-to-end
-differentiable</strong>, so a heat-recovery target is just another node in the graph:
-you can take its gradient with respect to stream temperatures, duties, or
-<code>dt_min</code>, and compose it with the flowsheet and the optimizers.</p>
-<h2 id="heat-streams">Heat streams<a class="headerlink" href="#heat-streams" title="Permanent link">&para;</a></h2>
-<p>A <code>HeatStream</code> is the heat-integration view of a process stream: a supply and
-target temperature, a constant heat-capacity flowrate <code>CP = m·cp</code> (W/K), and a
-film coefficient <code>h</code> for area targeting. A stream is <strong>hot</strong> (a source, to be
-cooled) when its supply is hotter than its target, and <strong>cold</strong> otherwise; the
-classification is structural, while every numeric leaf is a differentiable JAX
-array. Build one directly with <code>make_stream</code>, or extract it from a live
-<code>fugacio.sim.Stream</code> with <code>heat_stream</code>, which uses the real, two-phase-aware
-<code>enthalpy_flow</code> so the duty (and hence <code>CP</code>) carries the flowsheet's actual
-thermodynamics.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">make_stream</span><span class="p">,</span> <span class="n">heat_stream</span><span class="p">,</span> <span class="n">Stream</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># Directly, from CP (W/K):</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">hot</span> <span class="o">=</span> <span class="n">make_stream</span><span class="p">(</span><span class="n">t_supply</span><span class="o">=</span><span class="mf">170.0</span><span class="p">,</span> <span class="n">t_target</span><span class="o">=</span><span class="mf">60.0</span><span class="p">,</span> <span class="n">cp</span><span class="o">=</span><span class="mf">3.0</span><span class="p">,</span> <span class="n">h</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">&quot;H1&quot;</span><span class="p">)</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="c1"># Or from a process stream and a target temperature (CP from the real enthalpy):</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">feed</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_fractions</span><span class="p">((</span><span class="s2">&quot;water&quot;</span><span class="p">,),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">]),</span> <span class="n">flow</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">t</span><span class="o">=</span><span class="mf">380.0</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="mf">2e5</span><span class="p">)</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">cold</span> <span class="o">=</span> <span class="n">heat_stream</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">t_target</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">&quot;condensate&quot;</span><span class="p">)</span>
+<h1 id="heat-integration">Heat integration<a class="headerlink" href="#heat-integration" title="Permanent link">&para;</a></h1>
+<p class="fg-lede">Hot streams need cooling, and cold streams need heating. Pinch analysis tells you how much they can do for each other before you draw a single exchanger.</p>
+<h2 id="describe-the-streams">Describe the streams<a class="headerlink" href="#describe-the-streams" title="Permanent link">&para;</a></h2>
+<p>Pinch analysis needs only a few numbers for each stream: where it starts, where it has to end, and its heat capacity flow in W/K. This page uses one small problem with two hot streams and two cold ones:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">make_stream</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">streams</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">make_stream</span><span class="p">(</span><span class="mf">20.0</span><span class="p">,</span> <span class="mf">135.0</span><span class="p">,</span> <span class="n">cp</span><span class="o">=</span><span class="mf">2.0</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">&quot;C1&quot;</span><span class="p">),</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">make_stream</span><span class="p">(</span><span class="mf">170.0</span><span class="p">,</span> <span class="mf">60.0</span><span class="p">,</span> <span class="n">cp</span><span class="o">=</span><span class="mf">3.0</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">&quot;H1&quot;</span><span class="p">),</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">make_stream</span><span class="p">(</span><span class="mf">80.0</span><span class="p">,</span> <span class="mf">140.0</span><span class="p">,</span> <span class="n">cp</span><span class="o">=</span><span class="mf">4.0</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">&quot;C2&quot;</span><span class="p">),</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">make_stream</span><span class="p">(</span><span class="mf">150.0</span><span class="p">,</span> <span class="mf">30.0</span><span class="p">,</span> <span class="n">cp</span><span class="o">=</span><span class="mf">1.5</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">&quot;H2&quot;</span><span class="p">),</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="p">]</span>
 </span></code></pre></div>
-<h2 id="energy-targets-the-pinch">Energy targets &amp; the pinch<a class="headerlink" href="#energy-targets-the-pinch" title="Permanent link">&para;</a></h2>
-<p><code>pinch_analysis</code> runs the <strong>problem table algorithm</strong> (Linnhoff &amp; Flower): it
-shifts the streams onto a common temperature scale (hot down by <code>dt_min/2</code>, cold
-up by <code>dt_min/2</code>), nets the heat-capacity flowrates in each temperature interval,
-and cascades the surplus heat downward. The most negative point of the
-zero-input cascade is the minimum hot utility; adding it back makes the cascade
-non-negative, and the temperature where it touches zero is the pinch. Everything
-is a smooth-a.e. function of the inputs, so the targets are differentiable.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">make_stream</span><span class="p">,</span> <span class="n">pinch_analysis</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">streams</span> <span class="o">=</span> <span class="p">[</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    <span class="n">make_stream</span><span class="p">(</span><span class="mf">20.0</span><span class="p">,</span> <span class="mf">135.0</span><span class="p">,</span> <span class="n">cp</span><span class="o">=</span><span class="mf">2.0</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">&quot;C1&quot;</span><span class="p">),</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    <span class="n">make_stream</span><span class="p">(</span><span class="mf">170.0</span><span class="p">,</span> <span class="mf">60.0</span><span class="p">,</span> <span class="n">cp</span><span class="o">=</span><span class="mf">3.0</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">&quot;H1&quot;</span><span class="p">),</span>
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="n">make_stream</span><span class="p">(</span><span class="mf">80.0</span><span class="p">,</span> <span class="mf">140.0</span><span class="p">,</span> <span class="n">cp</span><span class="o">=</span><span class="mf">4.0</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">&quot;C2&quot;</span><span class="p">),</span>
-</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>    <span class="n">make_stream</span><span class="p">(</span><span class="mf">150.0</span><span class="p">,</span> <span class="mf">30.0</span><span class="p">,</span> <span class="n">cp</span><span class="o">=</span><span class="mf">1.5</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">&quot;H2&quot;</span><span class="p">),</span>
-</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="p">]</span>
-</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>
-</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">res</span> <span class="o">=</span> <span class="n">pinch_analysis</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt_min</span><span class="o">=</span><span class="mf">10.0</span><span class="p">)</span>
-</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="n">res</span><span class="o">.</span><span class="n">hot_utility</span><span class="p">,</span> <span class="n">res</span><span class="o">.</span><span class="n">cold_utility</span>      <span class="c1"># -&gt; 20.0 W, 60.0 W (the MER targets)</span>
-</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="n">res</span><span class="o">.</span><span class="n">heat_recovery</span>                      <span class="c1"># -&gt; 450.0 W recovered process-to-process</span>
-</span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="n">res</span><span class="o">.</span><span class="n">hot_pinch_temperature</span>              <span class="c1"># -&gt; 90.0 K  (cold side at 80.0 K)</span>
-</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="n">res</span><span class="o">.</span><span class="n">has_pinch</span>                          <span class="c1"># -&gt; True (a threshold problem returns False)</span>
+<p>Give each stream its own name, because <a href="https://github.com/fugacio/fugacio/issues/34">the network design needs it</a>. A stream that cools down is hot, and one that warms up is cold. Temperatures here are in degrees Celsius. Any scale works for the energy targets, because they depend only on differences.</p>
+<p>To take a stream from a flowsheet instead, use <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.integration.streams.heat_stream" href="../api/sim/integration/#fugacio.sim.integration.streams.heat_stream"><code>heat_stream</code></a>. It works out the heat capacity flow from the change in enthalpy, using Peng-Robinson:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Stream</span><span class="p">,</span> <span class="n">heat_stream</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">product</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_fractions</span><span class="p">(</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    <span class="p">(</span><span class="s2">&quot;n-hexane&quot;</span><span class="p">,),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">flow</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span> <span class="n">t</span><span class="o">=</span><span class="mf">380.0</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="mf">5e5</span><span class="p">,</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="p">)</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">heat_stream</span><span class="p">(</span><span class="n">product</span><span class="p">,</span> <span class="n">t_target</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">&quot;H3&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">cp</span>  <span class="c1"># 2096 W/K</span>
 </span></code></pre></div>
-<p>Because the target is differentiable, sensitivities are exact and free. The
-slope of the hot-utility target with respect to the approach temperature, for
-instance, is one line:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">minimum_utilities</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="c1"># d(Q_h,min) / d(dt_min): how fast buying a tighter approach buys back utility.</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="k">lambda</span> <span class="n">dt</span><span class="p">:</span> <span class="n">minimum_utilities</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt</span><span class="p">)[</span><span class="mi">0</span><span class="p">])(</span><span class="mf">10.0</span><span class="p">)</span>   <span class="c1"># -&gt; 0.5 W/K</span>
+<h2 id="find-the-targets">Find the targets<a class="headerlink" href="#find-the-targets" title="Permanent link">&para;</a></h2>
+<p>Exchangers need a temperature difference to work. Choose the smallest one you'll accept, <code>dt_min</code>, and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.integration.targeting.pinch_analysis" href="../api/sim/integration/#fugacio.sim.integration.targeting.pinch_analysis"><code>pinch_analysis</code></a> finds the least heating and cooling that any network could need:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">pinch_analysis</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">targets</span> <span class="o">=</span> <span class="n">pinch_analysis</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt_min</span><span class="o">=</span><span class="mf">10.0</span><span class="p">)</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">targets</span><span class="o">.</span><span class="n">hot_utility</span>            <span class="c1"># 20.0 W</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">targets</span><span class="o">.</span><span class="n">cold_utility</span>           <span class="c1"># 60.0 W</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">targets</span><span class="o">.</span><span class="n">heat_recovery</span>          <span class="c1"># 450.0 W</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">targets</span><span class="o">.</span><span class="n">hot_pinch_temperature</span>  <span class="c1"># 90.0 degrees C</span>
 </span></code></pre></div>
-<p><code>heat_cascade</code> exposes the full interval table behind the targets, and
-<code>minimum_utilities</code> is the bare <code>(Q_h,min, Q_c,min)</code> convenience.</p>
-<h2 id="composite-grand-composite-curves">Composite &amp; grand composite curves<a class="headerlink" href="#composite-grand-composite-curves" title="Permanent link">&para;</a></h2>
-<p>The composite curves are the canonical temperature–enthalpy picture of the
-targets: all hot streams combined into one hot composite, all cold streams into
-one cold composite, slid together until they're <code>dt_min</code> apart at the pinch. The
-<strong>grand composite curve</strong> plots net heat flow against shifted temperature, the
-shape that drives utility selection and multiple-utility placement.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">composite_curves</span><span class="p">,</span> <span class="n">grand_composite_curve</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">cc</span> <span class="o">=</span> <span class="n">composite_curves</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt_min</span><span class="o">=</span><span class="mf">10.0</span><span class="p">)</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">cc</span><span class="o">.</span><span class="n">hot_t</span><span class="p">,</span> <span class="n">cc</span><span class="o">.</span><span class="n">hot_h</span>          <span class="c1"># hot composite (T, H) polyline</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">cc</span><span class="o">.</span><span class="n">cold_t</span><span class="p">,</span> <span class="n">cc</span><span class="o">.</span><span class="n">cold_h</span>        <span class="c1"># cold composite (T, H) polyline</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">cc</span><span class="o">.</span><span class="n">min_approach</span>             <span class="c1"># -&gt; 10.0 K (the closest vertical approach == dt_min)</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">gcc</span> <span class="o">=</span> <span class="n">grand_composite_curve</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt_min</span><span class="o">=</span><span class="mf">10.0</span><span class="p">)</span>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">gcc</span><span class="o">.</span><span class="n">shifted_temperature</span><span class="p">,</span> <span class="n">gcc</span><span class="o">.</span><span class="n">net_heat_flow</span>   <span class="c1"># the GCC (zero at the pinch)</span>
+<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 350" role="img" aria-label="Hot and cold composite curves with a ten degree pinch."><path class="grid" d="M44 292H540"/><text x="36" y="296" class="tick" text-anchor="end">0</text><path class="grid" d="M44 208H540"/><text x="36" y="212" class="tick" text-anchor="end">60</text><path class="grid" d="M44 124H540"/><text x="36" y="128" class="tick" text-anchor="end">120</text><path class="grid" d="M44 40H540"/><text x="36" y="44" class="tick" text-anchor="end">180</text><path class="axis" d="M44 292H540"/><path class="axis" d="M44 292v5"/><text x="44" y="311" class="tick" text-anchor="middle">0</text><path class="axis" d="M132.6 292v5"/><text x="132.6" y="311" class="tick" text-anchor="middle">100</text><path class="axis" d="M221.1 292v5"/><text x="221.1" y="311" class="tick" text-anchor="middle">200</text><path class="axis" d="M309.7 292v5"/><text x="309.7" y="311" class="tick" text-anchor="middle">300</text><path class="axis" d="M398.3 292v5"/><text x="398.3" y="311" class="tick" text-anchor="middle">400</text><path class="axis" d="M486.9 292v5"/><text x="486.9" y="311" class="tick" text-anchor="middle">500</text><text x="540" y="330" text-anchor="end">Enthalpy flow, W</text><text x="4" y="26">Temperature, °C</text><path class="area ink" d="M97.1 203.3L101.6 201.8L106 200.2L110.4 198.7L114.9 197.1L119.3 195.6L123.7 194L128.1 192.4L132.6 190.9L137 189.3L141.4 187.8L145.9 186.2L150.3 184.7L154.7 183.1L159.1 181.6L163.6 180L168 178.4L172.4 176.9L176.9 175.3L181.3 173.8L185.7 172.2L190.1 170.7L194.6 169.1L199 167.6L203.4 166L207.9 164.4L212.3 162.9L216.7 161.3L221.1 159.8L225.6 158.2L230 156.7L234.4 155.1L238.9 153.6L243.3 152L247.7 150.4L252.1 148.9L256.6 147.3L261 145.8L265.4 144.2L269.9 142.7L274.3 141.1L278.7 139.6L283.1 138L287.6 136.4L292 134.9L296.4 133.3L300.9 131.8L305.3 130.2L309.7 128.7L314.1 127.1L318.6 125.6L323 124L327.4 122.4L331.9 120.9L336.3 119.3L340.7 117.8L345.1 116.2L349.6 114.7L354 113.1L358.4 111.6L362.9 110L367.3 108.4L371.7 106.9L376.1 105.3L380.6 103.8L385 102.2L389.4 100.7L393.9 99.1L398.3 97.6L402.7 96L407.1 94.4L411.6 92.9L416 91.3L420.4 89.8L424.9 88.2L429.3 86.7L433.7 85.1L438.1 83.6L442.6 82L447 79.7L451.4 77.3L455.9 75L460.3 72.7L464.7 70.3L469.1 68L473.6 65.7L478 63.3L482.4 61L486.9 58.7L491.3 56.3L495.7 54L495.7 103L491.3 104.2L486.9 105.3L482.4 106.5L478 107.7L473.6 108.8L469.1 110L464.7 111.2L460.3 112.3L455.9 113.5L451.4 114.7L447 115.8L442.6 117L438.1 118.2L433.7 119.3L429.3 120.5L424.9 121.7L420.4 122.8L416 124L411.6 125.2L407.1 126.3L402.7 127.5L398.3 128.7L393.9 129.8L389.4 131L385 132.2L380.6 133.3L376.1 134.5L371.7 135.7L367.3 136.8L362.9 138L358.4 139.2L354 140.3L349.6 141.5L345.1 142.7L340.7 143.8L336.3 145L331.9 146.2L327.4 147.3L323 148.5L318.6 149.7L314.1 150.8L309.7 152L305.3 153.2L300.9 154.3L296.4 155.5L292 156.7L287.6 157.8L283.1 159L278.7 160.2L274.3 161.3L269.9 162.5L265.4 163.7L261 164.8L256.6 166L252.1 167.2L247.7 168.3L243.3 169.5L238.9 170.7L234.4 171.8L230 173L225.6 174.2L221.1 175.3L216.7 176.5L212.3 177.7L207.9 178.8L203.4 180L199 183.5L194.6 187L190.1 190.5L185.7 194L181.3 197.5L176.9 201L172.4 204.5L168 208L163.6 211.5L159.1 215L154.7 218.5L150.3 222L145.9 225.5L141.4 229L137 232.5L132.6 236L128.1 239.5L123.7 243L119.3 246.5L114.9 250L110.4 253.5L106 257L101.6 260.5L97.1 264Z"/><path class="line vapor" d="M44 250L83.9 208L442.6 82L495.7 54"/><path class="line liquid" d="M97.1 264L203.4 180L495.7 103L513.4 96"/><path class="line ink" d="M203.4 180L203.4 166"/><text x="215.4" y="216" class="strong halo">Pinch: 90 °C hot, 80 °C cold</text><text x="106" y="280.8" class="halo">60 W to cooling</text><text x="536.5" y="146.4" class="halo" text-anchor="end">20 W from heating</text><text x="332.3" y="104.4" class="strong halo" text-anchor="end">Hot streams</text><text x="336.3" y="171.6" class="strong halo">Cold streams</text></svg></div><figcaption>Composite curves for a four-stream problem. The curves overlap where hot streams can heat cold ones, which recovers 450 W. The overhangs at each end are the minimum utilities.</figcaption></figure>
+
+<p>The curves come closest at the <em>pinch</em>. It divides the problem in two: above it, the process only needs heat, and below it, the process only needs cooling. That gives three rules for a network that reaches the targets:</p>
+<ul>
+<li>Don't move heat across the pinch.</li>
+<li>Don't cool with a utility above it.</li>
+<li>Don't heat with a utility below it.</li>
+</ul>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.integration.targeting.composite_curves" href="../api/sim/integration/#fugacio.sim.integration.targeting.composite_curves"><code>composite_curves</code></a> returns the two curves in the figure. <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.integration.targeting.grand_composite_curve" href="../api/sim/integration/#fugacio.sim.integration.targeting.grand_composite_curve"><code>grand_composite_curve</code></a> returns the net heat flow at each temperature, which shows where a cheaper utility, such as low-pressure steam, would do. Some problems have no pinch, because they need only heating or only cooling. <code>has_pinch</code> tells you.</p>
+<p>The targets are differentiable. How much more steam does each extra degree of approach cost?</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">minimum_utilities</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="k">lambda</span> <span class="n">dt</span><span class="p">:</span> <span class="n">minimum_utilities</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt</span><span class="p">)[</span><span class="mi">0</span><span class="p">])(</span><span class="mf">10.0</span><span class="p">)</span>  <span class="c1"># 0.5 W/K</span>
 </span></code></pre></div>
-<h2 id="area-units-cost-targets">Area, units &amp; cost targets<a class="headerlink" href="#area-units-cost-targets" title="Permanent link">&para;</a></h2>
-<p>Targets aren't just about energy. With each stream's film coefficient, the
-<strong>Bath formula</strong> integrates the area of a vertical-heat-transfer network from the
-balanced composite curves, accounting for the individual film resistances and the
-local LMTD. <code>units_target</code> gives the minimum number of exchanger units from
-Euler's network relation (respecting the pinch division), and
-<code>capital_cost_target</code> turns area and units into installed capital through a smooth
-cost law. <code>total_annual_cost_target</code> then closes the loop, pricing the utilities
-through <code>fugacio.sim.economics</code> and annualising the capital into a single TAC.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">area_target</span><span class="p">,</span> <span class="n">units_target</span><span class="p">,</span> <span class="n">total_annual_cost_target</span>
+<h2 id="choose-the-approach-temperature">Choose the approach temperature<a class="headerlink" href="#choose-the-approach-temperature" title="Permanent link">&para;</a></h2>
+<p>A small approach saves energy but needs large exchangers. A large one does the opposite. <em>Supertargeting</em> estimates the total annual cost for each approach before any network exists:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">total_annual_cost_target</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">area_target</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt_min</span><span class="o">=</span><span class="mf">10.0</span><span class="p">)</span>        <span class="c1"># -&gt; ~0.0999 m^2 (these CPs are in W/K)</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">units_target</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt_min</span><span class="o">=</span><span class="mf">10.0</span><span class="p">)</span><span class="o">.</span><span class="n">units</span> <span class="c1"># -&gt; 7 units (MER, pinch-divided)</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">tac</span> <span class="o">=</span> <span class="n">total_annual_cost_target</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt_min</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span>
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>                               <span class="n">hot_utility</span><span class="o">=</span><span class="s2">&quot;hp_steam&quot;</span><span class="p">,</span> <span class="n">cold_utility</span><span class="o">=</span><span class="s2">&quot;cooling_water&quot;</span><span class="p">)</span>
-</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="n">tac</span><span class="o">.</span><span class="n">area</span><span class="p">,</span> <span class="n">tac</span><span class="o">.</span><span class="n">capital</span><span class="p">,</span> <span class="n">tac</span><span class="o">.</span><span class="n">utility_cost</span><span class="p">,</span> <span class="n">tac</span><span class="o">.</span><span class="n">total_annual_cost</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">cost</span> <span class="o">=</span> <span class="n">total_annual_cost_target</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt_min</span><span class="o">=</span><span class="mf">10.0</span><span class="p">)</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">cost</span><span class="o">.</span><span class="n">area</span>               <span class="c1"># 0.0999 m^2</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">cost</span><span class="o">.</span><span class="n">units</span>              <span class="c1"># 7 exchangers, heaters, and coolers</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">cost</span><span class="o">.</span><span class="n">total_annual_cost</span>  <span class="c1"># $117.55 a year</span>
 </span></code></pre></div>
-<h2 id="supertargeting-the-optimal-dt_min">Supertargeting: the optimal <code>dt_min</code><a class="headerlink" href="#supertargeting-the-optimal-dt_min" title="Permanent link">&para;</a></h2>
-<p>A small <code>dt_min</code> recovers more heat (less utility, lower operating cost) but needs
-ever more area as the composites pinch together (higher capital); a large one does
-the reverse. The total annual cost is therefore U-shaped in <code>dt_min</code>, and the
-minimum is the cost-optimal approach, <strong>supertargeting</strong>, found <em>before</em> any
-network is designed. The TAC is differentiable between kinks, but the integer
-unit-count steps make it only piecewise-smooth, so <code>optimal_dt_min</code> locates the
-basin with a vectorised grid scan (<code>jax.vmap</code> over the target) and polishes it with
-a golden-section search; <code>supertarget</code> returns the whole cost-vs-<code>dt_min</code> curve
-for plotting.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">optimal_dt_min</span><span class="p">,</span> <span class="n">supertarget</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">opt</span> <span class="o">=</span> <span class="n">optimal_dt_min</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">bounds</span><span class="o">=</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">40.0</span><span class="p">))</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">opt</span><span class="o">.</span><span class="n">dt_min</span><span class="p">,</span> <span class="n">opt</span><span class="o">.</span><span class="n">total_annual_cost</span>        <span class="c1"># -&gt; ~5.55 K, the minimum-cost design point</span>
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">curve</span> <span class="o">=</span> <span class="n">supertarget</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">2.0</span><span class="p">,</span> <span class="mf">40.0</span><span class="p">,</span> <span class="mi">60</span><span class="p">))</span>   <span class="c1"># arrays for the TAC plot</span>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.integration.area.optimal_dt_min" href="../api/sim/integration/#fugacio.sim.integration.area.optimal_dt_min"><code>optimal_dt_min</code></a> searches for the cheapest approach, and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.integration.area.supertarget" href="../api/sim/integration/#fugacio.sim.integration.area.supertarget"><code>supertarget</code></a> returns the whole cost curve:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">optimal_dt_min</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">best</span> <span class="o">=</span> <span class="n">optimal_dt_min</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">bounds</span><span class="o">=</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">40.0</span><span class="p">))</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">best</span><span class="o">.</span><span class="n">dt_min</span>             <span class="c1"># 5.56 K</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">best</span><span class="o">.</span><span class="n">total_annual_cost</span>  <span class="c1"># $104.25 a year</span>
 </span></code></pre></div>
-<h2 id="heat-exchanger-network-synthesis">Heat-exchanger-network synthesis<a class="headerlink" href="#heat-exchanger-network-synthesis" title="Permanent link">&para;</a></h2>
-<p>Targets say what's achievable; <code>synthesize_network</code> builds a network that hits
-them, by the <strong>pinch design method</strong>. It splits the problem at the pinch, designs
-each side inward-out by <em>tick-off</em> matching subject to the CP-feasibility rule
-(<code>CP_hot ≤ CP_cold</code> above the pinch, the reverse below), and tops up the
-unfinished duties with utility heaters and coolers. Threshold problems (no pinch)
-are anchored at the closed end instead. Every returned network is run through
-<code>verify_network</code>, which independently checks that each exchanger respects
-<code>dt_min</code>, that every stream's energy balance closes, and whether the design meets
-the minimum-utility (MER) targets.</p>
+<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 330" role="img" aria-label="Total annual cost against the minimum approach temperature." data-plot="[{&quot;box&quot;:[44,40,440,232],&quot;xlim&quot;:[0,40],&quot;ylim&quot;:[0,150],&quot;xname&quot;:&quot;Minimum approach temperature, K&quot;,&quot;series&quot;:[{&quot;name&quot;:&quot;Total&quot;,&quot;cls&quot;:&quot;ink&quot;,&quot;unit&quot;:&quot;&quot;,&quot;digits&quot;:0,&quot;x&quot;:[1.5,1.75,2.0,2.25,2.5,2.75,3.0,3.25,3.5,3.75,4.0,4.25,4.5,4.75,5.0,5.25,5.5,5.75,6.0,6.25,6.5,6.75,7.0,7.25,7.5,7.75,8.0,8.25,8.5,8.75,9.0,9.25,9.5,9.75,10.0,10.25,10.5,10.75,11.0,11.25,11.5,11.75,12.0,12.25,12.5,12.75,13.0,13.25,13.5,13.75,14.0,14.25,14.5,14.75,15.0,15.25,15.5,15.75,16.0,16.25,16.5,16.75,17.0,17.25,17.5,17.75,18.0,18.25,18.5,18.75,19.0,19.25,19.5,19.75,20.0,20.25,20.5,20.75,21.0,21.25,21.5,21.75,22.0,22.25,22.5,22.75,23.0,23.25,23.5,23.75,24.0,24.25,24.5,24.75,25.0,25.25,25.5,25.75,26.0,26.25,26.5,26.75,27.0,27.25,27.5,27.75,28.0,28.25,28.5,28.75,29.0,29.25,29.5,29.75,30.0,30.25,30.5,30.75,31.0,31.25,31.5,31.75,32.0,32.25,32.5,32.75,33.0,33.25,33.5,33.75,34.0,34.25,34.5,34.75,35.0,35.25,35.5,35.75,36.0,36.25,36.5,36.75,37.0,37.25,37.5,37.75,38.0,38.25,38.5,38.75,39.0,39.25,39.5,39.75,40.0],&quot;y&quot;:[104.55,104.53,104.5,104.48,104.46,104.44,104.42,104.4,104.39,104.37,104.35,104.33,104.32,104.3,104.28,104.27,104.25,129.4,128.3,127.27,126.31,125.4,124.55,123.75,123.0,122.29,121.62,121.0,120.41,119.85,119.33,118.84,118.39,117.95,117.55,117.17,116.82,116.49,116.18,115.89,115.63,115.38,115.15,114.94,114.75,114.57,114.41,114.27,114.14,114.02,113.92,113.83,113.76,113.69,113.64,113.6,113.57,113.55,113.55,113.55,113.56,113.59,113.62,113.66,113.71,113.77,113.83,113.91,113.99,114.08,114.18,114.28,114.39,114.51,114.64,114.77,114.91,115.05,115.2,115.36,115.52,115.69,115.86,116.04,116.23,116.42,116.61,116.81,117.02,117.22,117.44,117.66,117.88,118.1,118.34,118.57,118.81,119.05,119.3,119.55,119.81,120.06,120.33,120.59,120.86,121.13,121.41,121.69,121.97,122.25,122.54,122.83,123.13,123.43,123.73,124.03,124.34,124.64,124.96,125.27,125.59,125.91,126.23,126.55,126.88,127.21,127.54,127.87,128.21,128.55,128.89,129.23,129.58,129.92,130.27,130.62,130.98,131.33,131.69,132.05,132.41,132.77,133.14,133.5,133.87,134.24,134.61,134.99,135.36,135.74,136.12,136.5,136.88,137.26,137.65]},{&quot;name&quot;:&quot;Annualized capital&quot;,&quot;cls&quot;:&quot;liquid&quot;,&quot;unit&quot;:&quot;&quot;,&quot;digits&quot;:0,&quot;x&quot;:[1.5,1.75,2.0,2.25,2.5,2.75,3.0,3.25,3.5,3.75,4.0,4.25,4.5,4.75,5.0,5.25,5.5,5.75,6.0,6.25,6.5,6.75,7.0,7.25,7.5,7.75,8.0,8.25,8.5,8.75,9.0,9.25,9.5,9.75,10.0,10.25,10.5,10.75,11.0,11.25,11.5,11.75,12.0,12.25,12.5,12.75,13.0,13.25,13.5,13.75,14.0,14.25,14.5,14.75,15.0,15.25,15.5,15.75,16.0,16.25,16.5,16.75,17.0,17.25,17.5,17.75,18.0,18.25,18.5,18.75,19.0,19.25,19.5,19.75,20.0,20.25,20.5,20.75,21.0,21.25,21.5,21.75,22.0,22.25,22.5,22.75,23.0,23.25,23.5,23.75,24.0,24.25,24.5,24.75,25.0,25.25,25.5,25.75,26.0,26.25,26.5,26.75,27.0,27.25,27.5,27.75,28.0,28.25,28.5,28.75,29.0,29.25,29.5,29.75,30.0,30.25,30.5,30.75,31.0,31.25,31.5,31.75,32.0,32.25,32.5,32.75,33.0,33.25,33.5,33.75,34.0,34.25,34.5,34.75,35.0,35.25,35.5,35.75,36.0,36.25,36.5,36.75,37.0,37.25,37.5,37.75,38.0,38.25,38.5,38.75,39.0,39.25,39.5,39.75,40.0],&quot;y&quot;:[104.14,104.12,104.1,104.08,104.06,104.04,104.02,104.0,103.98,103.96,103.95,103.93,103.91,103.9,103.88,103.87,103.85,128.54,126.86,125.24,123.69,122.2,120.77,119.38,118.05,116.75,115.5,114.29,113.12,111.98,110.87,109.8,108.75,107.74,106.75,105.79,104.85,103.93,103.04,102.17,101.32,100.49,99.674,98.879,98.101,97.34,96.595,95.865,95.15,94.45,93.763,93.089,92.428,91.78,91.144,90.519,89.906,89.303,88.711,88.129,87.557,86.995,86.442,85.898,85.363,84.836,84.318,83.808,83.306,82.811,82.324,81.844,81.371,80.905,80.445,79.993,79.546,79.106,78.672,78.244,77.821,77.405,76.993,76.587,76.187,75.791,75.401,75.015,74.635,74.259,73.887,73.521,73.158,72.8,72.446,72.097,71.751,71.409,71.071,70.738,70.407,70.081,69.758,69.439,69.123,68.81,68.501,68.195,67.893,67.593,67.297,67.004,66.713,66.426,66.141,65.86,65.581,65.305,65.032,64.761,64.493,64.227,63.964,63.704,63.445,63.19,62.936,62.685,62.437,62.19,61.946,61.704,61.464,61.226,60.99,60.757,60.525,60.295,60.068,59.842,59.618,59.396,59.176,58.958,58.741,58.526,58.313,58.102,57.893,57.685,57.479,57.274,57.071,56.87,56.67]},{&quot;name&quot;:&quot;Utilities&quot;,&quot;cls&quot;:&quot;vapor&quot;,&quot;unit&quot;:&quot;&quot;,&quot;digits&quot;:0,&quot;x&quot;:[1.5,1.75,2.0,2.25,2.5,2.75,3.0,3.25,3.5,3.75,4.0,4.25,4.5,4.75,5.0,5.25,5.5,5.75,6.0,6.25,6.5,6.75,7.0,7.25,7.5,7.75,8.0,8.25,8.5,8.75,9.0,9.25,9.5,9.75,10.0,10.25,10.5,10.75,11.0,11.25,11.5,11.75,12.0,12.25,12.5,12.75,13.0,13.25,13.5,13.75,14.0,14.25,14.5,14.75,15.0,15.25,15.5,15.75,16.0,16.25,16.5,16.75,17.0,17.25,17.5,17.75,18.0,18.25,18.5,18.75,19.0,19.25,19.5,19.75,20.0,20.25,20.5,20.75,21.0,21.25,21.5,21.75,22.0,22.25,22.5,22.75,23.0,23.25,23.5,23.75,24.0,24.25,24.5,24.75,25.0,25.25,25.5,25.75,26.0,26.25,26.5,26.75,27.0,27.25,27.5,27.75,28.0,28.25,28.5,28.75,29.0,29.25,29.5,29.75,30.0,30.25,30.5,30.75,31.0,31.25,31.5,31.75,32.0,32.25,32.5,32.75,33.0,33.25,33.5,33.75,34.0,34.25,34.5,34.75,35.0,35.25,35.5,35.75,36.0,36.25,36.5,36.75,37.0,37.25,37.5,37.75,38.0,38.25,38.5,38.75,39.0,39.25,39.5,39.75,40.0],&quot;y&quot;:[0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.4032,0.85806,1.4429,2.0277,2.6125,3.1973,3.7822,4.367,4.9518,5.5366,6.1214,6.7063,7.2911,7.8759,8.4607,9.0455,9.6304,10.215,10.8,11.385,11.97,12.554,13.139,13.724,14.309,14.894,15.479,16.063,16.648,17.233,17.818,18.403,18.987,19.572,20.157,20.742,21.327,21.912,22.496,23.081,23.666,24.251,24.836,25.42,26.005,26.59,27.175,27.76,28.345,28.929,29.514,30.099,30.684,31.269,31.854,32.438,33.023,33.608,34.193,34.778,35.362,35.947,36.532,37.117,37.702,38.287,38.871,39.456,40.041,40.626,41.211,41.795,42.38,42.965,43.55,44.135,44.72,45.304,45.889,46.474,47.059,47.644,48.228,48.813,49.398,49.983,50.568,51.153,51.737,52.322,52.907,53.492,54.077,54.661,55.246,55.831,56.416,57.001,57.586,58.17,58.755,59.34,59.925,60.51,61.095,61.679,62.264,62.849,63.434,64.019,64.603,65.188,65.773,66.358,66.943,67.528,68.112,68.697,69.282,69.867,70.452,71.036,71.621,72.206,72.791,73.376,73.961,74.545,75.13,75.715,76.3,76.885,77.469,78.054,78.639,79.224,79.809,80.394,80.978]}]}]"><path class="grid" d="M44 272H484"/><text x="36" y="276" class="tick" text-anchor="end">0</text><path class="grid" d="M44 194.7H484"/><text x="36" y="198.7" class="tick" text-anchor="end">50</text><path class="grid" d="M44 117.3H484"/><text x="36" y="121.3" class="tick" text-anchor="end">100</text><path class="grid" d="M44 40H484"/><text x="36" y="44" class="tick" text-anchor="end">150</text><path class="axis" d="M44 272H484"/><path class="axis" d="M44 272v5"/><text x="44" y="291" class="tick" text-anchor="middle">0</text><path class="axis" d="M154 272v5"/><text x="154" y="291" class="tick" text-anchor="middle">10</text><path class="axis" d="M264 272v5"/><text x="264" y="291" class="tick" text-anchor="middle">20</text><path class="axis" d="M374 272v5"/><text x="374" y="291" class="tick" text-anchor="middle">30</text><path class="axis" d="M484 272v5"/><text x="484" y="291" class="tick" text-anchor="middle">40</text><text x="484" y="310" text-anchor="end">Minimum approach temperature, K</text><text x="4" y="26">Annual cost, $ per year</text><path class="line ink" d="M60.5 110.3L63.2 110.3L66 110.4L68.8 110.4L71.5 110.4L74.2 110.5L77 110.5L79.8 110.5L82.5 110.5L85.2 110.6L88 110.6L90.8 110.6L93.5 110.7L96.2 110.7L99 110.7L101.8 110.7L104.5 110.8L107.2 71.9L110 73.6L112.8 75.2L115.5 76.6L118.2 78L121 79.4L123.8 80.6L126.5 81.8L129.2 82.9L132 83.9L134.8 84.9L137.5 85.8L140.2 86.6L143 87.4L145.8 88.2L148.5 88.9L151.2 89.6L154 90.2L156.8 90.8L159.5 91.3L162.2 91.8L165 92.3L167.8 92.8L170.5 93.2L173.2 93.5L176 93.9L178.8 94.2L181.5 94.5L184.2 94.8L187 95L189.8 95.3L192.5 95.5L195.2 95.6L198 95.8L200.8 95.9L203.5 96.1L206.2 96.2L209 96.2L211.8 96.3L214.5 96.3L217.2 96.4L220 96.4L222.8 96.4L225.5 96.4L228.2 96.3L231 96.3L233.8 96.2L236.5 96.1L239.2 96L242 95.9L244.8 95.8L247.5 95.7L250.2 95.6L253 95.4L255.8 95.2L258.5 95.1L261.2 94.9L264 94.7L266.8 94.5L269.5 94.3L272.2 94.1L275 93.8L277.8 93.6L280.5 93.3L283.2 93.1L286 92.8L288.8 92.5L291.5 92.2L294.2 91.9L297 91.6L299.8 91.3L302.5 91L305.2 90.7L308 90.4L310.8 90L313.5 89.7L316.2 89.3L319 89L321.8 88.6L324.5 88.2L327.2 87.9L330 87.5L332.8 87.1L335.5 86.7L338.2 86.3L341 85.9L343.8 85.5L346.5 85.1L349.2 84.6L352 84.2L354.8 83.8L357.5 83.4L360.2 82.9L363 82.5L365.8 82L368.5 81.6L371.2 81.1L374 80.6L376.8 80.2L379.5 79.7L382.2 79.2L385 78.7L387.8 78.2L390.5 77.8L393.2 77.3L396 76.8L398.8 76.3L401.5 75.8L404.2 75.3L407 74.7L409.8 74.2L412.5 73.7L415.2 73.2L418 72.7L420.8 72.1L423.5 71.6L426.2 71.1L429 70.5L431.8 70L434.5 69.4L437.2 68.9L440 68.3L442.8 67.8L445.5 67.2L448.2 66.6L451 66.1L453.8 65.5L456.5 64.9L459.2 64.4L462 63.8L464.8 63.2L467.5 62.6L470.2 62.1L473 61.5L475.8 60.9L478.5 60.3L481.2 59.7L484 59.1"/><path class="line liquid" d="M60.5 110.9L63.2 111L66 111L68.8 111L71.5 111.1L74.2 111.1L77 111.1L79.8 111.1L82.5 111.2L85.2 111.2L88 111.2L90.8 111.3L93.5 111.3L96.2 111.3L99 111.3L101.8 111.4L104.5 111.4L107.2 73.2L110 75.8L112.8 78.3L115.5 80.7L118.2 83L121 85.2L123.8 87.4L126.5 89.4L129.2 91.4L132 93.4L134.8 95.2L137.5 97L140.2 98.8L143 100.5L145.8 102.2L148.5 103.8L151.2 105.4L154 106.9L156.8 108.4L159.5 109.8L162.2 111.2L165 112.6L167.8 114L170.5 115.3L173.2 116.6L176 117.8L178.8 119.1L181.5 120.3L184.2 121.4L187 122.6L189.8 123.7L192.5 124.8L195.2 125.9L198 127L200.8 128L203.5 129L206.2 130L209 131L211.8 132L214.5 132.9L217.2 133.9L220 134.8L222.8 135.7L225.5 136.6L228.2 137.4L231 138.3L233.8 139.1L236.5 140L239.2 140.8L242 141.6L244.8 142.4L247.5 143.2L250.2 143.9L253 144.7L255.8 145.4L258.5 146.1L261.2 146.9L264 147.6L266.8 148.3L269.5 149L272.2 149.6L275 150.3L277.8 151L280.5 151.6L283.2 152.3L286 152.9L288.8 153.5L291.5 154.2L294.2 154.8L297 155.4L299.8 156L302.5 156.6L305.2 157.1L308 157.7L310.8 158.3L313.5 158.8L316.2 159.4L319 159.9L321.8 160.5L324.5 161L327.2 161.6L330 162.1L332.8 162.6L335.5 163.1L338.2 163.6L341 164.1L343.8 164.6L346.5 165.1L349.2 165.6L352 166.1L354.8 166.5L357.5 167L360.2 167.5L363 167.9L365.8 168.4L368.5 168.8L371.2 169.3L374 169.7L376.8 170.1L379.5 170.6L382.2 171L385 171.4L387.8 171.8L390.5 172.3L393.2 172.7L396 173.1L398.8 173.5L401.5 173.9L404.2 174.3L407 174.7L409.8 175L412.5 175.4L415.2 175.8L418 176.2L420.8 176.6L423.5 176.9L426.2 177.3L429 177.7L431.8 178L434.5 178.4L437.2 178.7L440 179.1L442.8 179.4L445.5 179.8L448.2 180.1L451 180.5L453.8 180.8L456.5 181.1L459.2 181.5L462 181.8L464.8 182.1L467.5 182.5L470.2 182.8L473 183.1L475.8 183.4L478.5 183.7L481.2 184L484 184.4"/><path class="line vapor" d="M60.5 271.4L63.2 271.4L66 271.4L68.8 271.4L71.5 271.4L74.2 271.4L77 271.4L79.8 271.4L82.5 271.4L85.2 271.4L88 271.4L90.8 271.4L93.5 271.4L96.2 271.4L99 271.4L101.8 271.4L104.5 271.4L107.2 270.7L110 269.8L112.8 268.9L115.5 268L118.2 267.1L121 266.2L123.8 265.2L126.5 264.3L129.2 263.4L132 262.5L134.8 261.6L137.5 260.7L140.2 259.8L143 258.9L145.8 258L148.5 257.1L151.2 256.2L154 255.3L156.8 254.4L159.5 253.5L162.2 252.6L165 251.7L167.8 250.8L170.5 249.9L173.2 249L176 248.1L178.8 247.2L181.5 246.3L184.2 245.3L187 244.4L189.8 243.5L192.5 242.6L195.2 241.7L198 240.8L200.8 239.9L203.5 239L206.2 238.1L209 237.2L211.8 236.3L214.5 235.4L217.2 234.5L220 233.6L222.8 232.7L225.5 231.8L228.2 230.9L231 230L233.8 229.1L236.5 228.2L239.2 227.3L242 226.4L244.8 225.4L247.5 224.5L250.2 223.6L253 222.7L255.8 221.8L258.5 220.9L261.2 220L264 219.1L266.8 218.2L269.5 217.3L272.2 216.4L275 215.5L277.8 214.6L280.5 213.7L283.2 212.8L286 211.9L288.8 211L291.5 210.1L294.2 209.2L297 208.3L299.8 207.4L302.5 206.5L305.2 205.5L308 204.6L310.8 203.7L313.5 202.8L316.2 201.9L319 201L321.8 200.1L324.5 199.2L327.2 198.3L330 197.4L332.8 196.5L335.5 195.6L338.2 194.7L341 193.8L343.8 192.9L346.5 192L349.2 191.1L352 190.2L354.8 189.3L357.5 188.4L360.2 187.5L363 186.6L365.8 185.6L368.5 184.7L371.2 183.8L374 182.9L376.8 182L379.5 181.1L382.2 180.2L385 179.3L387.8 178.4L390.5 177.5L393.2 176.6L396 175.7L398.8 174.8L401.5 173.9L404.2 173L407 172.1L409.8 171.2L412.5 170.3L415.2 169.4L418 168.5L420.8 167.6L423.5 166.7L426.2 165.7L429 164.8L431.8 163.9L434.5 163L437.2 162.1L440 161.2L442.8 160.3L445.5 159.4L448.2 158.5L451 157.6L453.8 156.7L456.5 155.8L459.2 154.9L462 154L464.8 153.1L467.5 152.2L470.2 151.3L473 150.4L475.8 149.5L478.5 148.6L481.2 147.7L484 146.8"/><circle class="dot ink" cx="105.1" cy="110.8" r="5"/><text x="91.1" y="166.8" class="strong halo">Optimum: 5.56 K</text><text x="492" y="63.1" class="halo">Total</text><text x="492" y="188.4" class="halo">Capital</text><text x="492" y="150.8" class="halo">Utilities</text></svg></div><figcaption>Below 5.56 K, these streams need no steam, so a closer approach saves nothing. Above it, a pinch appears, which adds exchangers and a steam bill that grows with the approach.</figcaption></figure>
+
+<p>The curve jumps because the number of exchangers is a whole number. <code>optimal_dt_min</code> therefore scans a grid first and refines the best point, instead of following the gradient. Plot the curve before you trust an optimum near a jump, because a small change in the streams can move it.</p>
+<p>The area target assumes that heat flows straight down between the curves, and it uses the film coefficient <code>h</code> of each stream. Set those coefficients in <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.integration.streams.make_stream" href="../api/sim/integration/#fugacio.sim.integration.streams.make_stream"><code>make_stream</code></a> if you want a meaningful cost. The default is 500 W/(m²·K).</p>
+<p>The costs here are tiny because the example's streams are. By default, heating comes from high-pressure steam and cooling from cooling water, for 8,000 hours a year. Each unit costs <span class="arithmatex">\(1200 A^{0.6}\)</span> dollars for an area <span class="arithmatex">\(A\)</span> in square meters, spread over 10 years at 10% interest. Every one of these is an argument.</p>
+<h2 id="design-the-network">Design the network<a class="headerlink" href="#design-the-network" title="Permanent link">&para;</a></h2>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.integration.network.synthesize_network" href="../api/sim/integration/#fugacio.sim.integration.network.synthesize_network"><code>synthesize_network</code></a> tries to build a network that reaches the targets, using the pinch design method:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">synthesize_network</span>
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">net</span> <span class="o">=</span> <span class="n">synthesize_network</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt_min</span><span class="o">=</span><span class="mf">10.0</span><span class="p">)</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">net</span><span class="o">.</span><span class="n">feasible</span><span class="p">,</span> <span class="n">net</span><span class="o">.</span><span class="n">achieves_mer</span>    <span class="c1"># -&gt; True, True  (respects dt_min and hits MER)</span>
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">net</span><span class="o">.</span><span class="n">hot_utility</span><span class="p">,</span> <span class="n">net</span><span class="o">.</span><span class="n">cold_utility</span> <span class="c1"># -&gt; 20.0 W, 60.0 W (the targets, realised)</span>
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="n">net</span><span class="o">.</span><span class="n">n_units</span><span class="p">,</span> <span class="n">net</span><span class="o">.</span><span class="n">total_area</span><span class="p">,</span> <span class="n">net</span><span class="o">.</span><span class="n">min_approach</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">network</span> <span class="o">=</span> <span class="n">synthesize_network</span><span class="p">(</span><span class="n">streams</span><span class="p">,</span> <span class="n">dt_min</span><span class="o">=</span><span class="mf">10.0</span><span class="p">)</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">network</span><span class="o">.</span><span class="n">feasible</span>      <span class="c1"># True</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">network</span><span class="o">.</span><span class="n">achieves_mer</span>  <span class="c1"># True: it reaches the minimum utilities</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="n">network</span><span class="o">.</span><span class="n">n_units</span>       <span class="c1"># 6</span>
 </span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>
-</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">net</span><span class="o">.</span><span class="n">exchangers</span><span class="p">:</span>          <span class="c1"># process matches, heaters, coolers</span>
-</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">kind</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">hot</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">cold</span><span class="p">,</span> <span class="nb">round</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">duty</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="nb">round</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">area</span><span class="p">,</span> <span class="mi">4</span><span class="p">))</span>
+</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">network</span><span class="o">.</span><span class="n">exchangers</span><span class="p">:</span>
+</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">e</span><span class="o">.</span><span class="n">kind</span><span class="si">:</span><span class="s2">8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">e</span><span class="o">.</span><span class="n">hot</span><span class="si">}</span><span class="s2"> -&gt; </span><span class="si">{</span><span class="n">e</span><span class="o">.</span><span class="n">cold</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="n">e</span><span class="o">.</span><span class="n">duty</span><span class="si">:</span><span class="s2">5.0f</span><span class="si">}</span><span class="s2"> W&quot;</span><span class="p">)</span>
 </span></code></pre></div>
-<h2 id="the-ai-copilot-integrated">The AI copilot, integrated<a class="headerlink" href="#the-ai-copilot-integrated" title="Permanent link">&para;</a></h2>
-<p><code>fugacio.copilot</code> exposes the layer to an LLM design agent as deterministic,
-JSON-in/JSON-out tools: <code>heat_integration_targets</code> (utilities, pinch, recovery,
-area, units, and cost for a stream set), <code>composite_curves</code> (the T–H and grand
-composite data for plotting), <code>optimum_dt_min</code> (the capital-energy trade-off /
-supertargeting), and <code>heat_exchanger_network</code> (synthesise and verify a network).
-Each stream is given as <code>t_supply</code>/<code>t_target</code> plus either a <code>cp</code> or a <code>duty</code>.
-<code>summarize_heat_integration</code> renders the targets as a Markdown table.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.copilot</span><span class="w"> </span><span class="kn">import</span> <span class="n">call_tool</span><span class="p">,</span> <span class="n">summarize_heat_integration</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">out</span> <span class="o">=</span> <span class="n">call_tool</span><span class="p">(</span><span class="s2">&quot;heat_integration_targets&quot;</span><span class="p">,</span> <span class="p">{</span>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="s2">&quot;streams&quot;</span><span class="p">:</span> <span class="p">[</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>        <span class="p">{</span><span class="s2">&quot;name&quot;</span><span class="p">:</span> <span class="s2">&quot;C1&quot;</span><span class="p">,</span> <span class="s2">&quot;t_supply&quot;</span><span class="p">:</span> <span class="mf">20.0</span><span class="p">,</span> <span class="s2">&quot;t_target&quot;</span><span class="p">:</span> <span class="mf">135.0</span><span class="p">,</span> <span class="s2">&quot;cp&quot;</span><span class="p">:</span> <span class="mf">2.0</span><span class="p">},</span>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>        <span class="p">{</span><span class="s2">&quot;name&quot;</span><span class="p">:</span> <span class="s2">&quot;H1&quot;</span><span class="p">,</span> <span class="s2">&quot;t_supply&quot;</span><span class="p">:</span> <span class="mf">170.0</span><span class="p">,</span> <span class="s2">&quot;t_target&quot;</span><span class="p">:</span> <span class="mf">60.0</span><span class="p">,</span> <span class="s2">&quot;cp&quot;</span><span class="p">:</span> <span class="mf">3.0</span><span class="p">},</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>        <span class="p">{</span><span class="s2">&quot;name&quot;</span><span class="p">:</span> <span class="s2">&quot;C2&quot;</span><span class="p">,</span> <span class="s2">&quot;t_supply&quot;</span><span class="p">:</span> <span class="mf">80.0</span><span class="p">,</span> <span class="s2">&quot;t_target&quot;</span><span class="p">:</span> <span class="mf">140.0</span><span class="p">,</span> <span class="s2">&quot;cp&quot;</span><span class="p">:</span> <span class="mf">4.0</span><span class="p">},</span>
-</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>        <span class="p">{</span><span class="s2">&quot;name&quot;</span><span class="p">:</span> <span class="s2">&quot;H2&quot;</span><span class="p">,</span> <span class="s2">&quot;t_supply&quot;</span><span class="p">:</span> <span class="mf">150.0</span><span class="p">,</span> <span class="s2">&quot;t_target&quot;</span><span class="p">:</span> <span class="mf">30.0</span><span class="p">,</span> <span class="s2">&quot;cp&quot;</span><span class="p">:</span> <span class="mf">1.5</span><span class="p">},</span>
-</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>    <span class="p">],</span>
-</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>    <span class="s2">&quot;dt_min&quot;</span><span class="p">:</span> <span class="mf">10.0</span><span class="p">,</span>
-</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="p">})</span>
-</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="nb">print</span><span class="p">(</span><span class="n">summarize_heat_integration</span><span class="p">(</span><span class="n">out</span><span class="p">))</span>     <span class="c1"># targets + pinch, as Markdown</span>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>process  H1 -&gt; C2    240 W
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>process  H2 -&gt; C1     90 W
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>process  H1 -&gt; C1     90 W
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>process  H2 -&gt; C1     30 W
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>heater   HU -&gt; C1     20 W
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>cooler   H2 -&gt; CU     60 W
 </span></code></pre></div>
+<p>The method starts at the pinch, where temperatures are tightest, and works outward on each side. It matches streams until one of them is finished, and then adds heaters and coolers for whatever is left. <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.integration.network.verify_network" href="../api/sim/integration/#fugacio.sim.integration.network.verify_network"><code>verify_network</code></a> then checks that each exchanger keeps the minimum approach and that the duties on each stream add up to what it needs.</p>
+<p>Always look at <code>feasible</code> and <code>achieves_mer</code>, which record that check. The method doesn't split streams, so for some problems it finds no valid network.</p>
+<div class="admonition warning">
+<p class="admonition-title">Check the temperatures too</p>
+<p>When a stream lies entirely on one side of the pinch, the design can <a href="https://github.com/fugacio/fugacio/issues/46">give it temperatures that it never has</a>, and <code>feasible</code> is still true. Compare <code>t_hot_in</code> and <code>t_cold_in</code> of each exchanger with the supply temperatures of its streams. In the network above, they all agree.</p>
+</div>
+<p>This network needs six units, one fewer than the target of seven. Above the pinch, H1 has exactly the 240 W that C2 needs, so one match finishes both streams. The target can't foresee a coincidence like that.</p>
+<h2 id="from-targets-to-a-flowsheet">From targets to a flowsheet<a class="headerlink" href="#from-targets-to-a-flowsheet" title="Permanent link">&para;</a></h2>
+<p>A target assumes a constant heat capacity for each stream. Once you know which streams to match, model the exchangers rigorously with <a href="../flowsheeting/#two-sided-heat-exchanger"><code>heat_exchanger</code></a>, which follows boiling and condensing. The <a href="../flowsheeting/#recover-heat-around-a-column">economizer example</a> shows one inside a recycle.</p>
 
 
 
 
 
 
+
+  
+  
 
 
 
@@ -2862,9 +3871,53 @@ Each stream is given as <code>t_supply</code>/<code>t_target</code> plus either 
       
         <footer class="md-footer">
   
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../optimization/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Optimization and economics">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Optimization and economics
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../process-cases/" class="md-footer__link md-footer__link--next" aria-label="Next: Saved process cases">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Saved process cases
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
   <div class="md-footer-meta md-typeset">
     <div class="md-footer-meta__inner md-grid">
       <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Fugacio is open source under the <a href="https://github.com/fugacio/fugacio/blob/main/LICENSE">Apache License 2.0</a>.
+    </div>
   
   
 </div>
@@ -2884,7 +3937,7 @@ Each stream is given as <code>t_supply</code>/<code>t_target</code> plus either 
     
     
     
-    <a href="https://pypi.org/project/fugacio-thermo/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
+    <a href="https://pypi.org/project/fugacio/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
     </a>
   
@@ -2899,16 +3952,24 @@ Each stream is given as <code>t_supply</code>/<code>t_target</code> plus either 
       <div class="md-dialog__inner md-typeset"></div>
     </div>
     
-      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+      <div class="md-progress" data-md-component="progress" aria-hidden="true"></div>
     
     
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["announce.dismiss", "content.action.edit", "content.action.view", "content.code.annotate", "content.code.copy", "content.tabs.link", "content.tooltips", "navigation.expand", "navigation.indexes", "navigation.instant", "navigation.instant.progress", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.suggest", "search.share", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.action.edit", "content.code.annotate", "content.code.copy", "content.footnote.tooltips", "content.tabs.link", "content.tooltips", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.instant.prefetch", "navigation.instant.progress", "navigation.path", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.share", "search.suggest", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
       <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+        <script src="https://unpkg.com/katex@0.16.25/dist/katex.min.js"></script>
+      
+        <script src="../assets/javascripts/katex.js"></script>
+      
+        <script src="../assets/javascripts/figures.js"></script>
+      
+        <script src="../assets/javascripts/accessibility.js"></script>
       
     
   </body>

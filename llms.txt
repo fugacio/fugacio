@@ -1,0 +1,118 @@
+# Fugacio
+
+> Open, differentiable thermodynamics and process simulation in JAX, with an AI design copilot.
+
+- [Home](https://fugacio.com/): Open, differentiable thermodynamics and process simulation in JAX, with an AI design copilot that's accountable to the engine.
+
+## Get started
+
+- [Installation](https://fugacio.com/installation/): Install Fugacio from PyPI or from source, add the language model extras, and check that it works.
+- [Quickstart](https://fugacio.com/quickstart/): Go from a single flash drum to a converged recycle and a saved, audited process case in about ten minutes.
+- [Core concepts](https://fugacio.com/concepts/): The five ideas behind Fugacio's interface, from streams and property packages to solve reports.
+- [Units and conventions](https://fugacio.com/conventions/): Units, signs, references, and numerical conventions used throughout Fugacio.
+
+## Guides
+
+- [Guides](https://fugacio.com/guides/): Find the Fugacio guide for your task, from phase equilibrium to model predictive control.
+
+### Thermodynamics
+
+- [Property packages](https://fugacio.com/property-packages/): One interface for cubic equations of state, activity models, PC-SAFT, and reference fluids, and how to choose between them.
+- [Phase equilibrium](https://fugacio.com/phase-equilibrium/): Azeotropes, liquid-liquid splits, phase stability, and residue curves with activity-coefficient models.
+- [PC-SAFT](https://fugacio.com/molecular-saft/): PC-SAFT for associating fluids, with densities, phase equilibrium, and parameter fitting through exact derivatives.
+- [Reference fluids and steam](https://fugacio.com/reference-fluids/): Reference equations of state for water, carbon dioxide, refrigerants, and other pure fluids, with steam tables and utility calculations.
+- [Physical properties](https://fugacio.com/physical-properties/): Densities, viscosities, conductivities, diffusivities, and surface tension for equipment sizing, plus the bundled parameter bank.
+
+### Process simulation
+
+- [Flowsheets and recycles](https://fugacio.com/flowsheeting/): Connect units into a flowsheet with automatic recycle handling, two-sided heat exchangers, and heat integration around a column.
+- [Equation-oriented solving](https://fugacio.com/equation-oriented/): Solve a whole flowsheet as one system of equations, with recycles, design specifications, and optimization handled together.
+- [Distillation](https://fugacio.com/distillation/): Solve rigorous distillation columns, absorbers, and strippers with energy balances on every stage and specifications imposed directly.
+- [Reactions and reactors](https://fugacio.com/reactions/): Heats of reaction, chemical equilibrium, rate laws, and reactors, all differentiable with respect to conditions and kinetics.
+- [Reactive workflows](https://fugacio.com/reactive-workflows/): Share one set of reactions and kinetics between reactors, reactive flashes, columns, and saved process cases.
+
+### Design
+
+- [Optimization and economics](https://fugacio.com/optimization/): Optimize a process, meet design specifications, and estimate capital and operating costs, all with exact gradients.
+- [Heat integration](https://fugacio.com/heat-integration/): Find the minimum utilities for a set of streams, choose the approach temperature, and design a heat exchanger network that achieves both.
+- [Saved process cases](https://fugacio.com/process-cases/): Save a whole process in one JSON file, then run, sweep, differentiate, optimize, and replay it with a full record of every result.
+- [AI design copilot](https://fugacio.com/copilot/): Connect a language model to Fugacio's engine, and get designs that are backed by saved, audited runs.
+
+### Dynamics and control
+
+- [Dynamics and PID control](https://fugacio.com/dynamics/): Simulate processes through time, tune PID controllers, fit models to step data, and optimize trajectories with gradients.
+- [Model predictive control](https://fugacio.com/advanced-control/): Model predictive control, state estimation, and optimal control, with exact gradients through every controller.
+
+## How it works
+
+- [Differentiability](https://fugacio.com/differentiability/): How Fugacio differentiates converged solutions with the implicit function theorem, and when a derivative doesn't exist.
+- [Reliability](https://fugacio.com/reliability/): What Fugacio does when a solve fails, how to read a solve report, and how to accept a result before you rely on it.
+- [Measured qualification](https://fugacio.com/qualification/): How Fugacio tests its thermodynamics against published measurements, and how to test your own fit on data it hasn't seen.
+- [Process runtime](https://fugacio.com/process-runtime/): How Fugacio represents a process, solves it sequentially or simultaneously, and assembles sparse derivatives.
+- [Performance](https://fugacio.com/performance/): What Fugacio compiles and when, how to reuse compiled code, and how the structured solvers keep large columns and plants fast.
+- [Benchmarks](https://fugacio.com/benchmarks/): Recorded run times and memory use for Fugacio's columns and plant studies, with the conditions behind each number.
+
+## Reference
+
+- [Command line](https://fugacio.com/cli/): The fugacio command line, for solving, studying, comparing, and replaying saved process cases.
+- [Case units and settings](https://fugacio.com/case-units/): Every unit kind a saved process case can use, with its settings, ports, and accepted units of measure.
+- [Components](https://fugacio.com/components/): The components in Fugacio's database, with their critical constants, and the pure fluids with reference equations of state.
+- [Copilot tools](https://fugacio.com/copilot-tools/): The engine tools that the Fugacio copilot offers a language model, with their arguments.
+- [Glossary](https://fugacio.com/glossary/): Definitions of the thermodynamics, process, control, and JAX terms used in the Fugacio documentation.
+
+## API
+
+- [API reference](https://fugacio.com/api/): Every public class and function in Fugacio's three packages, generated from the source code.
+
+### fugacio.thermo
+
+- [fugacio.thermo](https://fugacio.com/api/thermo/): The property engine: components, phase equilibrium, energy, transport, reactions, and data fitting. It depends on nothing else in Fugacio.
+- [Components and data](https://fugacio.com/api/thermo/data/): The component database, the lookups for binary interaction parameters, and the physical constants.
+- [Property packages](https://fugacio.com/api/thermo/packages/): One object that answers every property question about a mixture: phases, energy, volume, and stability. Four implementations share the same methods.
+- [Equations of state](https://fugacio.com/api/thermo/eos/): Van der Waals, Redlich-Kwong, Soave-Redlich-Kwong, and Peng-Robinson, with their fugacity coefficients and molar volumes.
+- [Activity and group contribution](https://fugacio.com/api/thermo/activity/): Activity coefficient models for nonideal liquids, and UNIFAC and Joback estimates for when you have no data.
+- [PC-SAFT](https://fugacio.com/api/thermo/saft/): A molecular equation of state for chains and associating molecules, with gradients to its molecular parameters.
+- [Reference fluids](https://fugacio.com/api/thermo/helmholtz/): High-accuracy equations of state for pure fluids, including IAPWS-95 for water and steam.
+- [Phase equilibrium](https://fugacio.com/api/thermo/equilibrium/): Flashes, bubble and dew points, and stability. A function returns NaN if its solve fails, and its _with_info twin tells you why.
+- [Liquid-liquid and three-phase equilibrium](https://fugacio.com/api/thermo/lle/): Flashes for two liquids, with or without a vapor, and heterogeneous azeotropes.
+- [Energy and property models](https://fugacio.com/api/thermo/energy/): Ideal-gas heat capacities, departure functions, and the correlations behind the energy balances.
+- [Transport and volumetric properties](https://fugacio.com/api/thermo/transport/): Viscosity, thermal conductivity, surface tension, diffusivity, and density, for pure components and mixtures.
+- [Reactions and kinetics](https://fugacio.com/api/thermo/reactions/): Stoichiometry, heats of reaction, equilibrium constants, chemical equilibrium, and rate laws.
+- [Regression and measured data](https://fugacio.com/api/thermo/regression/): Fit model parameters to measurements, read ThermoML files, and check a fit against data that it hasn't seen.
+- [Physical acceptance and provenance](https://fugacio.com/api/thermo/acceptance/): Check a calculated state against the laws it has to obey, and record where its parameters came from.
+- [Solvers and diagnostics](https://fugacio.com/api/thermo/solvers/): The shared solvers, the reports they return, and the implicit derivatives behind every converged result.
+
+### fugacio.sim
+
+- [fugacio.sim](https://fugacio.com/api/sim/): The process simulator: streams, units, columns, reactors, flowsheets, optimization, economics, and control. It's built on fugacio.thermo.
+- [Streams and properties](https://fugacio.com/api/sim/streams/): The stream that connects every unit, and the functions that give its enthalpy, density, and transport properties.
+- [Property package builders](https://fugacio.com/api/sim/models/): Turn component names and a method into a property package, ready to pass as model.
+- [Unit operations](https://fugacio.com/api/sim/units/): Drums, heaters, valves, pumps, compressors, turbines, mixers, splitters, and decanters. Each one closes its material and energy balances, or raises an error.
+- [Two-sided heat exchanger](https://fugacio.com/api/sim/heat_exchanger/): Exchange heat between two streams, including through a phase change, from any one of five specifications.
+- [Rigorous distillation](https://fugacio.com/api/sim/distillation/): A stage-by-stage column with material, equilibrium, and energy balances, plus absorbers and strippers.
+- [Shortcut distillation and diagrams](https://fugacio.com/api/sim/columns/): Quick column estimates, phase diagrams, azeotropes, and residue curves.
+- [Reactors and reactive separations](https://fugacio.com/api/sim/reactors/): Equilibrium, stirred, plug-flow, stoichiometric, and batch reactors, and units that react and separate together.
+- [Flowsheets and recycles](https://fugacio.com/api/sim/flowsheet/): Connect units, find the recycles, converge them, and differentiate the result.
+- [Equation-oriented flowsheets](https://fugacio.com/api/sim/eo/): Solve every unit, connection, and specification in one system of equations.
+- [Saved process cases](https://fugacio.com/api/sim/cases/): Load, run, study, and store a process that's defined in a JSON file.
+- [Process acceptance](https://fugacio.com/api/sim/acceptance/): Check a solved process from the outside: phase states, material balances, and energy balances.
+- [Optimization and design](https://fugacio.com/api/sim/optimization/): Optimizers with derivatives through the optimum, and solvers that adjust one variable to meet a specification.
+- [Economics and sizing](https://fugacio.com/api/sim/economics/): Size equipment, estimate its cost, price its utilities, and combine them into one annual cost.
+- [Heat integration](https://fugacio.com/api/sim/integration/): Pinch analysis, composite curves, area targets, and heat exchanger networks.
+- [Steam and cooling water](https://fugacio.com/api/sim/utilities/): Utility flows for a given duty, based on the IAPWS-95 equation of state for water.
+- [Dynamics and control](https://fugacio.com/api/sim/dynamics/): Integrators, dynamic units, dynamic flowsheets, PID controllers, and tuning.
+- [Model predictive control](https://fugacio.com/api/sim/mpc/): Predictive controllers, state estimators, closed-loop simulation, and the solvers underneath them.
+
+### fugacio.copilot
+
+- [fugacio.copilot](https://fugacio.com/api/copilot/): The layer between the engine and a language model: tools, agent loops, providers, and reports. It's built on fugacio.sim.
+- [Tool registry](https://fugacio.com/api/copilot/tools/): The engine's calculations, wrapped as tools that take and return JSON.
+- [Agent loops](https://fugacio.com/api/copilot/agent/): The loops that let a language model call tools, read the results, and work toward an answer or a design.
+- [Model providers](https://fugacio.com/api/copilot/providers/): One small interface for Anthropic, OpenAI, or a scripted stand-in for tests.
+- [Reports](https://fugacio.com/api/copilot/report/): Turn results into Markdown tables and summaries.
+
+## Project
+
+- [Upgrading](https://fugacio.com/upgrading/): Breaking changes in recent Fugacio releases, and what to use instead.
+- [Changelog](https://fugacio.com/changelog/): What changed in each Fugacio release.
+- [Contributing](https://fugacio.com/contributing/): Set up a development environment, run Fugacio's checks, and write documentation that stays correct.

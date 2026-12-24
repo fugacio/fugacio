@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot.">
+        <meta name="description" content="Azeotropes, liquid-liquid splits, phase stability, and residue curves with activity-coefficient models.">
       
       
         <meta name="author" content="Owen Carey">
@@ -15,21 +15,21 @@
         <link rel="canonical" href="https://fugacio.com/phase-equilibrium/">
       
       
-        <link rel="prev" href="../upgrading/">
+        <link rel="prev" href="../property-packages/">
       
       
-        <link rel="next" href="../property-packages/">
+        <link rel="next" href="../molecular-saft/">
       
       
         
       
       
-      <link rel="icon" href="../assets/images/favicon.png">
+      <link rel="icon" href="../assets/images/favicon.svg">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
     
     
       
-        <title>Non-ideal phase equilibrium - Fugacio</title>
+        <title>Phase equilibrium - Fugacio</title>
       
     
     
@@ -47,17 +47,13 @@
     
     
       
-        
-        
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
-        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
-      
     
     
       <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../styles/brand.css">
+      <link rel="stylesheet" href="https://unpkg.com/katex@0.16.25/dist/katex.min.css">
+    
+      <link rel="stylesheet" href="../assets/stylesheets/fugacio.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -65,18 +61,24 @@
 
     
     
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&display=swap">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1617" media="(prefers-color-scheme: dark)">
+
   
 <meta property="og:type" content="website" />
-<meta property="og:title" content="Non-ideal phase equilibrium - Fugacio" />
-<meta property="og:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="og:title" content="Phase equilibrium - Fugacio" />
+<meta property="og:description" content="Azeotropes, liquid-liquid splits, phase stability, and residue curves with activity-coefficient models." />
 <meta property="og:image" content="https://fugacio.com/assets/images/social/phase-equilibrium.png" />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:url" content="https://fugacio.com/phase-equilibrium/" />
 <meta property="twitter:card" content="summary_large_image" />
-<meta property="twitter:title" content="Non-ideal phase equilibrium - Fugacio" />
-<meta property="twitter:description" content="Open, differentiable thermodynamics + process simulation, with an AI design copilot." />
+<meta property="twitter:title" content="Phase equilibrium - Fugacio" />
+<meta property="twitter:description" content="Azeotropes, liquid-liquid splits, phase stability, and residue curves with activity-coefficient models." />
 <meta property="twitter:image" content="https://fugacio.com/assets/images/social/phase-equilibrium.png" />
 </head>
   
@@ -88,7 +90,7 @@
     
     
     
-    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
   
     
     <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
@@ -97,7 +99,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#non-ideal-phase-equilibrium" class="md-skip">
+        <a href="#phase-equilibrium" class="md-skip">
           Skip to content
         </a>
       
@@ -115,8 +117,7 @@
   <nav class="md-header__inner md-grid" aria-label="Header">
     <a href=".." title="Fugacio" class="md-header__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     <label class="md-header__button md-icon" for="__drawer">
@@ -133,7 +134,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Non-ideal phase equilibrium
+              Phase equilibrium
             
           </span>
         </div>
@@ -146,9 +147,19 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the light theme"  type="radio" name="__palette" id="__palette_0">
     
-      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+      <label class="md-header__button md-icon" title="Switch to the light theme" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to the dark theme"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to the dark theme" for="__palette_2" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
       </label>
     
@@ -156,9 +167,9 @@
     
     
     
-    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Match the system theme"  type="radio" name="__palette" id="__palette_2">
     
-      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+      <label class="md-header__button md-icon" title="Match the system theme" for="__palette_0" hidden>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
       </label>
     
@@ -177,7 +188,7 @@
           
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
         </label>
-        <div class="md-search" data-md-component="search" role="dialog">
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
   <label class="md-search__overlay" for="__search"></label>
   <div class="md-search__inner" role="search">
     <form class="md-search__form" name="search">
@@ -262,13 +273,35 @@
   
   
   
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../installation/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
     
   
   
     
     
       <li class="md-tabs__item md-tabs__item--active">
-        <a href="../upgrading/" class="md-tabs__link">
+        <a href="../guides/" class="md-tabs__link">
           
   
   
@@ -290,13 +323,79 @@
     
     
       <li class="md-tabs__item">
+        <a href="../differentiability/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  How it works
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../cli/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
         <a href="../api/" class="md-tabs__link">
           
   
   
     
   
-  API Reference
+  API
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../upgrading/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
 
         </a>
       </li>
@@ -334,8 +433,7 @@
   <label class="md-nav__title" for="__drawer">
     <a href=".." title="Fugacio" class="md-nav__button md-logo" aria-label="Fugacio" data-md-component="logo">
       
-  
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+  <img src="../assets/images/logo.svg" alt="logo">
 
     </a>
     Fugacio
@@ -386,8 +484,6 @@
       
   
   
-    
-  
   
   
     
@@ -401,27 +497,180 @@
       
         
       
-        
+    
+    
+    
+      
       
         
       
-        
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
       
         
-      
         
-      
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
         
-      
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
         
-      
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
         
-      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../conventions/" class="md-nav__link">
         
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
       
         
       
@@ -449,10 +698,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
             
   
   
@@ -470,8 +719,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_2">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -488,14 +737,111 @@
   
   
     <li class="md-nav__item">
-      <a href="../upgrading/" class="md-nav__link">
+      <a href="../guides/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Upgrading to 0.9
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Thermodynamics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Thermodynamics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../property-packages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Property packages
   
 
     
@@ -532,7 +878,7 @@
   <span class="md-ellipsis">
     
   
-    Non-ideal phase equilibrium
+    Phase equilibrium
   
 
     
@@ -550,7 +896,7 @@
   <span class="md-ellipsis">
     
   
-    Non-ideal phase equilibrium
+    Phase equilibrium
   
 
     
@@ -576,10 +922,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#the-property-package" class="md-nav__link">
+  <a href="#an-azeotrope-in-two-lines" class="md-nav__link">
     <span class="md-ellipsis">
       
-        The γ–φ property package
+        An azeotrope in two lines
       
     </span>
   </a>
@@ -587,10 +933,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#liquid-liquid-three-phase-equilibria" class="md-nav__link">
+  <a href="#how-the-gamma-phi-method-works" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Liquid-liquid &amp; three-phase equilibria
+        How the gamma-phi method works
       
     </span>
   </a>
@@ -598,10 +944,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#group-contribution-predicted-parameters" class="md-nav__link">
+  <a href="#choose-an-activity-model" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Group contribution &amp; predicted parameters
+        Choose an activity model
       
     </span>
   </a>
@@ -609,10 +955,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#parameter-regression" class="md-nav__link">
+  <a href="#liquid-liquid-equilibrium" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Parameter regression
+        Liquid-liquid equilibrium
       
     </span>
   </a>
@@ -620,10 +966,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#binary-diagrams-azeotropes-residue-curves" class="md-nav__link">
+  <a href="#test-phase-stability" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Binary diagrams, azeotropes &amp; residue curves
+        Test phase stability
       
     </span>
   </a>
@@ -631,10 +977,32 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#validation" class="md-nav__link">
+  <a href="#residue-curves" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Validation
+        Residue curves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fit-parameters-to-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fit parameters to data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-its-checked" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How it's checked
       
     </span>
   </a>
@@ -657,34 +1025,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../property-packages/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Property packages
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../molecular-saft/" class="md-nav__link">
         
   
@@ -692,7 +1032,7 @@
   <span class="md-ellipsis">
     
   
-    Molecular SAFT (PC-SAFT)
+    PC-SAFT
   
 
     
@@ -720,7 +1060,7 @@
   <span class="md-ellipsis">
     
   
-    Reference fluids & steam tables
+    Reference fluids and steam
   
 
     
@@ -748,7 +1088,7 @@
   <span class="md-ellipsis">
     
   
-    Physical & transport properties
+    Physical properties
   
 
     
@@ -762,29 +1102,9 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../reactions/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reactions & reactors
-  
-
-    
-  </span>
-  
-  
-
-      </a>
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -796,43 +1116,46 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../reactive-workflows/" class="md-nav__link">
+    
+    
+      
         
-  
-  
-  <span class="md-ellipsis">
+      
+        
+      
+        
+      
+        
+      
+        
+      
     
-  
-    Reactive process workflows
-  
-
     
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="">
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../optimization/" class="md-nav__link">
-        
   
   
   <span class="md-ellipsis">
     
   
-    Optimization, design & economics
+    Process simulation
   
 
     
@@ -840,67 +1163,19 @@
   
   
 
-      </a>
-    </li>
-  
-
-              
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
             
-              
-                
   
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process-cases/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Saved process cases & design studies
+    Process simulation
   
 
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../distillation/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Rigorous distillation
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -916,35 +1191,7 @@
   <span class="md-ellipsis">
     
   
-    Flowsheeting, tears & exchangers
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process-runtime/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Shared process runtime
+    Flowsheets and recycles
   
 
     
@@ -972,7 +1219,510 @@
   <span class="md-ellipsis">
     
   
-    Equation-oriented flowsheeting
+    Equation-oriented solving
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../distillation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Distillation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reactions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactions and reactors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reactive-workflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reactive workflows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../optimization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Optimization and economics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../heat-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Heat integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process-cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../copilot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI design copilot
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_5" id="__nav_3_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Dynamics and control
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and PID control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../advanced-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it works
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    How it works
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../differentiability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Differentiability
   
 
     
@@ -1000,35 +1750,7 @@
   <span class="md-ellipsis">
     
   
-    Reliability and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../performance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process performance
+    Reliability
   
 
     
@@ -1077,14 +1799,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../dynamics/" class="md-nav__link">
+      <a href="../process-runtime/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Dynamics & process control
+    Process runtime
   
 
     
@@ -1105,14 +1827,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../advanced-control/" class="md-nav__link">
+      <a href="../performance/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Advanced control (MPC & estimation)
+    Performance
   
 
     
@@ -1133,14 +1855,225 @@
   
   
     <li class="md-nav__item">
-      <a href="../heat-integration/" class="md-nav__link">
+      <a href="../benchmarks/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Heat integration & pinch analysis
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../case-units/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case units and settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../components/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Components
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../copilot-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Copilot tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
   
 
     
@@ -1193,9 +2126,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1206,7 +2137,7 @@
   <span class="md-ellipsis">
     
   
-    API Reference
+    API
   
 
     
@@ -1217,18 +2148,18 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3">
+        <nav class="md-nav" data-md-level="1" aria-label="API" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
-    API Reference
+    API
   
 
           </label>
@@ -1290,9 +2221,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_2" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1314,14 +2243,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_2" id="__nav_6_2_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.thermo" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_2">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1347,7 +2276,35 @@
   <span class="md-ellipsis">
     
   
-    Components & data
+    Components and data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/packages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Property packages
   
 
     
@@ -1396,42 +2353,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/thermo/solvers/" class="md-nav__link">
+      <a href="../api/thermo/activity/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Solvers and diagnostics
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Physical acceptance & provenance
+    Activity and group contribution
   
 
     
@@ -1459,7 +2388,35 @@
   <span class="md-ellipsis">
     
   
-    PC-SAFT (molecular SAFT)
+    PC-SAFT
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/helmholtz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference fluids
   
 
     
@@ -1515,35 +2472,7 @@
   <span class="md-ellipsis">
     
   
-    Liquid-liquid & VLLE
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/activity/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Activity & group contribution
+    Liquid-liquid and three-phase equilibrium
   
 
     
@@ -1571,63 +2500,7 @@
   <span class="md-ellipsis">
     
   
-    Energy & property models
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/packages/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Property packages
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/thermo/helmholtz/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reference fluids (Helmholtz)
+    Energy and property models
   
 
     
@@ -1655,7 +2528,7 @@
   <span class="md-ellipsis">
     
   
-    Transport & volumetric
+    Transport and volumetric properties
   
 
     
@@ -1683,7 +2556,7 @@
   <span class="md-ellipsis">
     
   
-    Reactions & kinetics
+    Reactions and kinetics
   
 
     
@@ -1711,7 +2584,63 @@
   <span class="md-ellipsis">
     
   
-    Regression & ThermoML
+    Regression and measured data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Physical acceptance and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/thermo/solvers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solvers and diagnostics
   
 
     
@@ -1793,9 +2722,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1817,14 +2744,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_3">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.sim" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1850,7 +2777,7 @@
   <span class="md-ellipsis">
     
   
-    Streams & properties
+    Streams and properties
   
 
     
@@ -1871,14 +2798,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/cases/" class="md-nav__link">
+      <a href="../api/sim/models/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Process cases & studies
+    Property package builders
   
 
     
@@ -1927,62 +2854,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../api/sim/flowsheet/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Flowsheet & recycle
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/acceptance/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process acceptance
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../api/sim/heat_exchanger/" class="md-nav__link">
         
   
@@ -1991,62 +2862,6 @@
     
   
     Two-sided heat exchanger
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/eo/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Equation-oriented flowsheeting
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/models/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Thermodynamic models
   
 
     
@@ -2102,7 +2917,7 @@
   <span class="md-ellipsis">
     
   
-    Distillation & diagrams
+    Shortcut distillation and diagrams
   
 
     
@@ -2130,7 +2945,119 @@
   <span class="md-ellipsis">
     
   
-    Reactors & reactive separations
+    Reactors and reactive separations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/flowsheet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flowsheets and recycles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/eo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equation-oriented flowsheets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saved process cases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/acceptance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process acceptance
   
 
     
@@ -2158,7 +3085,7 @@
   <span class="md-ellipsis">
     
   
-    Optimization & design
+    Optimization and design
   
 
     
@@ -2186,63 +3113,7 @@
   <span class="md-ellipsis">
     
   
-    Economics & sizing
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/dynamics/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Dynamics & control
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../api/sim/mpc/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Advanced control (MPC)
+    Economics and sizing
   
 
     
@@ -2298,7 +3169,63 @@
   <span class="md-ellipsis">
     
   
-    Steam & cooling utilities
+    Steam and cooling water
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics and control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/sim/mpc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model predictive control
   
 
     
@@ -2354,9 +3281,7 @@
       
         
         
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2378,14 +3303,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_4">
+        <nav class="md-nav" data-md-level="2" aria-label="fugacio.copilot" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2467,7 +3392,7 @@
   <span class="md-ellipsis">
     
   
-    LLM providers
+    Model providers
   
 
     
@@ -2495,7 +3420,7 @@
   <span class="md-ellipsis">
     
   
-    Reporting
+    Reports
   
 
     
@@ -2512,6 +3437,157 @@
           </ul>
         </nav>
       
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2551,10 +3627,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#the-property-package" class="md-nav__link">
+  <a href="#an-azeotrope-in-two-lines" class="md-nav__link">
     <span class="md-ellipsis">
       
-        The γ–φ property package
+        An azeotrope in two lines
       
     </span>
   </a>
@@ -2562,10 +3638,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#liquid-liquid-three-phase-equilibria" class="md-nav__link">
+  <a href="#how-the-gamma-phi-method-works" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Liquid-liquid &amp; three-phase equilibria
+        How the gamma-phi method works
       
     </span>
   </a>
@@ -2573,10 +3649,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#group-contribution-predicted-parameters" class="md-nav__link">
+  <a href="#choose-an-activity-model" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Group contribution &amp; predicted parameters
+        Choose an activity model
       
     </span>
   </a>
@@ -2584,10 +3660,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#parameter-regression" class="md-nav__link">
+  <a href="#liquid-liquid-equilibrium" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Parameter regression
+        Liquid-liquid equilibrium
       
     </span>
   </a>
@@ -2595,10 +3671,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#binary-diagrams-azeotropes-residue-curves" class="md-nav__link">
+  <a href="#test-phase-stability" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Binary diagrams, azeotropes &amp; residue curves
+        Test phase stability
       
     </span>
   </a>
@@ -2606,10 +3682,32 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#validation" class="md-nav__link">
+  <a href="#residue-curves" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Validation
+        Residue curves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fit-parameters-to-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fit parameters to data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-its-checked" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How it's checked
       
     </span>
   </a>
@@ -2627,6 +3725,72 @@
           
             <div class="md-content" data-md-component="content">
               
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Breadcrumbs" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href=".." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../guides/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Guides
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../property-packages/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Thermodynamics
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
               <article class="md-content__inner md-typeset">
                 
                   
@@ -2639,144 +3803,181 @@
     </a>
   
   
-    
-      
-    
-    <a href="https://github.com/fugacio/fugacio/raw/main/docs/phase-equilibrium.md" title="View source of this page" class="md-content__button md-icon">
-      
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0 8a5 5 0 0 1-5-5 5 5 0 0 1 5-5 5 5 0 0 1 5 5 5 5 0 0 1-5 5m0-12.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5"/></svg>
-    </a>
-  
 
 
-<h1 id="non-ideal-phase-equilibrium">Non-ideal phase equilibrium<a class="headerlink" href="#non-ideal-phase-equilibrium" title="Permanent link">&para;</a></h1>
-<p>Beyond cubic equations of state, Fugacio carries a full <strong>γ–φ property system</strong>:
-liquid-phase activity coefficients combined with a vapor-phase fugacity model,
-plus rigorous liquid-liquid and vapor-liquid-liquid equilibria. This is the route
-that captures azeotropes, partial miscibility, and strongly non-ideal mixtures,
-the regime where ideal-K and single-EOS methods give wrong answers.</p>
-<h2 id="the-property-package">The γ–φ property package<a class="headerlink" href="#the-property-package" title="Permanent link">&para;</a></h2>
-<p>A <code>GammaPhiPackage</code> pairs an activity model (NRTL, UNIQUAC, Wilson, Margules, van
-Laar, UNIFAC, …) with a pure-component reference fugacity (saturation pressure,
-Poynting correction, and saturation φ) and a vapor model. It's a
-<a href="../property-packages/">property package</a>, so it exposes the <em>same</em> <code>flash_pt</code>,
-bubble, dew, <code>stability</code>, and energy calls as a cubic <code>CubicPackage</code>, and the
-rest of the stack switches thermodynamic method by swapping one differentiable
-object. <code>fugacio.sim.package_for(components, "nrtl")</code> (or <code>"uniquac"</code>,
-<code>"unifac"</code>, <code>"dortmund"</code>) builds one straight from component names; the
-lower-level <code>fugacio.thermo.gamma_phi_package</code> builds one from an activity model
-and component constants.</p>
-<p>The saturation-based reference exists only below each component's critical
-temperature. A state in which a present component is supercritical is outside
-the package's domain: checked calls report <code>SolveStatus.OUT_OF_DOMAIN</code>, and the
-value-only calls return NaN.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">bubble_pressure_gamma</span><span class="p">,</span> <span class="n">component_arrays</span><span class="p">,</span> <span class="n">nrtl</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">arr</span> <span class="o">=</span> <span class="n">component_arrays</span><span class="p">([</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">])</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">model</span> <span class="o">=</span> <span class="n">nrtl</span><span class="p">(</span>                       <span class="c1"># NRTL with b_ij/T interactions (K), alpha = 0.3</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">a</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">)),</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">b</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">670.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">310.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]]),</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">alpha</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]]),</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="p">)</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">p</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="n">bubble_pressure_gamma</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="mf">350.0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.7</span><span class="p">]),</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>                             <span class="n">arr</span><span class="p">[</span><span class="s2">&quot;tc&quot;</span><span class="p">],</span> <span class="n">arr</span><span class="p">[</span><span class="s2">&quot;pc&quot;</span><span class="p">],</span> <span class="n">arr</span><span class="p">[</span><span class="s2">&quot;omega&quot;</span><span class="p">])</span>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="c1"># p, y are differentiable w.r.t. T, x, *and* the NRTL parameters.</span>
+<h1 id="phase-equilibrium">Phase equilibrium<a class="headerlink" href="#phase-equilibrium" title="Permanent link">&para;</a></h1>
+<p class="fg-lede">Alcohols, water, ketones, and acids don't mix ideally. They form azeotropes and split into two liquids, and a cubic equation of state misses both. Use an activity-coefficient model for them.</p>
+<h2 id="an-azeotrope-in-two-lines">An azeotrope in two lines<a class="headerlink" href="#an-azeotrope-in-two-lines" title="Permanent link">&para;</a></h2>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.models.package_for" href="../api/sim/models/#fugacio.sim.models.package_for"><code>package_for</code></a> builds a complete package from component names. With <code>"nrtl"</code> it finds the azeotrope that limits ethanol distillation:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">azeotrope_temperature</span><span class="p">,</span> <span class="n">package_for</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">pkg</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">),</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">)</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">azeotrope</span> <span class="o">=</span> <span class="n">azeotrope_temperature</span><span class="p">(</span><span class="n">pkg</span><span class="p">,</span> <span class="mf">101325.0</span><span class="p">)</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">azeotrope</span><span class="o">.</span><span class="n">x1</span>  <span class="c1"># 0.9648 mole fraction of ethanol</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">azeotrope</span><span class="o">.</span><span class="n">t</span>   <span class="c1"># 350.84 K</span>
 </span></code></pre></div>
-<p>The activity-based phase-equilibrium entry points are <code>flash_pt_gamma</code>,
-<code>bubble_pressure_gamma</code> / <code>bubble_temperature_gamma</code>, <code>dew_pressure_gamma</code> /
-<code>dew_temperature_gamma</code>, and the low-level <code>gamma_phi_k_values</code>. Each has a
-checked <code>*_with_info</code> form that returns the best iterate and a <code>SolveReport</code>;
-the value-only form returns NaN when that report fails. The reference state is
-assembled from <code>liquid_reference_fugacity</code>, <code>poynting_factor</code>,
-<code>saturation_fugacity_coefficient</code>, and (for dissolved gases) <code>henry_constant</code>.</p>
-<h2 id="liquid-liquid-three-phase-equilibria">Liquid-liquid &amp; three-phase equilibria<a class="headerlink" href="#liquid-liquid-three-phase-equilibria" title="Permanent link">&para;</a></h2>
-<ul>
-<li><code>flash_lle</code>: isoactivity liquid-liquid flash, with <code>tie_line</code>, <code>binodal_curve</code>,
-  and <code>binary_binodal</code> for the miscibility envelope. It's stability-first: a
-  liquid established as stable returns one phase (<code>psi = 0</code>), and an unstable
-  one seeds the split from its most negative trial phase, so the iteration
-  doesn't settle on the trivial solution. A collapse onto identical phases is
-  reported as <code>TRIVIAL</code>.</li>
-<li><code>flash_vlle</code>: three-phase vapor-liquid-liquid flash, plus the binary
-  <code>heterogeneous_azeotrope</code> solver.</li>
-<li><strong>Tangent-plane stability</strong>: <code>tpd_search</code> is the one search behind every
-  stability test. It runs damped successive substitution from several starts
-  on each trial branch, keeps absent components exactly absent, and returns a
-  <code>StabilityResult(stable, tpd, trial, branch, converged)</code>. Every property
-  package exposes it as <code>pkg.stability(t, p, z)</code>, searching liquid and vapor
-  trial phases, and <code>liquid_stability(model, t, z)</code> tests an activity-model
-  liquid for a second liquid. A finite-start search can't prove a global
-  minimum: a negative <code>tpd</code> establishes instability, but a verdict of
-  stability holds only when <code>converged</code> is also true.</li>
-</ul>
+<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 350" role="img" aria-label="Temperature-composition diagram for ethanol and water at 1 atm with NRTL." data-plot="[{&quot;box&quot;:[44,40,496,252],&quot;xlim&quot;:[0,1],&quot;ylim&quot;:[350,375],&quot;xname&quot;:&quot;Ethanol mole fraction&quot;,&quot;series&quot;:[{&quot;name&quot;:&quot;Dew point&quot;,&quot;cls&quot;:&quot;vapor&quot;,&quot;unit&quot;:&quot;K&quot;,&quot;digits&quot;:1,&quot;x&quot;:[0.0,0.0083333,0.016667,0.025,0.033333,0.041667,0.05,0.058333,0.066667,0.075,0.083333,0.091667,0.1,0.10833,0.11667,0.125,0.13333,0.14167,0.15,0.15833,0.16667,0.175,0.18333,0.19167,0.2,0.20833,0.21667,0.225,0.23333,0.24167,0.25,0.25833,0.26667,0.275,0.28333,0.29167,0.3,0.30833,0.31667,0.325,0.33333,0.34167,0.35,0.35833,0.36667,0.375,0.38333,0.39167,0.4,0.40833,0.41667,0.425,0.43333,0.44167,0.45,0.45833,0.46667,0.475,0.48333,0.49167,0.5,0.50833,0.51667,0.525,0.53333,0.54167,0.55,0.55833,0.56667,0.575,0.58333,0.59167,0.6,0.60833,0.61667,0.625,0.63333,0.64167,0.65,0.65833,0.66667,0.675,0.68333,0.69167,0.7,0.70833,0.71667,0.725,0.73333,0.74167,0.75,0.75833,0.76667,0.775,0.78333,0.79167,0.8,0.80833,0.81667,0.825,0.83333,0.84167,0.85,0.85833,0.86667,0.875,0.88333,0.89167,0.9,0.90833,0.91667,0.925,0.93333,0.94167,0.95,0.95833,0.96667,0.975,0.98333,0.99167,1.0],&quot;y&quot;:[374.62,374.41,374.2,373.99,373.78,373.56,373.34,373.12,372.9,372.68,372.46,372.24,372.01,371.78,371.56,371.32,371.09,370.86,370.62,370.39,370.15,369.91,369.67,369.42,369.18,368.93,368.68,368.43,368.18,367.92,367.67,367.41,367.15,366.89,366.62,366.36,366.09,365.82,365.54,365.27,364.99,364.71,364.43,364.15,363.86,363.58,363.29,362.99,362.7,362.4,362.11,361.8,361.5,361.2,360.89,360.58,360.27,359.96,359.65,359.33,359.01,358.7,358.38,358.06,357.74,357.42,357.11,356.79,356.48,356.17,355.87,355.57,355.28,354.99,354.72,354.46,354.21,353.97,353.74,353.53,353.33,353.14,352.96,352.79,352.64,352.49,352.35,352.23,352.11,351.99,351.89,351.79,351.7,351.61,351.54,351.46,351.39,351.33,351.27,351.22,351.17,351.13,351.08,351.05,351.01,350.98,350.96,350.93,350.91,350.9,350.88,350.87,350.86,350.85,350.85,350.84,350.84,350.84,350.85,350.85,350.86]},{&quot;name&quot;:&quot;Bubble point&quot;,&quot;cls&quot;:&quot;liquid&quot;,&quot;unit&quot;:&quot;K&quot;,&quot;digits&quot;:1,&quot;x&quot;:[0.0,0.0083333,0.016667,0.025,0.033333,0.041667,0.05,0.058333,0.066667,0.075,0.083333,0.091667,0.1,0.10833,0.11667,0.125,0.13333,0.14167,0.15,0.15833,0.16667,0.175,0.18333,0.19167,0.2,0.20833,0.21667,0.225,0.23333,0.24167,0.25,0.25833,0.26667,0.275,0.28333,0.29167,0.3,0.30833,0.31667,0.325,0.33333,0.34167,0.35,0.35833,0.36667,0.375,0.38333,0.39167,0.4,0.40833,0.41667,0.425,0.43333,0.44167,0.45,0.45833,0.46667,0.475,0.48333,0.49167,0.5,0.50833,0.51667,0.525,0.53333,0.54167,0.55,0.55833,0.56667,0.575,0.58333,0.59167,0.6,0.60833,0.61667,0.625,0.63333,0.64167,0.65,0.65833,0.66667,0.675,0.68333,0.69167,0.7,0.70833,0.71667,0.725,0.73333,0.74167,0.75,0.75833,0.76667,0.775,0.78333,0.79167,0.8,0.80833,0.81667,0.825,0.83333,0.84167,0.85,0.85833,0.86667,0.875,0.88333,0.89167,0.9,0.90833,0.91667,0.925,0.93333,0.94167,0.95,0.95833,0.96667,0.975,0.98333,0.99167,1.0],&quot;y&quot;:[374.33,372.46,370.49,368.79,367.37,366.08,364.94,363.98,363.09,362.3,361.62,360.99,360.42,359.93,359.47,359.04,358.67,358.33,358.0,357.72,357.45,357.2,356.97,356.76,356.56,356.37,356.2,356.03,355.88,355.74,355.6,355.47,355.34,355.22,355.11,355.0,354.89,354.79,354.7,354.6,354.51,354.42,354.33,354.25,354.16,354.08,354.0,353.92,353.85,353.77,353.7,353.62,353.55,353.48,353.41,353.34,353.27,353.2,353.14,353.07,353.01,352.94,352.88,352.81,352.75,352.69,352.63,352.57,352.51,352.45,352.39,352.33,352.27,352.22,352.16,352.11,352.05,352.0,351.95,351.9,351.85,351.8,351.75,351.7,351.65,351.61,351.56,351.52,351.48,351.44,351.4,351.36,351.32,351.28,351.25,351.21,351.18,351.15,351.12,351.09,351.06,351.04,351.01,350.99,350.97,350.95,350.93,350.91,350.9,350.89,350.87,350.86,350.86,350.85,350.85,350.84,350.84,350.84,350.85,350.85,350.86]}]}]"><path class="grid" d="M44 292H540"/><text x="36" y="296" class="tick" text-anchor="end">350</text><path class="grid" d="M44 241.6H540"/><text x="36" y="245.6" class="tick" text-anchor="end">355</text><path class="grid" d="M44 191.2H540"/><text x="36" y="195.2" class="tick" text-anchor="end">360</text><path class="grid" d="M44 140.8H540"/><text x="36" y="144.8" class="tick" text-anchor="end">365</text><path class="grid" d="M44 90.4H540"/><text x="36" y="94.4" class="tick" text-anchor="end">370</text><path class="grid" d="M44 40H540"/><text x="36" y="44" class="tick" text-anchor="end">375</text><path class="axis" d="M44 292H540"/><path class="axis" d="M44 292v5"/><text x="44" y="311" class="tick" text-anchor="middle">0</text><path class="axis" d="M143.2 292v5"/><text x="143.2" y="311" class="tick" text-anchor="middle">0.2</text><path class="axis" d="M242.4 292v5"/><text x="242.4" y="311" class="tick" text-anchor="middle">0.4</text><path class="axis" d="M341.6 292v5"/><text x="341.6" y="311" class="tick" text-anchor="middle">0.6</text><path class="axis" d="M440.8 292v5"/><text x="440.8" y="311" class="tick" text-anchor="middle">0.8</text><path class="axis" d="M540 292v5"/><text x="540" y="311" class="tick" text-anchor="middle">1</text><text x="540" y="330" text-anchor="end">Ethanol mole fraction</text><text x="4" y="26">Temperature, K</text><path class="area vapor" d="M44 43.8L48.1 45.9L52.3 48L56.4 50.2L60.5 52.3L64.7 54.5L68.8 56.7L72.9 58.9L77.1 61.1L81.2 63.3L85.3 65.6L89.5 67.9L93.6 70.1L97.7 72.4L101.9 74.7L106 77L110.1 79.4L114.3 81.7L118.4 84.1L122.5 86.5L126.7 88.9L130.8 91.3L134.9 93.8L139.1 96.2L143.2 98.7L147.3 101.2L151.5 103.7L155.6 106.2L159.7 108.8L163.9 111.3L168 113.9L172.1 116.5L176.3 119.1L180.4 121.8L184.5 124.5L188.7 127.1L192.8 129.8L196.9 132.6L201.1 135.3L205.2 138.1L209.3 140.9L213.5 143.7L217.6 146.5L221.7 149.4L225.9 152.3L230 155.2L234.1 158.1L238.3 161L242.4 164L246.5 167L250.7 170L254.8 173L258.9 176.1L263.1 179.1L267.2 182.2L271.3 185.3L275.5 188.5L279.6 191.6L283.7 194.8L287.9 197.9L292 201.1L296.1 204.3L300.3 207.5L304.4 210.8L308.5 214L312.7 217.2L316.8 220.4L320.9 223.5L325.1 226.7L329.2 229.8L333.3 232.9L337.5 235.9L341.6 238.8L345.7 241.7L349.9 244.4L354 247.1L358.1 249.6L362.3 252L366.4 254.3L370.5 256.4L374.7 258.5L378.8 260.4L382.9 262.2L387.1 263.8L391.2 265.4L395.3 266.9L399.5 268.3L403.6 269.6L407.7 270.8L411.9 271.9L416 273L420.1 274L424.3 274.9L428.4 275.7L432.5 276.5L436.7 277.3L440.8 277.9L444.9 278.6L449.1 279.2L453.2 279.7L457.3 280.2L461.5 280.7L465.6 281.1L469.7 281.4L473.9 281.8L478 282.1L482.1 282.4L486.3 282.6L490.4 282.8L494.5 283L498.7 283.1L502.8 283.3L506.9 283.4L511.1 283.4L515.2 283.5L519.3 283.5L523.5 283.5L527.6 283.5L531.7 283.5L535.9 283.4L540 283.3L540 283.3L535.9 283.4L531.7 283.5L527.6 283.5L523.5 283.5L519.3 283.5L515.2 283.5L511.1 283.4L506.9 283.4L502.8 283.3L498.7 283.2L494.5 283.1L490.4 282.9L486.3 282.8L482.1 282.6L478 282.4L473.9 282.2L469.7 282L465.6 281.8L461.5 281.6L457.3 281.3L453.2 281L449.1 280.7L444.9 280.4L440.8 280.1L436.7 279.8L432.5 279.4L428.4 279.1L424.3 278.7L420.1 278.3L416 277.9L411.9 277.5L407.7 277.1L403.6 276.7L399.5 276.2L395.3 275.8L391.2 275.3L387.1 274.9L382.9 274.4L378.8 273.9L374.7 273.4L370.5 272.9L366.4 272.4L362.3 271.8L358.1 271.3L354 270.8L349.9 270.2L345.7 269.7L341.6 269.1L337.5 268.5L333.3 267.9L329.2 267.3L325.1 266.7L320.9 266.1L316.8 265.5L312.7 264.9L308.5 264.3L304.4 263.6L300.3 263L296.1 262.4L292 261.7L287.9 261L283.7 260.4L279.6 259.7L275.5 259L271.3 258.3L267.2 257.6L263.1 256.9L258.9 256.2L254.8 255.5L250.7 254.7L246.5 254L242.4 253.2L238.3 252.4L234.1 251.7L230 250.9L225.9 250L221.7 249.2L217.6 248.3L213.5 247.5L209.3 246.5L205.2 245.6L201.1 244.7L196.9 243.7L192.8 242.7L188.7 241.6L184.5 240.5L180.4 239.4L176.3 238.1L172.1 236.9L168 235.6L163.9 234.2L159.7 232.7L155.6 231.2L151.5 229.5L147.3 227.8L143.2 225.9L139.1 223.9L134.9 221.7L130.8 219.4L126.7 216.9L122.5 214.2L118.4 211.3L114.3 208.1L110.1 204.6L106 200.8L101.9 196.6L97.7 191.9L93.6 186.9L89.5 181.2L85.3 174.9L81.2 168L77.1 160L72.9 151.1L68.8 141.4L64.7 129.9L60.5 116.9L56.4 102.6L52.3 85.4L48.1 65.6L44 46.7Z"/><path class="line vapor" d="M44 43.8L48.1 45.9L52.3 48L56.4 50.2L60.5 52.3L64.7 54.5L68.8 56.7L72.9 58.9L77.1 61.1L81.2 63.3L85.3 65.6L89.5 67.9L93.6 70.1L97.7 72.4L101.9 74.7L106 77L110.1 79.4L114.3 81.7L118.4 84.1L122.5 86.5L126.7 88.9L130.8 91.3L134.9 93.8L139.1 96.2L143.2 98.7L147.3 101.2L151.5 103.7L155.6 106.2L159.7 108.8L163.9 111.3L168 113.9L172.1 116.5L176.3 119.1L180.4 121.8L184.5 124.5L188.7 127.1L192.8 129.8L196.9 132.6L201.1 135.3L205.2 138.1L209.3 140.9L213.5 143.7L217.6 146.5L221.7 149.4L225.9 152.3L230 155.2L234.1 158.1L238.3 161L242.4 164L246.5 167L250.7 170L254.8 173L258.9 176.1L263.1 179.1L267.2 182.2L271.3 185.3L275.5 188.5L279.6 191.6L283.7 194.8L287.9 197.9L292 201.1L296.1 204.3L300.3 207.5L304.4 210.8L308.5 214L312.7 217.2L316.8 220.4L320.9 223.5L325.1 226.7L329.2 229.8L333.3 232.9L337.5 235.9L341.6 238.8L345.7 241.7L349.9 244.4L354 247.1L358.1 249.6L362.3 252L366.4 254.3L370.5 256.4L374.7 258.5L378.8 260.4L382.9 262.2L387.1 263.8L391.2 265.4L395.3 266.9L399.5 268.3L403.6 269.6L407.7 270.8L411.9 271.9L416 273L420.1 274L424.3 274.9L428.4 275.7L432.5 276.5L436.7 277.3L440.8 277.9L444.9 278.6L449.1 279.2L453.2 279.7L457.3 280.2L461.5 280.7L465.6 281.1L469.7 281.4L473.9 281.8L478 282.1L482.1 282.4L486.3 282.6L490.4 282.8L494.5 283L498.7 283.1L502.8 283.3L506.9 283.4L511.1 283.4L515.2 283.5L519.3 283.5L523.5 283.5L527.6 283.5L531.7 283.5L535.9 283.4L540 283.3"/><path class="line liquid" d="M44 46.7L48.1 65.6L52.3 85.4L56.4 102.6L60.5 116.9L64.7 129.9L68.8 141.4L72.9 151.1L77.1 160L81.2 168L85.3 174.9L89.5 181.2L93.6 186.9L97.7 191.9L101.9 196.6L106 200.8L110.1 204.6L114.3 208.1L118.4 211.3L122.5 214.2L126.7 216.9L130.8 219.4L134.9 221.7L139.1 223.9L143.2 225.9L147.3 227.8L151.5 229.5L155.6 231.2L159.7 232.7L163.9 234.2L168 235.6L172.1 236.9L176.3 238.1L180.4 239.4L184.5 240.5L188.7 241.6L192.8 242.7L196.9 243.7L201.1 244.7L205.2 245.6L209.3 246.5L213.5 247.5L217.6 248.3L221.7 249.2L225.9 250L230 250.9L234.1 251.7L238.3 252.4L242.4 253.2L246.5 254L250.7 254.7L254.8 255.5L258.9 256.2L263.1 256.9L267.2 257.6L271.3 258.3L275.5 259L279.6 259.7L283.7 260.4L287.9 261L292 261.7L296.1 262.4L300.3 263L304.4 263.6L308.5 264.3L312.7 264.9L316.8 265.5L320.9 266.1L325.1 266.7L329.2 267.3L333.3 267.9L337.5 268.5L341.6 269.1L345.7 269.7L349.9 270.2L354 270.8L358.1 271.3L362.3 271.8L366.4 272.4L370.5 272.9L374.7 273.4L378.8 273.9L382.9 274.4L387.1 274.9L391.2 275.3L395.3 275.8L399.5 276.2L403.6 276.7L407.7 277.1L411.9 277.5L416 277.9L420.1 278.3L424.3 278.7L428.4 279.1L432.5 279.4L436.7 279.8L440.8 280.1L444.9 280.4L449.1 280.7L453.2 281L457.3 281.3L461.5 281.6L465.6 281.8L469.7 282L473.9 282.2L478 282.4L482.1 282.6L486.3 282.8L490.4 282.9L494.5 283.1L498.7 283.2L502.8 283.3L506.9 283.4L511.1 283.4L515.2 283.5L519.3 283.5L523.5 283.5L527.6 283.5L531.7 283.5L535.9 283.4L540 283.3"/><circle class="dot ink" cx="522.5" cy="283.5" r="5"/><text x="538.5" y="221.5" class="halo" text-anchor="end">Azeotrope: 0.965 ethanol, 350.84 K</text><text x="150.6" y="177.1" class="halo" text-anchor="middle">Vapor and liquid</text><text x="391.2" y="130.7" class="strong halo" text-anchor="middle">Vapor</text><text x="103.5" y="265.8" class="strong halo" text-anchor="middle">Liquid</text></svg></div><figcaption>Ethanol and water at 1 atm on the NRTL package. The bubble and dew curves meet at the azeotrope, which no ordinary column can cross.</figcaption></figure>
+
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.txy_diagram" href="../api/sim/columns/#fugacio.sim.diagrams.txy_diagram"><code>txy_diagram</code></a> and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.pxy_diagram" href="../api/sim/columns/#fugacio.sim.diagrams.pxy_diagram"><code>pxy_diagram</code></a> return the curves behind a plot like this one, for any binary package.</p>
+<h2 id="how-the-gamma-phi-method-works">How the gamma-phi method works<a class="headerlink" href="#how-the-gamma-phi-method-works" title="Permanent link">&para;</a></h2>
+<p>At equilibrium, each component has the same fugacity in both phases. The gamma-phi method writes that fugacity differently on each side:</p>
+<div class="arithmatex">\[
+x_i\,\gamma_i(T, x)\,f_i^{\,\mathrm{L}}(T, P) = y_i\,\phi_i(T, P, y)\,P
+\]</div>
+<p>The activity coefficient <span class="arithmatex">\(\gamma_i\)</span> carries the liquid's nonideality. The reference fugacity <span class="arithmatex">\(f_i^{\,\mathrm{L}}\)</span> is that of the pure liquid: its saturation pressure, corrected for vapor nonideality and for pressure. The fugacity coefficient <span class="arithmatex">\(\phi_i\)</span> describes the vapor.</p>
+<p>By default, the vapor is an ideal gas and both corrections are off, which gives the familiar modified Raoult's law. Turn them on together with <code>vapor="eos"</code>, <code>phi_saturation=True</code>, and <code>poynting=True</code> when the pressure is more than a few bar. The saturation pressure comes from Peng-Robinson, not from a measured curve, so water boils at 374.6 K at 1 atm instead of 373.1 K.</p>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.package.GammaPhiPackage" href="../api/thermo/packages/#fugacio.thermo.package.GammaPhiPackage"><code>GammaPhiPackage</code></a> holds all three parts behind the same interface as every other <a href="../property-packages/">property package</a>, so a flash drum or a column accepts it unchanged.</p>
+<div class="admonition warning">
+<p class="admonition-title">Not for dissolved gases</p>
+<p>The reference is a pure saturated liquid, which exists only below a component's critical temperature. If any component in the mixture is above it, the state is outside the package's domain. A flash or saturation call returns NaN, and its checked form reports <code>OUT_OF_DOMAIN</code>. The single-phase methods, such as <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.helmholtz.props.enthalpy" href="../api/thermo/helmholtz/#fugacio.thermo.helmholtz.props.enthalpy"><code>enthalpy</code></a>, <code>volume</code>, and <code>ln_phi</code>, don't check. They extrapolate, so don't trust them there. Use a cubic package or PC-SAFT for mixtures with light gases.</p>
+</div>
+<h2 id="choose-an-activity-model">Choose an activity model<a class="headerlink" href="#choose-an-activity-model" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.models.package_for" href="../api/sim/models/#fugacio.sim.models.package_for"><code>package_for</code></a> name</th>
+<th>Parameters come from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr></td>
+<td><code>"nrtl"</code></td>
+<td>Curated binary pairs</td>
+</tr>
+<tr>
+<td>UNIQUAC</td>
+<td><code>"uniquac"</code></td>
+<td>Curated binary pairs</td>
+</tr>
+<tr>
+<td>UNIFAC</td>
+<td><code>"unifac"</code></td>
+<td>Molecular structure</td>
+</tr>
+<tr>
+<td>Modified UNIFAC (Dortmund)</td>
+<td><code>"dortmund"</code></td>
+<td>Molecular structure</td>
+</tr>
+</tbody>
+</table>
+<p>Prefer <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> or UNIQUAC when the parameters were fitted to data for your pair. If a pair has no curated parameters, <code>package_for</code> raises an error instead of assuming an ideal mixture. UNIFAC needs no fitted pairs, so it's the one to use for screening. The curated parameters come from the open ChemSep database. <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.data.has_nrtl" href="../api/thermo/data/#fugacio.thermo.data.has_nrtl"><code>has_nrtl</code></a> and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.data.has_uniquac" href="../api/thermo/data/#fugacio.thermo.data.has_uniquac"><code>has_uniquac</code></a> tell you whether it covers your components, and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.data.nrtl_from_database" href="../api/thermo/data/#fugacio.thermo.data.nrtl_from_database"><code>nrtl_from_database</code></a> and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.data.uniquac_from_database" href="../api/thermo/data/#fugacio.thermo.data.uniquac_from_database"><code>uniquac_from_database</code></a> return the parameters themselves.</p>
+<p>You can also bring your own parameters. The lower-level functions take an activity model and the pure-component constants:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">flash_lle</span><span class="p">,</span> <span class="n">nrtl</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">bubble_pressure_gamma</span><span class="p">,</span> <span class="n">component_arrays</span><span class="p">,</span> <span class="n">nrtl</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="c1"># A partially miscible binary splits into two liquid phases.</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">model</span> <span class="o">=</span> <span class="n">nrtl</span><span class="p">(</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">constants</span> <span class="o">=</span> <span class="n">component_arrays</span><span class="p">([</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">])</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">model</span> <span class="o">=</span> <span class="n">nrtl</span><span class="p">(</span>  <span class="c1"># b in K, so the interaction energies are b / T</span>
 </span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="n">a</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">)),</span>
-</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>    <span class="n">b</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1200.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">1300.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]]),</span>
-</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>    <span class="n">alpha</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]]),</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>    <span class="n">b</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">670.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">310.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]]),</span>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>    <span class="n">alpha</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]]),</span>
 </span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="p">)</span>
-</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">res</span> <span class="o">=</span> <span class="n">flash_lle</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="mf">298.15</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]))</span>
-</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="n">res</span><span class="o">.</span><span class="n">x_i</span><span class="p">,</span> <span class="n">res</span><span class="o">.</span><span class="n">x_ii</span>   <span class="c1"># the two conjugate liquid compositions (a tie line)</span>
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">bubble</span> <span class="o">=</span> <span class="n">bubble_pressure_gamma</span><span class="p">(</span>
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>    <span class="n">model</span><span class="p">,</span> <span class="mf">350.0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.7</span><span class="p">]),</span>
+</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>    <span class="n">constants</span><span class="p">[</span><span class="s2">&quot;tc&quot;</span><span class="p">],</span> <span class="n">constants</span><span class="p">[</span><span class="s2">&quot;pc&quot;</span><span class="p">],</span> <span class="n">constants</span><span class="p">[</span><span class="s2">&quot;omega&quot;</span><span class="p">],</span>
+</span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="p">)</span>
+</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="n">bubble</span><span class="o">.</span><span class="n">value</span>        <span class="c1"># 116698 Pa</span>
+</span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="n">bubble</span><span class="o">.</span><span class="n">composition</span>  <span class="c1"># [0.7296, 0.2704]</span>
 </span></code></pre></div>
-<p>The same search catches a vapor-liquid flash that should have found two
-liquids. Water and n-hexane are nearly immiscible, and a cubic package's
-stability test says so:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">package_for</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">pkg</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;water&quot;</span><span class="p">,</span> <span class="s2">&quot;n-hexane&quot;</span><span class="p">))</span>                      <span class="c1"># Peng-Robinson</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">result</span> <span class="o">=</span> <span class="n">pkg</span><span class="o">.</span><span class="n">stability</span><span class="p">(</span><span class="mf">300.0</span><span class="p">,</span> <span class="mf">101325.0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]))</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">result</span><span class="o">.</span><span class="n">stable</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">tpd</span>   <span class="c1"># False, and a strongly negative distance</span>
+<p>To use the model in a unit or a column, wrap it in a package:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">gamma_phi_package</span><span class="p">,</span> <span class="n">get</span><span class="p">,</span> <span class="n">ideal_gas_coeffs</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">heat_capacity</span> <span class="o">=</span> <span class="n">ideal_gas_coeffs</span><span class="p">([</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;ethanol&quot;</span><span class="p">),</span> <span class="n">get</span><span class="p">(</span><span class="s2">&quot;water&quot;</span><span class="p">)])</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">own</span> <span class="o">=</span> <span class="n">gamma_phi_package</span><span class="p">(</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    <span class="n">model</span><span class="p">,</span> <span class="n">constants</span><span class="p">[</span><span class="s2">&quot;tc&quot;</span><span class="p">],</span> <span class="n">constants</span><span class="p">[</span><span class="s2">&quot;pc&quot;</span><span class="p">],</span> <span class="n">constants</span><span class="p">[</span><span class="s2">&quot;omega&quot;</span><span class="p">],</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="n">heat_capacity</span><span class="p">,</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="p">)</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">own</span><span class="o">.</span><span class="n">bubble_pressure</span><span class="p">(</span><span class="mf">350.0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.7</span><span class="p">]))</span><span class="o">.</span><span class="n">value</span>  <span class="c1"># 116698 Pa</span>
 </span></code></pre></div>
-<p>A two-phase flash considers one liquid and one vapor, so test stability
-wherever a second liquid can form. <code>fugacio.sim.flash_drum</code> warns when an
-outlet is unstable, and <code>fugacio.thermo.acceptance.flash_pt_checked</code> rejects
-such a state.</p>
-<h2 id="group-contribution-predicted-parameters">Group contribution &amp; predicted parameters<a class="headerlink" href="#group-contribution-predicted-parameters" title="Permanent link">&para;</a></h2>
-<p>When no fitted binary parameters are available, predict them. <code>unifac_activity</code>
-and the Dortmund <code>modified_unifac_activity</code> give activity coefficients straight
-from molecular structure, and the regression layer turns a UNIFAC γ-grid into
-binary NRTL / UNIQUAC parameters: <code>predict_nrtl_from_unifac</code>,
-<code>predict_uniquac_from_unifac</code>. Curated interaction parameters are available from
-the database (<code>nrtl_from_database</code>, <code>uniquac_from_database</code>, <code>kij_from_database</code>,
-<code>pr_kij</code>) where present.</p>
-<h2 id="parameter-regression">Parameter regression<a class="headerlink" href="#parameter-regression" title="Permanent link">&para;</a></h2>
-<p>Fit activity-model parameters to data by differentiable optimisation: a
-self-contained <code>levenberg_marquardt</code> (and <code>gradient_descent</code>) over arbitrary
-parameter pytrees, with residual builders (<code>bubble_pressure_residuals</code>,
-<code>activity_residuals</code>, <code>lle_residuals</code>) and ready fitters <code>fit_nrtl_binary</code> /
-<code>fit_uniquac_binary</code>. Experimental VLE/LLE can be read from the open
-<a href="https://www.nist.gov/mml/acmd/trc/thermoml/thermoml-archive">NIST ThermoML Archive</a>
-with <code>read_thermoml</code> / <code>load_sample</code>.</p>
-<h2 id="binary-diagrams-azeotropes-residue-curves">Binary diagrams, azeotropes &amp; residue curves<a class="headerlink" href="#binary-diagrams-azeotropes-residue-curves" title="Permanent link">&para;</a></h2>
-<p>The <code>fugacio.sim</code> layer builds the classic non-ideal diagrams from any binary
-property package: <code>pxy_diagram</code>, <code>txy_diagram</code>, and the <code>azeotrope_pressure</code> /
-<code>azeotrope_temperature</code> finders. For ternary screening, <code>residue_curve</code> integrates
-a single open-evaporation trajectory and <code>residue_curve_map</code> sweeps a family of
-them, the standard tool for laying out distillation boundaries.</p>
+<p>Margules, van Laar, and Wilson models are available this way too.</p>
+<h2 id="liquid-liquid-equilibrium">Liquid-liquid equilibrium<a class="headerlink" href="#liquid-liquid-equilibrium" title="Permanent link">&para;</a></h2>
+<p>Components that dislike each other enough separate into two liquids. <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.lle.flash_lle" href="../api/thermo/lle/#fugacio.thermo.lle.flash_lle"><code>flash_lle</code></a> finds the split:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">package_for</span><span class="p">,</span> <span class="n">residue_curve</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">flash_lle</span><span class="p">,</span> <span class="n">nrtl</span>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">model</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;acetone&quot;</span><span class="p">,</span> <span class="s2">&quot;methanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">),</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">)</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">curve</span> <span class="o">=</span> <span class="n">residue_curve</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.4</span><span class="p">,</span> <span class="mf">0.4</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">]),</span> <span class="mf">101325.0</span><span class="p">)</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">curve</span><span class="o">.</span><span class="n">x</span>   <span class="c1"># liquid-composition trajectory toward the high-boiling node (water)</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">model</span> <span class="o">=</span> <span class="n">nrtl</span><span class="p">(</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="n">a</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">)),</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="n">b</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1200.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">1300.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]]),</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="n">alpha</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">],</span> <span class="p">[</span><span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]]),</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="p">)</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">split</span> <span class="o">=</span> <span class="n">flash_lle</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="mf">298.15</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]))</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="n">split</span><span class="o">.</span><span class="n">x_i</span>   <span class="c1"># [0.9969, 0.0031]</span>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="n">split</span><span class="o">.</span><span class="n">x_ii</span>  <span class="c1"># [0.0022, 0.9978]</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">split</span><span class="o">.</span><span class="n">psi</span>   <span class="c1"># 0.4996 of the feed is in the second liquid</span>
 </span></code></pre></div>
-<h2 id="validation">Validation<a class="headerlink" href="#validation" title="Permanent link">&para;</a></h2>
-<p>The activity kernels are cross-checked in the opt-in oracle suite (<code>just oracles</code>)
-against the <a href="https://github.com/CalebBell/thermo"><code>thermo</code></a> library (NRTL, UNIQUAC,
-classic &amp; Dortmund UNIFAC, Wilson) and, when a Julia install is present, against
-<a href="https://github.com/ClapeyronThermo/Clapeyron.jl">Clapeyron.jl</a>, passing identical
-interaction parameters so a discrepancy isolates the kernel rather than the inputs.</p>
+<p>The solver tests stability first. A stable feed comes back as one phase with <code>psi</code> equal to 0, and an unstable feed starts from its most negative trial phase. If the two phases still collapse onto each other, <code>flash_lle</code> returns NaN, and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.lle.flash_lle_with_info" href="../api/thermo/lle/#fugacio.thermo.lle.flash_lle_with_info"><code>flash_lle_with_info</code></a> reports <code>TRIVIAL</code>.</p>
+<table>
+<thead>
+<tr>
+<th>To find</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One tie line</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.lle.tie_line" href="../api/thermo/lle/#fugacio.thermo.lle.tie_line"><code>tie_line</code></a></td>
+</tr>
+<tr>
+<td>The miscibility boundary</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.lle.binodal_curve" href="../api/thermo/lle/#fugacio.thermo.lle.binodal_curve"><code>binodal_<wbr>curve</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.lle.binary_binodal" href="../api/thermo/lle/#fugacio.thermo.lle.binary_binodal"><code>binary_<wbr>binodal</code></a></td>
+</tr>
+<tr>
+<td>Vapor and two liquids together</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.vlle.flash_vlle" href="../api/thermo/lle/#fugacio.thermo.vlle.flash_vlle"><code>flash_<wbr>vlle</code></a></td>
+</tr>
+<tr>
+<td>The outlet streams of a drum or a decanter</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.separations.three_phase_flash" href="../api/sim/units/#fugacio.sim.separations.three_phase_flash"><code>three_<wbr>phase_<wbr>flash</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.separations.decanter" href="../api/sim/units/#fugacio.sim.separations.decanter"><code>decanter</code></a></td>
+</tr>
+<tr>
+<td>The boiling point of two liquids</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.vlle.heterogeneous_azeotrope" href="../api/thermo/lle/#fugacio.thermo.vlle.heterogeneous_azeotrope"><code>heterogeneous_<wbr>azeotrope</code></a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="test-phase-stability">Test phase stability<a class="headerlink" href="#test-phase-stability" title="Permanent link">&para;</a></h2>
+<p>A vapor-liquid flash looks for one vapor and one liquid. If the mixture really forms two liquids, the flash can converge to the wrong answer. A tangent-plane stability test catches that. It asks whether a small amount of some other phase would lower the Gibbs energy:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">package_for</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">pkg</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;water&quot;</span><span class="p">,</span> <span class="s2">&quot;n-hexane&quot;</span><span class="p">))</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">result</span> <span class="o">=</span> <span class="n">pkg</span><span class="o">.</span><span class="n">stability</span><span class="p">(</span><span class="mf">300.0</span><span class="p">,</span> <span class="mf">101325.0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]))</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">result</span><span class="o">.</span><span class="n">stable</span>  <span class="c1"># False</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">result</span><span class="o">.</span><span class="n">tpd</span>     <span class="c1"># -2.3996</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="n">result</span><span class="o">.</span><span class="n">trial</span>   <span class="c1"># [1.0, 0.0], so nearly pure water wants to separate</span>
+</span></code></pre></div>
+<p>A negative <code>tpd</code> proves that the mixture is unstable. The opposite isn't proof, because the search starts from a finite number of trial phases. Trust a <code>stable</code> result only if <code>converged</code> is also true.</p>
+<p>Every package has this method. <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.stability.liquid_stability" href="../api/thermo/equilibrium/#fugacio.thermo.stability.liquid_stability"><code>liquid_stability</code></a> runs the same test on a bare activity model. <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.units.flash_drum" href="../api/sim/units/#fugacio.sim.units.flash_drum"><code>flash_drum</code></a> also checks its outlets and warns when one is unstable, and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.acceptance.flash_pt_checked" href="../api/thermo/acceptance/#fugacio.thermo.acceptance.flash_pt_checked"><code>flash_pt_checked</code></a> rejects the state.</p>
+<h2 id="residue-curves">Residue curves<a class="headerlink" href="#residue-curves" title="Permanent link">&para;</a></h2>
+<p>A residue curve follows the liquid left behind as a mixture slowly boils away. A set of them shows which products a ternary column can reach:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">package_for</span><span class="p">,</span> <span class="n">residue_curve</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">model</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;acetone&quot;</span><span class="p">,</span> <span class="s2">&quot;methanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">),</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">)</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">curve</span> <span class="o">=</span> <span class="n">residue_curve</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.4</span><span class="p">,</span> <span class="mf">0.4</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">]),</span> <span class="mf">101325.0</span><span class="p">)</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="n">curve</span><span class="o">.</span><span class="n">x</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>  <span class="c1"># [0.0, 0.0, 1.0], pure water</span>
+</span></code></pre></div>
+<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 440" role="img" aria-label="Residue curves for acetone, methanol, and water at 1 atm."><path class="grid" d="M400 392L240 114.9"/><path class="grid" d="M320 114.9L160 392"/><path class="grid" d="M120 322.7L440 322.7"/><path class="grid" d="M320 392L200 184.2"/><path class="grid" d="M360 184.2L240 392"/><path class="grid" d="M160 253.4L400 253.4"/><path class="grid" d="M240 392L160 253.4"/><path class="grid" d="M400 253.4L320 392"/><path class="grid" d="M200 184.2L360 184.2"/><path class="grid" d="M160 392L120 322.7"/><path class="grid" d="M440 322.7L400 392"/><path class="grid" d="M240 114.9L320 114.9"/><path class="line liquid" d="M120 378.1L120.1 377.9L120.1 377.7L120.2 377.4L120.3 377.1L120.4 376.9L120.5 376.6L120.6 376.3L120.7 376L120.8 375.8L120.9 375.5L121 375.2L121.1 374.8L121.3 374.5L121.4 374.2L121.6 373.9L121.7 373.5L121.9 373.2L122.1 372.8L122.2 372.5L122.4 372.1L122.6 371.7L122.8 371.3L123 370.9L123.2 370.5L123.5 370.1L123.7 369.7L123.9 369.2L124.2 368.8L124.4 368.3L124.7 367.8L125 367.3L125.3 366.8L125.6 366.3L125.9 365.8L126.2 365.2L126.6 364.6L126.9 364.1L127.3 363.5L127.7 362.9L128.1 362.2L128.5 361.6L128.9 360.9L129.3 360.2L129.8 359.5L130.3 358.8L130.7 358L131.2 357.3L131.8 356.5L132.3 355.7L132.9 354.8L133.4 353.9L134 353L134.7 352.1L135.3 351.1L136 350.2L136.6 349.1L137.3 348.1L138.1 347L138.8 345.9L139.6 344.7L140.4 343.5L141.3 342.2L142.1 341L143 339.6L144 338.2L144.9 336.8L145.9 335.3L147 333.8L148.1 332.2L149.2 330.6L150.3 328.9L151.5 327.1L152.7 325.3L154 323.4L155.3 321.4L156.7 319.4L158.1 317.3L159.6 315.1L161.1 312.8L162.7 310.5L164.3 308L166 305.5L167.7 302.8L169.6 300.1L171.4 297.2L173.4 294.3L175.4 291.2L177.5 288L179.6 284.6L181.8 281.2L184.2 277.6L186.5 273.8L189 270L191.6 265.9L194.2 261.7L197 257.3L199.8 252.8L202.7 248L205.8 243.1L208.9 238L212.1 232.6L215.5 227.1L218.9 221.3L222.5 215.3L226.2 209L230 202.5L233.9 195.8L237.9 188.7L242.1 181.4L246.3 173.8L250.7 165.9L255.2 157.7L259.7 149.2L264.4 140.3L269.1 131.2L273.7 121.7L278.4 112L282.8 102.1L286.8 92.2L290.1 82.6L292 73.7L291.7 66.6L289.3 61.7L287 57.8L285.1 54.5L283.7 51.9L282.5 50L281.7 48.6L281.1 47.6L280.7 46.9L280.5 46.4L280.3 46.1L280.2 45.9L280.1 45.8L280.1 45.7L280.1 45.7L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6"/><path class="head liquid" d="M180.7 282.9L178.6 293.5L171.9 289.2Z"/><path class="line liquid" d="M194 381.6L194.6 381.3L195.2 381L195.8 380.7L196.4 380.4L197 380.1L197.7 379.8L198.4 379.5L199 379.1L199.7 378.8L200.4 378.4L201.2 378L201.9 377.6L202.7 377.2L203.4 376.8L204.2 376.4L205 376L205.9 375.5L206.7 375L207.6 374.5L208.5 374L209.4 373.5L210.3 373L211.3 372.5L212.2 371.9L213.2 371.3L214.2 370.7L215.3 370.1L216.4 369.4L217.4 368.8L218.6 368.1L219.7 367.4L220.9 366.7L222.1 365.9L223.3 365.1L224.6 364.3L225.8 363.5L227.1 362.6L228.5 361.7L229.9 360.8L231.3 359.9L232.7 358.9L234.2 357.8L235.7 356.8L237.2 355.7L238.8 354.6L240.4 353.4L242.1 352.2L243.7 350.9L245.5 349.6L247.2 348.3L249 346.9L250.8 345.5L252.7 344L254.6 342.4L256.6 340.8L258.6 339.2L260.6 337.5L262.7 335.7L264.8 333.8L267 331.9L269.2 330L271.4 327.9L273.7 325.8L276 323.6L278.4 321.3L280.8 319L283.2 316.5L285.6 314L288.1 311.4L290.7 308.6L293.2 305.8L295.8 302.9L298.4 299.9L301 296.8L303.7 293.5L306.3 290.1L309 286.7L311.6 283.1L314.3 279.3L316.9 275.5L319.5 271.5L322.1 267.3L324.6 263.1L327.1 258.6L329.5 254.1L331.8 249.3L334 244.5L336.1 239.4L338 234.2L339.8 228.9L341.3 223.4L342.7 217.7L343.8 211.9L344.6 205.9L345.1 199.8L345.3 193.6L345.1 187.2L344.5 180.6L343.5 174L342.1 167.2L340.2 160.4L337.9 153.5L335.2 146.5L332.2 139.5L328.9 132.4L325.3 125.3L321.5 118.2L317.6 111.1L313.7 104.1L309.8 97.2L305.9 90.5L302.1 83.9L298.6 77.8L295.2 72L292.2 66.7L289.5 62L287.2 58L285.3 54.7L283.7 52.1L282.6 50.1L281.8 48.6L281.2 47.6L280.8 46.9L280.5 46.5L280.3 46.1L280.2 46L280.1 45.8L280.1 45.7L280.1 45.7L280 45.7L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6"/><path class="head liquid" d="M312.6 281.9L309.8 292.3L303.4 287.5Z"/><path class="line liquid" d="M254 381.6L255.4 381.3L256.8 381L258.3 380.6L259.8 380.3L261.3 379.9L262.8 379.5L264.4 379.1L266 378.7L267.6 378.3L269.3 377.9L270.9 377.4L272.6 377L274.4 376.5L276.1 376L277.9 375.5L279.8 375L281.6 374.4L283.5 373.8L285.4 373.3L287.4 372.6L289.3 372L291.3 371.4L293.4 370.7L295.4 370L297.5 369.3L299.7 368.6L301.8 367.8L304 367L306.2 366.2L308.5 365.3L310.7 364.4L313 363.5L315.3 362.6L317.7 361.6L320.1 360.6L322.5 359.5L324.9 358.5L327.3 357.3L329.8 356.2L332.2 355L334.7 353.8L337.2 352.5L339.7 351.1L342.2 349.8L344.7 348.4L347.2 346.9L349.7 345.4L352.2 343.8L354.7 342.2L357.2 340.5L359.6 338.8L362.1 337L364.4 335.1L366.8 333.2L369.1 331.2L371.4 329.2L373.6 327.1L375.7 324.9L377.8 322.7L379.7 320.3L381.6 318L383.4 315.5L385.1 312.9L386.7 310.3L388.2 307.6L389.6 304.8L390.8 302L391.8 299L392.8 296L393.5 292.8L394.1 289.6L394.6 286.3L394.8 282.9L394.9 279.3L394.8 275.7L394.6 272L394.1 268.2L393.5 264.3L392.6 260.2L391.6 256.1L390.4 251.8L389 247.4L387.5 242.9L385.7 238.3L383.8 233.5L381.7 228.7L379.5 223.7L377.1 218.5L374.6 213.2L371.8 207.8L369 202.3L366 196.6L362.9 190.8L359.7 184.8L356.3 178.7L352.9 172.5L349.3 166.1L345.6 159.6L341.8 153L338 146.2L334.1 139.4L330.1 132.5L326.1 125.5L322.1 118.5L318 111.4L314 104.5L310 97.6L306.1 90.8L302.4 84.3L298.8 78.1L295.4 72.3L292.3 67L289.6 62.3L287.3 58.2L285.4 54.9L283.8 52.2L282.6 50.2L281.8 48.7L281.2 47.7L280.8 47L280.5 46.5L280.3 46.2L280.2 46L280.1 45.8L280.1 45.7L280.1 45.7L280 45.7L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6"/><path class="head liquid" d="M395.1 283.7L397.5 294.2L389.6 292.9Z"/><path class="line liquid" d="M334 381.6L336.4 381.3L338.8 380.9L341.3 380.5L343.8 380.2L346.3 379.8L348.8 379.4L351.3 378.9L353.8 378.5L356.4 378L358.9 377.6L361.5 377.1L364.1 376.6L366.7 376.1L369.2 375.5L371.8 375L374.4 374.4L376.9 373.8L379.5 373.2L382 372.6L384.5 372L387 371.3L389.5 370.6L391.9 369.9L394.3 369.1L396.7 368.4L399 367.6L401.3 366.8L403.5 365.9L405.7 365.1L407.8 364.2L409.9 363.3L411.9 362.3L413.8 361.3L415.7 360.3L417.5 359.3L419.2 358.2L420.8 357.1L422.4 356L423.8 354.8L425.2 353.6L426.4 352.3L427.6 351L428.7 349.7L429.6 348.4L430.5 346.9L431.3 345.5L432 344L432.5 342.5L433 340.9L433.4 339.3L433.6 337.6L433.8 335.9L433.9 334.1L433.8 332.3L433.7 330.4L433.5 328.4L433.2 326.4L432.8 324.4L432.3 322.2L431.7 320.1L431 317.8L430.3 315.5L429.4 313.1L428.5 310.7L427.5 308.1L426.4 305.5L425.2 302.8L424 300.1L422.6 297.2L421.2 294.3L419.8 291.3L418.2 288.2L416.6 285L414.9 281.7L413.1 278.3L411.2 274.8L409.3 271.2L407.3 267.5L405.2 263.7L403 259.8L400.8 255.8L398.5 251.6L396.1 247.3L393.6 242.9L391 238.4L388.4 233.7L385.7 228.9L382.8 224L380 219L377 213.8L373.9 208.4L370.8 202.9L367.5 197.3L364.2 191.5L360.8 185.6L357.3 179.6L353.7 173.3L350.1 167L346.4 160.5L342.6 153.9L338.7 147.2L334.7 140.4L330.8 133.5L326.7 126.5L322.7 119.5L318.6 112.5L314.6 105.5L310.6 98.6L306.7 91.8L302.9 85.3L299.3 79L295.9 73.1L292.8 67.8L290 62.9L287.6 58.8L285.6 55.3L284 52.6L282.8 50.4L281.9 48.9L281.3 47.8L280.8 47L280.5 46.5L280.4 46.2L280.2 46L280.1 45.8L280.1 45.8L280.1 45.7L280 45.7L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6"/><path class="head liquid" d="M415.5 282.8L423.6 290L416.4 293.6Z"/><path class="line liquid" d="M414 381.6L416.3 381.3L418.5 380.9L420.7 380.5L422.8 380.2L424.9 379.8L426.9 379.4L428.8 379L430.7 378.5L432.5 378.1L434.3 377.6L436 377.2L437.6 376.7L439.1 376.2L440.6 375.7L442 375.1L443.3 374.6L444.5 374L445.7 373.5L446.8 372.9L447.8 372.3L448.7 371.6L449.6 371L450.4 370.3L451.1 369.6L451.8 368.9L452.4 368.2L452.9 367.4L453.3 366.6L453.7 365.8L454 365L454.3 364.2L454.5 363.3L454.6 362.4L454.7 361.5L454.7 360.5L454.7 359.5L454.6 358.5L454.5 357.4L454.3 356.4L454 355.3L453.8 354.1L453.4 352.9L453 351.7L452.6 350.5L452.2 349.2L451.6 347.8L451.1 346.5L450.5 345.1L449.9 343.6L449.2 342.1L448.5 340.6L447.7 339L446.9 337.3L446.1 335.6L445.2 333.9L444.3 332.1L443.3 330.2L442.3 328.3L441.3 326.4L440.2 324.3L439 322.3L437.9 320.1L436.6 317.9L435.4 315.6L434.1 313.2L432.7 310.8L431.3 308.3L429.9 305.8L428.4 303.1L426.8 300.4L425.2 297.6L423.6 294.7L421.9 291.7L420.1 288.6L418.3 285.4L416.4 282.1L414.5 278.8L412.5 275.3L410.5 271.7L408.4 268.1L406.2 264.3L404 260.4L401.6 256.4L399.3 252.2L396.8 248L394.3 243.6L391.7 239.1L389 234.5L386.3 229.7L383.5 224.8L380.6 219.8L377.6 214.6L374.5 209.3L371.4 203.8L368.1 198.2L364.8 192.5L361.4 186.6L357.9 180.6L354.4 174.4L350.7 168.1L347 161.6L343.2 155L339.3 148.3L335.4 141.5L331.4 134.7L327.4 127.7L323.4 120.7L319.3 113.7L315.3 106.7L311.3 99.7L307.3 92.9L303.5 86.3L299.9 80L296.5 74.1L293.3 68.6L290.5 63.7L288 59.4L285.9 55.8L284.3 53L283 50.8L282 49.1L281.4 48L280.9 47.2L280.6 46.6L280.4 46.2L280.2 46L280.2 45.9L280.1 45.8L280.1 45.7L280 45.7L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6"/><path class="head liquid" d="M417.2 283.4L425.6 290.1L418.6 294Z"/><path class="line liquid" d="M98 374.7L98.1 374.4L98.2 374.2L98.3 374L98.4 373.7L98.6 373.4L98.7 373.2L98.8 372.9L99 372.6L99.1 372.4L99.2 372.1L99.4 371.8L99.5 371.5L99.7 371.2L99.8 370.9L100 370.6L100.2 370.2L100.3 369.9L100.5 369.6L100.7 369.2L100.9 368.8L101.1 368.5L101.3 368.1L101.5 367.7L101.7 367.3L101.9 366.9L102.2 366.5L102.4 366.1L102.6 365.6L102.9 365.2L103.1 364.7L103.4 364.3L103.7 363.8L104 363.3L104.3 362.8L104.6 362.2L104.9 361.7L105.2 361.2L105.5 360.6L105.8 360L106.2 359.4L106.6 358.8L106.9 358.1L107.3 357.5L107.7 356.8L108.1 356.1L108.5 355.4L109 354.7L109.4 353.9L109.9 353.1L110.3 352.3L110.8 351.5L111.3 350.6L111.9 349.7L112.4 348.8L113 347.9L113.6 346.9L114.2 345.9L114.8 344.9L115.4 343.8L116.1 342.7L116.8 341.5L117.5 340.3L118.2 339.1L119 337.8L119.8 336.5L120.6 335.2L121.4 333.8L122.3 332.3L123.2 330.8L124.2 329.2L125.2 327.6L126.2 325.9L127.2 324.2L128.3 322.3L129.4 320.5L130.6 318.5L131.8 316.5L133.1 314.4L134.4 312.2L135.8 309.9L137.2 307.6L138.6 305.1L140.2 302.6L141.8 299.9L143.4 297.2L145.1 294.3L146.9 291.3L148.7 288.2L150.7 285L152.6 281.7L154.7 278.2L156.9 274.6L159.1 270.8L161.4 266.9L163.9 262.8L166.4 258.5L169 254.1L171.7 249.5L174.6 244.6L177.5 239.6L180.6 234.4L183.8 229L187.1 223.3L190.5 217.4L194.1 211.3L197.8 204.9L201.7 198.3L205.7 191.3L209.9 184.1L214.2 176.6L218.7 168.7L223.4 160.6L228.3 152.1L233.4 143.2L238.6 134L244 124.4L249.6 114.5L255.4 104.2L261.4 93.5L267.4 82.6L273.3 71.6L278.8 61L282.7 52.3L282.4 49.7L281.6 48.4L281.1 47.4L280.7 46.8L280.5 46.4L280.3 46.1L280.2 45.9L280.1 45.8L280.1 45.7L280 45.7L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6"/><path class="head liquid" d="M151.8 283.1L150.1 293.7L143.3 289.6Z"/><path class="line liquid" d="M458 381.6L458.8 381.3L459.6 380.9L460.3 380.6L460.9 380.2L461.5 379.9L462.1 379.5L462.6 379.1L463 378.7L463.4 378.2L463.8 377.8L464.1 377.4L464.3 376.9L464.5 376.4L464.7 376L464.9 375.4L465 374.9L465 374.4L465.1 373.9L465.1 373.3L465 372.7L465 372.1L464.9 371.5L464.8 370.8L464.6 370.2L464.4 369.5L464.2 368.8L464 368.1L463.7 367.3L463.4 366.6L463.1 365.8L462.8 365L462.4 364.1L462.1 363.3L461.7 362.4L461.2 361.5L460.8 360.5L460.3 359.6L459.8 358.5L459.3 357.5L458.7 356.4L458.1 355.3L457.6 354.2L456.9 353L456.3 351.8L455.6 350.6L454.9 349.3L454.2 348L453.4 346.6L452.7 345.2L451.9 343.8L451 342.3L450.2 340.8L449.3 339.2L448.4 337.6L447.4 335.9L446.4 334.2L445.4 332.4L444.4 330.5L443.3 328.6L442.2 326.7L441 324.7L439.8 322.6L438.6 320.5L437.4 318.3L436.1 316L434.7 313.7L433.3 311.3L431.9 308.8L430.4 306.2L428.9 303.6L427.3 300.9L425.7 298.1L424.1 295.2L422.4 292.2L420.6 289.1L418.8 286L416.9 282.7L415 279.4L413 276L410.9 272.4L408.8 268.8L406.7 265L404.4 261.1L402.1 257.1L399.8 253L397.3 248.8L394.8 244.4L392.2 240L389.6 235.3L386.8 230.6L384 225.7L381.1 220.7L378.1 215.6L375.1 210.3L372 204.9L368.7 199.3L365.4 193.6L362 187.7L358.6 181.7L355 175.5L351.4 169.2L347.7 162.8L343.9 156.3L340 149.6L336.1 142.8L332.2 135.9L328.1 129L324.1 122L320.1 115L316 108L312 101L308.1 94.2L304.2 87.5L300.5 81.2L297.1 75.2L293.9 69.6L290.9 64.6L288.4 60.2L286.3 56.5L284.5 53.5L283.2 51.1L282.2 49.4L281.5 48.1L281 47.3L280.6 46.7L280.4 46.3L280.3 46.1L280.2 45.9L280.1 45.8L280.1 45.7L280 45.7L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6L280 45.6"/><path class="head liquid" d="M417.6 284L426.1 290.6L419.1 294.6Z"/><path class="axis" d="M80 392L480 392L280 45.6Z"/><text x="80" y="416" class="strong" text-anchor="middle">Acetone, 329 K</text><text x="480" y="416" class="strong" text-anchor="middle">Methanol, 338 K</text><text x="280" y="31.6" class="strong" text-anchor="middle">Water, 373 K</text></svg></div><figcaption>Residue curves at 1 atm on NRTL. Each curve follows the liquid left behind as the mixture boils away, so every one ends at water, the highest-boiling component.</figcaption></figure>
+
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.residue_curve_map" href="../api/sim/columns/#fugacio.sim.diagrams.residue_curve_map"><code>residue_curve_map</code></a> traces a family of curves in one call.</p>
+<h2 id="fit-parameters-to-data">Fit parameters to data<a class="headerlink" href="#fit-parameters-to-data" title="Permanent link">&para;</a></h2>
+<p>When you have measurements, fit the model to them. <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.regression.fit_nrtl_binary" href="../api/thermo/regression/#fugacio.thermo.regression.fit_nrtl_binary"><code>fit_nrtl_binary</code></a> and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.regression.fit_uniquac_binary" href="../api/thermo/regression/#fugacio.thermo.regression.fit_uniquac_binary"><code>fit_uniquac_binary</code></a> adjust a binary model to bubble pressures. For anything else, combine <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.regression.levenberg_marquardt" href="../api/thermo/regression/#fugacio.thermo.regression.levenberg_marquardt"><code>levenberg_marquardt</code></a> with a residual function such as <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.regression.bubble_pressure_residuals" href="../api/thermo/regression/#fugacio.thermo.regression.bubble_pressure_residuals"><code>bubble_pressure_residuals</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.regression.activity_residuals" href="../api/thermo/regression/#fugacio.thermo.regression.activity_residuals"><code>activity_residuals</code></a>, or <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.regression.lle_residuals" href="../api/thermo/regression/#fugacio.thermo.regression.lle_residuals"><code>lle_residuals</code></a>. The derivatives are exact, so the fit needs no finite-difference steps.</p>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.thermoml.read_thermoml" href="../api/thermo/regression/#fugacio.thermo.thermoml.read_thermoml"><code>read_thermoml</code></a> reads measurements in the <a href="https://www.nist.gov/mml/acmd/trc/thermoml/thermoml-archive">NIST ThermoML</a> format. With no data at all, <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.regression.predict_nrtl_from_unifac" href="../api/thermo/regression/#fugacio.thermo.regression.predict_nrtl_from_unifac"><code>predict_nrtl_from_unifac</code></a> and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.regression.predict_uniquac_from_unifac" href="../api/thermo/regression/#fugacio.thermo.regression.predict_uniquac_from_unifac"><code>predict_uniquac_from_unifac</code></a> fit a model to UNIFAC predictions.</p>
+<p>A close fit isn't evidence that the model predicts. <a href="../qualification/">Measured qualification</a> shows how to test a fit on data it hasn't seen.</p>
+<h2 id="how-its-checked">How it's checked<a class="headerlink" href="#how-its-checked" title="Permanent link">&para;</a></h2>
+<p><a href="../contributing/#set-up"><code>just oracles</code></a> compares the activity models with the <a href="https://github.com/CalebBell/thermo"><code>thermo</code></a> library. Both sides get identical parameters, so a difference points to the implementation and not to the data.</p>
 
 
 
 
 
 
+
+  
+  
 
 
 
@@ -2803,9 +4004,53 @@ interaction parameters so a discrepancy isolates the kernel rather than the inpu
       
         <footer class="md-footer">
   
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../property-packages/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Property packages">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Property packages
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../molecular-saft/" class="md-footer__link md-footer__link--next" aria-label="Next: PC-SAFT">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                PC-SAFT
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
   <div class="md-footer-meta md-typeset">
     <div class="md-footer-meta__inner md-grid">
       <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Fugacio is open source under the <a href="https://github.com/fugacio/fugacio/blob/main/LICENSE">Apache License 2.0</a>.
+    </div>
   
   
 </div>
@@ -2825,7 +4070,7 @@ interaction parameters so a discrepancy isolates the kernel rather than the inpu
     
     
     
-    <a href="https://pypi.org/project/fugacio-thermo/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
+    <a href="https://pypi.org/project/fugacio/" target="_blank" rel="noopener" title="Fugacio on PyPI" class="md-social__link">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
     </a>
   
@@ -2840,16 +4085,24 @@ interaction parameters so a discrepancy isolates the kernel rather than the inpu
       <div class="md-dialog__inner md-typeset"></div>
     </div>
     
-      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+      <div class="md-progress" data-md-component="progress" aria-hidden="true"></div>
     
     
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["announce.dismiss", "content.action.edit", "content.action.view", "content.code.annotate", "content.code.copy", "content.tabs.link", "content.tooltips", "navigation.expand", "navigation.indexes", "navigation.instant", "navigation.instant.progress", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.suggest", "search.share", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.action.edit", "content.code.annotate", "content.code.copy", "content.footnote.tooltips", "content.tabs.link", "content.tooltips", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.instant.prefetch", "navigation.instant.progress", "navigation.path", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.share", "search.suggest", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
       <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+        <script src="https://unpkg.com/katex@0.16.25/dist/katex.min.js"></script>
+      
+        <script src="../assets/javascripts/katex.js"></script>
+      
+        <script src="../assets/javascripts/figures.js"></script>
+      
+        <script src="../assets/javascripts/accessibility.js"></script>
       
     
   </body>
