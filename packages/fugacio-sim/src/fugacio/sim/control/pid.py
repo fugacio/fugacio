@@ -117,7 +117,9 @@ class PID:
         The integral term is preloaded so the controller's initial output equals
         ``u0`` (or `u_bias` if ``u0`` is ``None``) when the measurement is at
         ``pv0`` and the setpoint equals ``pv0``; the derivative filter starts at the
-        measurement so the initial derivative action is zero.
+        measurement so the initial derivative action is zero. This holds only for
+        ``beta = 1`` and, with derivative action, ``gamma = 0``. Other setpoint weights
+        add a term that the preload doesn't cancel.
         """
         u_start = jnp.asarray(self.u_bias if u0 is None else u0)
         return PIDState(i=u_start - jnp.asarray(self.u_bias), x_d=jnp.asarray(pv0))

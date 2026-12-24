@@ -1,8 +1,10 @@
 """Copilot tools for the PC-SAFT molecular-based equation of state.
 
 These expose `fugacio.thermo.saft` (through ``package_for(..., "pcsaft")``) to the
-LLM design agent as deterministic, JSON-in/JSON-out calculations. Failed or
-out-of-domain solves raise, so the agent never receives an unconverged number:
+LLM design agent as deterministic, JSON-in/JSON-out calculations. The
+flash and saturation tools raise when a solve fails. ``saft_density`` doesn't check that
+the requested phase exists: at a state with only one phase, it returns the density of
+that phase, whatever was asked for.
 
 * ``saft_flash``: an isothermal-isobaric vapor-liquid flash on PC-SAFT;
 * ``saft_density``: molar/mass density and compressibility factor on a phase

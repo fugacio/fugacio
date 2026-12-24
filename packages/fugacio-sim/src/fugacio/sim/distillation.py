@@ -1,13 +1,12 @@
 """Rigorous equilibrium-stage columns: simultaneous-correction MESH solve.
 
-The shortcut and constant-molar-overflow columns in `fugacio.sim.column` are
-design-screening tools. This module is the rigorous counterpart a process
-simulator is judged by: every stage carries its own **M**aterial balances,
-**E**quilibrium relations, **S**ummation constraints, and energy (**H**eat)
-balance, and the whole set is solved *simultaneously* by Newton's method in the
-manner of Naphtali and Sandholm (1971), with the Jacobian supplied exactly by JAX
-autodiff. Because the stage energy balances are included, the internal vapor
-and liquid traffic varies up the column as the real heats of vaporization and
+The shortcut methods in `fugacio.sim.column` are design-screening tools. This module
+is the rigorous counterpart a process simulator is judged by: every stage carries its
+own **M**aterial balances, **E**quilibrium relations, **S**ummation constraints, and
+energy (**H**eat) balance, and the whole set is solved *simultaneously* by Newton's
+method in the manner of Naphtali and Sandholm (1971), with the Jacobian supplied
+exactly by JAX autodiff. Because the stage energy balances are included, the internal
+vapor and liquid traffic varies up the column as the real heats of vaporization and
 mixing dictate, which is what the constant-molar-overflow assumption discards.
 
 The column is described generically enough to cover the separations that make
@@ -15,8 +14,8 @@ up a plant:
 
 * any number of feeds, each on its own stage (`ColumnFeed`), entering at
   whatever thermal condition the feed stream carries;
-* liquid or vapor side draws (`SideDraw`) as a fraction of the phase leaving
-  a stage, and per-stage heat duties (`StageDuty`) for intercoolers and
+* liquid or vapor side draws (`SideDraw`) as a ratio to the phase flow that goes on
+  past a stage, and per-stage heat duties (`StageDuty`) for intercoolers and
   interreboilers;
 * a total or partial condenser (or none, for an absorber), a kettle reboiler
   (or none, for a stripper), and an optional subcooled-reflux temperature;
@@ -109,9 +108,10 @@ class SideDraw:
     Attributes:
         stage: Stage number (1 = top).
         phase: ``"liquid"`` or ``"vapor"``.
-        fraction: Fraction of that phase *leaving the stage* that is withdrawn
-            (a ratio keeps the material balance well posed for any column
-            traffic; differentiable).
+        fraction: Draw flow divided by the flow of that phase that goes on to the next
+            stage. A value ``s`` withdraws a share ``s / (1 + s)`` of the phase, so 0.25
+            withdraws 20%. To withdraw a share ``f``, pass ``f / (1 - f)``. A ratio
+            keeps the material balance well posed for any column traffic. Differentiable.
     """
 
     stage: int
@@ -194,17 +194,27 @@ def reboiler_duty(value: ArrayLike) -> ColumnSpec:
 
 
 def purity(product: str, component: int, value: ArrayLike) -> ColumnSpec:
-    """Spec the mole fraction of ``component`` in ``product``."""
+    """Spec the mole fraction of ``component`` in ``product``.
+
+    ``component`` is the component's index in the feed. ``product`` is ``"distillate"``,
+    ``"bottoms"``, or ``"draw:<k>"`` for side draw ``k``, counting from zero.
+    """
     return ColumnSpec("mole_fraction", value, component=component, product=product)
 
 
 def recovery(component: int, product: str, value: ArrayLike) -> ColumnSpec:
-    """Spec the fraction of the fed ``component`` that leaves in ``product``."""
+    """Spec the fraction of the fed ``component`` that leaves in ``product``.
+
+    The arguments mean the same as in `purity`, but ``component`` comes first here.
+    """
     return ColumnSpec("recovery", value, component=component, product=product)
 
 
 def component_flow(product: str, component: int, value: ArrayLike) -> ColumnSpec:
-    """Spec the molar flow of ``component`` in ``product`` (mol/s)."""
+    """Spec the molar flow of ``component`` in ``product`` (mol/s).
+
+    The arguments mean the same as in `purity`.
+    """
     return ColumnSpec("component_flow", value, component=component, product=product)
 
 
@@ -1027,9 +1037,11 @@ def rigorous_column(
         specs: Column specifications; exactly one per condenser/reboiler present
             (two for a conventional column, one for a reboiled absorber, none
             for an absorber or stripper).
-        side_draws: Side products as fractions of the phase leaving a stage.
+        side_draws: Side products, each set by its draw ratio (see `SideDraw`).
         stage_duties: Intermediate heat duties (W).
-        efficiency: Murphree vapor efficiency, a scalar or one value per stage.
+        efficiency: Murphree vapor efficiency, a scalar or one value per stage. It has
+            no effect on the bottom stage or a total condenser, but it does apply to a
+            partial condenser.
         reflux_temperature: Subcooled reflux temperature (K) for a total
             condenser; ``None`` returns saturated reflux.
         reactions: Optional validated kinetic reaction set. Local reaction sources
@@ -1041,7 +1053,8 @@ def rigorous_column(
             to Peng-Robinson.
         guess: Optional seeding hints: ``"reflux_ratio"``, ``"distillate_rate"``
             (used for the internal-traffic seed) and ``"t"`` (a stage temperature
-            profile). Specs of those kinds are used automatically.
+            profile). Specs of those kinds are used automatically. A previous
+            result's ``warm_start()`` also works.
         sweeps: Bubble-point sweeps used to seed the Newton solve.
         check: Raise for a failed concrete solve; compiled failures return NaNs.
         tol: Maximum accepted scaled equation residual.
@@ -1061,6 +1074,7 @@ def rigorous_column(
         ValueError: for an inconsistent description (bad stage numbers, wrong
             number of specs, unknown condenser/reboiler type, mismatched
             components).
+        ConvergenceError: if a concrete solve fails and ``check`` is true.
     """
     if not feeds:
         raise ValueError("a column needs at least one feed")

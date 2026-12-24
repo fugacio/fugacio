@@ -1,9 +1,8 @@
 """Reader for the NIST ThermoML archive XML format.
 
-`ThermoML <https://www.nist.gov/mml/acmd/trc/thermoml>`_ is the IUPAC/NIST XML
+[ThermoML](https://www.nist.gov/mml/acmd/trc/thermoml) is the IUPAC/NIST XML
 standard for thermophysical and thermochemical property data; the public
-`ThermoML Archive
-<https://www.nist.gov/mml/acmd/trc/thermoml/thermoml-archive>`_ holds tens of
+[ThermoML Archive](https://www.nist.gov/mml/acmd/trc/thermoml/thermoml-archive) holds tens of
 thousands of experimental datasets. This module turns those files into tidy,
 typed tables you can feed straight into `fugacio.thermo.regression`, so a
 model can be fitted to *real measurements*, and predictions graded against them.
@@ -141,6 +140,7 @@ class Compound:
         formula: Molecular formula, if given.
         cas: CAS registry number, if present.
         inchikey: Standard InChIKey, if present.
+        inchi: Standard InChI string, if present.
     """
 
     org_num: int
@@ -223,6 +223,9 @@ class Dataset:
         rows: Numeric rows aligned with ``columns``.
         phase: The reported phase string, if any (e.g. ``"Liquid"``).
         number: The ``nPureOrMixtureDataNumber`` identifier, if present.
+        phases: Every reported phase.
+        uncertainties: Reported uncertainties, aligned with ``rows`` and ``columns``.
+        issues: Problems found while reading the block.
     """
 
     components: tuple[int, ...]

@@ -211,8 +211,11 @@ class NonlinearMPC:
             x0: Current state ``(n,)``.
             theta: Parameters forwarded to the model and cost (e.g. the setpoint).
             u_init: Optional warm-start move sequence ``(Nc, m)``.
-            u_prev: Previous applied input, enabling the move-rate limit on the
-                first move.
+            u_prev: Input in effect now, which the first move is limited against. It
+                defaults to zero, so always pass it when ``du_max`` is set.
+
+        Raises:
+            ConvergenceError: If a concrete solve fails.
         """
         x0 = jnp.asarray(x0, dtype=float)
         m, nc = self.n_input, self.n_ctrl
@@ -297,8 +300,7 @@ def nonlinear_mpc(
         u_min: Lower input-magnitude limit.
         u_max: Upper input-magnitude limit.
         du_max: Per-step input-rate limit.
-        method: Inner optimizer for the box-constrained solve (``"bfgs"`` default;
-            switched to the constrained solver automatically for rate limits).
+        method: Unused; the limits decide which optimizer runs.
         max_iter: Optimizer iteration cap.
     """
     nc = horizon if control_horizon is None else int(control_horizon)

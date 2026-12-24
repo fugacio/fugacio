@@ -63,9 +63,9 @@ def second_order_step(
 ) -> Array:
     """Step response of ``K wn^2 / (s^2 + 2 zeta wn s + wn^2)`` (size ``u``).
 
-    Handles the under-, critically-, and over-damped regimes with a single smooth
-    expression (the under/over branches are selected by `jax.numpy.where`, so
-    the result is differentiable in ``zeta`` through ``zeta = 1`` as well).
+    Handles the underdamped, critically damped, and overdamped regimes. Between
+    ``zeta`` of 0.999 and 1.001, it uses the critically damped formula, so the gradient
+    with respect to ``zeta`` is zero there.
     """
     t = jnp.clip(jnp.asarray(t), 0.0, None)
     k = jnp.asarray(gain) * jnp.asarray(u)

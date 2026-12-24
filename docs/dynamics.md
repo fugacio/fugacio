@@ -49,10 +49,10 @@ A dynamic unit stores material or energy, and that inventory changes with time. 
 
 | Unit | What it stores | Use it for |
 | --- | --- | --- |
-| `LevelTank` | Moles of each component | Liquid level and composition |
+| `LevelTank` | Moles of each component | Liquid level and composition, until it [runs empty](https://github.com/fugacio/fugacio/issues/51) |
 | `MixingTank` | Composition | A tank with constant holdup |
 | `ThermalMass` | Temperature | A heated or cooled tank of gas |
-| `DynamicCSTR` | Concentrations and temperature | A reactor that can run away |
+| `DynamicCSTR` | Concentrations and temperature | A reactor that can run away, with [one inlet](https://github.com/fugacio/fugacio/issues/49) |
 | `GasReceiver` | Moles of gas | Pressure in a surge drum |
 | `DynamicFlash` | Moles of liquid | Composition in a separator |
 

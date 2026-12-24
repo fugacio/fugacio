@@ -91,10 +91,11 @@ jax.tree_util.register_dataclass(
 
 
 def helmholtz_package_for(component: str) -> HelmholtzPackage:
-    """One-component reference-fluid package for a named pure fluid (water, CO2, ...).
+    """One-component reference-fluid package for a pure fluid such as ``"carbon dioxide"``.
 
-    The name is resolved through `fugacio.thermo.reference_fluid`, so any of the
-    26 vendored multiparameter formulations is accepted.
+    ``component`` is the database name of any of the 26 vendored multiparameter
+    formulations. Short names that `fugacio.thermo.reference_fluid` accepts, such as
+    ``"CO2"`` and ``"steam"``, raise ``KeyError`` here.
     """
     return replace(
         helmholtz_package(reference_fluid(component)), component_names=(get(component).name,)
@@ -177,14 +178,16 @@ def package_for(
         components: Component names (from the curated database).
         method: One of `METHODS`:
 
-            * ``"pr"`` / ``"srk"`` / ``"rk"`` / ``"vdw"``: phi-phi cubic package
-              (options: ``kij``, ``use_database_kij``);
+            * ``"pr"`` / ``"srk"`` / ``"rk"`` / ``"vdw"``: phi-phi cubic package.
+              ``kij`` is zero unless you pass a matrix or ``use_database_kij=True``;
             * ``"nrtl"`` / ``"uniquac"``: gamma-phi package with the curated
-              binary parameters (options: ``vapor``, ``poynting``,
-              ``phi_saturation``, ``eos``, ``kij``, and ``alpha_default`` for NRTL);
+              binary parameters. Options: ``vapor`` (``"ideal"`` by default),
+              ``poynting`` and ``phi_saturation`` (both off by default), ``eos`` and
+              ``kij`` for an equation-of-state vapor, and ``alpha_default`` for NRTL;
             * ``"unifac"`` / ``"dortmund"``: gamma-phi package with predictive
               (modified) UNIFAC (same options, no fitted parameters);
-            * ``"pcsaft"``: PC-SAFT package (options: ``kij``, ``use_database_kij``);
+            * ``"pcsaft"``: PC-SAFT package. The database ``kij`` values are used
+              unless you pass your own or ``use_database_kij=False``;
             * ``"iapws"``: a single reference fluid (one component only).
         parameter_policy: ``"strict"`` (default) raises for missing NRTL/UNIQUAC
             interactions; ``"allow_ideal"`` explicitly permits zero interactions.

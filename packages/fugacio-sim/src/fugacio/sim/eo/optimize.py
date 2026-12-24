@@ -50,8 +50,8 @@ class EOOptResult:
         objective: Objective value at the optimum.
         solution: The converged `EOSolution` at the optimum.
         converged: Whether the optimizer met its tolerances.
-        constraint_violation: Max flowsheet-equation violation (0 for the nested
-            formulation; the feasibility residual for the simultaneous one).
+        constraint_violation: Largest scaled flowsheet-equation residual at the
+            solution.
     """
 
     decision: dict[str, Array]
@@ -86,7 +86,7 @@ def optimize_flowsheet_eo(
         tol: Optimizer tolerance.
         max_iter: Optimizer outer-iteration cap.
         solve_kwargs: Extra keyword arguments forwarded to `EOFlowsheet.solve`
-            (e.g. ``sweeps``, ``tol``, ``max_iter``) in the nested formulation.
+            (e.g. ``sweeps``, ``tol``, ``max_iter``).
 
     Returns:
         An `EOOptResult` with the optimal decision and the converged flowsheet.

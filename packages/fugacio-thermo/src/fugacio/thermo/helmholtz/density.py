@@ -99,9 +99,10 @@ def molar_density(
         p: Pressure (Pa).
         phase: ``"liquid"`` or ``"vapor"`` select the subcritical branch by
             seeding Newton from the saturated-liquid ancillary or the ideal
-            gas; ``"supercritical"`` runs a bracketed bisection over the whole
-            density range (robust whenever the isotherm is monotonic, i.e.
-            above ``t_critical``).
+            gas. The default, ``"supercritical"``, runs a bracketed bisection over
+            the whole density range and is valid only above ``t_critical``. Below
+            it, the default can return a density that doesn't satisfy ``p``, so pass
+            a phase.
 
     Returns:
         The converged molar density; differentiable in ``t``, ``p``, and the

@@ -299,10 +299,11 @@ def steam_quality_after_letdown(
 ) -> Array:
     """Vapor quality after an isenthalpic letdown from one header to another.
 
-    Saturated (or slightly superheated) steam throttled across a letdown valve
-    flashes to the lower header pressure at constant enthalpy; the result is
-    the outlet quality (> 1 is impossible; ``nan`` marks a superheated,
-    single-phase outlet, matching `fugacio.thermo.helmholtz.FluidState`).
+    Steam at ``p_supply`` (Pa), saturated or with ``superheat`` (K), is throttled to
+    ``p_use`` (Pa) at constant enthalpy. The result is ``nan`` when the outlet is
+    superheated, which is the usual case: letting saturated steam down from 42 to 11 bar
+    or from 11 to 5 bar superheats it. Only a high supply pressure leaves the outlet wet,
+    such as 100 to 42 bar, which gives 0.956.
     """
     water = reference_fluid("water")
     p_supply = jnp.asarray(p_supply, dtype=float)

@@ -5,8 +5,8 @@ Every linear and offset-free MPC step is a convex quadratic program (QP), and a
 take a gradient of a closed-loop performance index straight through the
 controller's optimization, so the MPC weights themselves can be tuned by descent.
 
-The solver follows the design that has made `OSQP
-<https://osqp.org>`_ the de-facto embedded QP method, specialized here for the
+The solver follows the design that has made
+[OSQP](https://osqp.org) the de facto embedded QP method, specialized here for the
 small dense problems an MPC horizon produces:
 
 * **Forward**: the operator-splitting (ADMM) iteration on the canonical form

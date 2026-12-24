@@ -5,11 +5,12 @@ closed loop (plant, measurement, controller, repeat) as a single
 `jax.lax.scan`, so the whole simulation is one differentiable, jit-able
 function. Two payoffs follow directly:
 
-* **One harness for every controller.** Linear MPC, nonlinear MPC and the PID of
-  `fugacio.sim.control` all expose the same step protocol
-  ``(controller_state, measurement, setpoint) -> (input, controller_state)``, so
-  `simulate_closed_loop` drives any of them (adapters
-  `linear_feedback` / `nonlinear_feedback` wrap the two MPC classes).
+* **One harness for every controller.** `simulate_closed_loop` drives any function with
+  the step protocol
+  ``(controller_state, measurement, setpoint) -> (input, controller_state)``.
+  `linear_feedback` and `nonlinear_feedback` wrap the two MPC classes. `PID.step` takes
+  the setpoint *before* the measurement, and also ``dt``, so wrap a PID yourself:
+  ``lambda s, y, r: pid.step(s, r[0], y[0], dt)``, with the input returned as a 1-D array.
 * **Tuning by descent, not grid search.** Because the loop is differentiable and
   the MPC step differentiates *through its own QP* (see
   `fugacio.sim.mpc.qp`), the gradient of a closed-loop performance index with

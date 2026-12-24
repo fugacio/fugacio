@@ -15,8 +15,8 @@ Two layers live here:
   dispatchers (`heat_of_vaporization`, `liquid_heat_capacity`) pull
   per-component coefficients from the generated
   `fugacio.thermo._property_data` tables and fall back to the
-  corresponding-states estimate when no curated fit exists, so they work for the
-  whole component database.
+  corresponding-states estimate when no curated fit exists. The heat-capacity
+  estimate raises ``ValueError`` for a component without an ideal-gas ``Cp``.
 
 Coefficient tables are transcribed (or least-squares refitted onto these forms)
 from the open ``chemicals`` dataset by ``scripts/gen_property_data.py``; the

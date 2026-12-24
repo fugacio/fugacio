@@ -17,9 +17,11 @@ index at one and reuses the existing thermodynamics:
 Each unit exposes `DynamicUnit.initial_state` and
 `DynamicUnit.evaluate`; the latter returns the state derivative, the outlet
 streams, and a dictionary of measurements (level, temperature, pressure,
-composition) that controllers read. Manipulated variables (valve openings, duties,
-jacket temperatures, product draws) are supplied per-call through a ``controls``
-mapping, defaulting to each unit's configured value. The whole thing is
+composition). Controllers can read only the ones that `DynamicUnit.measured` returns,
+which follow from the state alone. Manipulated variables (valve openings, duties,
+jacket temperatures, product draws) are supplied per call through a ``controls``
+mapping, defaulting to each unit's configured value, or to 0 (closed) for a valve
+opening. The whole thing is
 `jax.numpy`, so a dynamic flowsheet assembled from these units integrates and
 differentiates as one system.
 """
@@ -130,8 +132,10 @@ class LevelTank(DynamicUnit):
     inferred from the holdup volume and the tank cross-sectional ``area`` using the
     real liquid density.
 
-    Manipulated variables: ``"flow"`` (mol/s, pump mode) or ``"opening"`` (-, valve
-    mode). Measurements: ``level``, ``volume``, ``holdup``, ``outlet_flow``.
+    Manipulated variables: ``"flow"`` (mol/s, pump mode), which defaults to
+    ``flow_setpoint``, or ``"opening"`` (0 to 1, valve mode), which defaults to 0, so a
+    valve that nothing drives stays shut. Measurements: ``level`` (m), ``volume`` (m^3),
+    ``holdup`` (mol), and ``outlet_flow`` (mol/s, reported only).
     """
 
     name: str
@@ -148,6 +152,7 @@ class LevelTank(DynamicUnit):
         _warm_components(self.components)
 
     def initial_state(self) -> Array:
+        """Return the default initial state."""
         if self.n0 is not None:
             return jnp.asarray(self.n0, dtype=float)
         return jnp.ones((len(self.components),))
@@ -160,6 +165,7 @@ class LevelTank(DynamicUnit):
         return molar_mass / rho_mass
 
     def measured(self, state: Array) -> dict[str, Array]:
+        """Return the measurements that controllers can read."""
         n = jnp.clip(state, 0.0, None)
         total = jnp.sum(n) + 1e-12
         volume = total * self._molar_volume(n)
@@ -172,6 +178,7 @@ class LevelTank(DynamicUnit):
         controls: Controls | None = None,
         theta: Any = None,
     ) -> UnitStep:
+        """Return the state derivative, outlet streams, and all measurements."""
         n = jnp.clip(state, 0.0, None)
         total = jnp.sum(n) + 1e-12
         z = n / total
@@ -213,8 +220,9 @@ class MixingTank(DynamicUnit):
     constant equal to the residence time ``holdup / inlet_flow``. State is the
     mole-fraction vector ``x``.
 
-    Measurements: ``residence_time``, ``inlet_flow``, ``x0`` ... (per-component
-    fractions are also returned under ``frac``).
+    Measurements: ``frac`` (the mole-fraction vector), and ``residence_time`` and
+    ``inlet_flow`` (both reported only). To control one component's fraction, use
+    ``measurement=("tank", "frac", i)``.
     """
 
     name: str
@@ -225,11 +233,13 @@ class MixingTank(DynamicUnit):
     x0: Array | None = field(default=None)
 
     def initial_state(self) -> Array:
+        """Return the default initial state."""
         if self.x0 is not None:
             return jnp.asarray(self.x0, dtype=float)
         return jnp.full((len(self.components),), 1.0 / len(self.components))
 
     def measured(self, state: Array) -> dict[str, Array]:
+        """Return the measurements that controllers can read."""
         return {"frac": state}
 
     def evaluate(
@@ -239,6 +249,7 @@ class MixingTank(DynamicUnit):
         controls: Controls | None = None,
         theta: Any = None,
     ) -> UnitStep:
+        """Return the state derivative, outlet streams, and all measurements."""
         x = state
         inflow = _sum_inlets(inlets, len(self.components))
         f_in = jnp.sum(inflow) + 1e-12
@@ -262,13 +273,14 @@ class MixingTank(DynamicUnit):
 class ThermalMass(DynamicUnit):
     """A heated/cooled, well-mixed stirred tank: lumped temperature dynamics.
 
-    A fixed molar ``holdup`` of liquid is heated by a duty ``Q`` (manipulated
+    A fixed molar ``holdup`` is heated by a duty ``Q`` (manipulated
     variable ``"duty"``, W), exchanges sensible heat with the inlet flow, and loses
     heat to ambient through ``ua`` (W/K). State is the bulk temperature ``T``;
     the outlet carries the inlet flows at ``T``. Heat capacities come from the
-    ideal-gas correlations of `fugacio.thermo`.
+    ideal-gas correlations of `fugacio.thermo`, which are too low for most liquids.
 
-    Manipulated variable: ``"duty"`` (W). Measurements: ``temperature``, ``duty``.
+    Manipulated variable: ``"duty"`` (W). Measurements: ``temperature`` and ``duty``
+    (reported only).
     """
 
     name: str
@@ -284,9 +296,11 @@ class ThermalMass(DynamicUnit):
         _warm_components(self.components)
 
     def initial_state(self) -> Array:
+        """Return the default initial state."""
         return jnp.asarray(self.t0, dtype=float)
 
     def measured(self, state: Array) -> dict[str, Array]:
+        """Return the measurements that controllers can read."""
         return {"temperature": state}
 
     def evaluate(
@@ -296,6 +310,7 @@ class ThermalMass(DynamicUnit):
         controls: Controls | None = None,
         theta: Any = None,
     ) -> UnitStep:
+        """Return the state derivative, outlet streams, and all measurements."""
         temp = state
         _, _, _, _, cp = _resolve(self.components)
         a, b, c, d, e = cp
@@ -342,8 +357,11 @@ class DynamicCSTR(DynamicUnit):
     reproduces the classic ignition/extinction and limit-cycle behavior, which is
     why this is *the* reactor-control benchmark.
 
+    With several inlets, only the first one's temperature enters the energy balance, so
+    mix them first.
+
     Manipulated variables: ``"jacket_t"`` (K) and ``"q"`` (m^3/s). Measurements:
-    ``temperature``, ``concentration``, ``heat_release``.
+    ``temperature``, ``concentration``, and ``heat_release`` (reported only).
     """
 
     name: str
@@ -367,6 +385,7 @@ class DynamicCSTR(DynamicUnit):
         return jnp.stack([jnp.asarray(r.nu) for r in self._reactions()])
 
     def initial_state(self) -> CSTRState:
+        """Return the default initial state."""
         c0 = (
             jnp.zeros((len(self.components),))
             if self.c0 is None
@@ -375,6 +394,7 @@ class DynamicCSTR(DynamicUnit):
         return CSTRState(c=c0, t=jnp.asarray(self.t0, dtype=float))
 
     def measured(self, state: CSTRState) -> dict[str, Array]:
+        """Return the measurements that controllers can read."""
         return {"temperature": state.t, "concentration": state.c}
 
     def evaluate(
@@ -384,6 +404,7 @@ class DynamicCSTR(DynamicUnit):
         controls: Controls | None = None,
         theta: Any = None,
     ) -> UnitStep:
+        """Return the state derivative, outlet streams, and all measurements."""
         nu = self._nu()
         laws = (
             list(self.rate_laws) if isinstance(self.rate_laws, (list, tuple)) else [self.rate_laws]
@@ -433,8 +454,8 @@ class GasReceiver(DynamicUnit):
     through a valve to a downstream pressure ``p_down`` (``outlet="valve"``,
     manipulated variable ``"opening"``), giving the textbook pressure-control plant.
 
-    Manipulated variables: ``"flow"`` (mol/s) or ``"opening"`` (-). Measurements:
-    ``pressure``, ``holdup``, ``outlet_flow``.
+    Manipulated variables: ``"flow"`` (mol/s) or ``"opening"`` (0 to 1, closed by
+    default). Measurements: ``pressure``, ``holdup``, and ``outlet_flow`` (reported only).
     """
 
     name: str
@@ -448,6 +469,7 @@ class GasReceiver(DynamicUnit):
     n0: Array | None = field(default=None)
 
     def initial_state(self) -> Array:
+        """Return the default initial state."""
         if self.n0 is not None:
             return jnp.asarray(self.n0, dtype=float)
         # Default: a small inventory at roughly atmospheric pressure.
@@ -455,6 +477,7 @@ class GasReceiver(DynamicUnit):
         return jnp.full((len(self.components),), n_total / len(self.components))
 
     def measured(self, state: Array) -> dict[str, Array]:
+        """Return the measurements that controllers can read."""
         n = jnp.clip(state, 0.0, None)
         total = jnp.sum(n) + 1e-12
         return {
@@ -469,6 +492,7 @@ class GasReceiver(DynamicUnit):
         controls: Controls | None = None,
         theta: Any = None,
     ) -> UnitStep:
+        """Return the state derivative, outlet streams, and all measurements."""
         n = jnp.clip(state, 0.0, None)
         total = jnp.sum(n) + 1e-12
         y = n / total
@@ -505,8 +529,11 @@ class DynamicFlash(DynamicUnit):
     property package (Peng-Robinson by default); a failed flash makes the vapor
     composition NaN.
 
+    The outlets are the vapor and then the liquid.
+
     Manipulated variables: ``"vapor_draw"`` (mol/s), ``"liquid_draw"`` (mol/s).
-    Measurements: ``holdup``, ``x`` (liquid composition), ``y`` (vapor composition).
+    Measurements: ``holdup``, ``x`` (liquid composition), and ``y`` (vapor composition,
+    reported only).
     """
 
     name: str
@@ -522,11 +549,13 @@ class DynamicFlash(DynamicUnit):
         _warm_components(self.components)
 
     def initial_state(self) -> Array:
+        """Return the default initial state."""
         if self.m0 is not None:
             return jnp.asarray(self.m0, dtype=float)
         return jnp.ones((len(self.components),))
 
     def measured(self, state: Array) -> dict[str, Array]:
+        """Return the measurements that controllers can read."""
         m = jnp.clip(state, 0.0, None)
         total = jnp.sum(m) + 1e-12
         return {"holdup": total, "x": m / total}
@@ -538,6 +567,7 @@ class DynamicFlash(DynamicUnit):
         controls: Controls | None = None,
         theta: Any = None,
     ) -> UnitStep:
+        """Return the state derivative, outlet streams, and all measurements."""
         m = jnp.clip(state, 0.0, None)
         total = jnp.sum(m) + 1e-12
         x = m / total

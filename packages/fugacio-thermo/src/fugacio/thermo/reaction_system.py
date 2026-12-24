@@ -114,7 +114,7 @@ jax.tree_util.register_dataclass(
 class ReactionSet:
     """A reusable, differentiable reaction set on an ordered component basis.
 
-    Construct with :meth:`from_reactions`, which verifies element conservation
+    Construct with `from_reactions`, which verifies element conservation
     and independent stoichiometries. ``phase`` selects the reacting liquid or
     vapor. ``rate_basis`` is ``concentration`` (mol/m^3),
     ``normalized_concentration`` (c/c_ref), or ``activity`` (f/P_REF).

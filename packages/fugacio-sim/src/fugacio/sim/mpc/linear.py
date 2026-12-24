@@ -21,10 +21,13 @@ production-grade rather than a textbook regulator:
   a steady-state Kalman filter and a steady-state target ``(x_ss, u_ss)`` is
   recomputed each step, so the controlled outputs reach their setpoints with *zero
   steady-state error* under unmeasured constant disturbances and plant/model
-  mismatch, the property that makes MPC usable on a real plant.
+  mismatch, the property that makes MPC usable on a real plant. Two cases keep an
+  offset: a setpoint that the input limits put out of reach, and a plant that
+  integrates its input, such as a tank level.
 * **Constraints.** Hard input magnitude and rate limits, plus optional *soft*
-  output limits (slack-relaxed so the QP is always feasible), are imposed honestly
-  inside the optimization.
+  output limits, whose slacks keep them from making the QP infeasible. The input
+  limits can still conflict with each other, for example when the last input lies
+  outside its limits by more than ``du_max``, so check ``feasible``.
 
 Because the whole step is the differentiable QP, a gradient of a closed-loop
 performance index flows straight through the controller's optimization (see
@@ -179,7 +182,8 @@ class MPCResult(NamedTuple):
         x_target: The steady-state target state ``(n,)``.
         u_target: The steady-state target input ``(m,)``.
         objective: Optimal QP objective value.
-        feasible: Whether the QP converged within tolerance.
+        feasible: Whether the move meets the constraints within tolerance. It doesn't
+            prove that the QP reached its optimum.
     """
 
     u: Array
@@ -432,8 +436,9 @@ class LinearMPC:
     ) -> tuple[Array, MPCState]:
         """One discrete controller iteration: estimate, optimize, advance the prior.
 
-        Mirrors `fugacio.sim.control.PID.step`: returns ``(u, new_state)``
-        where ``new_state`` carries the *predicted* prior estimate for the next
+        Like `fugacio.sim.control.PID.step`, this returns ``(u, new_state)``, but it
+        takes the measurement before the setpoint, where the PID takes the setpoint
+        first. Here ``new_state`` carries the *predicted* prior estimate for the next
         sample. Drop into a closed-loop simulation (see
         `fugacio.sim.mpc.simulate_closed_loop`).
         """
@@ -500,12 +505,15 @@ def linear_mpc(
     Args:
         model: The plant `StateSpace`. Discrete by default; pass
             ``discretize=True`` with ``dt`` to ZOH-discretize a continuous model.
+            The feedthrough ``D`` is ignored. Setpoints and limits are in the model's
+            own coordinates, so with a linearized plant, pass deviations from the
+            operating point.
         q: Output tracking weight ``(p, p)`` (scalar/diagonal broadcast).
         r: Input weight ``(m, m)``.
         horizon: Prediction horizon ``Np`` (steps).
         control_horizon: Move (control) horizon ``Nc <= Np`` (defaults to ``Np``).
         s_du: Input-move (rate) weight ``(m, m)`` (default 0).
-        dt: Sample time; required if ``discretize`` (and recorded on the controller).
+        dt: Sample time; required if ``discretize``, and recorded as 1.0 when omitted.
         discretize: Whether ``model`` is continuous and must be ZOH-discretized.
         u_min: Lower input-magnitude limit (vector).
         u_max: Upper input-magnitude limit (vector).

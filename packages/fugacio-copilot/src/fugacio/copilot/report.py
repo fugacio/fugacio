@@ -42,8 +42,9 @@ def stream_table(streams: Mapping[str, Stream], *, digits: int = 4) -> str:
     """Render a Markdown stream table: per-stream T, P, total flow, and mole fractions.
 
     Args:
-        streams: Named streams (e.g. the output of a flowsheet solve).
-        digits: Significant digits for the mole fractions.
+        streams: Named streams (e.g. the output of a flowsheet solve), all with the
+            same component order.
+        digits: Decimal places for the mole fractions.
 
     Returns:
         A Markdown table with one column per stream.

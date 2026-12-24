@@ -19,8 +19,8 @@ Two complementary drivers are provided, and the split is deliberate:
   methods (each implicit step solved by a fixed-count Newton iteration so the
   whole march stays reverse-differentiable) for stiff systems.
 * `integrate`: an **adaptive-step** Dormand-Prince 5(4) integrator with a
-  PI step controller, for when only the final state matters and efficiency or
-  stiffness control does. Its data-dependent step count rules out naive
+  error-based step controller, for when only the final state matters and the
+  system isn't stiff. Its data-dependent step count rules out naive
   reverse-mode (you cannot back-propagate through a `jax.lax.while_loop`),
   so gradients are supplied by the *continuous adjoint* method: a
   hand-written ``custom_vjp`` integrates the adjoint ODE backwards, exactly the
@@ -476,15 +476,25 @@ def integrate(
 ) -> ODEResult:
     """Adaptively integrate ``dy/dt = func(t, y, theta)`` from ``t0`` to ``t1``.
 
-    Uses a Dormand-Prince 5(4) embedded pair with a PI step-size controller and
-    returns only the final state. Gradients with respect to ``y0`` and ``theta``
-    are exact and come from the continuous-adjoint backward solve (see
-    `_adaptive_flat_bwd`), so they cost one adjoint integration regardless of
-    how many forward steps the controller took.
+    Uses an explicit Dormand-Prince 5(4) embedded pair with an error-based step-size
+    controller and returns only the final state. Gradients with respect to ``y0`` and
+    ``theta`` come from a continuous-adjoint backward solve at the same tolerances, so
+    they cost one adjoint integration however many forward steps there were.
 
-    Prefer `odeint` when you want the whole trajectory on a fixed grid;
-    prefer `integrate` when only the endpoint matters and adaptive control
-    (efficiency, stiffness) is worth it.
+    Prefer `odeint` when you want the whole trajectory on a fixed grid, and use its
+    implicit methods for a stiff system. Prefer `integrate` when only the endpoint
+    matters and the system isn't stiff.
+
+    Args:
+        func: Right-hand side ``func(t, y, theta) -> dy/dt``.
+        y0: Initial state (any pytree).
+        t0: Start time.
+        t1: End time.
+        theta: Parameters passed to ``func``.
+        rtol: Relative error tolerance per step.
+        atol: Absolute error tolerance per step, in the units of ``y``.
+        dt0: First step size, in the units of ``t``.
+        max_steps: Cap on attempted steps.
 
     Returns:
         An `ODEResult`.

@@ -138,7 +138,7 @@ def equilibrium(
         omega: Component acentric factors, required for ``"phi"``.
         kij: Optional binary interaction matrix for the EOS.
         tol: Convergence tolerance on the reaction extents.
-        max_iter: Maximum number of solver iterations.
+        max_iter: Iteration cap for several reactions; a single one ignores it.
 
     Returns:
         An `EquilibriumResult` with extents, moles, mole fractions, ``K(T)``,

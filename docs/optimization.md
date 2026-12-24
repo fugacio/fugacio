@@ -161,7 +161,7 @@ def annual_cost(area):
 jax.grad(annual_cost)(area)  # $67.50 a year for each additional m^2
 ```
 
-The equipment prices follow the bare-module method in Turton's *Analysis, Synthesis, and Design of Chemical Processes*, scaled by the CEPCI cost index to 2018 dollars. Pass a newer index as `cepci` to update them. Each correlation covers a range of sizes, such as 10 to 1,000 m² for a heat exchanger. Outside it, the price stays flat, so its gradient is zero. Utilities assume 8,000 operating hours a year unless you say otherwise. Estimates like these are for comparing alternatives. They aren't a budget, and they can easily be off by 30%.
+The equipment prices follow the bare-module method in Turton's *Analysis, Synthesis, and Design of Chemical Processes*, scaled by the CEPCI cost index to 2018 dollars. Pass a newer index as `cepci` to update them. Each correlation covers a range of sizes, such as 10 to 1,000 m² for a heat exchanger. Outside it, the price stays flat, so its gradient is zero. Compressors, trays, and fired heaters currently come out [too expensive](https://github.com/fugacio/fugacio/issues/48): trays by a factor of two, and compressors by about a third. Utilities assume 8,000 operating hours a year unless you say otherwise. Estimates like these are for comparing alternatives. They aren't a budget, and they can easily be off by 30%.
 
 ## Related guides
 

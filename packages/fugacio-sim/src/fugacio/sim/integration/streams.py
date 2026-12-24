@@ -10,9 +10,7 @@ flowrate** ``CP = m * cp`` (W/K); the duty is then ``CP * |Ts - Tt|``.
 The stream is a registered JAX pytree (temperatures, ``CP`` and the film
 coefficient are differentiable leaves; the name is static metadata), so every
 pinch target downstream (minimum utilities, the pinch temperature, the area
-and capital targets) is differentiable with respect to the stream data. That is
-what lets `fugacio.sim.integration.optimal_dt_min` optimize heat recovery
-by gradients.
+and capital targets) is differentiable with respect to the stream data.
 
 `heat_stream` builds a `HeatStream` straight from a
 `Stream` and a target temperature, taking the duty
@@ -126,11 +124,12 @@ def heat_stream(
 ) -> HeatStream:
     """Extract a `HeatStream` from a process `Stream` and a target ``T``.
 
-    The duty is the *actual* enthalpy change of the stream between its temperature
-    and ``t_target`` (computed with the two-phase-aware
-    `fugacio.sim.properties.enthalpy_flow`), and the constant ``CP`` is that
-    duty divided by the temperature span, so the heat-integration stream carries
-    the flowsheet's real thermodynamics. Differentiable in the stream state.
+    The duty is the enthalpy change of the stream between its temperature and
+    ``t_target``, phase changes included. It always comes from Peng-Robinson with
+    zero ``kij``, whatever package the flowsheet uses. For another package, get the
+    duty from `fugacio.sim.heater` and call `make_stream`. The constant ``CP`` is the
+    duty divided by the temperature span, so latent heat is spread evenly over the
+    span. Differentiable in the stream state.
 
     Args:
         stream: The process stream at its supply temperature.

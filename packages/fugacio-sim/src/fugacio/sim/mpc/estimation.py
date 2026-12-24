@@ -338,8 +338,8 @@ def moving_horizon_estimate(
 
     subject to ``x_{k+1} = f(x_k, u_k) + w_k``, over the decision variables ``x0``
     and the process-noise sequence ``w``. The optimum is found with
-    `fugacio.sim.argmin`, so the estimate is differentiable (and optional
-    box ``state_bounds`` are enforced). For a linear-Gaussian model with no bounds
+    `fugacio.sim.argmin`, so the estimate is differentiable (and the
+    optional box ``state_bounds`` applies to ``x0``). For a linear-Gaussian model with no bounds
     this reproduces the Kalman filter's posterior mean.
 
     Args:
@@ -351,7 +351,8 @@ def moving_horizon_estimate(
         q: Process-noise covariance ``(n, n)`` (scalar/diagonal broadcast).
         r: Measurement-noise covariance ``(p, p)`` (scalar/diagonal broadcast).
         p0: Arrival-cost covariance ``(n, n)`` on ``x0 - x_prior``.
-        state_bounds: Optional ``(lower, upper)`` box on every windowed state.
+        state_bounds: Optional ``(lower, upper)`` box on the window's first state. Later
+            states, including the returned estimate, can leave it.
         max_iter: Optimizer iteration cap.
 
     Returns:

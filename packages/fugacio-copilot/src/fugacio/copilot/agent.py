@@ -106,7 +106,7 @@ def run_agent(
             `llm_planner`, or pass a scripted/heuristic planner. A final
             decision's optional ``"stop_reason"`` becomes the result's.
         registry: Tool registry to expose (defaults to `default_registry`).
-        max_steps: Maximum number of tool calls before giving up.
+        max_steps: Maximum number of planner turns, including the final answer.
 
     Returns:
         An `AgentResult` with the final answer and the full transcript.

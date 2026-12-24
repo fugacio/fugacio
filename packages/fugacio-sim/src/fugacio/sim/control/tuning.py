@@ -95,7 +95,8 @@ def ziegler_nichols(model: FOPDTModel, *, controller: str = "PID", **kwargs: Arr
     """Ziegler-Nichols open-loop (reaction-curve) tuning from an FOPDT model.
 
     ``controller`` is ``"P"``, ``"PI"`` or ``"PID"``. Aggressive (quarter-amplitude
-    decay) tuning, a classic baseline, often detuned in practice.
+    decay) tuning, a classic baseline, often detuned in practice. Extra
+    keywords, such as output limits, go to `PID`.
     """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
     r = tau / (k * lag)
@@ -109,7 +110,10 @@ def ziegler_nichols(model: FOPDTModel, *, controller: str = "PID", **kwargs: Arr
 
 
 def cohen_coon(model: FOPDTModel, *, controller: str = "PID", **kwargs: ArrayLike) -> PID:
-    """Cohen-Coon tuning from an FOPDT model (better than ZN for larger ``L/tau``)."""
+    """Cohen-Coon tuning from an FOPDT model (better than ZN for larger ``L/tau``).
+
+    ``controller`` is ``"PI"`` or ``"PID"``. Extra keywords go to `PID`.
+    """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
     ratio = lag / tau
     if controller == "PI":
@@ -135,7 +139,8 @@ def imc_tuning(
 
     ``tau_c`` is the desired closed-loop time constant; it defaults to
     ``max(0.1 tau, 0.8 L)``, a robust middle-of-the-road choice. Larger ``tau_c``
-    gives a slower but more robust loop.
+    gives a slower but more robust loop. ``controller`` is ``"PI"`` or ``"PID"``. Extra
+    keywords go to `PID`.
     """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
     tc = jnp.maximum(0.1 * tau, 0.8 * lag) if tau_c is None else jnp.asarray(tau_c)
@@ -150,7 +155,10 @@ def imc_tuning(
 
 
 def amigo(model: FOPDTModel, *, controller: str = "PI", **kwargs: ArrayLike) -> PID:
-    """AMIGO (Astrom-Hagglund) robust tuning from an FOPDT model."""
+    """AMIGO (Astrom-Hagglund) robust tuning from an FOPDT model.
+
+    ``controller`` is ``"PI"`` or ``"PID"``. Extra keywords go to `PID`.
+    """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
     if controller == "PI":
         kc = (1.0 / k) * (0.15 + (0.35 - lag * tau / (lag + tau) ** 2) * (tau / lag))

@@ -158,8 +158,8 @@ def solve_design(
     """Adjust the manipulated variables so every design spec meets its target.
 
     Solves the (generally coupled) system "set each manipulated variable so its
-    controlled variable equals its target" with a single Newton iteration over
-    the stacked specs, re-running ``simulate`` (recycles and all) at each step.
+    controlled variable equals its target" with one Newton solve over all
+    the specs together, re-running ``simulate`` (recycles and all) at each step.
     The converged manipulated values (and the streams computed from them)
     are differentiable with respect to the unmanipulated entries of ``theta``.
 
@@ -279,7 +279,8 @@ def optimize_flowsheet(
         design_vars: Keys of ``theta`` that the optimizer is free to move.
         bounds: Optional ``{var: (lo, hi)}`` box bounds on the design variables.
         ineq_constraints: Optional ``g(theta) -> (k,)`` enforced ``<= 0`` (e.g. a
-            minimum-purity constraint as ``target - purity``).
+            minimum-purity constraint as ``target - purity``). It doesn't receive the
+            streams, so to constrain a result, run ``simulate`` inside it.
         method: Unconstrained inner method (ignored when bounds/constraints apply).
         tol: Optimality tolerance.
         max_iter: Iteration cap.

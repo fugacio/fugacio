@@ -14,9 +14,8 @@ count before designing it. This module supplies the classic targets:
 * `supertarget` and `total_annual_cost_target`: the total annual
   cost (annualized capital plus utilities) at a given ``dt_min``;
 * `optimal_dt_min`: the ``dt_min`` that minimizes total annual cost,
-  found by gradient-based optimization straight through the differentiable
-  targets (the "supertargeting" curve), the showcase of an end-to-end
-  differentiable heat-integration model.
+  found by a grid scan and a golden-section search on the targets (the
+  "supertargeting" curve).
 
 Everything is differentiable in the stream data and ``dt_min``.
 """
@@ -100,20 +99,23 @@ def area_target(
     plus the utility duties that close the enthalpy balance) are split into
     enthalpy intervals, and within each the area for vertical heat exchange is
 
-        ``A_k = (dH_k / dT_lm,k) * sum_i (CP_i / h_i)``
+        ``A_k = (dH_k / dT_lm,k) * (r_hot + r_cold)``
 
-    summed over the hot and cold streams present, with ``dT_lm`` the log-mean of
-    the hot-cold temperature gaps at the interval ends. Summing over intervals
-    gives a target no real (vertically-matched) network can beat. Differentiable
-    in the stream data, film coefficients, and ``dt_min``.
+    where each ``r`` is the average of ``1 / h_i`` over the streams on that side,
+    weighted by ``CP_i``, and ``dT_lm`` is the log-mean of
+    the hot-cold temperature gaps at the interval ends. The sum over the intervals
+    is the minimum area when all the film coefficients are equal, and a close
+    estimate otherwise. Differentiable in the stream data, film coefficients, and ``dt_min``.
 
     Args:
         streams: Hot and cold process streams (each carrying a film coefficient
             ``h``).
         dt_min: Minimum approach temperature (K).
-        hot_utility_t: Hot-utility temperature (K); defaults to just above the
-            hottest process temperature.
-        cold_utility_t: Cold-utility temperature (K); defaults to just below the
+        hot_utility_t: Hot-utility temperature (K); defaults to ``dt_min`` above the
+            hottest process temperature, which overstates the area if your utility is
+            hotter. A temperature that's too low to deliver the heat gives a huge
+            area, not an error.
+        cold_utility_t: Cold-utility temperature (K); defaults to ``dt_min`` below the
             coldest process temperature.
         hot_utility_h: Hot-utility film coefficient (W/m^2/K).
         cold_utility_h: Cold-utility film coefficient (W/m^2/K).
@@ -340,7 +342,7 @@ class OptimalDtMin(NamedTuple):
         dt_min: Optimal minimum approach temperature (K).
         total_annual_cost: Total annual cost at the optimum ($/yr).
         target: The full `SuperTargetResult` at the optimum.
-        converged: Whether the optimizer converged.
+        converged: Always true. If ``dt_min`` sits at one of ``bounds``, widen them.
     """
 
     dt_min: Array

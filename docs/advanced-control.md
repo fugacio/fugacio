@@ -57,9 +57,11 @@ u  # [0.3], the most that the rate limit allows
 
 What the controller does by default:
 
-- **Input limits are hard.** The plan never exceeds `u_min`, `u_max`, or `du_max`. Limits on the output are soft, so that the problem always has a solution.
+- **Input limits are hard.** The plan stays within `u_min`, `u_max`, and `du_max`, unless they conflict. That happens when the last input is so far outside its range that the rate limit can't bring it back in one step. Limits on the output are soft, so they never leave the problem without a solution.
 - **It removes steady offset.** It estimates a constant disturbance from the difference between the measurement and its prediction. On a stable plant, a load change or an imperfect model therefore doesn't leave a permanent error. A plant that integrates, such as the mass above, [does keep an offset](https://github.com/fugacio/fugacio/issues/36) under a steady push.
 - **It accounts for what comes after the horizon.** The cost of the final state comes from the infinite-horizon solution, which helps to keep a short horizon stable.
+
+Scale the inputs and outputs so that typical values are near 1. On a badly scaled problem, the optimizer can [stop early and still report success](https://github.com/fugacio/fugacio/issues/47).
 
 If your model is continuous, pass `discretize=True` and `dt`, or convert it with `c2d`. To get a linear model from a nonlinear one, use [`linearize`](dynamics.md#analyze-a-linear-model).
 

@@ -65,6 +65,7 @@ class FittedBinary:
         n_points: Number of data rows fitted.
         rmse: Root-mean-square residual of ``(P_pred - P_exp) / mean(P_exp)``.
         source: Provenance string (sample name or document citation).
+        evidence: Kind of data behind the fit: ``"synthetic"`` or ``"unspecified"``.
     """
 
     components: tuple[str, str]

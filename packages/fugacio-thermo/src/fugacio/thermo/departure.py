@@ -25,7 +25,7 @@ with ``a' = da/dT`` for the mixture (obtained by automatic differentiation of
 the van der Waals one-fluid mixing rule, so binary interaction parameters and
 any ``alpha(T)`` law are handled exactly). One can verify
 ``G_res = H_res - T S_res`` and ``H_res = G_res - T (dG_res/dT)_P`` directly;
-`fugacio.thermo.tests` turns those identities into graded consistency
+`fugacio.thermo.consistency` turns those identities into graded consistency
 checks.
 """
 

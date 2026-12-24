@@ -11,9 +11,9 @@ can take a gradient of any trajectory feature (a settling time proxy, an off-spe
 integral, a peak temperature) with respect to controller gains, setpoints, feed
 schedules, equipment parameters carried in ``theta``, or the initial state.
 
-Holdups break algebraic recycle loops (a recycled stream is an *output of a unit
-state*, not the solution of a tear), so a dynamic flowsheet needs no tear solver;
-units are simply evaluated in registration order each instant. Controlled
+There's no tear solver: units are evaluated in registration order each instant, so a
+unit can take a stream only from a feed or from a unit registered before it, and a
+recycle between units isn't supported. Controlled
 measurements (level, temperature, pressure, composition) are functions of unit
 state alone, so the controller outputs for the instant are computed first, then the
 units are advanced with those manipulated variables, keeping the instantaneous
@@ -246,8 +246,9 @@ class DynamicFlowsheet:
 
         Args:
             ts: Strictly increasing output times.
-            y0: Optional global initial state (defaults to each unit's initial state
-                and a bumpless controller start).
+            y0: Optional global initial state (defaults to each unit's initial state,
+                with each controller starting at its bias). The start is bumpless only
+                if the plant begins at a steady state and at its setpoints.
             theta: Differentiable parameter pytree threaded to feeds, setpoints,
                 manipulations and units.
             method: Integration method (see `fugacio.sim.dynamics.FIXED_METHODS`).

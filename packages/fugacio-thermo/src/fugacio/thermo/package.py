@@ -30,7 +30,7 @@ search (`fugacio.thermo.stability`) on the package's own fugacity branches.
 
 A new thermodynamic method plugs into the whole engine by subclassing
 `_PackageBase` and implementing the single-phase primitives (``ln_phi``,
-``enthalpy``, ``entropy``, ``volume``); every other method, including a generic
+``enthalpy``, ``entropy``, ``volume``) and ``n_components``; every other method, including a generic
 flash, saturation solves, stability, and energy flashes, is derived from them
 and may be overridden with a faster specialized solver. Packages are registered
 JAX pytrees whose model parameters are differentiable leaves, so a flowsheet
@@ -1024,6 +1024,8 @@ class CubicPackage(_PackageBase):
         cp: Ideal-gas heat-capacity coefficient arrays ``(a, b, c, d, e)``.
         kij: Binary interaction matrix (``None`` means zeros).
         eos: Cubic equation of state (static; default Peng-Robinson).
+        component_names: Component names, in the order of the arrays.
+        evidence: Where the parameters come from and the range they cover.
     """
 
     tc: Array
@@ -1206,6 +1208,8 @@ class GammaPhiPackage(_PackageBase):
         vapor: ``"ideal"`` (phi^V = 1) or ``"eos"`` (static).
         poynting: Include the Poynting correction in the reference (static).
         phi_saturation: Include the saturation fugacity coefficient (static).
+        component_names: Component names, in the order of the arrays.
+        evidence: Where the parameters come from and the range they cover.
     """
 
     activity: ActivityModel
@@ -1470,6 +1474,8 @@ class SAFTPackage(_PackageBase):
         pc: Critical pressures (Pa), used to seed the flash K-values.
         omega: Acentric factors, used to seed the flash K-values.
         cp: Ideal-gas heat-capacity coefficient arrays ``(a, b, c, d, e)``.
+        component_names: Component names, in the order of the arrays.
+        evidence: Where the parameters come from and the range they cover.
     """
 
     params: SaftParameters
@@ -1556,6 +1562,8 @@ class HelmholtzPackage(_PackageBase):
 
     Attributes:
         fluid: The reference fluid.
+        component_names: Component names, in the order of the arrays.
+        evidence: Where the parameters come from and the range they cover.
     """
 
     fluid: HelmholtzFluid

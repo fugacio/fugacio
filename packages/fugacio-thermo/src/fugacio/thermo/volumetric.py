@@ -133,8 +133,9 @@ _PENELOUX = {
 def peneloux_shift(eos: CubicEOS, tc: ArrayLike, pc: ArrayLike, zra: ArrayLike) -> Array:
     """Peneloux volume-translation constant ``c_i`` (m^3/mol) for SRK or PR.
 
-    ``c = k1*(k2 - Z_RA)*R*Tc/Pc``, positive for most fluids, so the translated
-    liquid volume ``v - c`` shrinks toward the experimental value. Raises for EOS
+    ``c = k1*(k2 - Z_RA)*R*Tc/Pc``. The translated liquid volume ``v - c`` moves toward
+    the experimental value. ``c`` is positive for most fluids with SRK, but often
+    negative with PR. Raises for EOS
     families without published constants (VDW, RK).
     """
     if eos.name not in _PENELOUX:

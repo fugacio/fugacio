@@ -76,9 +76,11 @@ class HeatExchangerNetwork:
         n_units: Number of units.
         total_area: Sum of exchanger areas (m^2).
         min_approach: Smallest terminal approach over all exchangers (K).
-        feasible: Whether every exchanger respects ``dt_min`` and every stream's
-            energy balance closes.
-        achieves_mer: Whether the utilities match the minimum (MER) targets.
+        feasible: Whether every exchanger's own temperatures respect ``dt_min`` and
+            each stream's duties add up to what it needs. The temperatures aren't
+            checked against the supply and target of the streams, so check that too.
+        achieves_mer: Whether the utilities match the minimum (MER) targets. It means
+            something only for a network from `synthesize_network`.
     """
 
     exchangers: list[Exchanger]

@@ -375,7 +375,7 @@ def newton_system_with_info(
             only when the caller selects among roots and gates the result.
 
     Returns:
-        Best iterate and a :class:`SolveReport`. Bounds and scales are numerical
+        Best iterate and a `SolveReport`. Bounds and scales are numerical
         aids, not additional equations. Sensitivities are defined only when the
         original residual converges to a locally nonsingular root.
 
@@ -453,7 +453,7 @@ def fixed_point(
 ) -> Array:
     """Return a contraction's fixed point with implicit forward/reverse derivatives.
 
-    Use :func:`fixed_point_with_info` to inspect termination. An unconverged
+    Use `fixed_point_with_info` to inspect termination. An unconverged
     iterate has nonfinite derivatives.
     """
     return fixed_point_with_info(g, x0, theta, tol, max_iter).value
@@ -660,7 +660,7 @@ def bracketed_root(
 ) -> Array:
     """Return a validated bisection root with implicit forward and reverse derivatives.
 
-    The value is the best estimate of :func:`bracketed_root_with_info`. An
+    The value is the best estimate of `bracketed_root_with_info`. An
     invalid bracket or an unconverged residual gives nonfinite derivatives; use
     the ``_with_info`` form to accept or reject the value itself.
     """

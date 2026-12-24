@@ -819,7 +819,7 @@ def compressor(
     model: Model = None,
     t_init: ArrayLike = 300.0,
 ) -> WorkResult:
-    """Compress a stream to ``p_out`` with an isentropic ``efficiency`` (< 1).
+    """Compress a stream to ``p_out`` with an isentropic ``efficiency``, at most 1.
 
     The reversible outlet is the isentropic state at ``p_out``; the actual work is
     ``W_ideal / efficiency`` and the extra enthalpy sets the (higher) real outlet
@@ -840,7 +840,7 @@ def turbine(
     model: Model = None,
     t_init: ArrayLike = 300.0,
 ) -> WorkResult:
-    """Expand a stream to ``p_out`` with an isentropic ``efficiency`` (< 1).
+    """Expand a stream to ``p_out`` with an isentropic ``efficiency``, at most 1.
 
     The fluid recovers ``efficiency`` of the reversible work; the returned
     ``work`` is negative (power delivered to the shaft) and the real outlet is

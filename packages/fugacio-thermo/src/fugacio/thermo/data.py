@@ -7,8 +7,9 @@ populated `NRTL` /
 pair-ordering bookkeeping (the tables are keyed by alphabetically sorted name
 pairs) and assembling the ``n x n`` interaction matrices.
 
-Pairs absent from the curated set default to athermal interaction (``b = 0``, so
-``gamma -> 1`` for that pair) unless ``strict=True`` is requested, in which case a
+Pairs absent from the curated set default to athermal interaction (``b = 0``,
+which gives ``gamma = 1`` for NRTL and leaves only the combinatorial part of UNIQUAC)
+unless ``strict=True`` is requested, in which case a
 missing pair raises. For systems with no curated parameters at all, fall back to
 predictive UNIFAC (`fugacio.thermo.groupcontrib.unifac_activity`) or fit
 parameters from data with `fugacio.thermo.regression`.

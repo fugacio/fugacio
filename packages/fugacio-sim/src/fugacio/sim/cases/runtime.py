@@ -123,7 +123,17 @@ def _typed_arrays(tree: Any) -> Any:
 
 @dataclass(frozen=True)
 class SolverOptions:
-    """Reproducible numerical choices; no solver silently falls back to another backend."""
+    """Reproducible numerical choices; no solver silently falls back to another backend.
+
+    Attributes:
+        backend: ``"sequential"`` or ``"eo"``.
+        recycle_method: ``"broyden"``, ``"wegstein"``, or ``"newton"``.
+        tolerance: Scaled convergence tolerance.
+        max_iterations: Iteration cap for the flowsheet solve.
+        specification_iterations: Iteration cap for a case with design specifications.
+        column_solver: ``"block"`` or ``"dense"``.
+        plant_solver: ``"sparse"`` or ``"dense"``.
+    """
 
     backend: str = "sequential"
     recycle_method: str = "broyden"
@@ -517,6 +527,7 @@ class CaseRunner:
         Both strategies use the same graph and local implicit derivatives.
         Differentiating with respect to a manipulated parameter's
         initial guess gives zero; the converged specification determines it.
+        ``parameters`` are plain numbers in SI units. An unknown name is ignored.
         """
         params = {**self.defaults, **(parameters or {})}
         pkg = self.package if package is None else package
@@ -562,7 +573,12 @@ class CaseRunner:
         return gate_tree(evaluation, valid)
 
     def run(self, overrides: dict[str, Any] | None = None, *, check: bool = False) -> Any:
-        """Solve and independently audit a case, retaining failures in a run artifact."""
+        """Solve and independently audit a case, retaining failures in a run artifact.
+
+        ``overrides`` maps parameter names to quantities, such as
+        ``{"feed_t": {"value": 350, "unit": "K"}}``. With ``check``, a run that isn't
+        accepted raises an error.
+        """
         from fugacio.sim.cases.results import build_run
 
         values = self.parameter_values(overrides)

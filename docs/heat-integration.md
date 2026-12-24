@@ -127,9 +127,13 @@ heater   HU -> C1     20 W
 cooler   H2 -> CU     60 W
 ```
 
-The method starts at the pinch, where temperatures are tightest, and works outward on each side. It matches streams until one of them is finished, and then adds heaters and coolers for whatever is left. `verify_network` then checks independently that each exchanger keeps the minimum approach and that each stream reaches its target.
+The method starts at the pinch, where temperatures are tightest, and works outward on each side. It matches streams until one of them is finished, and then adds heaters and coolers for whatever is left. `verify_network` then checks that each exchanger keeps the minimum approach and that the duties on each stream add up to what it needs.
 
 Always look at `feasible` and `achieves_mer`, which record that check. The method doesn't split streams, so for some problems it finds no valid network.
+
+!!! warning "Check the temperatures too"
+
+    When a stream lies entirely on one side of the pinch, the design can [give it temperatures that it never has](https://github.com/fugacio/fugacio/issues/46), and `feasible` is still true. Compare `t_hot_in` and `t_cold_in` of each exchanger with the supply temperatures of its streams. In the network above, they all agree.
 
 This network needs six units, one fewer than the target of seven. Above the pinch, H1 has exactly the 240 W that C2 needs, so one match finishes both streams. The target can't foresee a coincidence like that.
 

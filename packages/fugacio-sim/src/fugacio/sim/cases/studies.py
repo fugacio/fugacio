@@ -89,7 +89,8 @@ def sweep(
     """Run a deterministic Cartesian sweep of explicit parameter quantities.
 
     Invalid point inputs and failed physical solves are retained, never silently
-    omitted from averages or presented as successful operating points.
+    omitted from averages or presented as successful operating points. ``grid`` maps
+    each parameter name to a list of quantities, such as ``{"value": 350, "unit": "K"}``.
     """
     if not isinstance(grid, dict) or not grid:
         raise ValueError("sweep needs a nonempty parameter grid")
@@ -251,6 +252,8 @@ def sensitivities(
     nonfinite derivatives, failed perturbed runs, and boundary points are
     reported as unverified, with no extrapolated gradient claim. This checks a
     local derivative; it doesn't establish uncertainty or a global response.
+    ``relative_step`` scales with the largest of the parameter's SI value, its range,
+    and 1.
     An optional ``recorder`` observes derivative phases without changing the
     study's identity or acceptance criteria.
     """
@@ -471,6 +474,8 @@ def optimize(
     Success requires optimizer termination, feasibility, finite derivatives, and
     accepted final physics. A failed final candidate is retained, never promoted.
     Screening economics and local optimization don't imply a global optimum.
+    Each constraint is a mapping with ``metric``, ``tolerance``, and either ``equal`` or
+    one or both of ``lower`` and ``upper``, given as quantities.
     An optional ``recorder`` measures each local linearization and Jacobian
     application without adding timing fields to the study artifact.
     """

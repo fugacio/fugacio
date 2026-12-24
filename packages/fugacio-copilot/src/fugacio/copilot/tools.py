@@ -2410,6 +2410,7 @@ def call_tool(
 
     Raises:
         KeyError: if ``name`` is not a registered tool.
+        ValueError: if an argument or the result contains NaN or infinity.
     """
     registry = default_registry() if registry is None else registry
     if name not in registry:
