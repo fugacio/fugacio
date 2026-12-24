@@ -1,5 +1,5 @@
 ---
-tags: [column, tray, stage, reflux, condenser, reboiler, absorber, stripper]
+tags: [number of stages, side draw, column, tray, stage, reflux, condenser, reboiler, absorber, stripper]
 description: Solve rigorous distillation columns, absorbers, and strippers with energy balances on every stage and specifications imposed directly.
 api:
   - fugacio.sim
