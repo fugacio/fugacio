@@ -1,16 +1,13 @@
-# Optimization & design
+---
+description: Optimizers with derivatives through the optimum, and solvers that adjust one variable to meet a specification.
+---
 
-Gradient-based optimizers that differentiate straight through converged
-flowsheets, scalar design solvers for meeting a spec, and the flowsheet-level
-optimization helpers.
+# Optimization and design
 
-See the [optimization, design & economics guide](../../optimization.md) for
-worked examples.
+<p class="fg-lede" markdown>Optimizers with derivatives through the optimum, and solvers that adjust one variable to meet a specification.</p>
 
-## Optimizers
+Guide: [Optimization and economics](../../optimization.md)
 
 ::: fugacio.sim.optimize
-
-## Design solvers
 
 ::: fugacio.sim.design

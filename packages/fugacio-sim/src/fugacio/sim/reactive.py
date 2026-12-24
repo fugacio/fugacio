@@ -7,7 +7,7 @@ provides the common-package units:
 
 * `reactive_flash`: an isothermal flash in which the liquid simultaneously
   reaches **chemical** equilibrium (one or more reactions) and **phase**
-  equilibrium (vapour-liquid). The extents of reaction and the V/L split are
+  equilibrium (vapor-liquid). The extents of reaction and the V/L split are
   solved together, reusing the validated gamma-phi flash and the ideal-gas
   reaction thermochemistry. Works for any net mole change.
 
@@ -15,7 +15,7 @@ provides the common-package units:
   volumetric rates on a declared liquid or vapor phase.
 
 The reaction equilibrium constant ``K(T)`` comes from the ideal-gas formation data
-in `fugacio.thermo.reactions`; at vapour-liquid equilibrium the component
+in `fugacio.thermo.reactions`; at vapor-liquid equilibrium the component
 fugacities are equal across phases, so the ideal-gas-referenced equilibrium is
 written consistently in terms of the liquid activities
 ``a_i = x_i gamma_i f_i^{0,L}/P_ref``. Every result is a differentiable
@@ -74,12 +74,12 @@ def _stack_nu(reactions: Sequence[Reaction], components: tuple[str, ...]) -> Arr
 
 
 class ReactiveFlashResult(NamedTuple):
-    """Outcome of a simultaneous reaction + vapour-liquid flash.
+    """Outcome of a simultaneous reaction + vapor-liquid flash.
 
     Attributes:
-        vapor: Vapour product `Stream`.
+        vapor: Vapor product `Stream`.
         liquid: Liquid product `Stream`.
-        beta: Vapour fraction (mol vapour / mol after reaction).
+        beta: Vapor fraction (mol vapor / mol after reaction).
         extent: Equilibrium extent of each reaction (mol/s), shape ``(n_reactions,)``.
         duty: External heat input, including formation energy exactly once (W).
         generation: Component generation (mol/s).
@@ -131,7 +131,8 @@ def reactive_flash(
         reactions: One reaction, a sequence, or a validated ReactionSet.
         t: Drum temperature (K).
         p: Drum pressure (Pa).
-        model: Common property package or compatible equilibrium model.
+        model: Common property package or compatible equilibrium model. ``None``
+            selects Peng-Robinson.
         tol: Chemical-equilibrium residual tolerance.
         max_iter: Root iteration cap.
         check: Raise for failed concrete solves; compiled callers inspect report.

@@ -16,7 +16,7 @@ JSON-in/JSON-out calculations over a *linear state-space* plant ``x+ = A x + B u
 
 Matrices are passed as nested lists; weights may be a scalar, a per-channel list
 (diagonal), or a full matrix. Everything returned is plain Python (floats / lists)
-so it serialises trivially for function calling.
+so it serializes trivially for function calling.
 """
 
 from __future__ import annotations

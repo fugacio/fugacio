@@ -102,6 +102,7 @@ class EOSolution:
         residual_norm: Max-norm of the (scaled) residual at the solution.
         n_unknowns: Number of scalar unknowns solved.
         n_equations: Number of scalar equations.
+        report: Solve report for the whole system.
     """
 
     streams: dict[str, Stream]
@@ -157,7 +158,7 @@ class EOFlowsheet:
         fs.add(Mixer(inlets=("fresh", "recycle"), outlets=("mixed",)))
         fs.add(Flash(inlets=("mixed",), outlets=("vapor", "liquid"), t="T", p="P"))
         fs.add(Splitter(inlets=("liquid",), outlets=("recycle", "purge"),
-                        fractions=("r_recycle",)))
+                        fractions="r_recycle"))
         sol = fs.solve({"T": 320.0, "P": 20e5, "r_recycle": [0.5, 0.5]})
         product = sol["vapor"]
 
@@ -168,6 +169,10 @@ class EOFlowsheet:
             every block; ``None`` selects Peng-Robinson over the feeds'
             components. Any method class (cubic, gamma-phi, PC-SAFT, reference
             fluid) can drive the whole simultaneous solve.
+        feeds: Feed streams by name.
+        blocks: Registered blocks, in order.
+        specs: Registered design specifications.
+        linear_solver: ``"sparse"`` or ``"dense"``.
     """
 
     scales: Scales | None = None
@@ -369,7 +374,7 @@ class EOFlowsheet:
         labels.extend(f"spec:{spec.manipulated}" for spec in self.specs)
         return tuple(labels)
 
-    # -- initialisation ---------------------------------------------------- #
+    # -- initialization ---------------------------------------------------- #
     def _seed(
         self,
         ctx: Context,
@@ -766,7 +771,8 @@ class EOFlowsheet:
             max_iter: Newton iteration cap.
             check: Raise for concrete failures; mask compiled failed values with NaNs.
             warm_start: Reuse the most recent converged state for this structure.
-            check_dof: If ``True``, raise when the flowsheet is not square
+                Ignored when ``guess`` is given.
+            check_dof: If ``True``, raise when the flowsheet isn't square
                 (``degrees_of_freedom != 0``).
 
         Returns:
@@ -774,7 +780,8 @@ class EOFlowsheet:
             and the feeds.
 
         Raises:
-            ValueError: if ``check_dof`` and the flowsheet is under/over-specified.
+            ValueError: If ``check_dof`` is true and the flowsheet isn't square.
+            ConvergenceError: If a concrete solve fails and ``check`` is true.
         """
         params = dict(params or {})
         plan = self._get_plan(params, sweeps, tol, max_iter)

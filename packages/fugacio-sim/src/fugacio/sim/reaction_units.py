@@ -32,6 +32,10 @@ class ReactionResult(NamedTuple):
     phase compatibility in addition to balance closure, but a finite PT flash
     isn't an independent global phase-stability proof. Case runs add the
     existing stream stability audit.
+
+    ``coordinate`` is reactor volume (m^3) for a CSTR or PFR and runs from 0 to 1 for an
+    equilibrium reactor. The component, temperature, pressure, and rate profiles are in
+    mol/s, K, Pa, and mol/m^3/s.
     """
 
     outlet: Stream

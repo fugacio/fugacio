@@ -61,6 +61,7 @@ class HeatExchangerResult(NamedTuple):
         min_approach: Smallest approach anywhere along the exchanger (K).
         hot_curve: Hot-side temperatures at the zone boundaries (K), inlet first.
         cold_curve: Cold-side temperatures at the same positions (K).
+        report: Solve report; failed if the specification couldn't be met.
     """
 
     hot_out: Stream
@@ -400,6 +401,10 @@ def heat_exchanger(
     cold outlet cannot exceed the hot inlet nor the hot outlet drop below the
     cold inlet.
 
+    A specification that can't be met doesn't raise. The result holds a capped duty,
+    and ``result.report.converged`` is false, so check the report before you use the
+    numbers.
+
     Args:
         hot: Hot inlet stream.
         cold: Cold inlet stream.
@@ -416,7 +421,9 @@ def heat_exchanger(
         dp_hot: Hot-side pressure drop (Pa).
         dp_cold: Cold-side pressure drop (Pa).
         flow: ``"counter"`` (default) or ``"parallel"``.
-        zones: Number of duty zones the driving force is integrated over.
+        zones: Number of equal-duty zones the driving force is integrated over. One
+            zone uses the log-mean difference of the two ends. Use more when either
+            side changes phase.
         model: Property package for both sides (see
             `fugacio.sim.models.package_for`); defaults to Peng-Robinson.
         model_hot: Hot-side package overriding ``model``.

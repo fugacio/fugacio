@@ -75,6 +75,20 @@ def run_design_agent(
     design; its content is recorded as an unaccepted event, and its tool calls
     never run. A paused reply is resent so the model can resume it. No
     temperature is sent, so the provider's sampling defaults apply.
+
+    Args:
+        goal: The design goal, in plain language.
+        provider: The model to call.
+        workspace: Where cases and runs are saved.
+        max_steps: Maximum number of model turns (1 to 100).
+        max_calls: Maximum number of tool calls (1 to 200).
+        max_tokens: Token cap for each reply.
+
+    Returns:
+        A `DesignAgentResult`.
+
+    Raises:
+        ValueError: If a budget is out of range.
     """
     if not 1 <= max_steps <= 100 or not 1 <= max_calls <= 200:
         raise ValueError("invalid design-agent budgets")

@@ -1,7 +1,7 @@
 """Tangent-plane stability analysis: does a phase split at all?
 
 A mixture of overall composition ``z`` is stable as a single phase only if no
-trial phase ``w`` lies below the Gibbs-energy tangent plane at ``z``, i.e. if the
+trial phase ``w`` lies below the Gibbs-energy tangent plane at ``z``, i.e., if the
 reduced tangent-plane distance
 
     tpd(w) = sum_i w_i (ln w_i + ln coeff_i(w) - d_i),   d_i = ln z_i + ln coeff_i(z)
@@ -49,7 +49,7 @@ class StabilityResult(NamedTuple):
         trial: The final (normalized) composition of the most negative trial, a
             ready initial guess for the incipient phase of an unstable feed.
         branch: Index of the trial branch that produced ``trial`` (for package
-            tests, 0 is liquid-like and 1 is vapour-like).
+            tests, 0 is liquid-like and 1 is vapor-like).
         converged: Whether every trial reached a finite stationary point. A
             verdict of stability is established only when this is also true.
     """

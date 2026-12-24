@@ -1,4 +1,4 @@
-"""Design specifications and set-point controllers for flowsheets.
+"""Design specifications and setpoint controllers for flowsheets.
 
 A *design spec* is the everyday inverse problem of process design: instead of
 "given the reflux ratio, what purity do I get?", you ask "what reflux ratio hits
@@ -18,8 +18,8 @@ finders in `fugacio.thermo.implicit`, so those gradients cost a single
 linear solve regardless of how many iterations the spec took, and they compose
 with the recycle gradients from `fugacio.sim.flowsheet.tear_solve`.
 
-This is the steady-state, set-point form of control: a controller here drives a
-controlled variable to its set point at steady state. Dynamic controllers (PID
+This is the steady-state, setpoint form of control: a controller here drives a
+controlled variable to its setpoint at steady state. Dynamic controllers (PID
 and friends) belong to the dynamic-simulation layer.
 """
 
@@ -52,7 +52,7 @@ class DesignSpec:
     Attributes:
         manipulated: Key in the parameter mapping ``theta`` to adjust (the degree
             of freedom). Its current value seeds the search.
-        measure: Reads the controlled variable from the solved streams, e.g.
+        measure: Reads the controlled variable from the solved streams, e.g.,
             ``lambda s: s["distillate"].z[0]`` for a top mole fraction.
         target: Desired value of the controlled variable.
         lo: Lower bound on the manipulated variable (used by the bracketing
@@ -158,14 +158,14 @@ def solve_design(
     """Adjust the manipulated variables so every design spec meets its target.
 
     Solves the (generally coupled) system "set each manipulated variable so its
-    controlled variable equals its target" with a single Newton iteration over
-    the stacked specs, re-running ``simulate`` (recycles and all) at each step.
+    controlled variable equals its target" with one Newton solve over all
+    the specs together, re-running ``simulate`` (recycles and all) at each step.
     The converged manipulated values (and the streams computed from them)
     are differentiable with respect to the unmanipulated entries of ``theta``.
 
     Args:
         simulate: Runs the flowsheet for a parameter mapping and returns the named
-            output streams, e.g. ``flowsheet.solve`` wrapped to take a mapping, or
+            output streams, e.g., ``flowsheet.solve`` wrapped to take a mapping, or
             any ``lambda th: {...}``.
         theta: Base parameter mapping. The ``manipulated`` keys named by the specs
             are overwritten by the solver; their values in ``theta`` seed it.
@@ -219,7 +219,7 @@ def controller(
     hi: float,
     name: str = "",
 ) -> DesignSpec:
-    """Convenience constructor for a single set-point controller as a `DesignSpec`.
+    """Convenience constructor for a single setpoint controller as a `DesignSpec`.
 
     Reads as control language: drive ``controlled`` to ``set_point`` by moving
     ``manipulated`` within ``[lo, hi]``. Combine several with `solve_design`.
@@ -278,8 +278,9 @@ def optimize_flowsheet(
         theta0: Base parameter mapping (seeds the design variables).
         design_vars: Keys of ``theta`` that the optimizer is free to move.
         bounds: Optional ``{var: (lo, hi)}`` box bounds on the design variables.
-        ineq_constraints: Optional ``g(theta) -> (k,)`` enforced ``<= 0`` (e.g. a
-            minimum-purity constraint as ``target - purity``).
+        ineq_constraints: Optional ``g(theta) -> (k,)`` enforced ``<= 0`` (e.g., a
+            minimum-purity constraint as ``target - purity``). It doesn't receive the
+            streams, so to constrain a result, run ``simulate`` inside it.
         method: Unconstrained inner method (ignored when bounds/constraints apply).
         tol: Optimality tolerance.
         max_iter: Iteration cap.

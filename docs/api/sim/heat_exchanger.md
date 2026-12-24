@@ -1,10 +1,11 @@
+---
+description: Exchange heat between two streams, including through a phase change, from any one of five specifications.
+---
+
 # Two-sided heat exchanger
 
-Countercurrent or parallel exchange between a hot and a cold stream with
-rigorous enthalpy curves on both sides, zone-wise LMTD integration, and any one
-of five closing specifications.
+<p class="fg-lede" markdown>Exchange heat between two streams, including through a phase change, from any one of five specifications.</p>
 
-See the [flowsheeting guide](../../flowsheeting.md#two-sided-heat-exchanger)
-for worked examples.
+Guide: [Flowsheeting](../../flowsheeting.md#two-sided-heat-exchanger)
 
 ::: fugacio.sim.heat_exchanger

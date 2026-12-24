@@ -4,7 +4,7 @@ Heat integration asks how to recover heat between a process's hot and cold
 streams so the least possible external utility is bought, and what network of
 exchangers achieves it. This subpackage supplies the whole pinch-technology
 workflow, kept end-to-end differentiable so the targets compose with the rest of
-the engine and can be optimised by gradients:
+the engine and can be optimized by gradients:
 
 * `streams`: the `HeatStream` model and
   extraction of hot/cold streams (and their ``CP``) from process

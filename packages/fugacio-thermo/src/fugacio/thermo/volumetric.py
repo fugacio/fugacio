@@ -86,7 +86,7 @@ def costald_volume(t: ArrayLike, tc: ArrayLike, vchar: ArrayLike, omega_srk: Arr
 
     ``V = V* . V_R^0(Tr) . (1 - omega_SRK . V_R^delta(Tr))`` with the
     characteristic volume ``V*`` and SRK acentric factor from the curated tables
-    (Hankinson & Thomson 1979). Valid for ``0.25 < Tr < 0.95``: the upper
+    (Hankinson and Thomson 1979). Valid for ``0.25 < Tr < 0.95``: the upper
     clipping keeps the correlation finite as ``Tr -> 1``.
     """
     tr = jnp.clip(jnp.asarray(t) / tc, 0.0, 0.999)
@@ -133,8 +133,9 @@ _PENELOUX = {
 def peneloux_shift(eos: CubicEOS, tc: ArrayLike, pc: ArrayLike, zra: ArrayLike) -> Array:
     """Peneloux volume-translation constant ``c_i`` (m^3/mol) for SRK or PR.
 
-    ``c = k1*(k2 - Z_RA)*R*Tc/Pc``, positive for most fluids, so the translated
-    liquid volume ``v - c`` shrinks toward the experimental value. Raises for EOS
+    ``c = k1*(k2 - Z_RA)*R*Tc/Pc``. The translated liquid volume ``v - c`` moves toward
+    the experimental value. ``c`` is positive for most fluids with SRK, but often
+    negative with PR. Raises for EOS
     families without published constants (VDW, RK).
     """
     if eos.name not in _PENELOUX:
@@ -217,7 +218,7 @@ def mixture_liquid_volume(
     the transcribed DIPPR fits exactly. ``method="costald"`` opts into the
     Hankinson-Thomson corresponding-states mixing rules, which capture excess
     volume but require a curated characteristic volume for every component and
-    inherit COSTALD's weakness for strongly polar species (e.g. water).
+    inherit COSTALD's weakness for strongly polar species (e.g., water).
     ``method="amagat"`` is an explicit alias for the default ideal mixing.
     """
     resolved = _resolve(components)
@@ -259,7 +260,7 @@ def vapor_density(
     eos: CubicEOS = PR,
     kij: Array | None = None,
 ) -> Array:
-    """Mass density of a vapour mixture from the cubic EOS (kg/m^3)."""
+    """Mass density of a vapor mixture from the cubic EOS (kg/m^3)."""
     resolved = _resolve(components)
     y = jnp.asarray(y)
     arr = component_arrays(resolved)

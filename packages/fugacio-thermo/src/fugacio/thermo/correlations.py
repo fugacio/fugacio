@@ -15,8 +15,8 @@ Two layers live here:
   dispatchers (`heat_of_vaporization`, `liquid_heat_capacity`) pull
   per-component coefficients from the generated
   `fugacio.thermo._property_data` tables and fall back to the
-  corresponding-states estimate when no curated fit exists, so they work for the
-  whole component database.
+  corresponding-states estimate when no curated fit exists. The heat-capacity
+  estimate raises ``ValueError`` for a component without an ideal-gas ``Cp``.
 
 Coefficient tables are transcribed (or least-squares refitted onto these forms)
 from the open ``chemicals`` dataset by ``scripts/gen_property_data.py``; the
@@ -63,7 +63,7 @@ def dippr101(
 ) -> Array:
     """DIPPR equation 101: ``exp(c1 + c2/T + c3*ln(T) + c4*T^c5)``.
 
-    The workhorse form for liquid viscosity (and vapour pressure). ``c5`` is a
+    The workhorse form for liquid viscosity (and vapor pressure). ``c5`` is a
     fixed exponent from the source table, not usually a regression variable.
     """
     t = jnp.asarray(t)
@@ -133,7 +133,7 @@ def mulero_cachadina(
 ) -> Array:
     """Mulero-Cachadina surface tension ``sum_k s_k * (1 - T/tc)^n_k`` (N/m).
 
-    The three-term REFPROP fit of Mulero, Cachadina & Parra (J. Phys. Chem. Ref.
+    The three-term REFPROP fit of Mulero, Cachadina, and Parra (J. Phys. Chem. Ref.
     Data, 2012). With a single term it reduces to the van der Waals-Guggenheim
     form ``sigma0 * (1-Tr)^1.26``. Clipped at ``Tr = 1`` so the tension is zero
     (not NaN) above the critical point.

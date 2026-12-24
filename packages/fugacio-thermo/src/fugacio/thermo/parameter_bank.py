@@ -65,6 +65,7 @@ class FittedBinary:
         n_points: Number of data rows fitted.
         rmse: Root-mean-square residual of ``(P_pred - P_exp) / mean(P_exp)``.
         source: Provenance string (sample name or document citation).
+        evidence: Kind of data behind the fit: ``"synthetic"`` or ``"unspecified"``.
     """
 
     components: tuple[str, str]
@@ -124,7 +125,7 @@ def fit_vle_dataset(
         dataset's first component.
 
     Raises:
-        ValueError: if the dataset is not a binary P-x table.
+        ValueError: if the dataset isn't a binary P-x table.
         KeyError: if a compound cannot be matched to the component database.
     """
     if len(dataset.components) != 2:

@@ -3,10 +3,10 @@
 Because every equilibrium output is differentiable with respect to the
 activity-model parameters (see `fugacio.thermo.gammaphi`,
 `fugacio.thermo.lle`), fitting a model to data is *plain* gradient-based
-optimisation: no finite-difference parameter sweeps, no black-box derivatives.
+optimization: no finite-difference parameter sweeps, no black-box derivatives.
 This module supplies:
 
-* two self-contained optimisers, `levenberg_marquardt` for nonlinear
+* two self-contained optimizers, `levenberg_marquardt` for nonlinear
   least squares (exact Gauss-Newton Hessian, adaptive damping) and a simple
   `gradient_descent`, that operate on an arbitrary parameter *pytree*;
 * residual builders that turn experimental data into a residual vector:
@@ -14,9 +14,9 @@ This module supplies:
   `activity_residuals` (measured ``ln gamma``), and
   `lle_residuals` (mutual-solubility / tie-line data); and
 * convenience fitters (`fit_nrtl_binary`, `fit_uniquac_binary`) that
-  wire a model factory to the optimiser and return a ready model object.
+  wire a model factory to the optimizer and return a ready model object.
 
-A "model factory" is any ``theta -> ActivityModel`` mapping; the optimiser fits
+A "model factory" is any ``theta -> ActivityModel`` mapping; the optimizer fits
 ``theta`` (the differentiable leaves you choose to expose), so you control which
 parameters are free and which are fixed.
 """
@@ -51,7 +51,7 @@ def levenberg_marquardt(
     factor: float = 5.0,
     tol: float = 1e-12,
 ) -> tuple[Any, Array]:
-    """Minimise ``0.5 * sum(residual(theta)**2)`` by Levenberg-Marquardt.
+    """Minimize ``0.5 * sum(residual(theta)**2)`` by Levenberg-Marquardt.
 
     A trust-region blend of Gauss-Newton and gradient descent: each step solves
     ``(J^T J + lambda diag(J^T J)) delta = -J^T r`` with the exact Jacobian ``J``
@@ -106,9 +106,9 @@ def gradient_descent(
     learning_rate: float = 1e-2,
     max_iter: int = 500,
 ) -> tuple[Any, Array]:
-    """Minimise a scalar ``objective(theta)`` by fixed-step gradient descent.
+    """Minimize a scalar ``objective(theta)`` by fixed-step gradient descent.
 
-    A dependency-free fallback for objectives that are not least-squares; returns
+    A dependency-free fallback for objectives that aren't least-squares; returns
     ``(theta, objective(theta))``.
     """
     flat0, unravel = ravel_pytree(theta0)
@@ -137,7 +137,7 @@ def bubble_pressure_residuals(
     y_weight: float = 1.0,
     **opts: Any,
 ) -> ResidualFn:
-    """Residuals of predicted vs. measured bubble pressure (and optionally vapour).
+    """Residuals of predicted vs. measured bubble pressure (and optionally vapor).
 
     Args:
         make_model: ``theta -> ActivityModel`` factory.
@@ -147,9 +147,9 @@ def bubble_pressure_residuals(
         tc: Component critical temperatures (K).
         pc: Component critical pressures (Pa).
         omega: Component acentric factors.
-        y_exp: Optional measured vapour compositions, shape ``(m, n)``.
-        p_scale: Pressure normaliser (defaults to ``mean(p_exp)``).
-        y_weight: Relative weight on the vapour-composition residuals.
+        y_exp: Optional measured vapor compositions, shape ``(m, n)``.
+        p_scale: Pressure normalizer (defaults to ``mean(p_exp)``).
+        y_weight: Relative weight on the vapor-composition residuals.
         **opts: Forwarded to `bubble_pressure_gamma` (``vapor``, ``poynting``, ...).
 
     Returns:
@@ -281,7 +281,7 @@ def unifac_ln_gamma_grid(
         ``(m, 2)`` where ``m = points * n_temperatures``.
 
     Raises:
-        ValueError: if ``components`` is not a binary pair.
+        ValueError: if ``components`` isn't a binary pair.
     """
     if len(components) != 2:
         raise ValueError("UNIFAC->binary-parameter prediction expects exactly 2 components")

@@ -5,11 +5,12 @@ closed loop (plant, measurement, controller, repeat) as a single
 `jax.lax.scan`, so the whole simulation is one differentiable, jit-able
 function. Two payoffs follow directly:
 
-* **One harness for every controller.** Linear MPC, nonlinear MPC and the PID of
-  `fugacio.sim.control` all expose the same step protocol
-  ``(controller_state, measurement, setpoint) -> (input, controller_state)``, so
-  `simulate_closed_loop` drives any of them (adapters
-  `linear_feedback` / `nonlinear_feedback` wrap the two MPC classes).
+* **One harness for every controller.** `simulate_closed_loop` drives any function with
+  the step protocol
+  ``(controller_state, measurement, setpoint) -> (input, controller_state)``.
+  `linear_feedback` and `nonlinear_feedback` wrap the two MPC classes. `PID.step` takes
+  the setpoint *before* the measurement, and also ``dt``, so wrap a PID yourself:
+  ``lambda s, y, r: pid.step(s, r[0], y[0], dt)``, with the input returned as a 1-D array.
 * **Tuning by descent, not grid search.** Because the loop is differentiable and
   the MPC step differentiates *through its own QP* (see
   `fugacio.sim.mpc.qp`), the gradient of a closed-loop performance index with
@@ -228,7 +229,7 @@ def nonlinear_feedback(
 
     Assumes full-state feedback (the measurement *is* the state). The setpoint passed
     by the harness is written into ``theta["r"]`` each step; any other entries of
-    ``theta`` (e.g. ``"u_ss"`` or model parameters) are carried through unchanged. The
+    ``theta`` (e.g., ``"u_ss"`` or model parameters) are carried through unchanged. The
     controller state is ``(u_prev, warm_start)``.
     """
     m = mpc.n_input
@@ -264,12 +265,12 @@ def tune_mpc(
 
     ``simulate(params)`` must build the controller from the ``params`` pytree, run the
     closed loop, and return the `ClosedLoop`; ``performance`` scores it
-    (defaults to `closed_loop_cost`, i.e. tracking ISE). The gradient flows
+    (defaults to `closed_loop_cost`, i.e., tracking ISE). The gradient flows
     through the simulation *and the MPC's own QP*, so the tune is exact first-order.
 
     Args:
         simulate: ``params -> ClosedLoop`` (the differentiable closed loop).
-        params0: Initial parameter pytree (e.g. ``{"q": ..., "r": ...}``; tune the
+        params0: Initial parameter pytree (e.g., ``{"q": ..., "r": ...}``; tune the
             *weights*, keeping integer horizons and constraint bounds static).
         performance: Scalar score ``ClosedLoop -> ()`` to minimize.
         bounds: Optional ``(lower, upper)`` box on ``params`` (recommended: keeps

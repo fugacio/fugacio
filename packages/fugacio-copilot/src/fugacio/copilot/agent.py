@@ -40,6 +40,7 @@ from fugacio.copilot.tools import ToolSpec, call_tool, default_registry, tool_sc
 from fugacio.thermo.diagnostics import ConvergenceError
 
 JsonDict = dict[str, Any]
+#: Chooses the next step from a goal, the tool schemas, and the transcript so far.
 Planner = Callable[[str, list[JsonDict], list[JsonDict]], JsonDict]
 
 #: Default system prompt grounding the model as a chemical-engineering copilot.
@@ -105,7 +106,7 @@ def run_agent(
             `llm_planner`, or pass a scripted/heuristic planner. A final
             decision's optional ``"stop_reason"`` becomes the result's.
         registry: Tool registry to expose (defaults to `default_registry`).
-        max_steps: Maximum number of tool calls before giving up.
+        max_steps: Maximum number of planner turns, including the final answer.
 
     Returns:
         An `AgentResult` with the final answer and the full transcript.

@@ -1,6 +1,6 @@
 """Pure-component liquid reference fugacity for the gamma-phi approach.
 
-In the *gamma-phi* (activity-coefficient) description of vapour-liquid
+In the *gamma-phi* (activity-coefficient) description of vapor-liquid
 equilibrium the liquid-phase fugacity of component ``i`` is written
 
     f_i^L = x_i * gamma_i(x, T) * f_i^{0,L}(T, P)
@@ -10,7 +10,7 @@ That reference fugacity is
 
     f_i^{0,L}(T, P) = phi_i^sat(T) * Psat_i(T) * Poynting_i(T, P)
 
-with the saturation fugacity coefficient ``phi_i^sat`` (vapour non-ideality at the
+with the saturation fugacity coefficient ``phi_i^sat`` (vapor non-ideality at the
 pure saturation point), the saturation pressure ``Psat_i`` and the Poynting factor
 
     Poynting_i = exp[ v_i^L (P - Psat_i) / (R T) ]
@@ -77,7 +77,7 @@ def antoine_psat(t: ArrayLike, a: ArrayLike, b: ArrayLike, c: ArrayLike) -> Arra
 def saturation_fugacity_coefficient(
     eos: CubicEOS, t: ArrayLike, psat: ArrayLike, tc: ArrayLike, pc: ArrayLike, omega: ArrayLike
 ) -> Array:
-    """Saturation fugacity coefficient ``phi_i^sat`` of pure ``i`` (vapour root at ``Psat``)."""
+    """Saturation fugacity coefficient ``phi_i^sat`` of pure ``i`` (vapor root at ``Psat``)."""
     ln_phi, _ = ln_phi_pure(eos, t, psat, tc, pc, omega, phase="vapor")
     return jnp.exp(ln_phi)
 
@@ -132,7 +132,7 @@ def liquid_reference_fugacity(
 
     Returns:
         ``(f_ref, psat)``: the reference fugacities and the saturation pressures
-        used to build them (the latter is handy for K-value initialisation).
+        used to build them (the latter is handy for K-value initialization).
         Supercritical components carry extrapolated values; gamma-phi callers
         reject states in which such a component is present.
     """
@@ -154,7 +154,7 @@ def henry_constant(t: ArrayLike, a: ArrayLike, b: ArrayLike, c: ArrayLike, d: Ar
     The standard four-parameter correlation for the solubility of a
     non-condensable gas in a solvent; the liquid fugacity of a Henry component is
     ``f_i^L = x_i H_i(T)`` (an unsymmetric reference), replacing the
-    saturation-based reference that does not exist above the gas's critical
+    saturation-based reference that doesn't exist above the gas's critical
     temperature.
     """
     t = jnp.asarray(t)

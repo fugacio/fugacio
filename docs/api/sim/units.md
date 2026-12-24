@@ -1,26 +1,17 @@
+---
+description: Drums, heaters, valves, pumps, compressors, turbines, mixers, splitters, and decanters. Each one closes its material and energy balances, or raises an error.
+---
+
 # Unit operations
 
-Energy-balanced unit operations (flash drum, adiabatic flash, heater, valve,
-pump, compressor, turbine, mixer, splitter, component separator) and the
-non-ideal separation units (decanter, three-phase flash). Every unit is a
-compiled kernel with the property package and its operating values as dynamic
-arguments. An eager call raises on failure, and a traced call returns NaN
-outlets; see the [reliability guide](../../reliability.md#the-failure-contract).
+<p class="fg-lede" markdown>Drums, heaters, valves, pumps, compressors, turbines, mixers, splitters, and decanters. Each one closes its material and energy balances, or raises an error.</p>
 
-## Core unit operations
+Guides: [Flowsheeting](../../flowsheeting.md) and [Reliability](../../reliability.md)
 
 ::: fugacio.sim.units
 
-## Operating limits
-
-The predicates that every unit and the saved-case audit enforce.
-
 ::: fugacio.sim.unit_limits
 
-## Persistent compilation cache
+::: fugacio.sim.separations
 
 ::: fugacio.sim.compilation
-
-## Non-ideal separations
-
-::: fugacio.sim.separations

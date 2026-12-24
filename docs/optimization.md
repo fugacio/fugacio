@@ -1,200 +1,171 @@
-# Optimization, design specs & economics
+---
+tags: [cost, CAPEX, OPEX, NPV, design specification, optimizer]
+description: Optimize a process, meet design specifications, and estimate capital and operating costs, all with exact gradients.
+api:
+  - fugacio.sim
+---
 
-The `fugacio.sim` layer adds gradient-based **optimization**, **design
-specifications / controllers**, and **process economics** on top of the
-differentiable flowsheet engine, and `fugacio.copilot` exposes all of it to an
-LLM design agent through a JSON tool registry. Like the rest of the stack, every
-solver carries implicit-function-theorem gradient rules, so you can differentiate
-*through* an optimum, a met spec, or an annual-cost estimate, with respect to
-prices, feed conditions, or model parameters.
+# Optimization, specifications, and economics
 
-## Differentiable optimization
+<p class="fg-lede" markdown>A simulator tells you what a design does. With exact gradients, it can also tell you which way to change it, what a target costs, and where the optimum lies.</p>
 
-`minimize` solves `min_x f(x, theta)` over an arbitrary decision pytree, with
-optional box bounds and equality / inequality constraints. The unconstrained
-inner method is BFGS (also `"gradient-descent"` and `"newton"`); bounds switch to
-spectral projected gradient, and constraints to an augmented-Lagrangian outer
-loop. `least_squares` wraps a Levenberg–Marquardt solver for residual problems.
+## Meet a design specification
+
+A specification turns a question around. Instead of asking how much vapor a drum makes at 330 K, you ask which temperature makes 40 mol/s of vapor. A `controller` names the variable to adjust, the measurement to watch, and the target:
 
 ```python
 import jax.numpy as jnp
-from fugacio.sim import minimize
-
-# Rosenbrock, unconstrained:
-def rosen(x, _):
-    return (1 - x[0]) ** 2 + 100 * (x[1] - x[0] ** 2) ** 2
-
-res = minimize(rosen, jnp.array([-1.2, 1.0]))
-res.x            # -> [1, 1]
-res.converged    # True
-```
-
-The headline is `argmin`: it returns *only* the optimal `x*(theta)`, but with a
-custom VJP that differentiates the solution through the optimality (KKT)
-conditions by the implicit function theorem, exact and cheap, with no
-backprop-through-iterations. That makes an optimizer just another differentiable
-layer you can nest inside a larger gradient.
-
-```python
-import jax
-import jax.numpy as jnp
-from fugacio.sim import argmin
-
-# Ridge fit: x*(theta) = (A^T A + theta I)^{-1} A^T b. Differentiate the
-# *solution* with respect to the regularization strength theta.
-A = jnp.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
-b = jnp.array([1.0, 2.0, 3.0])
-
-def loss(x, theta):
-    return jnp.sum((A @ x - b) ** 2) + theta * jnp.sum(x**2)
-
-dx_dtheta = jax.jacobian(lambda th: argmin(loss, jnp.zeros(2), th))(0.5)
-```
-
-Bounds and constraints carry gradients too: for an active bound the sensitivity
-collapses to the constraint, for an interior solution it follows the reduced
-Hessian.
-
-```python
-from fugacio.sim import minimize
-
-# min (x-3)^2 + (y-3)^2  s.t.  x + y <= 4,  0 <= x,y
-res = minimize(
-    lambda v, _: (v[0] - 3) ** 2 + (v[1] - 3) ** 2,
-    jnp.array([0.0, 0.0]),
-    bounds=(0.0, None),
-    ineq_constraints=lambda v, _: jnp.atleast_1d(v[0] + v[1] - 4.0),
-)
-res.x  # -> [2, 2] on the active constraint
-```
-
-## Design specifications & controllers
-
-A **design spec** adjusts a manipulated variable until a controlled variable hits
-a target, the bread-and-butter of flowsheeting. `meet_spec` is the single-variable
-solver (bracketed bisection when given `[lo, hi]`, else damped Newton);
-`controller` builds a `DesignSpec` that reads like control language; and
-`solve_design` satisfies several (generally coupled) specs at once with a Newton
-system, re-running the flowsheet (recycles and all) at each step. The converged
-manipulated values and the streams computed from them stay differentiable with
-respect to the *unmanipulated* parameters.
-
-```python
-import jax.numpy as jnp
-from fugacio.sim import Stream, flash_drum, controller, solve_design
+from fugacio.sim import Stream, controller, flash_drum, solve_design
 
 feed = Stream.from_fractions(
     ("propane", "n-butane", "n-pentane"),
-    jnp.array([0.4, 0.35, 0.25]), flow=100.0, t=330.0, p=8e5,
+    jnp.array([0.40, 0.35, 0.25]), flow=100.0, t=330.0, p=8e5,
 )
 
-def simulate(theta):                       # one flash drum at (T, P)
+def simulate(theta):
     vapor, liquid = flash_drum(feed, theta["T"], theta["P"])
     return {"vapor": vapor, "liquid": liquid}
 
-# "Move the drum temperature in [300, 360] K to vaporise 40 mol/s."
 spec = controller(
     simulate, manipulated="T",
-    controlled=lambda s: s["vapor"].total, set_point=40.0,
+    controlled=lambda streams: streams["vapor"].total, set_point=40.0,
     lo=300.0, hi=360.0,
 )
-out = solve_design(simulate, {"T": 330.0, "P": 8e5}, [spec])
-out.theta["T"], out.converged              # the temperature that hits 40 mol/s
+result = solve_design(simulate, {"T": 330.0, "P": 8e5}, [spec])
+result.converged   # True
+result.theta["T"]  # 331.52 K
 ```
 
-## Flowsheet optimization
+--8<-- "figures/design-spec.html"
 
-`optimize_flowsheet` ties the pieces together: choose `design_vars` out of the
-parameter mapping, pass an economic (or any) `objective(streams, theta)`, and it
-optimizes end to end, differentiating straight through the converged flowsheet.
+The function you pass can run a whole flowsheet, recycles included. Give `solve_design` several specifications, and it solves them together, even when each one affects the others.
 
-```python
-import jax.numpy as jnp
-from fugacio.sim import optimize_flowsheet
-
-def objective(streams, theta):             # e.g. a total annual cost
-    return cost(streams, theta)
-
-res = optimize_flowsheet(
-    simulate, objective,
-    theta0={"T": 330.0, "P": 8e5}, design_vars=["T"],
-    bounds={"T": (300.0, 360.0)},
-)
-res.theta["T"], res.objective, res.converged
-```
-
-## Process economics
-
-`fugacio.sim` includes differentiable equipment **sizing**, **Turton bare-module
-costing**, **utility** costing, and the usual **financial** metrics, so an
-objective can be a real screening economics number, and its gradient with respect
-to a design variable is exact.
-
-| Step | Functions |
-| --- | --- |
-| Sizing | `lmtd`, `heat_exchanger_area`, `column_diameter`, `column_height`, `vessel_volume` |
-| Capital | `purchased_cost`, `pressure_factor`, `bare_module_cost` (Turton, CEPCI-escalated) |
-| Utilities | `utility_cost` (cooling water, steam levels, refrigeration, electricity, …) |
-| Finance | `capital_recovery_factor`, `annualized_capital`, `total_annual_cost`, `npv`, `discounted_payback` |
+The answer is differentiable with respect to the parameters you hold fixed. If the pressure drifts, how far does the temperature have to move?
 
 ```python
 import jax
-from fugacio.sim import heat_exchanger_area, bare_module_cost, total_annual_cost, utility_cost
 
-area = heat_exchanger_area(duty=1.0e6, u=500.0, dt_hot=60.0, dt_cold=40.0)  # m^2 via LMTD
-capex = bare_module_cost("heat_exchanger", area).bare_module               # installed $
-opex = utility_cost(1.0e6, "cooling_water")                                # $/yr
+def temperature_needed(pressure):
+    theta = {"T": 330.0, "P": pressure}
+    return solve_design(simulate, theta, [spec]).theta["T"]
 
-tac = total_annual_cost(capex, opex, rate=0.1, years=10.0)                 # TAC $/yr
-d_tac_d_area = jax.grad(
-    lambda a: total_annual_cost(bare_module_cost("heat_exchanger", a).bare_module, opex)
-)(area)                                                                    # exact
+jax.grad(temperature_needed)(8e5) * 1e5  # 5.37 K for each bar
 ```
 
-## The AI design copilot
+!!! warning "Pass what you differentiate through `theta`"
 
-`fugacio.copilot` wraps the whole engine in a registry of deterministic,
-JSON-in/JSON-out **tools** (properties, flash/units, distillation, reactors,
-optimization, sizing, costing, sensitivities) and drives them with an LLM. The
-provider layer is vendor-neutral (a small `LLMProvider` protocol with `OpenAI`,
-`Anthropic`, and `Mock` implementations), so the agent core never imports a
-specific SDK.
+    A specification's `target` is treated as a constant, and the gradient with respect to it is wrongly zero. That applies to `meet_spec` too, and [issue 29](https://github.com/fugacio/fugacio/issues/29) tracks it. To vary a target, put it in `theta`, make the measurement `value - theta["target"]`, and set the target to 0.
 
-```python
-from fugacio.copilot import default_registry, tool_schemas, call_tool
+For a single equation without a flowsheet, `meet_spec` does the same job.
 
-reg = default_registry()
-tool_schemas(reg)                          # JSON schemas to hand an LLM
-call_tool("heat_exchanger_cost",
-          {"duty": 1e6, "u": 500.0, "dt_hot": 60.0, "dt_cold": 40.0}, reg)
-```
+## Optimize a flowsheet
 
-`run_llm_agent` runs the multi-turn tool-calling loop: the model plans, calls
-tools, sees their results (and any errors, with schema validation), and returns a
-final answer plus a full transcript. Swap in a real provider to go live.
+`optimize_flowsheet` searches for the best value of any parameter. Here the vapor sells for its propane, pentane in the vapor is a penalty, and heating has a cost:
 
 ```python
-from fugacio.copilot import run_llm_agent
-from fugacio.copilot.llm import AnthropicProvider, OpenAIProvider   # need the `llm` extra
+from fugacio.sim import optimize_flowsheet
 
-result = run_llm_agent(
-    "Size and cost a cooler that removes 1 MW with cooling water.",
-    OpenAIProvider(model="gpt-5-mini"),     # or AnthropicProvider(), which defaults to claude-opus-5
+def loss(streams, theta):
+    propane, _, pentane = streams["vapor"].n
+    heating = 0.02 * (theta["T"] - 300.0) ** 2
+    return heating + 3.0 * pentane - 2.0 * propane
+
+best = optimize_flowsheet(
+    simulate, loss,
+    theta0={"T": 330.0, "P": 8e5}, design_vars=["T"],
+    bounds={"T": (300.0, 360.0)},
 )
-result.answer        # natural-language summary
-result.transcript    # ordered tool calls + results
-result.stop_reason   # "answer", "budget", "refusal", or "max_tokens"
+best.converged   # True
+best.theta["T"]  # 331.65 K
 ```
 
-The providers send a sampling `temperature` only when you pass one, since
-recent reasoning models reject it, and cap each reply at 16,000 output tokens
-by default (`max_tokens`). Failed tool calls go back to the model flagged as
-errors, so it can correct its arguments. A refused reply, or one cut off at
-the token cap, ends the loop with that `stop_reason` instead of an answer, and a
-paused turn is resent so the model can finish it. The Anthropic provider also
-replays thinking blocks verbatim and requests Anthropic's server-side refusal
-fallbacks; pass `fallbacks=None` on platforms that don't offer them.
+The gradient comes from the converged flowsheet, so each step costs a solve and one more linear system, however many variables you optimize.
 
-Finally, `fugacio.copilot.report` turns results into Markdown an engineer expects:
-`stream_table`, `summarize_optimization`, `summarize_economics`, and
-`summarize_transcript`.
+## Optimize anything else
+
+`minimize` handles any function, with bounds and constraints. This one looks for the point closest to (3, 3) subject to \(x + y \le 4\):
+
+```python
+from fugacio.sim import minimize
+
+result = minimize(
+    lambda v, theta: (v[0] - 3) ** 2 + (v[1] - 3) ** 2,
+    jnp.array([0.0, 0.0]),
+    bounds=(0.0, None),
+    ineq_constraints=lambda v, theta: jnp.atleast_1d(v[0] + v[1] - 4.0),
+)
+result.x  # [2.0, 2.0]
+```
+
+The method follows from the problem: BFGS without bounds, projected gradients with bounds, and an augmented Lagrangian with constraints. For sums of squares, use `least_squares`.
+
+`argmin` returns only the best point, but you can differentiate it. That lets you put an optimization inside a larger calculation:
+
+```python
+from fugacio.sim import argmin
+
+A = jnp.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+b = jnp.array([1.0, 2.0, 3.0])
+
+def ridge(x, strength):
+    return jnp.sum((A @ x - b) ** 2) + strength * jnp.sum(x**2)
+
+def solution(strength):
+    return argmin(ridge, jnp.zeros(2), strength)
+
+solution(0.5)                # [0.1577, 0.3728]
+jax.jacobian(solution)(0.5)  # [0.1074, -0.0902]
+```
+
+If a bound is active at the optimum, the derivative follows the bound. [Differentiability](differentiability.md#differentiate-an-optimum) explains the method.
+
+!!! note "Local optima"
+
+    These methods follow gradients downhill, so they find a local optimum. If your problem may have several, start from more than one point and compare the results.
+
+## Estimate costs
+
+Real design decisions come down to money. These functions take you from a duty to an annual cost:
+
+```python
+from fugacio.sim import (
+    bare_module_cost, heat_exchanger_area, total_annual_cost, utility_cost,
+)
+
+area = heat_exchanger_area(duty=1e6, u=500.0, dt_hot=60.0, dt_cold=40.0)
+area  # 40.5 m^2
+
+capital = bare_module_cost("heat_exchanger", area).bare_module
+capital  # $96,647 installed
+
+operating = utility_cost(1e6, "cooling_water")
+operating  # $10,080 a year
+
+total_annual_cost(capital, operating, rate=0.1, years=10.0)  # $25,809 a year
+```
+
+| Step | Functions |
+| --- | --- |
+| Size equipment | `lmtd`, `heat_exchanger_area`, `column_diameter`, `column_height`, `vessel_volume` |
+| Price it | `purchased_cost`, `pressure_factor`, `bare_module_cost` |
+| Price utilities | `utility_cost` |
+| Judge the investment | `annualized_capital`, `total_annual_cost`, `npv`, `discounted_payback` |
+
+Every step is differentiable, so an annual cost can be the objective of an optimization:
+
+```python
+def annual_cost(area):
+    capital = bare_module_cost("heat_exchanger", area).bare_module
+    return total_annual_cost(capital, operating)
+
+jax.grad(annual_cost)(area)  # $67.50 a year for each additional m^2
+```
+
+The equipment prices follow the bare-module method in Turton's *Analysis, Synthesis, and Design of Chemical Processes*, scaled by the CEPCI cost index to 2018 dollars. Pass a newer index as `cepci` to update them. Each correlation covers a range of sizes, such as 10 to 1,000 m² for a heat exchanger. Outside it, the price stays flat, so its gradient is zero. Compressors, trays, and fired heaters currently come out [too expensive](https://github.com/fugacio/fugacio/issues/48): trays by a factor of two, and compressors by about a third. Utilities assume 8,000 operating hours a year unless you say otherwise. Estimates like these are for comparing alternatives. They aren't a budget, and they can easily be off by 30%.
+
+## Related guides
+
+- [Equation-oriented flowsheets](equation-oriented.md#optimize) can optimize without converging the plant at every step.
+- [Process cases](process-cases.md#sweeps-sensitivities-and-optimization) run reproducible studies from a file.
+- [Heat integration](heat-integration.md) finds the cheapest approach temperature before you draw a network.
+- [Copilot](copilot.md) lets a language model use all of these as tools.

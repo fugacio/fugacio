@@ -2,9 +2,10 @@
 
 Every routine dispatches per component between curated correlation fits
 (transcribed from open data into `fugacio.thermo._property_data`) and
-corresponding-states estimators, so the whole component database is covered; the
-mixture rules are the standard kinetic-theory and engineering combinations. All
-functions are differentiable in temperature and composition.
+corresponding-states estimators, which cover most of the component database. The
+conductivity estimates need an ideal-gas heat capacity and raise ``ValueError`` for a
+component without one. The mixture rules are the standard kinetic-theory
+and engineering combinations. All functions are differentiable in temperature and composition.
 """
 
 from fugacio.thermo.transport.diffusivity import (

@@ -2,18 +2,18 @@
 
 Targeting says *how much* heat to recover and *how much* area it needs; this
 module proposes an actual network of exchangers that meets the minimum-utility
-(MER) target. It follows Linnhoff & Hindmarsh's **pinch design method**:
+(MER) target. It follows Linnhoff and Hindmarsh's **pinch design method**:
 
 1. Divide the problem at the pinch: no heat crosses it, so the above- and
    below-pinch regions are designed independently.
-2. Start matches *at* the pinch, where driving forces are tightest, honouring the
+2. Start matches *at* the pinch, where driving forces are tightest, honoring the
    CP-feasibility criterion (``CP_hot <= CP_cold`` above the pinch,
    ``CP_hot >= CP_cold`` below) so every exchanger keeps ``dt_min``.
 3. **Tick off** each match at the larger feasible duty, eliminating one stream at
    a time, and top up the unmet duties with hot utility above the pinch and cold
    utility below.
 
-The synthesiser is a screening-level heuristic (it does not perform automatic
+The synthesizer is a screening-level heuristic (it doesn't perform automatic
 multi-branch stream splitting), so its result is always passed through a rigorous
 `verify_network`: per-exchanger terminal approaches, per-stream energy
 balances, and whether the design hits the MER utility targets. Areas use the
@@ -36,7 +36,7 @@ _TOL = 1e-6
 
 @dataclass
 class Exchanger:
-    """One heat-exchange unit in a synthesised network.
+    """One heat-exchange unit in a synthesized network.
 
     Attributes:
         kind: ``"process"`` (stream-stream), ``"heater"`` (hot utility), or
@@ -66,7 +66,7 @@ class Exchanger:
 
 @dataclass
 class HeatExchangerNetwork:
-    """A synthesised heat-exchanger network and its verification.
+    """A synthesized heat-exchanger network and its verification.
 
     Attributes:
         exchangers: The units (process exchangers, heaters, coolers).
@@ -76,9 +76,11 @@ class HeatExchangerNetwork:
         n_units: Number of units.
         total_area: Sum of exchanger areas (m^2).
         min_approach: Smallest terminal approach over all exchangers (K).
-        feasible: Whether every exchanger respects ``dt_min`` and every stream's
-            energy balance closes.
-        achieves_mer: Whether the utilities match the minimum (MER) targets.
+        feasible: Whether every exchanger's own temperatures respect ``dt_min`` and
+            each stream's duties add up to what it needs. The temperatures aren't
+            checked against the supply and target of the streams, so check that too.
+        achieves_mer: Whether the utilities match the minimum (MER) targets. It means
+            something only for a network from `synthesize_network`.
     """
 
     exchangers: list[Exchanger]
@@ -115,7 +117,7 @@ def _exchanger_area(duty: float, h_hot: float, h_cold: float, dt_a: float, dt_b:
 def _region_design(
     hots: list[_Side], colds: list[_Side], *, above: bool, dt_min: float, enforce_cp: bool = True
 ) -> list[Exchanger]:
-    """Design one side of the pinch by tick-off, honouring the CP criterion.
+    """Design one side of the pinch by tick-off, honoring the CP criterion.
 
     Above the pinch the pinch is the cold end (temperatures rise away from it);
     below, it is the hot end. ``_Side.cursor`` tracks the processed-end
@@ -209,7 +211,7 @@ def synthesize_network(
     hot_utility_h: float = DEFAULT_FILM_COEFFICIENT,
     cold_utility_h: float = DEFAULT_FILM_COEFFICIENT,
 ) -> HeatExchangerNetwork:
-    """Synthesise an MER heat-exchanger network by the pinch design method.
+    """Synthesize an MER heat-exchanger network by the pinch design method.
 
     Args:
         streams: Hot and cold process streams.
@@ -306,7 +308,7 @@ def _design_threshold(streams: list[HeatStream], dt: float) -> list[Exchanger]:
     With no pinch the design starts from the end that needs no utility (the hot
     end when only cold utility is required, the cold end when only hot utility is),
     so driving forces only open up away from it. The CP rule (a pinch concept)
-    does not apply; feasibility is confirmed afterwards by `verify_network`.
+    doesn't apply; feasibility is confirmed afterwards by `verify_network`.
     """
     casc = heat_cascade(streams, dt)
     anchor_hot_end = float(casc.hot_utility) <= float(casc.cold_utility)

@@ -11,14 +11,17 @@ into flowsheet units that consume and produce `Stream` objects:
   the package's formation-consistent energy basis;
 * `batch_reactor`: a constant-volume, ideal-gas batch reactor integrated in time.
 
-Every reactor supports an energy specification: an outlet temperature (the heat
-to hold it is returned, carrying the heat of reaction) or a heat duty (zero for
-adiabatic operation, the outlet temperature is then solved). Results are
-differentiable in the feed, the operating conditions, *and* the reaction and
-kinetic parameters. Eager calls raise on failure, and a traced failure has NaN
-products (outlet, duty, and extents) while its report, balances, and profiles
-are kept for diagnosis. Pass ``check=False`` to get the best iterate instead,
-with a failed report and nonfinite derivatives.
+Every flow reactor supports an energy specification: an outlet temperature (the
+heat to hold it is returned, carrying the heat of reaction) or a heat duty (zero
+for adiabatic operation, and the outlet temperature is then solved).
+`batch_reactor` is either isothermal or adiabatic. Results are differentiable in
+the feed, the operating conditions, *and* the reaction and kinetic parameters.
+
+For `equilibrium_reactor`, `cstr`, and `pfr`, eager calls raise on failure, and a
+traced failure has NaN products (outlet, duty, and extents) while its report,
+balances, and profiles are kept for diagnosis. Pass ``check=False`` to get the
+best iterate instead, with a failed report and nonfinite derivatives.
+`batch_reactor` returns no convergence report.
 """
 
 from __future__ import annotations
@@ -114,7 +117,8 @@ def equilibrium_reactor(
         t_out: Isothermal outlet temperature (K); the default is the feed's.
         duty: Heat added (W) instead of ``t_out``; zero is adiabatic.
         dp: Non-negative pressure drop (Pa).
-        phase: Reacting phase for a newly constructed reaction set.
+        phase: Reacting phase, ``"vapor"`` or ``"liquid"``, for a newly constructed
+            reaction set.
         tol: Scaled nonlinear residual tolerance.
         max_iter: Newton iteration cap.
         check: Raise on a rejected concrete result.
@@ -171,8 +175,11 @@ def cstr(
         t_out: Isothermal temperature (K); the default is the feed's.
         duty: Heat added (W) instead of ``t_out``; zero is adiabatic.
         dp: Non-negative pressure drop (Pa).
-        phase: Reacting phase for a newly constructed reaction set.
-        rate_basis: Kinetic input convention for a newly constructed set.
+        phase: Reacting phase, ``"vapor"`` or ``"liquid"``, for a newly constructed
+            reaction set.
+        rate_basis: What the rate law receives: ``"concentration"`` (mol/m^3),
+            ``"normalized_concentration"`` (``c / c_ref``), or ``"activity"`` (fugacity
+            over 1 bar). A `ReferenceRate` needs one of the last two.
         tol: Scaled nonlinear residual tolerance.
         max_iter: Newton iteration cap.
         check: Raise on a rejected concrete result.
@@ -227,11 +234,13 @@ def pfr(
         duty: Heat added (W) instead of ``t_out``, distributed uniformly; zero
             is adiabatic.
         dp: Non-negative pressure drop (Pa), linear along the reactor.
-        phase: Reacting phase for a newly constructed reaction set.
-        rate_basis: Kinetic input convention for a newly constructed set.
-        steps: Coarse mesh size; a refined mesh estimates the integration error.
-        tol: Scaled nonlinear residual tolerance.
-        max_iter: Newton iteration cap for implicit steps.
+        phase: Reacting phase, ``"vapor"`` or ``"liquid"``, for a newly constructed
+            reaction set.
+        rate_basis: What the rate law receives, as in `cstr`.
+        steps: Mesh size of the explicit march; a mesh twice as fine estimates the
+            integration error. Raise it when a fast reaction fails.
+        tol: Unused; the march has nothing to iterate.
+        max_iter: Unused, like ``tol``.
         check: Raise on a rejected concrete result.
 
     Returns:
@@ -400,6 +409,20 @@ def batch_reactor(
     with ``Cv = Cp - R`` and ``Delta U_j = Delta H_j - R T sum_i nu_ji``, and an
     isothermal run returns the heat ``Q = Delta U``. The final pressure is the
     ideal-gas ``N R T / V``.
+
+    Args:
+        feed: Initial charge, with ``feed.n`` in mol. ``feed.p`` is ignored.
+        reactions: Reaction(s) over ``feed.components``.
+        rate_laws: One rate law per reaction, taking concentrations in mol/m^3.
+        volume: Vessel volume (m^3).
+        time: Batch time (s).
+        t_out: Temperature (K) of an isothermal run, or the starting temperature of an
+            adiabatic one; the default is the feed's.
+        adiabatic: Integrate the temperature instead of holding it.
+        steps: Number of RK4 steps. There's no error estimate, so double it to check.
+
+    Returns:
+        A `BatchResult`.
 
     Raises:
         ValueError: If the number of rate laws doesn't match the reactions.

@@ -5,7 +5,7 @@ Because the integrator is end-to-end differentiable, the three classic
 simulation composed with the existing optimizers in `fugacio.sim.optimize`:
 
 * `optimal_control`: choose a (piecewise-constant) input trajectory to
-  minimize a running-plus-terminal cost, e.g. minimum-energy or minimum-time-like
+  minimize a running-plus-terminal cost, e.g., minimum-energy or minimum-time-like
   transitions; the control is the decision variable and the simulation supplies
   exact gradients of the cost with respect to it;
 * `estimate_dynamics`: fit model parameters (and optionally the initial
@@ -92,8 +92,8 @@ def optimal_control(
         terminal_cost: Optional terminal cost ``terminal_cost(y_f, theta) -> ()``.
         theta: Optional fixed parameter pytree.
         bounds: Optional ``(lower, upper)`` box on the control.
-        method: Unconstrained optimizer used over the control (e.g. ``"bfgs"``).
-        integrator: ODE integration scheme for the augmented state (e.g. ``"rk4"``).
+        method: Unconstrained optimizer used over the control (e.g., ``"bfgs"``).
+        integrator: ODE integration scheme for the augmented state (e.g., ``"rk4"``).
         substeps: Integration substeps taken between consecutive ``ts`` points.
         max_iter: Maximum number of optimizer iterations.
 
@@ -222,13 +222,13 @@ def tune_pid(
 
     Args:
         response: ``response(gains) -> pv_trajectory`` (length ``len(ts)``).
-        gains0: Initial gains pytree (e.g. a dict ``{"kc": ..., "tau_i": ...}``).
+        gains0: Initial gains pytree (e.g., a dict ``{"kc": ..., "tau_i": ...}``).
         setpoint: Target value for the controlled variable.
         ts: Time grid matching ``response``'s output.
         objective: Error integral to minimize.
         bounds: Optional ``(lower, upper)`` box on the gains (recommended: keeps
             gains positive).
-        method: Unconstrained optimizer used over the gains (e.g. ``"bfgs"``).
+        method: Unconstrained optimizer used over the gains (e.g., ``"bfgs"``).
         max_iter: Maximum number of optimizer iterations.
 
     Returns:

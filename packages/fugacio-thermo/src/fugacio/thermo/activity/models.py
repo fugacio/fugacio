@@ -224,7 +224,7 @@ class RegularSolution:
 
     Attributes:
         volume: Liquid molar volumes ``v_i`` (m^3/mol), shape ``(n,)``.
-        delta: Solubility parameters ``delta_i`` (Pa**0.5), shape ``(n,)``.
+        delta: Solubility parameters ``delta_i`` (``Pa**0.5``), shape ``(n,)``.
     """
 
     volume: Array
@@ -256,7 +256,7 @@ class Hildebrand:
 
     Attributes:
         volume: Liquid molar volumes ``v_i`` (m^3/mol), shape ``(n,)``.
-        delta: Solubility parameters ``delta_i`` (Pa**0.5), shape ``(n,)``.
+        delta: Solubility parameters ``delta_i`` (``Pa**0.5``), shape ``(n,)``.
     """
 
     volume: Array
@@ -295,10 +295,10 @@ def nrtl(a: Array, b: Array, alpha: Array, e: Array | None = None) -> NRTL:
 
 
 def nrtl_from_energies(dg: Array, alpha: Array) -> NRTL:
-    """Build a temperature-independent `NRTL` from energies ``dg_ij`` (J/mol).
+    """Build an `NRTL` from temperature-independent energies ``dg_ij`` (J/mol).
 
-    Uses ``tau_ij = dg_ij / (R T)`` (i.e. ``a = 0``, ``b = dg / R``), the common
-    "g_ij - g_jj" parameterisation.
+    Uses ``tau_ij = dg_ij / (R T)`` (i.e., ``a = 0``, ``b = dg / R``), the common
+    "g_ij - g_jj" parameterization.
     """
     dg = jnp.asarray(dg, dtype=float)
     zeros = jnp.zeros_like(dg)

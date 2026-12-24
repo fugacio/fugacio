@@ -5,12 +5,12 @@ evaluate equations of state, ideal-gas properties, and saturation pressures for
 one chemical species. The values bundled in `DATABASE` are textbook
 reference data drawn from open sources:
 
-* critical constants and acentric factors: Poling, Prausnitz & O'Connell,
+* critical constants and acentric factors: Poling, Prausnitz, and O'Connell,
   *The Properties of Gases and Liquids* (5th ed.), Appendix A;
-* ideal-gas heat capacities: Smith, Van Ness & Abbott,
+* ideal-gas heat capacities: Smith, Van Ness, and Abbott,
   *Introduction to Chemical Engineering Thermodynamics* (7th ed.), Table C.1,
   in the form ``Cp/R = a + b*T + c*T**2 + d/T**2``;
-* Antoine vapour-pressure constants: NIST Chemistry WebBook, in the form
+* Antoine vapor-pressure constants: NIST Chemistry WebBook, in the form
   ``log10(P/bar) = a - b / (T/K + c)``.
 
 ``Component`` instances are deliberately *static* Python objects (not JAX
@@ -34,7 +34,7 @@ from fugacio.thermo.constants import BAR
 
 @dataclass(frozen=True)
 class AntoineCoeffs:
-    """Antoine vapour-pressure constants in NIST form.
+    """Antoine vapor-pressure constants in NIST form.
 
     ``log10(P/bar) = a - b / (T/K + c)``, valid on ``[t_min, t_max]`` kelvin.
     """
@@ -50,7 +50,7 @@ class AntoineCoeffs:
 class CpIdeal:
     """Ideal-gas heat-capacity correlation ``Cp/R = a + b*T + c*T**2 + d/T**2 + e*T**3``.
 
-    The ``a, b, c, d`` form is the one tabulated by Smith, Van Ness & Abbott (at
+    The ``a, b, c, d`` form is the one tabulated by Smith, Van Ness, and Abbott (at
     most three coefficients non-zero per species, ``e = 0``). The extra cubic
     term ``e`` lets the same dataclass also hold Joback-style estimates
     (``a + b*T + c*T**2 + e*T**3``), keeping a single ideal-gas integrator for
@@ -72,7 +72,7 @@ class Component:
 
     Attributes:
         name: Canonical lower-case identifier (the database key).
-        formula: Molecular formula, e.g. ``"C2H6O"``.
+        formula: Molecular formula, e.g., ``"C2H6O"``.
         cas: CAS registry number as a string, or ``None`` if unassigned here.
         mw: Molar mass in g/mol.
         tc: Critical temperature in K.
@@ -6432,7 +6432,7 @@ def get(name: str) -> Component:
     """Return the `Component` for ``name`` (case-insensitive).
 
     Raises:
-        KeyError: if ``name`` is not present in `DATABASE`.
+        KeyError: if ``name`` isn't present in `DATABASE`.
     """
     key = name.strip().lower()
     if key not in DATABASE:

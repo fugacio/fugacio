@@ -8,7 +8,7 @@ engine consume. It is implemented for all four method classes Fugacio carries:
 
 * `CubicPackage`: phi-phi on a cubic EOS (PR, SRK, RK, vdW), the default;
 * `GammaPhiPackage`: an activity-coefficient liquid (NRTL, UNIQUAC, Wilson,
-  UNIFAC, ...) with an ideal or EOS vapour. Its liquid enthalpy is the pure-liquid
+  UNIFAC, ...) with an ideal or EOS vapor. Its liquid enthalpy is the pure-liquid
   enthalpies plus the *excess enthalpy* obtained by automatic differentiation of
   the excess Gibbs energy (Gibbs-Helmholtz), so heat of mixing comes for free and
   stays consistent with the activity coefficients themselves;
@@ -30,7 +30,7 @@ search (`fugacio.thermo.stability`) on the package's own fugacity branches.
 
 A new thermodynamic method plugs into the whole engine by subclassing
 `_PackageBase` and implementing the single-phase primitives (``ln_phi``,
-``enthalpy``, ``entropy``, ``volume``); every other method, including a generic
+``enthalpy``, ``entropy``, ``volume``) and ``n_components``; every other method, including a generic
 flash, saturation solves, stability, and energy flashes, is derived from them
 and may be overridden with a faster specialized solver. Packages are registered
 JAX pytrees whose model parameters are differentiable leaves, so a flowsheet
@@ -40,7 +40,7 @@ parameters as well as the operating conditions.
 Enthalpy and entropy are relative to the ideal-gas reference at ``T_REF`` /
 ``P_REF``, except for `HelmholtzPackage`, whose reference is the one built into
 the published formulation. Only differences are physical, and any consistent
-reference cancels in a balance, so do not mix packages with different
+reference cancels in a balance, so don't mix packages with different
 references across one energy balance.
 """
 
@@ -137,7 +137,7 @@ ArrayLike = Array | float
 CpCoeffs = tuple[Array, Array, Array, Array, Array]
 LnPhiFn = Callable[[Array], Array]
 
-#: Vapour fractions closer than this to 0 or 1 are treated as single-phase when a
+#: Vapor fractions closer than this to 0 or 1 are treated as single-phase when a
 #: bulk property is differentiated (so the absent phase is never differentiated).
 _SINGLE_PHASE_EPS = 1.0e-9
 
@@ -270,11 +270,11 @@ class PropertyPackage(Protocol):
         ...
 
     def k_seed(self, t: ArrayLike, p: ArrayLike, x: Array) -> Array:
-        """Composition-light K-value estimate used to initialise solvers."""
+        """Composition-light K-value estimate used to initialize solvers."""
         ...
 
     def flash_pt_with_info(self, t: ArrayLike, p: ArrayLike, z: Array) -> FlashSolveResult:
-        """Isothermal-isobaric vapour-liquid flash and its report."""
+        """Isothermal-isobaric vapor-liquid flash and its report."""
         ...
 
     def flash_pt(self, t: ArrayLike, p: ArrayLike, z: Array) -> FlashResult:
@@ -286,11 +286,11 @@ class PropertyPackage(Protocol):
         ...
 
     def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
-        """Bubble pressure and incipient vapour at fixed ``T``, ``x``, with a report."""
+        """Bubble pressure and incipient vapor at fixed ``T``, ``x``, with a report."""
         ...
 
     def bubble_pressure(self, t: ArrayLike, x: Array) -> SaturationResult:
-        """Bubble pressure and incipient vapour ``(P, y)``; NaN on failure."""
+        """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure."""
         ...
 
     def dew_pressure_with_info(self, t: ArrayLike, y: Array) -> SaturationSolveResult:
@@ -309,7 +309,7 @@ class PropertyPackage(Protocol):
         t_min: ArrayLike | None = None,
         t_max: ArrayLike | None = None,
     ) -> SaturationSolveResult:
-        """Bubble temperature and incipient vapour at fixed ``P``, ``x``, with a report."""
+        """Bubble temperature and incipient vapor at fixed ``P``, ``x``, with a report."""
         ...
 
     def bubble_temperature(
@@ -320,7 +320,7 @@ class PropertyPackage(Protocol):
         t_min: ArrayLike | None = None,
         t_max: ArrayLike | None = None,
     ) -> SaturationResult:
-        """Bubble temperature and incipient vapour ``(T, y)``; NaN on failure."""
+        """Bubble temperature and incipient vapor ``(T, y)``; NaN on failure."""
         ...
 
     def dew_temperature_with_info(
@@ -542,7 +542,7 @@ class _PackageBase:
     def flash_pt_with_info(
         self, t: ArrayLike, p: ArrayLike, z: Array, *, tol: float = 1e-12, max_iter: int = 300
     ) -> FlashSolveResult:
-        """Isothermal-isobaric vapour-liquid flash by successive substitution on ``ln_phi``.
+        """Isothermal-isobaric vapor-liquid flash by successive substitution on ``ln_phi``.
 
         Seeded from `k_seed`. A single-phase feed collapses onto the trivial
         solution ``K = 1``; its phase is the branch with the lower Gibbs energy.
@@ -593,9 +593,9 @@ class _PackageBase:
         """Tangent-plane stability of feed ``z`` at ``(T, P)`` on both phase branches.
 
         The feed is referred to its lower-Gibbs single phase. Trial phases start
-        from the feed, the Wilson-like vapour and liquid estimates, and every
-        pure-component enrichment, on both the liquid and the vapour branch, so a
-        liquid-liquid split is found as reliably as a vapour-liquid one. See
+        from the feed, the Wilson-like vapor and liquid estimates, and every
+        pure-component enrichment, on both the liquid and the vapor branch, so a
+        liquid-liquid split is found as reliably as a vapor-liquid one. See
         `fugacio.thermo.stability.tpd_search`.
         """
         z = jnp.asarray(z, dtype=float)
@@ -651,7 +651,7 @@ class _PackageBase:
         return SaturationSolveResult(gate_tree(value, report.converged), report)
 
     def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
-        """Bubble pressure and incipient vapour at fixed ``T``, ``x``, with a report.
+        """Bubble pressure and incipient vapor at fixed ``T``, ``x``, with a report.
 
         A coupled fixed point in ``(ln P, y)`` on the package's fugacity
         coefficients; a collapse onto one phase is ``TRIVIAL``.
@@ -659,7 +659,7 @@ class _PackageBase:
         return self._saturation_pressure(t, x, bubble=True)
 
     def bubble_pressure(self, t: ArrayLike, x: Array) -> SaturationResult:
-        """Bubble pressure and incipient vapour ``(P, y)``; NaN on failure."""
+        """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure."""
         solved = self.bubble_pressure_with_info(t, x)
         return nan_unless_converged(solved.value, solved.report)
 
@@ -714,7 +714,7 @@ class _PackageBase:
         t_min: ArrayLike | None = None,
         t_max: ArrayLike | None = None,
     ) -> SaturationSolveResult:
-        """Bubble temperature and incipient vapour at fixed ``P``, ``x``, with a report.
+        """Bubble temperature and incipient vapor at fixed ``P``, ``x``, with a report.
 
         Inverts `bubble_pressure` on ``[t_min, t_max]`` (by default
         `saturation_bracket`), scanning for the first finite sign change, so a
@@ -731,7 +731,7 @@ class _PackageBase:
         t_min: ArrayLike | None = None,
         t_max: ArrayLike | None = None,
     ) -> SaturationResult:
-        """Bubble temperature and incipient vapour ``(T, y)``; NaN on failure."""
+        """Bubble temperature and incipient vapor ``(T, y)``; NaN on failure."""
         solved = self.bubble_temperature_with_info(p, x, t_min=t_min, t_max=t_max)
         return nan_unless_converged(solved.value, solved.report)
 
@@ -765,7 +765,7 @@ class _PackageBase:
         The blend is evaluated with a `jax.lax.switch` on the phase regime so a
         single-phase feed differentiates *only* the phase that exists. Naively
         multiplying an absent phase by zero would still propagate the ``NaN``
-        gradient of a cubic root that does not exist in that region. A failed
+        gradient of a cubic root that doesn't exist in that region. A failed
         flash (NaN phase fraction) gives a NaN property.
         """
         beta = _phase_classification(self, t, p, z).beta
@@ -794,7 +794,7 @@ class _PackageBase:
     def mixture_enthalpy(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Molar enthalpy of an equilibrium feed ``z`` at ``(T, P)`` (J/mol of feed).
 
-        Runs the isothermal flash and blends the phase enthalpies by vapour
+        Runs the isothermal flash and blends the phase enthalpies by vapor
         fraction, so the latent heat is included automatically; in a single-phase
         region it reduces to that phase's enthalpy.
         """
@@ -1024,6 +1024,8 @@ class CubicPackage(_PackageBase):
         cp: Ideal-gas heat-capacity coefficient arrays ``(a, b, c, d, e)``.
         kij: Binary interaction matrix (``None`` means zeros).
         eos: Cubic equation of state (static; default Peng-Robinson).
+        component_names: Component names, in the order of the arrays.
+        evidence: Where the parameters come from and the range they cover.
     """
 
     tc: Array
@@ -1085,7 +1087,7 @@ class CubicPackage(_PackageBase):
     def flash_pt_with_info(
         self, t: ArrayLike, p: ArrayLike, z: Array, *, tol: float = 1e-12, max_iter: int = 300
     ) -> FlashSolveResult:
-        """Isothermal-isobaric vapour-liquid flash via the cubic EOS."""
+        """Isothermal-isobaric vapor-liquid flash via the cubic EOS."""
         return flash_pt_with_info(
             self.eos,
             t,
@@ -1100,7 +1102,7 @@ class CubicPackage(_PackageBase):
         )
 
     def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
-        """Bubble pressure and incipient vapour at fixed ``T``, ``x``, with a report."""
+        """Bubble pressure and incipient vapor at fixed ``T``, ``x``, with a report."""
         return bubble_pressure_eos_with_info(
             self.eos, t, x, self.tc, self.pc, self.omega, kij=self.kij
         )
@@ -1176,7 +1178,7 @@ def _pure_saturated_liquid_residuals(
 
 @dataclass(frozen=True)
 class GammaPhiPackage(_PackageBase):
-    """Gamma-phi property package: activity-coefficient liquid, ideal or EOS vapour.
+    """Gamma-phi property package: activity-coefficient liquid, ideal or EOS vapor.
 
     The liquid fugacity is ``x_i gamma_i f_i^{0,L}(T, P)`` (see
     `fugacio.thermo.reference`), expressed here as an effective liquid fugacity
@@ -1201,11 +1203,13 @@ class GammaPhiPackage(_PackageBase):
         pc: Critical pressures (Pa).
         omega: Acentric factors.
         cp: Ideal-gas heat-capacity coefficient arrays ``(a, b, c, d, e)``.
-        kij: Binary interaction matrix for an EOS vapour (``None`` means zeros).
-        eos: Cubic EOS used for the saturation reference and, if selected, the vapour.
+        kij: Binary interaction matrix for an EOS vapor (``None`` means zeros).
+        eos: Cubic EOS used for the saturation reference and, if selected, the vapor.
         vapor: ``"ideal"`` (phi^V = 1) or ``"eos"`` (static).
         poynting: Include the Poynting correction in the reference (static).
         phi_saturation: Include the saturation fugacity coefficient (static).
+        component_names: Component names, in the order of the arrays.
+        evidence: Where the parameters come from and the range they cover.
     """
 
     activity: ActivityModel
@@ -1264,7 +1268,7 @@ class GammaPhiPackage(_PackageBase):
         return reference_domain(t, z, self.tc, self.eos, self.pc, self.omega)
 
     def ln_phi(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
-        """Effective ``ln phi``: ``ln gamma + ln f^{0,L} - ln P`` (liquid) or the vapour model."""
+        """Effective ``ln phi``: ``ln gamma + ln f^{0,L} - ln P`` (liquid) or the vapor model."""
         x = jnp.asarray(x)
         if phase == "liquid":
             return self.activity.ln_gamma(x, t) + self._liquid_reference(t, p)
@@ -1283,7 +1287,7 @@ class GammaPhiPackage(_PackageBase):
         return lambda w: self.activity.ln_gamma(w, t) + reference
 
     def enthalpy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
-        """Liquid: pure saturated-liquid enthalpies plus ``h^E``; vapour: ideal gas (+ EOS)."""
+        """Liquid: pure saturated-liquid enthalpies plus ``h^E``; vapor: ideal gas (+ EOS)."""
         a, b, c, d, e = self.cp
         t_arr = jnp.asarray(t, dtype=float)
         x = jnp.asarray(x)
@@ -1314,7 +1318,7 @@ class GammaPhiPackage(_PackageBase):
         return jnp.sum(x * h_pure) + excess_enthalpy(self.activity, x, t_arr)
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
-        """Liquid: saturated-liquid entropies, ideal mixing, ``s^E``; vapour: ideal gas (+ EOS)."""
+        """Liquid: saturated-liquid entropies, ideal mixing, ``s^E``; vapor: ideal gas (+ EOS)."""
         a, b, c, d, e = self.cp
         t_arr = jnp.asarray(t, dtype=float)
         x = jnp.asarray(x)
@@ -1345,7 +1349,7 @@ class GammaPhiPackage(_PackageBase):
         return jnp.sum(x * s_pure) - R * jnp.sum(x_ln_x) + excess_entropy(self.activity, x, t_arr)
 
     def volume(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
-        """Liquid: mole-fraction sum of pure saturated-liquid volumes; vapour: ideal gas or EOS."""
+        """Liquid: mole-fraction sum of pure saturated-liquid volumes; vapor: ideal gas or EOS."""
         x = jnp.asarray(x)
         t_arr = jnp.asarray(t, dtype=float)
         if phase == "liquid":
@@ -1385,12 +1389,12 @@ class GammaPhiPackage(_PackageBase):
         )
 
     def k_seed(self, t: ArrayLike, p: ArrayLike, x: Array) -> Array:
-        """``gamma_i(x) Psat_i / P``: the modified Raoult K-values (ideal vapour)."""
+        """``gamma_i(x) Psat_i / P``: the modified Raoult K-values (ideal vapor)."""
         gamma = jnp.exp(self.activity.ln_gamma(x, t))
         return gamma * self._psat(t) / jnp.asarray(p, dtype=float)
 
     def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
-        """Bubble pressure and incipient vapour at fixed ``T``, ``x``, with a report."""
+        """Bubble pressure and incipient vapor at fixed ``T``, ``x``, with a report."""
         return bubble_pressure_gamma_with_info(
             self.activity, t, x, self.tc, self.pc, self.omega, **self._kw()
         )
@@ -1409,7 +1413,7 @@ class GammaPhiPackage(_PackageBase):
         t_min: ArrayLike | None = None,
         t_max: ArrayLike | None = None,
     ) -> SaturationSolveResult:
-        """Bubble temperature and incipient vapour (native gamma-phi solve)."""
+        """Bubble temperature and incipient vapor (native gamma-phi solve)."""
         return bubble_temperature_gamma_with_info(
             self.activity,
             p,
@@ -1462,7 +1466,7 @@ class SAFTPackage(_PackageBase):
 
     Residual enthalpy and entropy come from the temperature derivatives of the
     reduced residual Helmholtz energy (`fugacio.thermo.saft.properties`), so
-    association effects on the heat of mixing and vaporisation are captured.
+    association effects on the heat of mixing and vaporization are captured.
 
     Attributes:
         params: PC-SAFT parameter set (a differentiable pytree).
@@ -1470,6 +1474,8 @@ class SAFTPackage(_PackageBase):
         pc: Critical pressures (Pa), used to seed the flash K-values.
         omega: Acentric factors, used to seed the flash K-values.
         cp: Ideal-gas heat-capacity coefficient arrays ``(a, b, c, d, e)``.
+        component_names: Component names, in the order of the arrays.
+        evidence: Where the parameters come from and the range they cover.
     """
 
     params: SaftParameters
@@ -1513,13 +1519,13 @@ class SAFTPackage(_PackageBase):
     def flash_pt_with_info(
         self, t: ArrayLike, p: ArrayLike, z: Array, *, tol: float = 1e-12, max_iter: int = 300
     ) -> FlashSolveResult:
-        """Isothermal-isobaric vapour-liquid flash via PC-SAFT."""
+        """Isothermal-isobaric vapor-liquid flash via PC-SAFT."""
         return flash_pt_saft_with_info(
             self.params, t, p, z, self.tc, self.pc, self.omega, tol=tol, max_iter=max_iter
         )
 
     def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
-        """Bubble pressure and incipient vapour at fixed ``T``, ``x``, with a report."""
+        """Bubble pressure and incipient vapor at fixed ``T``, ``x``, with a report."""
         return bubble_pressure_saft_with_info(self.params, t, x, self.tc, self.pc, self.omega)
 
     def dew_pressure_with_info(self, t: ArrayLike, y: Array) -> SaturationSolveResult:
@@ -1547,7 +1553,7 @@ class HelmholtzPackage(_PackageBase):
     CO2, ...) so a pure utility or working fluid can flow through the ordinary
     unit operations with reference-grade properties. Compositions are the
     one-element vector ``[1.0]``; the "flash" is the saturation-line test of a
-    pure substance (vapour fraction 0 or 1 away from the dome), and the energy
+    pure substance (vapor fraction 0 or 1 away from the dome), and the energy
     flashes resolve directly to the steam-table state functions `state_ph` /
     `state_ps`, including the quality inside the dome.
 
@@ -1556,6 +1562,8 @@ class HelmholtzPackage(_PackageBase):
 
     Attributes:
         fluid: The reference fluid.
+        component_names: Component names, in the order of the arrays.
+        evidence: Where the parameters come from and the range they cover.
     """
 
     fluid: HelmholtzFluid
@@ -1605,7 +1613,7 @@ class HelmholtzPackage(_PackageBase):
     def flash_pt_with_info(
         self, t: ArrayLike, p: ArrayLike, z: Array, *, tol: float = 1e-12, max_iter: int = 300
     ) -> FlashSolveResult:
-        """Pure-fluid phase test: all vapour below ``Psat(T)`` (or above ``Tc``), else liquid.
+        """Pure-fluid phase test: all vapor below ``Psat(T)`` (or above ``Tc``), else liquid.
 
         Exactly on the saturation line a PT specification can't fix the phase
         amounts; use a PH/PS specification (or a stream's retained inventory).

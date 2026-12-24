@@ -1,13 +1,13 @@
-# Distillation & diagrams
+---
+description: Quick column estimates, phase diagrams, azeotropes, and residue curves.
+---
 
-Shortcut (Fenske-Underwood-Gilliland) column design, plus binary diagrams,
-azeotropes, and residue-curve maps. The full MESH column with stage energy
-balances lives on the [rigorous distillation](distillation.md) page.
+# Shortcut distillation and diagrams
 
-## Shortcut distillation
+<p class="fg-lede" markdown>Quick column estimates, phase diagrams, azeotropes, and residue curves.</p>
+
+Guides: [Distillation](../../distillation.md) and [Phase equilibrium](../../phase-equilibrium.md)
 
 ::: fugacio.sim.column
-
-## Binary diagrams & residue curves
 
 ::: fugacio.sim.diagrams

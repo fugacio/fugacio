@@ -1,176 +1,178 @@
+---
+tags: [number of stages, side draw, column, tray, stage, reflux, condenser, reboiler, absorber, stripper]
+description: Solve rigorous distillation columns, absorbers, and strippers with energy balances on every stage and specifications imposed directly.
+api:
+  - fugacio.sim
+---
+
 # Rigorous distillation
 
-`fugacio.sim.rigorous_column` is a simultaneous-correction (Naphtali-Sandholm)
-equilibrium-stage column. It solves the full MESH equations of every stage
-(component **M**aterial balances, phase **E**quilibrium, mole-fraction
-**S**ummation, stage entha**H**py balance) together with the condenser and
-reboiler and any design specifications as one Newton system, with the Jacobian
-from JAX autodiff and the converged column differentiable in every input by the
-implicit function theorem.
+<p class="fg-lede" markdown>`rigorous_column` solves every balance on every stage at once, together with your product specifications. Ask for a purity, and you get the reflux and duties that deliver it.</p>
 
-It's the model a process simulator needs:
+## Solve a column
 
-* full stage energy balances, so vapor and liquid traffic vary down the column
-  and the reboiler and condenser duties are consistent with the property
-  package rather than with an assumed latent heat;
-* any [property package](property-packages.md): a cubic EOS for hydrocarbons,
-  NRTL or UNIFAC for azeotropic systems, PC-SAFT for associating mixtures;
-* multiple feeds and side draws at arbitrary stages, intermediate heaters and
-  coolers, a pressure profile, and a Murphree efficiency;
-* total or partial condensers, a kettle reboiler, or neither (absorbers and
-  strippers);
-* design specifications imposed *directly* as equations: reflux ratio,
-  distillate or bottoms rate, a product purity or recovery, a component flow, a
-  stage temperature, or a duty, in any combination of two (one per free degree
-  of freedom).
-
-## A benzene/toluene column
+This column splits an equimolar benzene and toluene feed. The feed enters on stage 6 of 12, and the specifications fix the reflux ratio and the benzene recovery:
 
 ```python
 import jax.numpy as jnp
-from fugacio.sim import ColumnFeed, Stream, reflux_ratio, rigorous_column, recovery
+from fugacio.sim import (
+    ColumnFeed, Stream, recovery, reflux_ratio, rigorous_column,
+)
 
 feed = Stream.from_fractions(
-    ("benzene", "toluene"), jnp.array([0.5, 0.5]), flow=100.0, t=365.0, p=1.013e5
+    ("benzene", "toluene"), jnp.array([0.5, 0.5]),
+    flow=100.0, t=365.0, p=1.013e5,
 )
-col = rigorous_column(
-    [ColumnFeed(feed, stage=6)],   # stages count from the top; stage 1 is the condenser
+column = rigorous_column(
+    [ColumnFeed(feed, stage=6)],
     n_stages=12,
     p=1.013e5,
     specs=[reflux_ratio(2.5), recovery(0, "distillate", 0.99)],
 )
 
-col.distillate.z, col.bottoms.z     # product compositions
-col.t                               # stage temperature profile (K)
-col.liquid_flow, col.vapor_flow     # internal traffic (mol/s)
-col.condenser_duty, col.reboiler_duty
-col.residual_norm                   # scaled max residual at the solution (~1e-10)
+column.distillate.z          # [0.8793, 0.1207] benzene, toluene
+column.bottoms.z             # [0.0114, 0.9886]
+column.reboiler_duty / 1e6   # 6.182 MW
+column.condenser_duty / 1e6  # -6.122 MW
 ```
 
-Stages are numbered from the top: with `condenser="total"` (the default) stage
-1 is the condenser and stage `n_stages` is the reboiler. A `"partial"`
-condenser returns a vapor distillate in equilibrium with the reflux; `None`
-removes the condenser (or reboiler) altogether so the top (or bottom) stage is
-an ordinary equilibrium stage with an external feed.
+Stages count from the top. Stage 1 is the condenser, and the last stage is the reboiler.
 
-## Specifications
+--8<-- "figures/column-profile.html"
 
-Each condenser and reboiler contributes one degree of freedom; a column with
-both needs exactly two `specs`. Build them with the helper constructors, all of
-which are exported from `fugacio.sim`:
+The result holds the profiles behind this figure: `column.t`, `column.liquid_flow`, `column.vapor_flow`, and the composition of each phase on each stage. The flows aren't constant, because every stage has its own energy balance.
 
-| Constructor | Fixes |
+## Estimate the number of stages
+
+`shortcut_column` gives a first estimate from the split you want, with the Fenske, Underwood, and Gilliland correlations. Suppose that 99% of each component should leave in its own product:
+
+```python
+from fugacio.sim import package_for, relative_volatility, shortcut_column
+
+top = jnp.array([0.99, 0.01]) * feed.n
+alpha = relative_volatility(
+    package_for(feed.components), feed.t, feed.p, feed.z, ref=1,
+)
+estimate = shortcut_column(
+    feed.z, top, feed.n - top, alpha, q=1.0, lk=0, hk=1,
+)
+estimate.n_min       # 10.4 stages, with all the liquid returned
+estimate.r_min       # 1.36, with infinitely many stages
+estimate.r           # 1.77, which is 1.3 times the minimum
+estimate.n_stages    # 21.6
+estimate.feed_stage  # 10.8 stages above the feed
+```
+
+`lk` and `hk` are the light and heavy key components, the two that you want to separate. `q` is 1 for a feed of saturated liquid. The count includes the reboiler but not the condenser, so round it up and add one for `rigorous_column`.
+
+The estimate is close. With 23 stages and the feed on stage 13, the rigorous column needs a reflux ratio of 1.83 for the same split.
+
+## Choose specifications
+
+A condenser and a reboiler each leave one thing free, so a column with both needs exactly two specifications, and a column with only one of them needs one. Choose from these:
+
+| Specification | What it fixes |
 | --- | --- |
-| `reflux_ratio(r)`, `reflux_rate(L)` | reflux ratio \(L_1/D\) or reflux flow |
-| `distillate_rate(D)`, `bottoms_rate(B)` | a product molar flow |
-| `boilup_ratio(v)` | \(V_{N-1}/B\) |
-| `condenser_duty(q)` | the condenser duty |
-| `purity(product, i, x)` | mole fraction of component *i* in a product |
-| `recovery(i, product, f)` | fraction of fed component *i* leaving in a product |
-| `component_flow(product, i, n)` | molar flow of component *i* in a product |
-| `stage_temperature(j, t)` | the temperature of stage *j* |
+| `reflux_ratio(r)` | Reflux flow divided by distillate flow |
+| `reflux_rate(flow)` | Reflux flow |
+| `boilup_ratio(v)` | Vapor from the reboiler divided by bottoms flow |
+| `distillate_rate(flow)`, `bottoms_rate(flow)` | A product flow |
+| `purity(product, i, x)` | Mole fraction of component `i` in a product |
+| `recovery(i, product, f)` | Share of component `i` in the feed that leaves in a product |
+| `component_flow(product, i, flow)` | Flow of component `i` in a product |
+| `stage_temperature(j, t)` | Temperature of stage `j` |
+| `condenser_duty(q)`, `reboiler_duty(q)` | A duty in watts, negative for heat removed |
 
-Specifications are equations of the global system, not an outer iteration
-around a reflux-and-boilup column. A purity target therefore converges in the
-same Newton solve as the balances and costs nothing extra, and the resulting
-reflux ratio and duties are reported in the result. Because the spec values may
-be JAX tracers, they're valid parameters to differentiate with respect to:
+The products are `"distillate"`, `"bottoms"`, and `"draw:0"` for the first side draw. Components count from 0, in the order of the stream. Mind the order of the arguments: `recovery` takes the component first, but `purity` and `component_flow` take the product first. Some pairs can't work, such as a purity that the column can't reach or two flows that don't add up. The solve then fails, and the error names the equation with the largest residual, which can be a stage balance instead of the specification itself.
+
+A purity costs no more to solve than a reflux ratio, because both are simply equations in the same system. That also makes them differentiable. What does another point of purity cost in energy?
 
 ```python
 import jax
+from fugacio.sim import distillate_rate, purity
 
-def reboiler_duty(purity_target):
-    res = rigorous_column(
-        [ColumnFeed(feed, 6)], 12, p=1.013e5,
-        specs=[distillate_rate(50.0), purity("distillate", 0, purity_target)],
+def reboiler_duty(target):
+    column = rigorous_column(
+        [ColumnFeed(feed, stage=6)], n_stages=12, p=1.013e5,
+        specs=[distillate_rate(50.0), purity("distillate", 0, target)],
     )
-    return res.reboiler_duty
+    return column.reboiler_duty
 
-jax.grad(reboiler_duty)(0.95)     # marginal energy cost of one more mole-percent purity
+reboiler_duty(0.95) / 1e6            # 4.98 MW
+jax.grad(reboiler_duty)(0.95) / 1e8  # 0.547 MW for each percentage point
 ```
 
-## Feeds, side draws, stage duties, efficiency
+At 95%, each extra point costs about 11% more energy, and the price climbs quickly: 96% takes 5.67 MW, and 98% takes 10.0 MW.
+
+## Build a more complex column
+
+A column can have several feeds, side draws, and intermediate heaters or coolers, along with a pressure profile and a stage efficiency:
 
 ```python
-from fugacio.sim import SideDraw, StageDuty
+from fugacio.sim import SideDraw, StageDuty, bottoms_rate, package_for
 
-col = rigorous_column(
-    [ColumnFeed(light_feed, 4), ColumnFeed(heavy_feed, 9)],
-    n_stages=16,
-    p_top=1.0e5, p_bottom=1.2e5,                # linear pressure profile
-    side_draws=[SideDraw(stage=7, phase="liquid", fraction=0.1)],
-    stage_duties=[StageDuty(stage=11, duty=+50e3)],   # intercondenser/interreboiler (W)
-    efficiency=0.8,                             # Murphree vapor efficiency on every stage
-    specs=[reflux_ratio(3.0), bottoms_rate(60.0)],
-    model=package_for(comps, "srk"),
+components = ("propane", "n-butane", "n-pentane")
+light = Stream.from_fractions(
+    components, jnp.array([0.6, 0.3, 0.1]), flow=60.0, t=300.0, p=10e5,
 )
-col.side_draws[0]                               # the drawn stream
+heavy = Stream.from_fractions(
+    components, jnp.array([0.1, 0.4, 0.5]), flow=40.0, t=350.0, p=10e5,
+)
+
+column = rigorous_column(
+    [ColumnFeed(light, stage=5), ColumnFeed(heavy, stage=10)],
+    n_stages=16,
+    p_top=9.0e5, p_bottom=9.3e5,
+    side_draws=[SideDraw(stage=8, phase="liquid", fraction=0.1)],
+    stage_duties=[StageDuty(stage=12, duty=50e3)],
+    efficiency=0.8,
+    specs=[reflux_ratio(3.0), bottoms_rate(50.0)],
+    model=package_for(components, "srk"),
+)
+column.distillate.z[0]       # 0.9766 propane
+column.side_draws[0].total   # 13.82 mol/s
 ```
 
-A `SideDraw` removes a `fraction` of the stage's liquid or vapor leaving flow.
-`StageDuty` adds heat (positive) or removes it (negative) on an interior stage.
+- The pressure changes linearly from `p_top` to `p_bottom`.
+- The `fraction` of a side draw compares it with the flow that continues past the stage, not with the total. Here, 138.2 mol/s of liquid continues to stage 9 and 13.8 is drawn off, so 0.1 takes 9.1% of the liquid. To draw off a share `f` of the total, pass `f / (1 - f)`.
+- A stage duty is in watts, and positive means heat added.
+- The efficiency is a Murphree vapor efficiency.
+
+With `condenser="partial"`, the distillate leaves as vapor in equilibrium with the reflux. With `condenser=None` or `reboiler=None`, that end becomes an ordinary stage.
 
 ## Absorbers and strippers
 
-`absorber` and `stripper` wrap `rigorous_column` with no condenser or reboiler,
-the gas fed to the bottom stage and the liquid to the top, and no
-specifications (there are no free degrees of freedom):
+An absorber has neither a condenser nor a reboiler, so it needs no specifications. Gas enters at the bottom and liquid at the top:
 
 ```python
 from fugacio.sim import absorber
 
-gas = Stream.from_fractions(("methane", "propane", "n-decane"), jnp.array([0.9, 0.1, 0.0]), 100.0, 300.0, 20e5)
-oil = Stream.from_fractions(("methane", "propane", "n-decane"), jnp.array([0.0, 0.0, 1.0]), 60.0, 300.0, 20e5)
-res = absorber(gas, oil, n_stages=6, p=20e5)
-res.distillate      # treated gas leaving the top
-res.bottoms         # rich solvent leaving the bottom
+components = ("methane", "propane", "n-decane")
+gas = Stream.from_fractions(
+    components, jnp.array([0.9, 0.1, 0.0]), flow=100.0, t=300.0, p=20e5,
+)
+oil = Stream.from_fractions(
+    components, jnp.array([0.0, 0.0, 1.0]), flow=60.0, t=300.0, p=20e5,
+)
+result = absorber(gas, oil, n_stages=6, p=20e5)
+
+result.distillate.n  # [82.65, 0.756, 0.0247] mol/s of treated gas
+result.bottoms.n     # [7.35, 9.24, 59.98] mol/s of rich oil
 ```
 
-A component that's absent from every feed (here none, but a stabilizer bottoms
-fed to a benzene/toluene column has no hydrogen or methane) is carried through
-at a trace far below any tolerance so the log-flow unknowns stay finite; the
-balances of the components that are present are unaffected.
+The oil takes up 92% of the propane, and 8% of the methane comes with it. `stripper` works the same way in reverse.
+
+## Use a column in a flowsheet
+
+A [flowsheet](flowsheeting.md) unit can return a column result directly. The outlets are the distillate, the bottoms, and any side draws, in that order, and the flowsheet keeps the column's duties and report. In an [equation-oriented](equation-oriented.md) flowsheet, use the `Column` block.
 
 ## How it's solved
 
-The unknowns are the log component liquid and vapor flows on every stage and
-the stage temperatures (plus one auxiliary per free spec). Using log flows keeps
-the flows positive and lets a component that's essentially absent from a
-section span many orders of magnitude without ill-conditioning. The residuals
-are scaled so a flow error of one part in the feed, a mole-fraction summation
-error, and an enthalpy error of \(10^4\) J/mol each register as order one.
+The method is due to Naphtali and Sandholm. The unknowns are the liquid and vapor flow of every component on every stage, every stage temperature, and the condenser and reboiler duties. The equations are the material balances, the phase equilibrium, and the energy balances, plus your specifications. Newton's method solves them together to a scaled residual of \(10^{-9}\).
 
-The initial guess comes from a bubble-point sweep over a linear composition
-profile with `k_seed` (Wilson for cubics, modified Raoult for gamma-phi) to
-start the K-values, then the Newton iteration with a step limiter runs to a
-scaled residual of \(10^{-10}\). The whole thing is wrapped in
-`newton_system_with_info` from `fugacio.thermo.implicit`, so the gradient of anything
-computed from the result (a duty, a purity, a reflux ratio) with respect to
-anything fed in (the feed state, a spec value, a `kij`, a stage pressure) is one
-adjoint solve against the converged Jacobian, never a differentiation *through*
-the iterations.
+Two choices make this robust:
 
-The default `linear_solver="block"` assembles the nearest-neighbor stage
-Jacobian with coloring and solves its bordered block system. It checks the
-linear residual and uses a pivoted dense fallback if block elimination fails.
-`linear_solver="dense"` retains the reference implementation. See the
-[performance guide](performance.md) for direction counts, scaling, fallback
-limits, and reproducible column benchmarks.
+- The flows are solved as logarithms, so they stay positive, and a component can fall by many orders of magnitude from one end of the column to the other.
+- Each stage touches only its neighbors, so the Jacobian is a narrow band of blocks. The default `linear_solver="block"` uses that structure, checks its own result, and falls back to a dense solve if needed. [Performance](performance.md) has timings.
 
-## Failures and flowsheets
-
-`rigorous_column` checks its own report. An eager solve that fails raises
-`ConvergenceError`, naming the stage equation (a material, equilibrium, or
-energy row) or the specification with the largest residual. A traced solve
-returns NaN products with nonfinite derivatives. `check=False` returns the best
-iterate with its `report` for diagnosis.
-
-The result exposes `outlets`, the distillate, the bottoms, and then any side
-draws, and `heat`, the condenser, reboiler, and intermediate stage duties
-together (`stage_duties` holds the intermediate duty on each stage). A
-[flowsheet](flowsheeting.md) unit can therefore return the result directly, and
-the flowsheet keeps the column's heat and report.
-
-The `Column` block in [`fugacio.sim.eo`](equation-oriented.md) embeds a
-converged `rigorous_column` inside an equation-oriented flowsheet, so a column
-can sit in the middle of a globally solved plant with recycles around it.
+If a solve fails, `rigorous_column` raises an error that names the stage and the equation with the largest residual. With `check=False`, you get the best attempt and its `report`. [Reliability](reliability.md#when-a-solve-fails) suggests what to try next.

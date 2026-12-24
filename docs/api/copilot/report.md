@@ -1,7 +1,11 @@
-# Reporting
+---
+description: Turn results into Markdown tables and summaries.
+---
 
-Helpers that turn engine results into human-readable summaries: stream tables,
-optimization and economics write-ups, and the formatting used in copilot
-reports.
+# Reports
+
+<p class="fg-lede" markdown>Turn results into Markdown tables and summaries.</p>
+
+Guide: [AI design copilot](../../copilot.md)
 
 ::: fugacio.copilot.report

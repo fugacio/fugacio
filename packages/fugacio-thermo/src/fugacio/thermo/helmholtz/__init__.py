@@ -2,7 +2,7 @@
 
 This subpackage gives Fugacio *reference-grade* pure-fluid properties: the
 same class of model behind NIST REFPROP and CoolProp, namely IAPWS-95 for
-water/steam, Span & Wagner for CO2, Setzmann & Wagner for methane, and the
+water/steam, Span and Wagner for CO2, Setzmann and Wagner for methane, and the
 short technical formulations for the other vendored process fluids
 (`reference_fluid_names` lists all 26).
 

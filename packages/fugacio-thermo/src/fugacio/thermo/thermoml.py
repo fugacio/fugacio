@@ -1,9 +1,8 @@
 """Reader for the NIST ThermoML archive XML format.
 
-`ThermoML <https://www.nist.gov/mml/acmd/trc/thermoml>`_ is the IUPAC/NIST XML
+[ThermoML](https://www.nist.gov/mml/acmd/trc/thermoml) is the IUPAC/NIST XML
 standard for thermophysical and thermochemical property data; the public
-`ThermoML Archive
-<https://www.nist.gov/mml/acmd/trc/thermoml/thermoml-archive>`_ holds tens of
+[ThermoML Archive](https://www.nist.gov/mml/acmd/trc/thermoml/thermoml-archive) holds tens of
 thousands of experimental datasets. This module turns those files into tidy,
 typed tables you can feed straight into `fugacio.thermo.regression`, so a
 model can be fitted to *real measurements*, and predictions graded against them.
@@ -141,6 +140,7 @@ class Compound:
         formula: Molecular formula, if given.
         cas: CAS registry number, if present.
         inchikey: Standard InChIKey, if present.
+        inchi: Standard InChI string, if present.
     """
 
     org_num: int
@@ -184,9 +184,9 @@ class Column:
         number: The ``nVarNumber`` / ``nPropNumber`` within the dataset.
         role: ``"variable"`` (an independent, controlled quantity) or
             ``"property"`` (a measured quantity).
-        kind: The ThermoML type element local name, e.g. ``"eTemperature"``,
+        kind: The ThermoML type element local name, e.g., ``"eTemperature"``,
             ``"ePressure"``, ``"eComponentComposition"``.
-        label: Human-readable label including units, e.g. ``"Pressure, kPa"``.
+        label: Human-readable label including units, e.g., ``"Pressure, kPa"``.
         component: For composition columns, the ``org_num`` of the component the
             fraction refers to; otherwise ``None``.
     """
@@ -221,8 +221,11 @@ class Dataset:
         components: ``org_num`` of each component participating, in document order.
         columns: The variable and property columns, in document order.
         rows: Numeric rows aligned with ``columns``.
-        phase: The reported phase string, if any (e.g. ``"Liquid"``).
+        phase: The reported phase string, if any (e.g., ``"Liquid"``).
         number: The ``nPureOrMixtureDataNumber`` identifier, if present.
+        phases: Every reported phase.
+        uncertainties: Reported uncertainties, aligned with ``rows`` and ``columns``.
+        issues: Problems found while reading the block.
     """
 
     components: tuple[int, ...]
@@ -351,7 +354,7 @@ class Dataset:
         """Pressures converted to ``unit`` (default pascal).
 
         Accepts pressure stored either as a controlled variable (``ePressure``) or
-        as a measured property (e.g. a vapour-pressure column).
+        as a measured property (e.g., a vapor-pressure column).
         """
         col = self.find_column(kind="ePressure")
         if col is None:

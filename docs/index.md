@@ -1,64 +1,54 @@
-# Fugacio
+---
+title: Differentiable process simulation
+description: Open, differentiable thermodynamics and process simulation in JAX, with an AI design copilot that's accountable to the engine.
+template: home.html
+hide:
+  - navigation
+  - toc
+  - footer
+---
 
-Open, differentiable thermodynamics and process simulation, with an AI design
-copilot. See the [project README](https://github.com/fugacio/fugacio) for the
-full overview.
+<div class="fg-hero" markdown>
+<div markdown>
 
-Fugacio is built as three layered packages (strict direction
-**`thermo` < `sim` < `copilot`**, enforced in CI):
+# Differentiate the whole plant
 
-- **`fugacio.thermo`**, differentiable properties + phase equilibrium: a curated
-  open component database, ideal-gas correlations, cubic equations of state
-  (vdW / RK / SRK / PR) with fugacity coefficients,
-  [reference multiparameter Helmholtz EOS](reference-fluids.md) (IAPWS-95
-  water/steam, Span–Wagner CO₂, 26 fluids, with steam-table state functions and
-  IAPWS transport), [property packages](property-packages.md) that own phase
-  equilibrium *and* energy for every method class (residual functions,
-  enthalpy/entropy, isenthalpic & isentropic flashes, stability),
-  [liquid & transport properties](physical-properties.md) (density,
-  viscosity, thermal conductivity, surface tension, diffusivity, both pure and
-  mixture), activity-coefficient models (Margules, van Laar, Wilson, NRTL,
-  UNIQUAC), group contribution (UNIFAC + Dortmund, Joback), EOS *and* γ–φ
-  equilibrium solvers (Rachford-Rice, PT flash, saturation, bubble/dew), rigorous
-  [LLE / VLLE and tangent-plane stability](phase-equilibrium.md), parameter
-  regression with a bundled [ThermoML parameter
-  bank](physical-properties.md#the-thermoml-parameter-bank), and [reaction
-  thermochemistry, equilibrium, and kinetics](reactions.md).
-- **`fugacio.sim`**, flowsheet / unit-operation engine (depends on `thermo`):
-  a differentiable `Stream` pytree, energy-balanced unit operations (`flash_drum`,
-  `adiabatic_flash`, `heater`, `valve`, `pump`, `compressor`, `turbine`, `mix`,
-  `splitter`), each a compile-once kernel that reports or raises on failure, a
-  recycle/tear solver with implicit-diff gradients (`tear_solve`, `Flowsheet`),
-  distillation columns (shortcut FUG and a rigorous equilibrium-stage model),
-  binary diagrams / azeotropes / residue-curve maps,
-  [reactors](reactions.md) (equilibrium, stoichiometric, CSTR, PFR, batch),
-  reactive separations (reactive flash & reactive MESH columns),
-  [steam & cooling-water utilities](reference-fluids.md#steam-cooling-water-utilities-fugaciosim)
-  on IAPWS-95,
-  [differentiable optimization, design specs & process economics](optimization.md)
-  (constrained NLP with implicit-diff `argmin`, controllers, Turton costing, TAC/NPV),
-  [time-domain dynamics & process control](dynamics.md) (differentiable ODE
-  integrators with a continuous adjoint, a filtered anti-windup PID, dynamic unit
-  operations, `DynamicFlowsheet`, and gradient-based controller tuning),
-  [advanced control](advanced-control.md) (a differentiable OSQP-style QP,
-  condensed offset-free linear MPC, Kalman / extended / unscented / moving-horizon
-  estimation, nonlinear & economic MPC, and gradient-based weight tuning), and
-  [heat integration & pinch analysis](heat-integration.md) (differentiable
-  minimum-utility/pinch targets, composite & grand composite curves, area/cost
-  supertargeting for the optimal `dt_min`, and heat-exchanger-network synthesis).
-- **`fugacio.copilot`**, LLM design agent (depends on `sim`): a JSON tool
-  registry over the engine (properties, [steam tables &
-  reference fluids](reference-fluids.md), unit operations, distillation, reactors,
-  reaction equilibrium, [optimization, sizing & costing](optimization.md),
-  [FOPDT identification & PID tuning](dynamics.md#the-ai-copilot-dynamically),
-  [LQR & Kalman design, MPC simulation & tuning](advanced-control.md#the-ai-copilot-for-advanced-control),
-  [heat-integration targets & network synthesis](heat-integration.md#the-ai-copilot-integrated)),
-  plus a vendor-neutral provider layer (OpenAI / Anthropic / mock) and a
-  multi-turn, tool-calling [agent loop](optimization.md#the-ai-design-copilot).
+<p class="fg-lede" markdown>Fugacio is an open-source process simulator written in JAX. It solves phase equilibrium, distillation columns, recycles, and controllers, and it returns exact derivatives of the results with respect to the inputs.</p>
 
-Everything is written in [JAX](https://github.com/jax-ml/jax) and the iterative
-solvers carry implicit-function-theorem gradient rules, so an entire flowsheet is
-end-to-end differentiable, including through phase equilibrium.
+```bash
+pip install fugacio
+```
+
+[Get started](quickstart.md){ .md-button .md-button--primary }
+[Browse the guides](guides.md){ .md-button }
+
+</div>
+<div data-sweep markdown>
+
+--8<-- "figures/flash-sweep.html"
+
+<input class="fg-slider" type="range" min="0" value="90" aria-label="Drum temperature">
+<dl class="fg-readout">
+<div><dt>Drum temperature</dt><dd data-out="t">320 K</dd></div>
+<div><dt>Vapor flow</dt><dd data-out="v">74.7 mol/s</dd></div>
+<div><dt>Derivative</dt><dd data-out="dv">0.580 mol/(s K)</dd></div>
+</dl>
+
+</div>
+</div>
+
+<div class="fg-band" markdown>
+<div class="fg-split" markdown>
+<div markdown>
+
+## The derivative comes with the answer
+
+The curve above is a methane, propane, and *n*-pentane feed flashing at 20 bar. Its slope is computed by `jax.grad`, through the converged phase equilibrium, in one call.
+
+Fugacio differentiates the solution itself, using the implicit function theorem, instead of every iteration that led to it. The same rule carries gradients through columns, recycle loops, optimizers, and controllers. [Read how it works](differentiability.md).
+
+</div>
+<div markdown>
 
 ```python
 import jax
@@ -70,28 +60,132 @@ feed = Stream.from_fractions(
     jnp.array([0.5, 0.3, 0.2]),
     flow=100.0, t=320.0, p=20e5,
 )
-vapor, liquid = flash_drum(feed, 320.0, 20e5)
 
-# Exact sensitivity of vapor product flow to drum temperature:
-jax.grad(lambda T: flash_drum(feed, T, 20e5)[0].total)(320.0)
+def vapor_flow(t):
+    vapor, liquid = flash_drum(feed, t, 20e5)
+    return vapor.total
+
+vapor_flow(320.0)            # 74.742 mol/s
+jax.grad(vapor_flow)(320.0)  # 0.5798 mol/(s K)
 ```
 
-A failed solve never returns a plausible number: value-only calls return NaN,
-checked `*_with_info` calls return a report, and an eager unit raises (see
-[reliability](reliability.md)). Upgrading from 0.8? See
-[upgrading to 0.9](upgrading.md).
+</div>
+</div>
+</div>
 
-## Correctness as an executable harness
+<div class="fg-band" markdown>
 
-Physical correctness is continuously machine-checked: first-principles
-consistency laws that need no external data (Gibbs-Duhem, equifugacity,
-fugacity-pressure identity, the Gibbs-Helmholtz and fugacity-enthalpy
-consistency of property packages, phase stability), automatic-differentiation gradients
-checked against finite differences, and opt-in differential testing against open
-reference codes: [CoolProp](https://github.com/CoolProp/CoolProp) and
-[`chemicals`](https://github.com/CalebBell/chemicals) for pure-fluid properties
-and the reference Helmholtz EOS layer (IAPWS-95, Span–Wagner),
-[`thermo`](https://github.com/CalebBell/thermo) /
-[Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl) for activity
-coefficients, and [Cantera](https://github.com/Cantera/cantera) for
-reaction equilibrium and standard-state thermochemistry.
+## What you can build
+
+Every chart on this site plots results calculated by the engine.
+
+<div class="fg-gallery" markdown>
+<div markdown>
+
+--8<-- "figures/txy.html"
+
+### Phase equilibrium
+
+Cubic equations of state, activity models, PC-SAFT, and reference fluids share [one interface](property-packages.md) for splits and energy. Find [azeotropes, second liquids, and stable phases](phase-equilibrium.md).
+
+</div>
+<div markdown>
+
+--8<-- "figures/column-profile.html"
+
+### Columns and flowsheets
+
+Solve [rigorous distillation columns](distillation.md) with energy balances on every stage, then connect units into [flowsheets](flowsheeting.md) whose recycles are found and converged for you.
+
+</div>
+<div markdown>
+
+--8<-- "figures/pinch.html"
+
+### Design and heat integration
+
+[Optimize](optimization.md) a process against its annual cost, meet design specifications, and find the [minimum utilities](heat-integration.md) for a set of streams.
+
+</div>
+<div markdown>
+
+--8<-- "figures/mpc-step.html"
+
+### Dynamics and control
+
+Simulate a process [through time](dynamics.md), tune its PID loops by gradient, or replace them with [model predictive control](advanced-control.md).
+
+</div>
+</div>
+</div>
+
+<div class="fg-band" markdown>
+<div class="fg-split" markdown>
+<div markdown>
+
+## A failed solve shouldn't look like an answer
+
+A simulator that prints a plausible number after a failed iteration is worse than one that prints nothing. Fugacio checks the residual of every solve independently. If it fails, a unit operation raises an error that names the cause, a value-only call returns NaN, and a checked call returns the full report.
+
+Convergence, physical acceptance, and agreement with experiments are three separate claims here, and each has its own evidence.
+
+[Reliability](reliability.md){ .md-button }
+[Measured qualification](qualification.md){ .md-button }
+
+</div>
+<div markdown>
+
+<!-- docs-test: raises ValueError -->
+```python
+from fugacio.sim import valve
+
+valve(feed, p_out=30e5)
+# ValueError: valve: a unit without shaft work
+# can't raise pressure (outlet above inlet)
+```
+
+```python
+from fugacio.sim import package_for
+
+# Methane is above its critical temperature.
+pkg = package_for(("methane",))
+x = jnp.array([1.0])
+
+pkg.bubble_pressure(330.0, x).value  # nan
+pkg.bubble_pressure_with_info(330.0, x).report
+# status "trivial": the two phases became identical
+```
+
+</div>
+</div>
+</div>
+
+<div class="fg-band" markdown>
+<div class="fg-split" markdown>
+<div markdown>
+
+## An AI copilot that has to show its work
+
+The [design copilot](copilot.md) gives a language model <!-- generated: copilot-tool-count --> engine tools, from a flash to a full design study. A design counts as finished only when it points to a saved run that passed its checks, and the final report is written from that run's recorded numbers, not from the model's prose.
+
+Bring OpenAI, Anthropic, or your own provider.
+
+</div>
+<div markdown>
+
+--8<-- "figures/stack.html"
+
+</div>
+</div>
+</div>
+
+<div class="fg-band" markdown>
+
+## Where the project stands
+
+Fugacio is pre-alpha software: interfaces still change between minor releases. It has <!-- generated: component-count --> components with critical constants, but only a few systems have been [checked against measurements](qualification.md) so far. Check a model against data for your own system before you rely on it.
+
+[Install Fugacio](installation.md){ .md-button .md-button--primary }
+[Contribute](contributing.md){ .md-button }
+
+</div>

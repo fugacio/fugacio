@@ -1,24 +1,21 @@
+---
+description: The shared solvers, the reports they return, and the implicit derivatives behind every converged result.
+---
+
 # Solvers and diagnostics
 
-Shared numerical reports, checked roots, and implicit differentiation support
-thermodynamic calculations and process solves. See the
-[reliability guide](../../reliability.md) for convergence checks, scaling,
-failure handling, and derivative limits.
+<p class="fg-lede" markdown>The shared solvers, the reports they return, and the implicit derivatives behind every converged result.</p>
 
-## Solve reports
+Guides: [Reliability](../../reliability.md) and [Differentiability](../../differentiability.md)
 
 ::: fugacio.thermo.diagnostics
 
-## Implicit solvers
-
 ::: fugacio.thermo.implicit
-
-## Structured linear algebra
 
 ::: fugacio.thermo.linear
 
 ::: fugacio.thermo.sparsity
 
-## Reusable sensitivities
-
 ::: fugacio.thermo.sensitivity
+
+::: fugacio.thermo.diffcheck

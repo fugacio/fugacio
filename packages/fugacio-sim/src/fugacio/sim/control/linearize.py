@@ -59,8 +59,9 @@ def linearize(
     """Linearize ``y' = f(y, u, theta)`` about ``(y_op, u_op)`` into a `StateSpace`.
 
     Args:
-        f: State derivative ``f(y, u, theta) -> dy`` (``theta`` optional/ignored if
-            ``None``). ``y`` is a 1-D state vector; ``u`` is a scalar or 1-D input.
+        f: State derivative ``f(y, u, theta) -> dy``. It must accept all three
+            arguments, even when ``theta`` is ``None``. ``y`` is a 1-D state vector, and
+            ``u`` is a scalar or 1-D input.
         y_op: Operating-point state (ideally a steady state, ``f(y_op, u_op) ~ 0``).
         u_op: Operating-point input.
         theta: Optional parameters held fixed during linearization.

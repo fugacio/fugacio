@@ -253,11 +253,11 @@ def tear_solve(
     """Return a converged recycle, with implicit forward and reverse derivatives.
 
     Eager calls raise on failure by default. Under JAX transforms the failed
-    value is nonfinite; use :func:`tear_solve_with_info` to retain diagnostics
+    value is nonfinite; use `tear_solve_with_info` to retain diagnostics
     and the best iterate. ``check=False`` also returns that best iterate.
 
     Raises:
-        ConvergenceError: If an eager calculation does not converge.
+        ConvergenceError: If an eager calculation doesn't converge.
         ValueError: If numerical options are invalid.
     """
     result = tear_solve_with_info(
@@ -403,6 +403,12 @@ class Flowsheet:
                 inputs=("liquid",), outputs=("recycle", "purge"))
         streams = fs.solve({"T": 320.0, "P": 2e6, "r": 0.6})
         product = streams["vapor"]
+
+    Attributes:
+        feeds: Feed streams by name.
+        units: Registered units, in order.
+        tears: Tear streams set by hand, with their starting guesses.
+        model: Property package used to audit the streams.
     """
 
     feeds: dict[str, Stream] = field(default_factory=dict)
@@ -443,8 +449,8 @@ class Flowsheet:
     def tear(self, name: str, guess: Stream) -> Flowsheet:
         """Designate stream ``name`` as a recycle tear with an initial ``guess``.
 
-        Hand-designated tears are honoured by `partition` (and supplemented if
-        they do not break every loop). Designating a tear is also the way to
+        Hand-designated tears are honored by `partition` (and supplemented if
+        they don't break every loop). Designating a tear is also the way to
         provide a starting guess for a stream whose component list differs from
         the feeds', which the automatic seed cannot infer.
         """
@@ -590,13 +596,18 @@ class Flowsheet:
     ) -> FlowsheetResult:
         """Solve every block and retain reports, unit evidence, and stream audits.
 
-        Failed blocks retain their best iterates for diagnosis. Use ``result.check()``
-        at an application boundary, or inspect ``result.converged`` and
-        ``result.accepted`` inside JIT. With a flowsheet ``model`` and ``audit``,
-        every stream is audited for physical acceptance after convergence.
+        A recycle that doesn't converge keeps its best iterate for diagnosis, but a
+        unit that fails in an eager call still raises. Use ``result.check()`` at an
+        application boundary, or inspect ``result.converged`` and ``result.accepted``
+        inside JIT. ``guess`` gives starting streams by name. With a flowsheet
+        ``model`` and ``audit``, every stream is audited for physical acceptance;
+        ``model`` isn't passed to the units.
+
         ``strategy`` selects ``sequential`` or ``simultaneous`` on the same graph.
         ``linear_solver="dense"`` explicitly selects the small reference solver;
-        the default sparse CPU solver never falls back to a dense plant matrix.
+        the default sparse CPU solver never falls back to a dense plant matrix. Other
+        keywords go to the recycle solver (see `tear_solve`); the simultaneous
+        strategy uses only ``tol`` and ``max_iter``.
         """
         if strategy not in ("sequential", "simultaneous"):
             raise ValueError("strategy must be sequential or simultaneous")
@@ -665,9 +676,9 @@ class Flowsheet:
         """Return named streams after checked recycle convergence and acceptance.
 
         Eager failures identify the responsible block, unit, or stream. Compiled
-        failures produce nonfinite streams; :meth:`solve_with_info` retains the
+        failures produce nonfinite streams; `solve_with_info` retains the
         reports and best iterates for inspection. Set ``check=False`` to return
-        best iterates.
+        best iterates. Other keywords are those of `solve_with_info`.
 
         Raises:
             ConvergenceError: If an eager block, unit, or stream check fails.
@@ -691,7 +702,7 @@ class Flowsheet:
     ) -> Any:
         """Continue between operating conditions with accepted recycle warm starts.
 
-        ``options`` are forwarded to :func:`continuation_solve`. Configure the
+        ``options`` are forwarded to `continuation_solve`. Configure the
         recycle method and tolerances through ``solve_options``.
         """
         from fugacio.sim.continuation import continuation_solve

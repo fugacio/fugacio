@@ -36,9 +36,9 @@ class EnergyFlashResult(NamedTuple):
 
     Attributes:
         t: Solved temperature (K).
-        beta: Vapour molar fraction.
+        beta: Vapor molar fraction.
         x: Liquid-phase mole fractions.
-        y: Vapour-phase mole fractions.
+        y: Vapor-phase mole fractions.
         k: Equilibrium ratios at the solution.
     """
 
@@ -66,7 +66,7 @@ def _implicit_temperature(
     is the differentiable pytree it depends on.
 
     The forward pass is a safeguarded Newton iteration. It maintains a bracket
-    ``[lo, hi]`` (initialised to ``[t_min, t_max]``) that always contains the root,
+    ``[lo, hi]`` (initialized to ``[t_min, t_max]``) that always contains the root,
     using only residual *values*: the slope is estimated by a one-sided finite
     difference rather than ``jax.grad``, because a Newton trial can cross a phase
     boundary where the flash gradient is undefined (``NaN``). A Newton step is

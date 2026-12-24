@@ -27,7 +27,7 @@ The layer provides:
 * a differentiable optimization toolkit (`minimize`, `argmin`,
   `least_squares`) that differentiates *through the optimum* by the
   implicit function theorem;
-* design specifications and set-point controllers (`meet_spec`,
+* design specifications and setpoint controllers (`meet_spec`,
   `solve_design`, `controller`) that adjust a degree of freedom to
   hit a target, plus end-to-end flowsheet optimization (`optimize_flowsheet`);
 * equipment sizing, Turton bare-module costing, utility pricing, and financial
@@ -186,7 +186,7 @@ from fugacio.sim.economics import (
 )
 
 # Equation-oriented flowsheeting (simultaneous solve). Imported last; it builds on
-# the streams, units (for forward initialisation), the property bridge, and the
+# the streams, units (for forward initialization), the property bridge, and the
 # differentiable Newton solver, and is an alternative to the sequential-modular
 # engine above.
 from fugacio.sim.eo import (

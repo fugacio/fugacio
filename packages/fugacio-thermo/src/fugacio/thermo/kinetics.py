@@ -105,7 +105,7 @@ class PowerLaw:
         a: Pre-exponential factor of the Arrhenius rate constant.
         ea: Activation energy (J/mol).
         orders: Reaction order in each component's concentration (aligned with
-            ``c``); typically zero for species that do not appear in the rate.
+            ``c``); typically zero for species that don't appear in the rate.
     """
 
     a: Array

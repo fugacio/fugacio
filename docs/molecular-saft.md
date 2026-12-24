@@ -1,159 +1,110 @@
-# Molecular SAFT (PC-SAFT)
+---
+tags: [PC-SAFT, association, hydrogen bonding, polymer]
+description: PC-SAFT for associating fluids, with densities, phase equilibrium, and parameter fitting through exact derivatives.
+api:
+  - fugacio.thermo.saft
+  - fugacio.thermo
+---
 
-Cubic equations of state and the gamma-phi property system both struggle with the
-same physics: strong, specific association (hydrogen bonding in water, alcohols,
-and amines), chain-length effects in long or polymeric molecules, and the wide
-density range between a light gas and a dense liquid. Fugacio's third class of
-thermodynamic method, **PC-SAFT** (perturbed-chain statistical associating fluid
-theory, Gross and Sadowski 2001), is built for exactly that regime. It models a
-fluid as chains of spherical segments with dispersion attraction and optional
-short-range association, and it plugs into the rest of the stack as a
-[property package](property-packages.md), `SAFTPackage`, like every other method.
+# PC-SAFT
 
-Like the [reference Helmholtz fluids](reference-fluids.md), PC-SAFT is *one scalar
-reduced residual Helmholtz energy* and every property is an autodiff derivative of
-it, so the whole model, including the Wertheim association site-fraction solve, is
-differentiable in both the thermodynamic state and the molecular parameters.
+<p class="fg-lede" markdown>Hydrogen bonds hold water and alcohols together in ways that a cubic equation can't describe. PC-SAFT models them directly, from a light gas to a dense liquid.</p>
 
-## Parameters
+PC-SAFT (perturbed-chain statistical associating fluid theory) treats a molecule as a chain of attracting spheres. Some of them carry sites that can bond to other molecules. Fugacio implements the 2001 model of Gross and Sadowski, along with Wertheim's theory for the association.
 
-A non-associating species needs three parameters: the segment number `m`, the
-segment diameter `sigma`, and the dispersion energy `epsilon/k`. Associating
-species carry two more, the association energy `epsilon_AB/k` and volume
-`kappa_AB`, plus a Huang-Radosz site scheme: `2B`, `3B`, or `4C`. The Wertheim
-term bonds only acceptor-donor site pairs, so it can't represent a self-bonding
-`1A` scheme, and a component with an unsupported scheme raises `ValueError`.
-`saft_parameters_for` assembles a differentiable `SaftParameters` pytree
-straight from component names, drawing on the curated Gross and Sadowski
-parameter bank and filling binary corrections `k_ij` from the database where
-available.
+## Use it as a property package
 
-```python
-from fugacio.thermo import saft_parameters_for
-
-params = saft_parameters_for(["ethanol", "water"])  # both associating (2B scheme)
-params.m            # segment numbers, shape (2,)
-params.associating  # True: a Wertheim association term is active
-```
-
-You can also build a set from raw arrays with `saft_parameters` (pass
-`sigma_in_angstrom=True` to use the literature unit), which is what the regression
-layer perturbs when it fits parameters to data.
-
-## Properties
-
-Every property is a derivative of `alpha_residual(params, rho, T, x)`. The
-`(T, P, x)` entry points first solve `P(rho, T, x) = P` for the molar density on
-the requested phase branch, then differentiate the energy:
-
-```python
-import jax.numpy as jnp
-from fugacio.thermo import saft_parameters_for
-from fugacio.thermo.saft import (
-    compressibility_factor,
-    ln_fugacity_coefficients,
-    molar_density,
-    residual_properties,
-)
-
-params = saft_parameters_for(["water"])
-x = jnp.ones(1)
-rho = molar_density(params, 298.15, 1e5, x, phase="liquid")   # mol/m^3
-z = compressibility_factor(params, rho, 298.15, x)
-ln_phi = ln_fugacity_coefficients(params, 298.15, 1e5, x, phase="liquid")
-res = residual_properties(params, 298.15, 1e5, x, phase="liquid")
-res.enthalpy, res.entropy, res.cp   # departure functions (J/mol, J/mol/K)
-```
-
-The `phase` argument selects the density branch: `"liquid"` and `"vapor"` seed a
-Newton solve from a dense packing or the ideal gas, and fall back to the other
-branch's root where the requested one doesn't exist (a compressed liquid has no
-vapor root, for example). `"stable"` returns the root with the lower molar Gibbs
-energy when more than one branch exists.
-
-## Phase equilibrium
-
-`SAFTPackage` wraps a parameter set, the critical constants (used only to seed
-Wilson K-values), and the ideal-gas heat capacities behind the
-[property-package](property-packages.md) interface: `flash_pt`,
-`bubble_pressure` / `bubble_temperature`, `dew_pressure` / `dew_temperature`, a
-tangent-plane `stability` test, and the energy methods. Each solve also has a
-checked `*_with_info` form. `fugacio.sim.package_for(components, "pcsaft")`
-builds one from component names; `fugacio.thermo.saft_package` builds one from
-a parameter set.
+For most work, ask `package_for` for `"pcsaft"` and pass the result to any unit:
 
 ```python
 import jax.numpy as jnp
 from fugacio.sim import package_for
 
-model = package_for(["propane", "n-butane"], "pcsaft")
-res = model.flash_pt(320.0, 8e5, jnp.array([0.5, 0.5]))
-res.beta, res.x, res.y   # vapor fraction and phase compositions
+pkg = package_for(("methanol", "n-hexane"), "pcsaft")
+x = jnp.array([0.4, 0.6])
 
-p_bub, y = model.bubble_pressure(320.0, jnp.array([0.4, 0.6]))
-# beta, p_bub, y are differentiable w.r.t. T, P, z, *and* the PC-SAFT parameters.
+bubble = pkg.bubble_pressure(320.0, x)
+bubble.value                                             # 77692 Pa
+bubble.composition                                       # [0.4376, 0.5624]
+pkg.enthalpy(320.0, bubble.value, x, phase="liquid")     # -29875 J/mol
 ```
 
-The value-only calls return NaN when their solve fails. A bubble or dew
-iteration that collapses onto one density root with identical phases is
-reported as `TRIVIAL` by the `*_with_info` form rather than returned as a
-saturation point.
+This pair has no fitted interaction parameter, so the result is a prediction from the two pure components. The package has the same methods as every other [property package](property-packages.md), and its results are differentiable with respect to the state and the molecular parameters.
 
-For a pure component, `psat_saft` solves the saturation pressure by equifugacity
-from an initial guess (a Wilson or Antoine value is fine). It returns NaN when
-the solve fails, and `psat_saft_with_info` returns the value with its report:
+## Parameters
+
+Each component needs three parameters, and an associating component needs two more:
+
+| Parameter | Symbol | Meaning |
+| --- | --- | --- |
+| `m` | \(m\) | Number of segments in the chain |
+| `sigma` | \(\sigma\) | Segment diameter |
+| `epsilon` | \(\epsilon/k\) | Depth of the attraction between segments |
+| `epsilon_ab` | \(\epsilon^{AB}/k\) | Strength of the bond between sites |
+| `kappa_ab` | \(\kappa^{AB}\) | Volume in which sites can bond |
+
+An associating component also has a site scheme: `2B`, `3B`, or `4C`. In your own arrays, give the number of sites of each type as `n_sites_a` and `n_sites_b`: 1 and 1 for `2B`, 2 and 1 for `3B`, or 2 and 2 for `4C`. Only unlike sites bond, so the self-bonding `1A` scheme isn't supported, and a component with one type of site doesn't associate.
+
+`saft_parameters_for` collects the published values and any binary corrections in the database. `saft_parameters` builds a set from your own arrays; pass `sigma_in_angstrom=True` if your diameters are in angstroms, as most papers give them.
 
 ```python
 from fugacio.thermo import saft_parameters_for
-from fugacio.thermo.saft import psat_saft
 
 water = saft_parameters_for(["water"])
-psat = psat_saft(water, 373.15, 1.0e5)   # ~ 1 atm
+water.associating  # True
 ```
 
-## Differentiable parameter regression
+## Density and derived properties
 
-Because every PC-SAFT property is differentiable with respect to the molecular
-parameters, fitting them to data is plain gradient-based least squares straight
-through the saturation and bubble-point solvers, with no finite-difference
-parameter sweeps. `fit_saft_pure` regresses the pure `(m, sigma, epsilon)` to
-saturation-pressure and liquid-density data, and `fit_saft_kij` regresses a binary
-correction `k_ij` to isothermal bubble pressures.
+PC-SAFT is one function, the residual Helmholtz energy in terms of density, temperature, and composition. Every other property is a derivative of it, taken by automatic differentiation. A call at a given pressure first solves for the density:
 
 ```python
-import jax.numpy as jnp
-from fugacio.thermo import saft_parameters_for
-from fugacio.thermo.saft import fit_saft_pure
+from fugacio.thermo.saft import molar_density, psat_saft, residual_properties
 
-base = saft_parameters_for(["n-pentane"])
-temperatures = jnp.array([280.0, 300.0, 320.0, 340.0])
-psat_exp = jnp.array([36_000.0, 73_000.0, 137_000.0, 235_000.0])       # Pa
-rho_liquid_exp = jnp.array([8_800.0, 8_550.0, 8_280.0, 7_980.0])       # mol/m^3
-fitted, cost = fit_saft_pure(base, temperatures, psat_exp, rho_liquid_exp)
+pure = jnp.ones(1)
+molar_density(water, 298.15, 1e5, pure, phase="liquid")  # 51179 mol/m^3
+
+departure = residual_properties(water, 298.15, 1e5, pure, phase="liquid")
+departure.enthalpy  # -42788 J/mol
+departure.cp        # 21.79 J/(mol K)
+
+psat_saft(water, 373.15, 1.0e5)  # 100890 Pa, starting from a guess of 1 bar
 ```
 
-The same differentiability is what lets a `SAFTPackage` sit inside a flowsheet
-and still expose gradients of a downstream objective with respect to the
-thermodynamic model's own parameters.
+That density is 922 kg/m³, about 8% below the real value. Water is hard for a model this simple, even though its vapor pressure comes out well. Use [`"iapws"`](reference-fluids.md) for pure water.
 
-## Copilot tools
+The `phase` argument picks the density root. With `"stable"`, you get the root with the lower Gibbs energy. If the phase you ask for doesn't exist at that state, the solver returns the one that does.
 
-The design copilot exposes PC-SAFT through deterministic, JSON-in/JSON-out tools:
-`saft_flash`, `saft_density`, `saft_saturation_pressure`, `saft_bubble_pressure`,
-and `saft_residual_enthalpy`. They accept the same component names as the rest of
-the registry but route the calculation through the molecular EOS, the method of
-choice when the agent reasons about associating fluids. A failed or
-out-of-domain solve returns a structured error to the agent rather than an
-unconverged number.
+## Fit parameters
 
-## Validation
+Because the derivatives are exact, fitting is ordinary least squares, straight through the saturation solver. This example fits *n*-pentane to four points from its reference equation of state:
 
-PC-SAFT is checked the same way as the rest of Fugacio. A first-principles
-consistency suite verifies exact thermodynamic identities through autodiff: the
-pressure as the density derivative of the residual energy, the mole-fraction
-weighted log-fugacity equal to the residual Gibbs energy, the Gibbs-Helmholtz
-relation for the residual enthalpy, and AD-versus-finite-difference agreement for
-the density, saturation, flash, and Wertheim site-fraction solvers. The opt-in
-oracle suite (`just oracles`) additionally grades pressures and saturation
-pressures against [Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl),
-an independent PC-SAFT implementation, when a Julia install is present.
+```python
+from fugacio.thermo import reference_fluid, saturation_state
+from fugacio.thermo.saft import fit_saft_pure
+
+pentane = reference_fluid("n-pentane")
+temperatures = jnp.array([280.0, 300.0, 320.0, 340.0])
+states = [saturation_state(pentane, t=t) for t in temperatures]
+
+start = saft_parameters_for(["n-pentane"])
+fitted, cost = fit_saft_pure(
+    start,
+    temperatures,
+    jnp.array([s.p for s in states]),
+    jnp.array([s.rho_liquid for s in states]),
+)
+fitted.m        # [2.698], from 2.690
+fitted.epsilon  # [231.12] K, from 231.20 K
+```
+
+The small shift, mostly in the segment diameter, cuts the liquid density error from about 1.5% to under 0.2%. The vapor pressures stay within 0.04%.
+
+Give the fit enough data. Vapor pressures over a narrow range fit almost any combination of \(m\) and \(\epsilon\), so include liquid densities, and check that the result is physically reasonable.
+
+For a mixture, `fit_saft_kij` fits the binary correction \(k_{ij}\) to bubble pressures at one temperature.
+
+## How it's checked
+
+- **Thermodynamic identities:** the pressure must equal the density derivative of the energy, and the fugacities must add up to the Gibbs energy. The tests check these and compare each gradient with finite differences.
+- **An independent implementation:** [`just clapeyron-oracles`](contributing.md#set-up) compares pressures with [Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl) for hydrocarbons, which don't associate, using identical parameters.

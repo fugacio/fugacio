@@ -1,22 +1,17 @@
-# Reactions & kinetics
+---
+description: Stoichiometry, heats of reaction, equilibrium constants, chemical equilibrium, and rate laws.
+---
 
-Reaction stoichiometry and standard-state thermochemistry, chemical-reaction
-equilibrium, and differentiable rate laws.
+# Reactions and kinetics
 
-See the [reactions & reactors guide](../../reactions.md) for worked examples.
+<p class="fg-lede" markdown>Stoichiometry, heats of reaction, equilibrium constants, chemical equilibrium, and rate laws.</p>
 
-## Stoichiometry & thermochemistry
+Guides: [Reactions and reactors](../../reactions.md) and [Reactive workflows](../../reactive-workflows.md)
 
 ::: fugacio.thermo.reactions
 
-## Reaction equilibrium
-
 ::: fugacio.thermo.reaction_equilibrium
 
-## Kinetics
-
 ::: fugacio.thermo.kinetics
-
-## Reusable reaction sets
 
 ::: fugacio.thermo.reaction_system

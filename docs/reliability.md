@@ -1,92 +1,69 @@
-# Reliable solves and phase-preserving streams
+---
+tags: [NaN, convergence, residual, error, SolveReport]
+description: What Fugacio does when a solve fails, how to read a solve report, and how to accept a result before you rely on it.
+api:
+  - fugacio.sim
+  - fugacio.thermo
+  - fugacio.thermo.implicit
+  - fugacio.thermo.diagnostics
+---
 
-A finite outlet temperature doesn't establish that a calculation converged.
-Fugacio provides numerical reports for roots, recycles, rigorous columns,
-equation-oriented flowsheets, energy-balanced units, and optimization. Use these
-reports when accepting a design or presenting a result.
+# Reliability
+
+<p class="fg-lede" markdown>An iteration that stops isn't the same as an iteration that converged. Fugacio checks solutions independently, so that a failed solve doesn't pass for an answer. This page also points out the few known exceptions.</p>
 
 ## The failure contract
 
-No public call returns a plausible number from a failed solve. Every
-equilibrium calculation comes in two forms:
+Almost every equilibrium calculation comes in two forms:
 
-- A checked `*_with_info` form returns the best iterate and a `SolveReport`.
-  Its derivatives are nonfinite unless the report converged, so an optimizer
-  can't consume a failed sensitivity.
-- A value-only form returns NaN whenever that report fails.
-
-This covers the cubic, gamma-phi, liquid-liquid, three-phase, and PC-SAFT
-flashes and saturation calls, reaction equilibrium, and every
-[property-package](property-packages.md) method (`flash_pt`, `bubble_pressure`,
-`dew_temperature`, `flash_ph`, and so on).
+- **The plain form** returns the value, or NaN if the solve failed.
+- **The checked form**, whose name ends in `_with_info`, returns its best attempt with a `SolveReport`. If the solve failed, the derivatives are NaN, so an optimizer can't act on them by mistake. For now, there's [one exception](https://github.com/fugacio/fugacio/issues/42): a failed or rejected result with a single phase can give a gradient of zero, so check the report before you trust a zero.
 
 ```python
 import jax
 import jax.numpy as jnp
 from fugacio.sim import package_for
 
-pkg = package_for(("methane", "n-butane"))
-x = jnp.array([0.6, 0.4])
+pkg = package_for(("methane",))
+x = jnp.array([1.0])
+
+pkg.bubble_pressure(330.0, x).value  # nan
 
 solved = pkg.bubble_pressure_with_info(330.0, x)
-solved.report.to_dict()["status"]     # "trivial": the iteration found y = x
-pkg.bubble_pressure(330.0, x).value   # nan
-
-# Above the cricondenbar there's no bubble point, and no usable derivative.
-jax.grad(lambda p: pkg.bubble_temperature(p, x).value)(200e5)   # nan
+solved.report.to_dict()["status"]    # "trivial"
 ```
 
-`SolveStatus` names the outcome:
+Methane can't boil at 330 K, because that's far above its critical temperature of 190.6 K. The iteration did settle, but on two identical phases, and the report calls that `"trivial"`.
 
-| Status | Meaning |
-| --- | --- |
-| `CONVERGED` (0) | The independently checked residual passed its tolerance. |
-| `MAX_ITERATIONS` (1) | The iteration cap was reached first. |
-| `NONFINITE` (2) | A NaN or infinite value appeared. |
-| `SINGULAR` (3) | A linear system was singular. |
-| `STALLED` (4) | The residual stopped decreasing. |
-| `INVALID_INPUT` (5) | The specification is invalid or violates an operating limit. |
-| `INFEASIBLE` (6) | No physical solution satisfies the specification, such as one that needs negative amounts. |
-| `OUT_OF_DOMAIN` (7) | A well-posed request lies outside the model's domain, such as a vapor pressure above the critical temperature. |
-| `TRIVIAL` (8) | An equilibrium iteration collapsed onto identical phases where a distinct phase was required. |
+A failed solve doesn't prove that no answer exists, though. Near a mixture's critical point, and [sometimes well below it](https://github.com/fugacio/fugacio/issues/38), the bubble-point iteration can collapse in the same way when there's a real bubble point to find. A [flash](phase-equilibrium.md) at a few pressures settles the question.
 
-Unit operations share one contract (see `fugacio.sim.units`). Every unit is a
-compiled kernel that returns its outlets with a report, and a failed kernel's
-outlets are NaN:
+Unit operations go one step further, because a failed unit in a flowsheet needs attention right away:
 
-- An eager call raises `ConvergenceError` for a failed solve, or `ValueError`
-  for a violated operating limit from `fugacio.sim.unit_limits`: a valve,
-  mixer, drum, or turbine that would raise pressure, a pump or compressor that
-  would lower it, split fractions outside `[0, 1]` or not summing to one, or a
-  pump with a vapor inlet.
-- A traced call (inside `jax.jit`, a flowsheet recycle, or an optimizer)
-  can't raise. It returns NaN outlets with nonfinite derivatives; the unit's
-  `report`, and each NaN outlet's `Stream.report`, record the failure.
+- **Called normally**, a unit raises an error that names the cause. You get a `ConvergenceError` for a failed solve and a `ValueError` for a request that breaks an operating limit. The one exception is [a heat exchanger asked for too much](#accept-a-flowsheet-calculation).
+- **Inside compiled code**, such as `jax.jit` or an optimizer, nothing can raise. The outlets are NaN, and the unit's `report` records why. One case [still gets through](https://github.com/fugacio/fugacio/issues/39): a `mix` with a fixed `t` and a pressure above its inlets.
 
+<!-- docs-test: raises ValueError -->
 ```python
 from fugacio.sim import Stream, valve
 
-feed = Stream.from_fractions(("methane", "propane"), jnp.array([0.9, 0.1]), 10.0, 300.0, 20e5)
-valve(feed, 30e5)                            # ValueError: a valve can't raise pressure
-
-jax.jit(lambda p: valve(feed, p).t)(30e5)    # nan: the traced limit fails the report
+feed = Stream.from_fractions(
+    ("methane", "propane"), jnp.array([0.9, 0.1]), flow=10.0, t=300.0, p=20e5,
+)
+valve(feed, 30e5)
+# ValueError: valve: a unit without shaft work can't raise pressure
 ```
 
-The saved-case audit (`fugacio.sim.cases`) checks solved streams against the
-same `unit_limits` predicates, so a limit can't be enforced in one place and
-forgotten in another.
+```python
+jax.jit(lambda p: valve(feed, p).t)(30e5)  # nan
+```
 
-`rigorous_column`, `stoichiometric_reactor`, the flow reactors
-(`equilibrium_reactor`, `cstr`, and `pfr`), and `reactive_flash` follow the same
-contract; a failed reactor also keeps its report, balances, and profiles for
-diagnosis. Where a unit offers `check=False`, it returns its best iterate
-instead, with a failed `report` and nonfinite derivatives, so check
-`result.report` (or `result.converged`) before using it.
+The operating limits are the ones you'd expect. A valve, mixer, drum, or turbine can't raise the pressure, and a pump or compressor can't lower it. A pump can't take in vapor, and split fractions must lie between 0 and 1 and add up to 1.
+
+Columns and reactors follow the same contract. Where a unit accepts `check=False`, it returns its best attempt for you to diagnose, so look at its `report` before you use the numbers.
 
 ## Read a solve report
 
 ```python
-import jax.numpy as jnp
 from fugacio.thermo import newton_system_with_info, require_converged
 
 result = newton_system_with_info(
@@ -95,231 +72,138 @@ result = newton_system_with_info(
     jnp.array([4.0]),
     lower=jnp.array([0.0]),
 )
-require_converged(result.report, "design equation", ("target relation",))
-result.value                       # [2.0]
-result.report.to_dict()             # Strict JSON on the host
+result.value  # [2.0]
+
+report = result.report.to_dict()
+report["status"]      # "converged"
+report["iterations"]  # 5
 ```
 
-Reports contain a status, an iteration count, the maximum absolute scaled
-residual, the last scaled step, and the index of the largest residual. A small
-step alone doesn't establish convergence. `ConvergenceError` retains the report
-and calculation context. Units that independently verify an energy balance
-report zero numerical iterations for that verification; this isn't a count of
-their internal flash iterations. `nan_unless_converged(value, report)` applies
-the value-only contract to your own calculations, and
-`fugacio.thermo.diagnostics.with_status` overrides a report's status where a
-condition fails.
+A report also holds the largest scaled residual, the size of the last step, and the index of the worst equation. `require_converged` raises a readable error if the solve failed. The status is one of these:
 
-`newton_system_with_info` accepts characteristic variable and equation scales and
-optional bounds. Its Newton search reduces the actual residual and keeps trial
-variables within the bounds. Bounds aid the search; they don't replace any
-original equation. The scalar `bracketed_root_with_info` checks both a valid
-bracket and the resulting residual: a bracket without a sign change is
-`INVALID_INPUT`, and a sign change across a pole, whose residual stays large as
-the bracket shrinks, fails. `scanned_root_with_info` first scans a wide bracket
-for the first finite sign change, so a residual that's undefined over part of
-the bracket still works. `bracketed_root` returns the same checked root without
-its report; its derivative is nonfinite when the check fails, so use the
-reporting variant to accept a value.
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `CONVERGED` | 0 | The residual passed an independent check |
+| `MAX_ITERATIONS` | 1 | The iteration limit came first |
+| `NONFINITE` | 2 | A NaN or an infinity appeared |
+| `SINGULAR` | 3 | A linear system had no unique solution |
+| `STALLED` | 4 | The residual stopped decreasing |
+| `INVALID_INPUT` | 5 | The request breaks an operating limit or isn't valid |
+| `INFEASIBLE` | 6 | No physical state meets the request |
+| `OUT_OF_DOMAIN` | 7 | The request makes sense, but lies outside the model |
+| `TRIVIAL` | 8 | Two phases that should differ became identical |
 
-Access results by attribute: most carry a `report` field alongside their
-values, and a unit result also exposes its outlets as `outlets`.
+To apply the same rules to your own calculation, use `nan_unless_converged(value, report)`. To accept a solution on a condition of your own, use `gate_derivative(value, valid)`, which keeps the value and makes its derivative nonfinite unless `valid` is true.
 
-## Test stability first
+### Root finders
 
-A converged two-phase flash can still be wrong: it considers one liquid and one
-vapor, so a feed that splits into two liquids can return a converged
-vapor-liquid answer. Fugacio checks stability with one shared tangent-plane
-search, `fugacio.thermo.stability.tpd_search`, which starts from the feed, the
-Wilson-like estimates, and an enrichment toward every component, on both the
-liquid and the vapor branch:
+You can build on the same solvers:
 
-- `pkg.stability(t, p, z)` on every property package returns a
-  `StabilityResult(stable, tpd, trial, branch, converged)`.
-- `flash_lle` and `decanter` test stability before they split a liquid.
-- An eager `flash_drum` warns with `PhysicalAcceptanceWarning` when an outlet
-  is unstable, and `fugacio.sim.acceptance.flash_drum_checked` audits both
-  outlets; its `check()` raises `PhysicalAcceptanceError`.
-- `flash_pt_checked`, `audit_stream`, and flowsheet audits reject a state with a
-  negative tangent-plane distance, and `PhysicalReport.failures()` explains
-  each rejection in plain language.
+| Problem | Solver |
+| --- | --- |
+| Several equations, with optional bounds | `newton_system_with_info` |
+| One equation, with a sign change on a known interval | `bracketed_root_with_info` |
+| One equation that rises through zero, undefined over part of the interval | `scanned_root_with_info`, which first scans `points` values |
 
-A finite-start search can't prove a global minimum. A negative distance
-establishes instability; a verdict of stability also requires every trial to
-reach a stationary point (`converged`).
+Bounds guide the search. They don't replace an equation. A bracketed solve fails if the ends have the same sign, or if the sign changes at a pole instead of a root.
+
+## Test for phases you didn't ask for
+
+A vapor-liquid flash considers one vapor and one liquid. If a mixture really forms two liquids, the flash can converge perfectly to the wrong answer. A [stability test](phase-equilibrium.md#test-phase-stability) finds these cases, and several parts of Fugacio run one for you:
+
+- `flash_drum` warns when an outlet is unstable. `flash_drum_checked` audits both outlets, and its `check()` raises an error.
+- `flash_lle` and `decanter` test a liquid before they split it.
+- `flash_pt_checked`, `audit_stream`, and flowsheet audits reject an unstable state and explain why.
 
 ## Keep a stream's phase state
 
-Temperature and pressure don't determine the quality of a pure saturated fluid.
-`Stream` therefore carries optional vapor component flows, `vapor_n`, in addition
-to total component flows. Heater, valve, machine, flash, and rigorous-column
-outputs retain their resolved phase inventories. Splitters scale both inventories.
-Stream enthalpy, entropy, and volume use those inventories instead of repeating a
-PT flash that would discard saturation quality.
+Temperature and pressure don't fully describe a pure fluid that's boiling, because its vapor fraction can be anything. A `Stream` therefore carries its vapor flows, `vapor_n`, as well as its total flows. Units pass that information on, so wet steam stays wet:
 
 ```python
-from fugacio.sim import Stream, package_for, splitter
+from fugacio.sim import splitter
 
-steam = package_for(["water"], "iapws")
-wet = Stream.from_ph(
-    ("water",), jnp.ones(1), 2.0, 1e5, 25000.0, model=steam,
-)
-a, b = splitter(wet, jnp.array([0.3, 0.7]))
-wet.check()
+steam = package_for(("water",), "iapws")
+wet = Stream.from_ph(("water",), jnp.ones(1), 2.0, 1e5, 25_000.0, model=steam)
+wet.vapor_n / wet.n    # [0.4298]
+
+first, second = splitter(wet, jnp.array([0.3, 0.7]))
+first.vapor_n / first.n  # [0.4298]
 ```
 
-`Stream.from_ps` accepts pressure and molar entropy. For known saturated endpoints,
-`Stream.from_fractions(..., phase="liquid")` or `phase="vapor"` selects the branch.
-The default constructor retains PT behavior. Empty streams have zero extensive
-properties and use a finite trial composition during property evaluation.
+Create a stream from enthalpy with `Stream.from_ph` or from entropy with `Stream.from_ps`. For a saturated stream, `Stream.from_fractions(..., phase="liquid")` or `phase="vapor"` picks the side.
 
-Use the same property package and energy reference throughout an energy balance.
-The stream doesn't store a property package. Named package factories bind the
-component order and reject a mismatched stream. `stream.reordered(components)`
-reorders material and phase inventories together. Packages constructed directly
-from arrays can't infer component names; the caller must keep their order aligned.
+For the same reason, you can't heat a pure fluid *to* its boiling point and expect one answer. `heater(feed, t_out=...)` raises an error at exactly the saturation temperature. Give it a `vapor_fraction` or a `duty` instead.
 
-Pure-fluid PH and PS flashes on mixture packages solve quality and temperature
-together inside the saturation region. The reference-fluid package uses its
-published PH and PS state functions. Equation-oriented pure-fluid streams use
-molar enthalpy as their thermal coordinate so that quality remains an unknown
-when saturation temperature is fixed.
-
-For the same reason, `heater(feed, t_out=...)` on a pure fluid raises
-`ValueError` when `t_out` is exactly its saturation temperature at the outlet
-pressure: the quality is undetermined. Specify `vapor_fraction` (0 for
-saturated liquid, 1 for saturated vapor, or any quality in between) or `duty`
-instead. `adiabatic_flash(feed, p, duty=...)` separates a letdown or a heated
-pure fluid on its saturation line, where a temperature can't fix the phase
-amounts.
+A stream doesn't remember which package made it, so use the same package throughout an energy balance. A package built by name rejects a stream whose components are in another order, and `stream.reordered(components)` fixes the order. A package built from raw arrays can't check that, so keep its order aligned yourself.
 
 ## Accept a flowsheet calculation
 
+`Flowsheet.solve` raises an error if anything failed. `solve_with_info` returns the whole picture instead:
+
+<!-- docs-test: only
+from fugacio.sim import Flowsheet, flash_drum
+fs = Flowsheet(model=package_for(("methane", "propane")))
+fs.feed("feed", feed)
+fs.unit("drum", lambda s, th: flash_drum(s, th["T"], 20e5), inputs=("feed",), outputs=("gas", "liquid"))
+parameters = {"T": 250.0}
+-->
 ```python
 result = fs.solve_with_info(parameters)
-result.check()
-streams = result.streams
+result.converged  # True: every unit and recycle converged
+result.accepted   # True: every stream also passed its physical audit
+
 for name, report in result.reports.items():
-    print(name, report.to_dict())
+    print(name, report.to_dict()["status"])
+
+result.check()    # raises an error if anything above failed
 ```
 
-Sequential flowsheet reports identify recycle blocks, units, and invalid named
-streams, and `result.units` keeps the heat, work, and report each unit returned.
-`fs.solve()` checks those reports by default. `solve_with_info` retains best
-iterates for diagnosis; a unit that fails outside a recycle iteration can still
-raise a `ConvergenceError`, naming the unit, before a complete flowsheet result
-exists. Recycles converge with Broyden's method unless you pass another
-`method`.
+The physical audit runs when the flowsheet has a package: `Flowsheet(model=pkg)`. That package is only for the audit, so pass `model=pkg` to each unit too. It checks each solved stream for equilibrium, stability, and the range of the model's parameters. `result.audits` holds the details. The audit runs once, after the recycles converge, so it doesn't slow them down.
 
-With a property package, `Flowsheet(model=pkg)` audits every solved stream for
-equilibrium, stability, and parameter applicability after convergence.
-`result.accepted` combines convergence with those audits, `result.audits` holds
-each stream's `PhysicalReport`, and `fs.solve()` raises
-`PhysicalAcceptanceError` for a stream that fails. The audits run once, outside
-the recycle iterations, so they don't slow the solve itself.
+An [equation-oriented](equation-oriented.md) solve reports in the same way, and its errors name the block equation or design specification that failed.
 
-`EOFlowsheet.solve()` returns an `EOSolution` with a report and checks concrete
-failures by default. `check=False` exposes its best iterate. Errors identify the
-responsible block equation or design specification. EO flash blocks impose zero
-flow for an absent phase instead of imposing equifugacity on a phase that doesn't
-exist. Rigorous-column errors identify stage material, equilibrium, or energy
-rows and column specifications.
+A heat exchanger asked for more than the second law allows returns the best it can do, with its `report` marked infeasible. Its `check()` raises an error.
 
-Heat exchangers retain their documented second-law cap for an infeasible request.
-Their `report` marks a missed specification as infeasible, and `result.check()`
-raises. This lets an interactive caller inspect the capped result explicitly.
-The copilot checks this report and returns structured errors instead of using the
-capped result as a successful specification. Tool inputs and outputs must be
-strict JSON; nonfinite numbers cause an error.
+## When a solve fails
 
-Exchanger temperature curves preserve the supplied inlet states. Pressure drops
-are distributed linearly along each stream's flow direction, and each outlet's
-PH state closes the shared duty. Single-phase bulk properties differentiate the
-existing phase directly, so an absent phase's equilibrium derivative can't
-invalidate an otherwise regular property sensitivity.
+Work through these in order:
 
-Single-phase PH and PS results retain absent-phase trial compositions and K
-values for inspection, but those trial values don't carry derivatives. Present
-phase amounts follow the material balance, and energy sensitivities follow the
-existing phase's property equations.
+1. **Read the report.** The status and the worst equation often name the problem. `INFEASIBLE` or `OUT_OF_DOMAIN` means that no amount of iteration will help.
+2. **Give it a better start.** Pass `guess=previous.streams` to a flowsheet, or `guess=column.warm_start()` to a column. An equation-oriented flowsheet reuses its last solution automatically.
+3. **Move there gradually.** If one set of conditions works and another doesn't, `solve_path` steps from the first to the second, and shortens its steps when one fails:
 
-## Improve convergence and inspect specifications
+    ```python
+    path = fs.solve_path({"T": 250.0}, {"T": 230.0})
+    path.check()
+    endpoint = path.value
+    ```
 
-EO solves reuse their most recent concrete converged state by default.
-`warm_start=False` disables reuse, and `guess=...` supplies named stream guesses.
-The property-package parameters remain dynamic inputs to the cached solve.
-Sequential solves accept `guess=previous.streams` for their recycle seeds.
-A rigorous column's `warm_start()` method returns the full stage state accepted
-by its `guess` argument. If a direct NRTL column solve fails, the solver can
-start at ideal activity and restore the activity parameters in increments.
-`homotopy=False` disables this fallback. Each increment has its own Newton
-iteration limit; the final report verifies the requested model's equations.
+    To differentiate the result, solve once more at the end point with the accepted state as the guess. The path itself isn't differentiable.
 
-```python
-path = fs.solve_path(start_parameters, target_parameters)
-path.check()
-endpoint = path.value
-```
+4. **Check the specification.** `EOFlowsheet.degrees_of_freedom()` counts equations and unknowns. `EOFlowsheet.diagnose(...)` reports the rank of the Jacobian, any empty equations, and any variables that nothing determines. If the rank is below the number of unknowns, some equations conflict or repeat.
 
-Both flowsheet engines support this host-side continuation method. Failed trials
-reduce the step and retain the previous accepted state; successful steps advance
-toward the requested endpoint. The result records every trial and its report.
-If the endpoint isn't reached, the result isn't marked converged, even when the
-last accepted intermediate point solved successfully. `continuation_solve`
-accepts a custom solver callback for other problems. `solve_path` accepts
-recycle methods and tolerances through `solve_options`.
-Differentiate a separate endpoint solve, using the accepted state as its guess;
-the adaptive path selection itself isn't differentiable.
+`continuation_solve` applies the same gradual approach to a solver of your own. A column that fails with NRTL already tries this by itself: it starts from ideal liquid and brings in the activity model step by step.
 
-`EOFlowsheet.degrees_of_freedom()` checks equation counts. A square system can
-still be singular. `EOFlowsheet.diagnose(parameters, guess=...)` evaluates the
-scaled Jacobian and reports numerical rank, conditioning, zero equation rows, and
-unconstrained variables. This is a local numerical diagnostic at the supplied
-state, not a global proof of structural solvability.
+## When a derivative doesn't exist
 
-## Differentiate only valid solutions
+A small residual proves that the solution is right. It doesn't prove that the solution changes smoothly. The derivative is undefined where a phase appears or disappears, where a constraint starts or stops being active, and where two solutions merge. [Differentiability](differentiability.md) explains how Fugacio handles each case.
 
-The shared vector Newton, fixed-point, and recycle solves use implicit JVP rules.
-JAX transposes the linearized residual solve for reverse derivatives; the adjoint
-doesn't repeat a possibly divergent fixed-point iteration. The rules support JVP,
-VJP, JIT, batching, and higher derivatives at smooth, nonsingular solutions.
-Nested thermodynamic models must also support the requested transformation.
+A small gradient doesn't prove that an optimum is the best one, either. Start an optimization from several points if you suspect more than one.
 
-`argmin` differentiates a fixed-size KKT system containing equalities, active
-inequalities, and active bounds. Inactive multiplier equations have identity
-rows, preventing inactive constraints from making the matrix singular. Optimizer
-reports check constrained stationarity and feasibility. Failed optimization can't
-supply a valid solution sensitivity.
+## Plant-level tests
 
-Host-side checked calculations raise on failure. Inside compiled calculations,
-checked flowsheet values and failed implicit sensitivities become nonfinite, and
-reporting APIs retain the failure status. Carry the report through JIT and inspect
-it before accepting results. For an acceptance check of your own, made after a
-solve, `fugacio.thermo.implicit.gate_derivative(value, valid)` keeps the value
-but makes its derivative nonfinite unless `valid`; `gate_tree` applies it to
-every floating leaf of a pytree. Phase transitions, active-set changes, redundant
-constraints, and singular roots can make a derivative undefined even when the
-primal residual is small. A successful residual check doesn't prove smoothness
-or global optimality.
+The test suite solves complete processes and checks their overall material and energy balances from the outside:
 
-## Run the plant acceptance cases
-
-The plant tests exercise public stream properties across unit boundaries. They
-check the converged process, including its external material and energy balances.
-
-| Case | Acceptance checks |
+| Process | What the tests check |
 | --- | --- |
-| HDA with hydrogen recycle | Carbon and hydrogen closure, reaction formation enthalpy, furnace and cooler duties, pressure letdown, and benzene recovery. |
-| Depropanizer with feed preheat | Purity and recovery specifications, column and exchanger energy closure, recycle closure, and heat-recovery sensitivity against finite differences. |
-| Ethanol/water with NRTL | A rigorous column inside a converged economizer loop, product composition, heat recovery, and the whole-train energy balance. |
-| Phase-changing water utility | Preserved quality through heating and letdown, condensation and pumping energy closure on PR and IAPWS, and an operating-point optimization checked against finite differences. |
+| Hydrodealkylation of toluene with a hydrogen recycle | Carbon and hydrogen balances, heat of reaction, furnace and cooler duties, and benzene recovery |
+| Depropanizer with feed preheat | Product specifications, energy balances, and sensitivities against finite differences |
+| Ethanol and water column with an economizer | NRTL inside a recycle, heat recovery, and the energy balance of the whole train |
+| Steam that condenses and boils again | Vapor quality through every unit, on Peng-Robinson and IAPWS-95 |
 
 ```bash
-uv run pytest packages/fugacio-sim/tests/test_plants.py
-uv run pytest packages/fugacio-sim/tests/test_utility_reliability.py
+cd packages/fugacio-sim
+uv run pytest tests/test_plants.py tests/test_utility_reliability.py
 ```
 
-These cases carry the `plant` marker and run in CI. Their nested JAX solvers can
-take several minutes to compile on the first run. The HDA case uses a specified
-conversion and an ideal component separator; its energy accounting includes the
-heat required by that separator.
+CI runs them on every pull request. The first run takes several minutes, because the solvers have to compile.

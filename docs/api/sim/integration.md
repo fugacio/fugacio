@@ -1,10 +1,22 @@
+---
+description: Pinch analysis, composite curves, area targets, and heat exchanger networks.
+---
+
 # Heat integration
 
-Pinch analysis and heat-integration targeting: composite and grand composite
-curves, energy and area targets, the optimal minimum-approach temperature, and
-automatic heat-exchanger-network synthesis.
+<p class="fg-lede" markdown>Pinch analysis, composite curves, area targets, and heat exchanger networks.</p>
 
-See the [heat integration & pinch analysis guide](../../heat-integration.md)
-for worked examples.
+Guide: [Heat integration](../../heat-integration.md)
 
 ::: fugacio.sim.integration
+    options:
+      members: false
+      summary: false
+
+::: fugacio.sim.integration.streams
+
+::: fugacio.sim.integration.targeting
+
+::: fugacio.sim.integration.area
+
+::: fugacio.sim.integration.network

@@ -1,5 +1,5 @@
 site_name: Fugacio
-site_description: Open, differentiable thermodynamics + process simulation, with an AI design copilot.
+site_description: Open, differentiable thermodynamics and process simulation in JAX, with an AI design copilot.
 site_author: Owen Carey
 site_url: https://fugacio.com/
 repo_url: https://github.com/fugacio/fugacio
@@ -8,49 +8,59 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
+  custom_dir: docs/overrides
+  logo: assets/images/logo.svg
+  favicon: assets/images/favicon.svg
+  # docs/overrides/main.html loads the fonts with exactly the weights in use.
+  font: false
   features:
-    - announce.dismiss
     - content.action.edit
-    - content.action.view
     - content.code.annotate
     - content.code.copy
+    - content.footnote.tooltips
     - content.tabs.link
     - content.tooltips
-    - navigation.expand
+    - navigation.footer
     - navigation.indexes
     - navigation.instant
+    - navigation.instant.prefetch
     - navigation.instant.progress
+    - navigation.path
     - navigation.sections
     - navigation.tabs
     - navigation.tabs.sticky
     - navigation.top
     - navigation.tracking
     - search.highlight
-    - search.suggest
     - search.share
+    - search.suggest
     - toc.follow
   palette:
+    - media: "(prefers-color-scheme)"
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to the light theme
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: teal
-      accent: teal
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
-        name: Switch to dark mode
+        name: Switch to the dark theme
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: black
-      accent: teal
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
-        name: Switch to light mode
-  font:
-    text: Inter
-    code: JetBrains Mono
+        name: Match the system theme
   icon:
     repo: fontawesome/brands/github
     edit: material/pencil
-    view: material/eye
+
+copyright: Fugacio is open source under the <a href="https://github.com/fugacio/fugacio/blob/main/LICENSE">Apache License 2.0</a>.
 
 extra:
   generator: false
@@ -59,75 +69,107 @@ extra:
       link: https://github.com/fugacio/fugacio
       name: Fugacio on GitHub
     - icon: fontawesome/brands/python
-      link: https://pypi.org/project/fugacio-thermo/
+      link: https://pypi.org/project/fugacio/
       name: Fugacio on PyPI
+
+exclude_docs: |
+  /includes/
+  /overrides/
+
+validation:
+  anchors: warn
+  absolute_links: warn
+  unrecognized_links: warn
 
 nav:
   - Home: index.md
+  - Get started:
+    - Installation: installation.md
+    - Quickstart: quickstart.md
+    - Core concepts: concepts.md
+    - Units and conventions: conventions.md
   - Guides:
-    - Upgrading to 0.9: upgrading.md
-    - Non-ideal phase equilibrium: phase-equilibrium.md
-    - Property packages: property-packages.md
-    - Molecular SAFT (PC-SAFT): molecular-saft.md
-    - Reference fluids & steam tables: reference-fluids.md
-    - Physical & transport properties: physical-properties.md
-    - Reactions & reactors: reactions.md
-    - Reactive process workflows: reactive-workflows.md
-    - Optimization, design & economics: optimization.md
-    - Saved process cases & design studies: process-cases.md
-    - Rigorous distillation: distillation.md
-    - Flowsheeting, tears & exchangers: flowsheeting.md
-    - Shared process runtime: process-runtime.md
-    - Equation-oriented flowsheeting: equation-oriented.md
-    - Reliability and diagnostics: reliability.md
-    - Process performance: performance.md
+    - guides.md
+    - Thermodynamics:
+      - Property packages: property-packages.md
+      - Phase equilibrium: phase-equilibrium.md
+      - PC-SAFT: molecular-saft.md
+      - Reference fluids and steam: reference-fluids.md
+      - Physical properties: physical-properties.md
+    - Process simulation:
+      - Flowsheets and recycles: flowsheeting.md
+      - Equation-oriented solving: equation-oriented.md
+      - Distillation: distillation.md
+      - Reactions and reactors: reactions.md
+      - Reactive workflows: reactive-workflows.md
+    - Design:
+      - Optimization and economics: optimization.md
+      - Heat integration: heat-integration.md
+      - Saved process cases: process-cases.md
+      - AI design copilot: copilot.md
+    - Dynamics and control:
+      - Dynamics and PID control: dynamics.md
+      - Model predictive control: advanced-control.md
+  - How it works:
+    - Differentiability: differentiability.md
+    - Reliability: reliability.md
     - Measured qualification: qualification.md
-    - Dynamics & process control: dynamics.md
-    - Advanced control (MPC & estimation): advanced-control.md
-    - Heat integration & pinch analysis: heat-integration.md
-  - API Reference:
-    - Overview: api/index.md
+    - Process runtime: process-runtime.md
+    - Performance: performance.md
+    - Benchmarks: benchmarks.md
+  - Reference:
+    - Command line: cli.md
+    - Case units and settings: case-units.md
+    - Components: components.md
+    - Copilot tools: copilot-tools.md
+    - Glossary: glossary.md
+  - API:
+    - api/index.md
     - fugacio.thermo:
-      - Package: api/thermo/index.md
-      - Components & data: api/thermo/data.md
-      - Equations of state: api/thermo/eos.md
-      - Solvers and diagnostics: api/thermo/solvers.md
-      - Physical acceptance & provenance: api/thermo/acceptance.md
-      - PC-SAFT (molecular SAFT): api/thermo/saft.md
-      - Phase equilibrium: api/thermo/equilibrium.md
-      - Liquid-liquid & VLLE: api/thermo/lle.md
-      - Activity & group contribution: api/thermo/activity.md
-      - Energy & property models: api/thermo/energy.md
+      - api/thermo/index.md
+      - Components and data: api/thermo/data.md
       - Property packages: api/thermo/packages.md
-      - Reference fluids (Helmholtz): api/thermo/helmholtz.md
-      - Transport & volumetric: api/thermo/transport.md
-      - Reactions & kinetics: api/thermo/reactions.md
-      - Regression & ThermoML: api/thermo/regression.md
+      - Equations of state: api/thermo/eos.md
+      - Activity and group contribution: api/thermo/activity.md
+      - PC-SAFT: api/thermo/saft.md
+      - Reference fluids: api/thermo/helmholtz.md
+      - Phase equilibrium: api/thermo/equilibrium.md
+      - Liquid-liquid and three-phase equilibrium: api/thermo/lle.md
+      - Energy and property models: api/thermo/energy.md
+      - Transport and volumetric properties: api/thermo/transport.md
+      - Reactions and kinetics: api/thermo/reactions.md
+      - Regression and measured data: api/thermo/regression.md
+      - Physical acceptance and provenance: api/thermo/acceptance.md
+      - Solvers and diagnostics: api/thermo/solvers.md
     - fugacio.sim:
-      - Package: api/sim/index.md
-      - Streams & properties: api/sim/streams.md
-      - Process cases & studies: api/sim/cases.md
+      - api/sim/index.md
+      - Streams and properties: api/sim/streams.md
+      - Property package builders: api/sim/models.md
       - Unit operations: api/sim/units.md
-      - Flowsheet & recycle: api/sim/flowsheet.md
-      - Process acceptance: api/sim/acceptance.md
       - Two-sided heat exchanger: api/sim/heat_exchanger.md
-      - Equation-oriented flowsheeting: api/sim/eo.md
-      - Thermodynamic models: api/sim/models.md
       - Rigorous distillation: api/sim/distillation.md
-      - Distillation & diagrams: api/sim/columns.md
-      - Reactors & reactive separations: api/sim/reactors.md
-      - Optimization & design: api/sim/optimization.md
-      - Economics & sizing: api/sim/economics.md
-      - Dynamics & control: api/sim/dynamics.md
-      - Advanced control (MPC): api/sim/mpc.md
+      - Shortcut distillation and diagrams: api/sim/columns.md
+      - Reactors and reactive separations: api/sim/reactors.md
+      - Flowsheets and recycles: api/sim/flowsheet.md
+      - Equation-oriented flowsheets: api/sim/eo.md
+      - Saved process cases: api/sim/cases.md
+      - Process acceptance: api/sim/acceptance.md
+      - Optimization and design: api/sim/optimization.md
+      - Economics and sizing: api/sim/economics.md
       - Heat integration: api/sim/integration.md
-      - Steam & cooling utilities: api/sim/utilities.md
+      - Steam and cooling water: api/sim/utilities.md
+      - Dynamics and control: api/sim/dynamics.md
+      - Model predictive control: api/sim/mpc.md
     - fugacio.copilot:
-      - Package: api/copilot/index.md
+      - api/copilot/index.md
       - Tool registry: api/copilot/tools.md
       - Agent loops: api/copilot/agent.md
-      - LLM providers: api/copilot/providers.md
-      - Reporting: api/copilot/report.md
+      - Model providers: api/copilot/providers.md
+      - Reports: api/copilot/report.md
+  - Project:
+    - Upgrading: upgrading.md
+    - Changelog: changelog.md
+    - Contributing: contributing.md
 
 plugins:
   - search:
@@ -145,13 +187,15 @@ plugins:
             - https://docs.python.org/3/objects.inv
           options:
             docstring_style: google
+            extensions:
+              - scripts/docs_griffe.py
             docstring_section_style: table
             members_order: source
             merge_init_into_class: true
             separate_signature: true
             show_bases: true
             show_root_heading: true
-            show_root_full_path: false
+            show_root_full_path: true
             show_signature_annotations: true
             show_source: false
             show_symbol_type_heading: true
@@ -162,11 +206,22 @@ plugins:
   - social:
       enabled: !ENV [CI, false]
       cards_layout_options:
-        background_color: "#0f766e"
-        color: "#ffffff"
+        background_color: "#0f1617"
+        color: "#e6eeee"
+        font_family: IBM Plex Sans
 
 extra_css:
-  - styles/brand.css
+  - https://unpkg.com/katex@0.16.25/dist/katex.min.css
+  - assets/stylesheets/fugacio.css
+
+extra_javascript:
+  - https://unpkg.com/katex@0.16.25/dist/katex.min.js
+  - assets/javascripts/katex.js
+  - assets/javascripts/figures.js
+  - assets/javascripts/accessibility.js
+
+hooks:
+  - scripts/docs_hooks.py
 
 markdown_extensions:
   - abbr
@@ -179,6 +234,8 @@ markdown_extensions:
   - toc:
       permalink: true
       toc_depth: 4
+  - pymdownx.arithmatex:
+      generic: true
   - pymdownx.betterem
   - pymdownx.caret
   - pymdownx.details
@@ -197,6 +254,10 @@ markdown_extensions:
       repo: fugacio
   - pymdownx.mark
   - pymdownx.smartsymbols
+  - pymdownx.snippets:
+      base_path: [docs/includes, .]
+      check_paths: true
+      auto_append: [abbreviations.md]
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid

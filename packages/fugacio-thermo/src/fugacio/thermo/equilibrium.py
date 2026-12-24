@@ -4,8 +4,8 @@ This module turns the cubic equation of state (`fugacio.thermo.eos`) into
 the equilibrium calculations a process simulator calls:
 
 * `wilson_k`: the classic K-value initial guess;
-* `rachford_rice`: the material-balance root for the vapour fraction;
-* `flash_pt_with_info`: an isothermal-isobaric vapour-liquid flash;
+* `rachford_rice`: the material-balance root for the vapor fraction;
+* `flash_pt_with_info`: an isothermal-isobaric vapor-liquid flash;
 * `psat_eos_with_info`: pure-component saturation pressure by equifugacity;
 * `bubble_pressure_eos_with_info` / `dew_pressure_eos_with_info`: mixture
   saturation pressures and incipient-phase compositions.
@@ -48,9 +48,9 @@ class FlashResult(NamedTuple):
     """Result of an isothermal-isobaric flash.
 
     Attributes:
-        beta: Vapour molar fraction (mol vapour / mol feed).
+        beta: Vapor molar fraction (mol vapor / mol feed).
         x: Liquid-phase mole fractions (the incipient liquid when ``beta == 1``).
-        y: Vapour-phase mole fractions (the incipient vapour when ``beta == 0``).
+        y: Vapor-phase mole fractions (the incipient vapor when ``beta == 0``).
         k: Equilibrium ratios ``K_i = y_i / x_i`` at the solution.
     """
 
@@ -72,7 +72,7 @@ class SaturationResult(NamedTuple):
 
     Attributes:
         value: Saturation pressure (Pa) or temperature (K).
-        composition: Incipient-phase mole fractions: the vapour of a bubble
+        composition: Incipient-phase mole fractions: the vapor of a bubble
             point or the liquid of a dew point.
     """
 
@@ -98,7 +98,7 @@ def wilson_k(t: ArrayLike, p: ArrayLike, tc: Array, pc: Array, omega: Array) -> 
 
 
 def wilson_psat(t: ArrayLike, tc: ArrayLike, pc: ArrayLike, omega: ArrayLike) -> Array:
-    """Wilson's vapour-pressure estimate (Pa), an initialization only."""
+    """Wilson's vapor-pressure estimate (Pa), an initialization only."""
     t = jnp.asarray(t, dtype=float)
     return jnp.asarray(pc) * jnp.exp(5.373 * (1.0 + jnp.asarray(omega)) * (1.0 - tc / t))
 
@@ -109,10 +109,10 @@ def _rr_residual(beta: Array, z: Array, k: Array) -> Array:
 
 @jax.custom_jvp
 def rachford_rice(z: Array, k: Array) -> Array:
-    """Solve the Rachford-Rice equation for the vapour fraction ``beta``.
+    """Solve the Rachford-Rice equation for the vapor fraction ``beta``.
 
     Returns ``beta`` clamped to ``[0, 1]``: ``0`` for a subcooled liquid, ``1``
-    for a superheated vapour, and the interior root otherwise. The residual
+    for a superheated vapor, and the interior root otherwise. The residual
     ``sum_i z_i (K_i - 1) / (1 + beta (K_i - 1))`` is monotonically decreasing in
     ``beta`` on ``(0, 1)``, so a bisection is used for the interior root.
     """
@@ -161,18 +161,18 @@ _TRIVIAL_LN_K = 1.0e-6
 
 
 def classify_trivial(z: Array, k: Array, beta: Array, k_wilson: Array, z_factor: Array) -> Array:
-    """Vapour fraction of a single-phase feed when the K-iteration went trivial.
+    """Vapor fraction of a single-phase feed when the K-iteration went trivial.
 
     Successive substitution on a feed that is single phase collapses to the
     trivial solution ``K = 1`` (identical trial phases), and the Rachford-Rice
     residual at ``K = 1`` is zero on both ends, so ``beta`` alone cannot tell a
-    superheated vapour from a subcooled liquid. When ``max |ln K|`` is below
+    superheated vapor from a subcooled liquid. When ``max |ln K|`` is below
     `_TRIVIAL_LN_K`, the phase is decided from the Wilson K-values instead: the
-    feed is a vapour if it lies below its Wilson dew pressure
+    feed is a vapor if it lies below its Wilson dew pressure
     (``sum z_i (K_i - 1) / K_i >= 0``) and a liquid if above its Wilson bubble
     pressure (``sum z_i (K_i - 1) <= 0``). If Wilson claims two phases where
     the rigorous iteration found one, the compressibility factor of the single
-    root decides (``Z > 0.5`` is vapour-like). Away from the trivial solution
+    root decides (``Z > 0.5`` is vapor-like). Away from the trivial solution
     ``beta`` is returned unchanged.
     """
     trivial = jnp.max(jnp.abs(jnp.log(k))) < _TRIVIAL_LN_K
@@ -185,7 +185,7 @@ def classify_trivial(z: Array, k: Array, beta: Array, k_wilson: Array, z_factor:
 
 
 def phase_compositions(z: Array, k: Array, beta: Array) -> tuple[Array, Array]:
-    """Liquid and vapour compositions from the material balance at ``(K, beta)``.
+    """Liquid and vapor compositions from the material balance at ``(K, beta)``.
 
     A present phase's composition follows from Rachford-Rice. An absent phase
     is the incipient trial phase, normalized so both are mole fractions.
@@ -245,14 +245,14 @@ def flash_pt_with_info(
     tol: float = 1e-12,
     max_iter: int = 300,
 ) -> FlashSolveResult:
-    """Isothermal-isobaric vapour-liquid flash by successive substitution.
+    """Isothermal-isobaric vapor-liquid flash by successive substitution.
 
     Solves the equal-fugacity conditions ``phi_i^L x_i = phi_i^V y_i`` together
     with the Rachford-Rice material balance, starting from Wilson K-values. A
     single-phase feed collapses onto the trivial solution ``K = 1``, whose phase
     is decided by `classify_trivial`. The converged state is differentiable with
     respect to ``(T, P, z, ...)`` via implicit differentiation of the fixed point.
-    This flash considers one liquid and one vapour; test the result's stability
+    This flash considers one liquid and one vapor; test the result's stability
     when a second liquid can form.
     """
     z = jnp.asarray(z)
@@ -291,7 +291,7 @@ def flash_pt_with_info(
 # Pure-component saturation
 # --------------------------------------------------------------------------- #
 
-#: Compressibility separating vapour-like from liquid-like single cubic roots.
+#: Compressibility separating vapor-like from liquid-like single cubic roots.
 _Z_SPLIT = 0.3
 
 
@@ -319,7 +319,7 @@ def psat_eos_with_info(
 
     Solves ``ln phi^L(T, P) = ln phi^V(T, P)`` for ``ln P`` by Newton's method
     from the Wilson estimate. A trial pressure outside the three-root region has
-    coincident liquid and vapour roots, where the residual vanishes trivially;
+    coincident liquid and vapor roots, where the residual vanishes trivially;
     such a step is redirected toward the coexistence region instead of being
     accepted. The loop stops on its own recorded convergence flag, so scalar and
     vectorized evaluations follow identical arithmetic.
@@ -369,7 +369,7 @@ def psat_eos_with_info(
             lambda x: _psat_terms(eos, x, theta), has_aux=True
         )(ln_p)
         newton = jnp.clip(-r / jnp.where(jnp.abs(slope) > 1e-300, slope, -1.0), -3.0, 3.0)
-        # One real root: a vapour-like root means P is below the coexistence
+        # One real root: a vapor-like root means P is below the coexistence
         # window, a liquid-like root that it's above it.
         escape = jnp.where(z_v > _Z_SPLIT, 0.7, -0.7)
         ln_new = ln_p + jnp.where(single | ~jnp.isfinite(newton), escape, newton)
@@ -466,7 +466,7 @@ def bubble_pressure_eos_with_info(
     tol: float = 1e-12,
     max_iter: int = 300,
 ) -> SaturationSolveResult:
-    """Bubble-point pressure and incipient vapour composition at fixed ``T``, ``x``.
+    """Bubble-point pressure and incipient vapor composition at fixed ``T``, ``x``.
 
     Solved as a coupled fixed point in ``(ln P, y)`` from Raoult's-law seeds. A
     trivial solution (above the cricondenbar, where the iteration collapses onto
@@ -516,7 +516,7 @@ def bubble_pressure_eos(
     tol: float = 1e-12,
     max_iter: int = 300,
 ) -> SaturationResult:
-    """Bubble pressure and incipient vapour ``(P, y)``; NaN on failure."""
+    """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure."""
     solved = bubble_pressure_eos_with_info(
         eos, t, x, tc, pc, omega, kij=kij, tol=tol, max_iter=max_iter
     )

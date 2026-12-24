@@ -30,7 +30,7 @@ from fugacio.thermo.volumetric import liquid_molar_volumes, tyn_calus_vb
 
 ArrayLike = Array | float
 
-#: Fuller atomic diffusion-volume increments (Fuller, Ensley & Giddings 1969).
+#: Fuller atomic diffusion-volume increments (Fuller, Ensley and Giddings 1969).
 FULLER_ATOMIC: dict[str, float] = {
     "C": 15.9,
     "H": 2.31,
@@ -78,8 +78,8 @@ def diffusion_volume(component: str | Component) -> float:
 
     Uses the special-molecule table when the species is listed there, otherwise
     sums the atomic increments over the molecular formula. Ring corrections are
-    not applied (the formula alone does not reveal rings), which biases cyclic
-    species' volumes slightly high.
+    not applied (the formula alone doesn't reveal rings), which makes the volumes of
+    cyclic species too high.
 
     Raises:
         ValueError: if the formula contains an element without a Fuller increment.

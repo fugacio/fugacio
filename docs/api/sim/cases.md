@@ -1,7 +1,12 @@
-# Process cases and design studies
+---
+description: Load, run, study, and store a process that's defined in a JSON file.
+---
 
-See the [process cases guide](../../process-cases.md) for complete saved-case,
-CLI, design-study, and accountable-copilot workflows.
+# Saved process cases
+
+<p class="fg-lede" markdown>Load, run, study, and store a process that's defined in a JSON file.</p>
+
+Guide: [Saved process cases](../../process-cases.md)
 
 ::: fugacio.sim.cases.schema
 

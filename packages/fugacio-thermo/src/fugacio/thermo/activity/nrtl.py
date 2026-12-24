@@ -10,7 +10,7 @@ through binary interaction energies and a non-randomness factor. For component
 
 with ``G_ij = exp(-alpha_ij tau_ij)``, ``tau_ii = 0`` and ``alpha_ij = alpha_ji``.
 
-The implementation is fully vectorised over the ``n x n`` parameter matrices and
+The implementation is fully vectorized over the ``n x n`` parameter matrices and
 differentiable with respect to composition *and* the ``tau`` / ``alpha``
 parameters, which makes regressing NRTL parameters to VLE data a plain
 gradient-descent problem.

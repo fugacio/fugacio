@@ -5,13 +5,13 @@ Every linear and offset-free MPC step is a convex quadratic program (QP), and a
 take a gradient of a closed-loop performance index straight through the
 controller's optimization, so the MPC weights themselves can be tuned by descent.
 
-The solver follows the design that has made `OSQP
-<https://osqp.org>`_ the de-facto embedded QP method, specialised here for the
+The solver follows the design that has made
+[OSQP](https://osqp.org) the de facto embedded QP method, specialized here for the
 small dense problems an MPC horizon produces:
 
 * **Forward**: the operator-splitting (ADMM) iteration on the canonical form
   ``min 0.5 z^T P z + q^T z  s.t.  l <= A z <= u``. The KKT coefficient matrix is
-  constant across iterations, so it is factorised once and the fixed-length march
+  constant across iterations, so it is factorized once and the fixed-length march
   is a cheap `jax.lax.scan`. A final *polish* solves the equality-constrained
   KKT system on the identified active set, recovering a solution accurate to
   linear-solve precision (and the constraint multipliers).
@@ -176,7 +176,7 @@ def _polish(
     least-squares pseudoinverse so a rank-deficient active set (a degenerate
     constraint vertex, where more rows are active than there are variables) yields
     a bounded minimum-norm answer instead of an exploding one; the caller's merit
-    guard then discards it in favour of the feasible ADMM iterate when needed.
+    guard then discards it in favor of the feasible ADMM iterate when needed.
     """
     m = a.shape[0]
     lower, upper = _active_masks(a, x_admm, low, up, s.active_tol)

@@ -1,10 +1,11 @@
+---
+description: A stage-by-stage column with material, equilibrium, and energy balances, plus absorbers and strippers.
+---
+
 # Rigorous distillation
 
-The simultaneous-correction (Naphtali-Sandholm) MESH column: multiple feeds,
-side draws, stage duties, condenser and reboiler types, design specifications,
-and the absorber and stripper wrappers.
+<p class="fg-lede" markdown>A stage-by-stage column with material, equilibrium, and energy balances, plus absorbers and strippers.</p>
 
-See the [rigorous distillation guide](../../distillation.md) for worked
-examples.
+Guide: [Distillation](../../distillation.md)
 
 ::: fugacio.sim.distillation

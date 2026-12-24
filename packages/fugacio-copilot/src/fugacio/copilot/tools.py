@@ -7,7 +7,7 @@ readable schemas (the same shape OpenAI / Anthropic function-calling expects).
 
 This module defines that registry over `fugacio.sim` and
 `fugacio.thermo`. The tools are plain Python (floats and lists, not JAX
-arrays) so they are trivial to serialise; the LLM-planning loop that selects and
+arrays) so they are trivial to serialize; the LLM-planning loop that selects and
 sequences them lives behind the optional ``llm`` extra (`fugacio.copilot.agent`).
 """
 
@@ -165,7 +165,7 @@ def _physical_properties(
     """Sizing-grade physical and transport properties of a mixture at ``T`` (and ``P``).
 
     Liquid properties are at saturation (composition-averaged through the curated
-    correlations and mixture rules); the vapour density comes from the EOS at the
+    correlations and mixture rules); the vapor density comes from the EOS at the
     given pressure. Heat of vaporization and liquid heat capacity are returned
     per component (J/mol basis).
     """
@@ -1081,7 +1081,7 @@ def _reactive_flash(
     pressure: float,
     method: str = "nrtl",
 ) -> JsonDict:
-    """Flash with simultaneous chemical and vapour-liquid equilibrium (gamma-phi)."""
+    """Flash with simultaneous chemical and vapor-liquid equilibrium (gamma-phi)."""
     model = _gamma_phi(components, method)
     rxn = Reaction.parse(equation, components)
     feed = Stream(
@@ -1278,7 +1278,7 @@ def _size_column(
 
 
 def _finite(value: float) -> float | None:
-    """JSON-safe float: ``nan`` (e.g. quality outside the dome) becomes ``None``."""
+    """JSON-safe float: ``nan`` (e.g., quality outside the dome) becomes ``None``."""
     number = float(value)
     return None if math.isnan(number) else number
 
@@ -1468,7 +1468,7 @@ def default_registry() -> dict[str, ToolSpec]:
             name="physical_properties",
             description=(
                 "Physical and transport properties of a mixture at T (and P): liquid "
-                "and vapour density, viscosity, thermal conductivity, surface tension, "
+                "and vapor density, viscosity, thermal conductivity, surface tension, "
                 "heat of vaporization, and liquid heat capacity (the inputs for "
                 "equipment sizing and heat-transfer calculations)."
             ),
@@ -1480,7 +1480,7 @@ def default_registry() -> dict[str, ToolSpec]:
                     "temperature": {"type": "number", "description": "Temperature (K)"},
                     "pressure": {
                         "type": "number",
-                        "description": "Pressure (Pa) for the vapour density; default 1 atm",
+                        "description": "Pressure (Pa) for the vapor density; default 1 atm",
                     },
                 },
                 "required": ["components", "x", "temperature"],
@@ -1883,7 +1883,7 @@ def default_registry() -> dict[str, ToolSpec]:
             name="vle_diagram",
             description=(
                 "Binary P-x-y (fixed T) or T-x-y (fixed P) phase-envelope data from a "
-                "gamma-phi model; returns the liquid x1, vapour y1, and P or T arrays."
+                "gamma-phi model; returns the liquid x1, vapor y1, and P or T arrays."
             ),
             parameters={
                 "type": "object",
@@ -1902,7 +1902,7 @@ def default_registry() -> dict[str, ToolSpec]:
         ToolSpec(
             name="find_azeotrope",
             description=(
-                "Locate a binary azeotrope (where vapour = liquid composition) at a fixed "
+                "Locate a binary azeotrope (where vapor = liquid composition) at a fixed "
                 "temperature or pressure; reports whether one exists and its composition."
             ),
             parameters={
@@ -1938,8 +1938,8 @@ def default_registry() -> dict[str, ToolSpec]:
         ToolSpec(
             name="three_phase_flash",
             description=(
-                "Vapour-liquid-liquid (V-L-L) flash for heterogeneous systems; returns the "
-                "vapour and two liquid phases with their fractions and compositions."
+                "Vapor-liquid-liquid (V-L-L) flash for heterogeneous systems; returns the "
+                "vapor and two liquid phases with their fractions and compositions."
             ),
             parameters={
                 "type": "object",
@@ -2103,7 +2103,7 @@ def default_registry() -> dict[str, ToolSpec]:
         ToolSpec(
             name="reactive_flash",
             description=(
-                "Flash with simultaneous chemical and vapour-liquid equilibrium for a "
+                "Flash with simultaneous chemical and vapor-liquid equilibrium for a "
                 "non-ideal (gamma-phi) liquid, e.g. esterification. Returns the V/L "
                 "split, product compositions and the reaction extent."
             ),
@@ -2409,7 +2409,8 @@ def call_tool(
     """Dispatch a tool call by name with a JSON argument dict.
 
     Raises:
-        KeyError: if ``name`` is not a registered tool.
+        KeyError: if ``name`` isn't a registered tool.
+        ValueError: if an argument or the result contains NaN or infinity.
     """
     registry = default_registry() if registry is None else registry
     if name not in registry:

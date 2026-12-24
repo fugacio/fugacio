@@ -1,0 +1,8 @@
+{% extends "main.html" %}
+
+{#- The landing page has no sidebars, page actions, or previous/next footer. -#}
+{% block content %}
+  <div class="fg-home">
+    {{ page.content }}
+  </div>
+{% endblock %}

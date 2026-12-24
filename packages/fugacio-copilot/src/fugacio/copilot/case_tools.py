@@ -164,7 +164,7 @@ class DesignSession:
         return {"case_id": identity, "case": parsed.to_dict(), "selected": True}
 
     def load_case(self, case_id: str) -> dict[str, Any]:
-        """Select a verified saved revision; prior submission eligibility is cleared."""
+        """Select a verified saved revision; runs of other revisions can't be submitted."""
         return self.create_case(self.workspace.load_case(case_id).to_dict())
 
     def update_case(self, base_case_id: str, case: dict[str, Any]) -> dict[str, Any]:

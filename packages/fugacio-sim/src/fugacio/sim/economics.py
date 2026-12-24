@@ -9,7 +9,7 @@ respect to a reflux ratio or a heat-exchanger approach temperature.
 
 Sizing
 ------
-Physically-grounded sizing from process quantities: heat-exchanger area from duty
+Physically grounded sizing from process quantities: heat-exchanger area from duty
 and a log-mean temperature difference, column diameter from the Souders-Brown
 flooding velocity, vessel volume from a residence time, and so on.
 
@@ -29,7 +29,7 @@ These are smooth in the size and pressure, hence differentiable. The bundled
 coefficients are representative textbook values for screening-level estimates,
 not a substitute for a vendor quote.
 
-Operating cost & finance
+Operating cost and finance
 ------------------------
 Utility pricing on an energy basis, the capital-recovery factor, total annual
 cost, net present value, and discounted payback, all differentiable.
@@ -176,15 +176,15 @@ def column_diameter(
 ) -> Array:
     """Column (or knock-out drum) diameter from the Souders-Brown flooding velocity.
 
-    The maximum vapour velocity is ``u_max = k sqrt((rho_L - rho_V)/rho_V)``; the
-    diameter follows from the volumetric vapour load at the design fraction of
+    The maximum vapor velocity is ``u_max = k sqrt((rho_L - rho_V)/rho_V)``; the
+    diameter follows from the volumetric vapor load at the design fraction of
     flooding.
 
     Args:
-        vapor_molar_flow: Vapour molar flow (mol/s).
-        vapor_density: Vapour mass density (kg/m^3).
+        vapor_molar_flow: Vapor molar flow (mol/s).
+        vapor_density: Vapor mass density (kg/m^3).
         liquid_density: Liquid mass density (kg/m^3).
-        molar_mass: Vapour molar mass (kg/mol) to convert molar to mass flow.
+        molar_mass: Vapor molar mass (kg/mol) to convert molar to mass flow.
         k_drum: Souders-Brown coefficient (m/s).
         flooding: Design fraction of the flooding velocity.
 
@@ -204,14 +204,20 @@ def column_diameter(
 def column_height(
     n_stages: ArrayLike, *, tray_spacing: ArrayLike = 0.6, extra: ArrayLike = 4.0
 ) -> Array:
-    """Tangent-to-tangent column height from the stage count and tray spacing (m)."""
+    """Tangent-to-tangent column height from the stage count and tray spacing (m).
+
+    ``extra`` (m) is the added height for the sump, disengagement, and nozzles.
+    """
     return jnp.asarray(n_stages) * jnp.asarray(tray_spacing) + jnp.asarray(extra)
 
 
 def vessel_volume(
     volumetric_flow: ArrayLike, *, residence_time: ArrayLike = 300.0, fill: ArrayLike = 0.5
 ) -> Array:
-    """Vessel volume from a volumetric flow and liquid residence time (m^3)."""
+    """Vessel volume (m^3) from a volumetric flow (m^3/s) and liquid residence time (s).
+
+    ``fill`` is the fraction of the vessel that the liquid takes up (0 to 1).
+    """
     return jnp.asarray(volumetric_flow) * jnp.asarray(residence_time) / jnp.asarray(fill)
 
 
@@ -262,14 +268,24 @@ def bare_module_cost(
     factor ``F_P``, all escalated by ``cepci / CEPCI_REF``.
 
     Args:
-        kind: Equipment kind (key in the Turton table).
-        size: Capacity attribute (area m^2, power kW, or volume m^3).
-        pressure_barg: Design gauge pressure (barg) for the pressure factor.
-        material: Material-of-construction key (``"CS"``, ``"SS"``, ...).
+        kind: Equipment kind, which also sets the meaning of ``size``:
+            ``"heat_exchanger"`` (area, 10 to 1000 m^2), ``"pump"`` (shaft power, 1 to
+            300 kW), ``"compressor"`` (fluid power, 450 to 3000 kW), ``"vessel"``
+            (volume, 0.3 to 520 m^3), ``"tray"`` (area of one tray, 0.07 to 12.3 m^2),
+            or ``"fired_heater"`` (duty, 1000 to 100,000 kW).
+        size: Capacity in the unit above. Outside the range, the cost stays constant
+            and its gradient is zero, so split larger equipment into several units.
+        pressure_barg: Design gauge pressure (barg). It has no effect on compressors,
+            vessels, or trays.
+        material: ``"CS"``, ``"SS"``, ``"Ni"``, or ``"Ti"``. Any other value is costed
+            as carbon steel.
         cepci: Target cost index.
 
     Returns:
         An `EquipmentCost`.
+
+    Raises:
+        KeyError: For an unknown ``kind``.
     """
     c = _coeffs(kind)
     fm = _MATERIAL_FACTOR.get(material, 1.0)
@@ -338,7 +354,10 @@ def utility_cost(
 # Financial metrics
 # --------------------------------------------------------------------------- #
 def capital_recovery_factor(rate: ArrayLike, years: ArrayLike) -> Array:
-    """Capital-recovery factor ``i(1+i)^n / ((1+i)^n - 1)`` for interest ``i`` over ``n`` years."""
+    """Capital-recovery factor ``i(1+i)^n / ((1+i)^n - 1)`` for interest ``i`` over ``n`` years.
+
+    ``rate`` must be above zero.
+    """
     i = jnp.asarray(rate, dtype=float)
     n = jnp.asarray(years, dtype=float)
     growth = (1.0 + i) ** n
@@ -370,7 +389,8 @@ def discounted_payback(capex: ArrayLike, annual_cash: ArrayLike, *, rate: ArrayL
     """Discounted payback period (years) for a uniform annual cash inflow.
 
     Solves ``CAPEX = annual_cash * (1 - (1+i)^-n) / i`` for ``n`` in closed form;
-    smooth and differentiable in all arguments.
+    differentiable in all arguments. ``rate`` must be above zero. The result is ``nan``
+    when the project never pays back, that is, when ``capex * rate >= annual_cash``.
     """
     i = jnp.asarray(rate, dtype=float)
     a = jnp.asarray(annual_cash, dtype=float)

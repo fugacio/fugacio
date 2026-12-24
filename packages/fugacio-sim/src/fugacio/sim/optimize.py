@@ -28,7 +28,8 @@ Algorithms
 * **Spectral projected gradient (SPG)**: Barzilai-Borwein steps projected onto
   box bounds with a non-monotone line search, for bound-constrained problems.
 * **Augmented Lagrangian**: equality and inequality constraints wrapped around
-  any of the inner solvers above (the workhorse for constrained design).
+  an inner solver, which is SPG when there are bounds and BFGS otherwise (the
+  workhorse for constrained design).
 * **Levenberg-Marquardt**: damped Gauss-Newton for nonlinear least squares
   (data fitting, multi-spec reconciliation).
 
@@ -368,7 +369,7 @@ def _auglag(
     the penalty ``mu`` until the constraints are satisfied. Inner minimizations
     use SPG when bounds are present, BFGS otherwise. Termination requires both
     feasibility *and* a settled inner solution, so a feasible-but-suboptimal
-    start does not stop the iteration prematurely.
+    start doesn't stop the iteration prematurely.
 
     Returns ``(x*, n_outer, grad_norm, constraint_violation, converged)``.
     """
@@ -611,13 +612,14 @@ def minimize(
             pytree matching ``x0``; ``None`` on a side means unbounded.
         eq_constraints: Optional ``h(x, theta) -> (m,)`` enforced ``= 0``.
         ineq_constraints: Optional ``g(x, theta) -> (k,)`` enforced ``<= 0``.
-        tol: First-order optimality / feasibility tolerance.
+        tol: First-order optimality tolerance. With constraints, it's the feasibility
+            tolerance, and optimality is accepted at ``sqrt(tol)``.
         max_iter: Outer iteration cap.
         inner_iter: Inner-solve iteration cap (constrained problems only).
 
     Returns:
-        An `OptimizeResult`. For gradients of the *solution* with respect
-        to ``theta``, use `argmin`.
+        An `OptimizeResult`. A failure doesn't raise, so check ``converged``. For
+        gradients of the *solution* with respect to ``theta``, use `argmin`.
     """
     flat0, unravel = ravel_pytree(x0)
     n = flat0.shape[0]
@@ -711,8 +713,8 @@ def argmin_with_info(
     (with nonfinite derivatives when the optimization failed), and ``result``
     is the `OptimizeResult` of the primal solve, on detached parameters.
 
-    Identical problem setup to `minimize`, but returns only the optimal
-    decision pytree and (the point of this function) carries exact gradients
+    The problem setup is the same as for `minimize`, but here the solution carries
+    exact gradients
     with respect to ``theta`` by implicit differentiation of the optimality
     conditions. Use it to differentiate an optimized design with respect to
     prices, feed specifications, or thermodynamic-model parameters.

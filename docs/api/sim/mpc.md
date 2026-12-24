@@ -1,9 +1,26 @@
-# Advanced control (MPC)
+---
+description: Predictive controllers, state estimators, closed-loop simulation, and the solvers underneath them.
+---
 
-Model predictive control end to end: a differentiable QP solver, linear and
-nonlinear MPC, state estimation (Kalman, extended/unscented Kalman, and moving
-horizon estimation), and closed-loop simulation and tuning.
+# Model predictive control
 
-See the [advanced control guide](../../advanced-control.md) for worked examples.
+<p class="fg-lede" markdown>Predictive controllers, state estimators, closed-loop simulation, and the solvers underneath them.</p>
+
+Guide: [Model predictive control](../../advanced-control.md)
 
 ::: fugacio.sim.mpc
+    options:
+      members: false
+      summary: false
+
+::: fugacio.sim.mpc.linear
+
+::: fugacio.sim.mpc.nonlinear
+
+::: fugacio.sim.mpc.estimation
+
+::: fugacio.sim.mpc.simulate
+
+::: fugacio.sim.mpc.riccati
+
+::: fugacio.sim.mpc.qp

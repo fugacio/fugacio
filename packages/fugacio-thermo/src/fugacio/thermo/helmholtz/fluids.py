@@ -1,7 +1,7 @@
 """Reference-fluid registry: published Helmholtz EOS as JAX-ready dataclasses.
 
 Each `HelmholtzFluid` packages one peer-reviewed multiparameter
-equation of state (IAPWS-95 for water, Span & Wagner for CO2, Setzmann &
+equation of state (IAPWS-95 for water, Span and Wagner for CO2, Setzmann and
 Wagner for methane, ...) in the reduced-Helmholtz form ``alpha(delta, tau)``
 together with its saturation ancillary equations and surface-tension
 correlation. The coefficient tables live in the generated

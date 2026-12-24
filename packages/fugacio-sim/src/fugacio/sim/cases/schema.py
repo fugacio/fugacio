@@ -325,7 +325,7 @@ def _package_schema(raw: Any, components: tuple[str, ...]) -> None:
 class ProcessCase:
     """An immutable validated case with a stable content hash.
 
-    Construct with :meth:`from_dict` or :meth:`load`. ``to_dict`` returns a new
+    Construct with `from_dict` or `load`. ``to_dict`` returns a new
     object, so a caller cannot mutate a compiled case by editing its source map.
     """
 

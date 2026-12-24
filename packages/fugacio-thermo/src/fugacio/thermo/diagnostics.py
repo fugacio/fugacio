@@ -1,7 +1,7 @@
 """Numerical solve reports shared by thermodynamics and process simulation.
 
 Reports contain only arrays and are JAX pytrees. Host applications can raise a
-descriptive exception with :func:`require_converged`; compiled applications
+descriptive exception with `require_converged`; compiled applications
 inspect ``report.converged`` and retain the report alongside their results.
 """
 
@@ -39,7 +39,7 @@ class SolveReport(NamedTuple):
     """Termination information for a nonlinear or linear calculation.
 
     Attributes:
-        status: A :class:`SolveStatus` code.
+        status: A `SolveStatus` code.
         iterations: Number of attempted iterations.
         residual_norm: Maximum absolute scaled residual.
         step_norm: Maximum absolute scaled last step.
@@ -82,7 +82,7 @@ class SolveResult(NamedTuple):
 
 
 def nan_unless_converged(value: Any, report: SolveReport) -> Any:
-    """Replace every leaf of ``value`` with NaN when ``report`` did not converge.
+    """Replace every leaf of ``value`` with NaN when ``report`` didn't converge.
 
     This is the value-only contract of Fugacio's public equilibrium calls: a
     failed solve never returns a finite number. The selection is on the primal,

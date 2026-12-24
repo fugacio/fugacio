@@ -51,15 +51,11 @@ Spec = float | Array | str
 
 @dataclass(frozen=True)
 class Scales:
-    """Characteristic scales that non-dimensionalise the EO residual system.
+    """Characteristic scales that nondimensionalize the EO residual system.
 
-    The unknowns and residuals are divided by these so the Newton system is
-    well conditioned: molar flows and material balances by ``flow``, temperatures
-    and temperature specs by ``temperature``, pressures and pressure specs by
-    ``pressure``, total-enthalpy balances by ``enthalpy_flow``, molar-enthalpy
-    balances by ``enthalpy_molar``, and molar-entropy relations by
-    ``entropy_molar``. Phase-equilibrium (equifugacity) residuals are already
-    dimensionless and are left unscaled.
+    Stream flows, temperatures, and pressures are divided by ``flow``,
+    ``temperature``, and ``pressure`` so the Newton system is well conditioned. The
+    enthalpy and entropy scales are recorded, but no built-in block uses them.
 
     Attributes:
         flow: Characteristic molar flow (mol/s).
@@ -417,21 +413,28 @@ class _Machine(Block):
 
 @dataclass(frozen=True)
 class Compressor(_Machine):
-    """Isentropic compressor to ``p_out`` with an isentropic ``efficiency`` (< 1)."""
+    """Isentropic compressor to ``p_out`` with an isentropic ``efficiency``.
+
+    ``p_out`` defaults to 1e5 Pa and ``efficiency`` to 0.75.
+    """
 
     _is_turbine: bool = False
 
 
 @dataclass(frozen=True)
 class Turbine(_Machine):
-    """Isentropic turbine (expander) to ``p_out`` with an isentropic ``efficiency`` (< 1)."""
+    """Isentropic turbine (expander) to ``p_out`` with an isentropic ``efficiency``.
+
+    ``p_out`` defaults to 1e5 Pa and ``efficiency`` to 0.75, where
+    `fugacio.sim.turbine` uses 0.85.
+    """
 
     _is_turbine: bool = True
 
 
 @dataclass(frozen=True)
 class Flash(Block):
-    """Isothermal-isobaric two-phase flash: one inlet to vapour and liquid outlets.
+    """Isothermal-isobaric two-phase flash: one inlet to vapor and liquid outlets.
 
     ``outlets`` must be ``(vapor_name, liquid_name)``. The common flash kernel
     determines the phase split and the connection equations retain both
@@ -461,7 +464,7 @@ class Flash(Block):
 
 @dataclass(frozen=True)
 class ComponentSeparator(Block):
-    """Idealised separator with a per-component recovery to the top product.
+    """Idealized separator with a per-component recovery to the top product.
 
     ``outlets`` must be ``(top_name, bottom_name)``. ``split_to_top`` is a
     per-component fraction sent to the top; the remainder leaves in the bottom.
@@ -503,8 +506,8 @@ class HeatExchanger(Block):
     """Two-sided exchanger: a hot and a cold stream coupled by one duty.
 
     ``inlets`` must be ``(hot_in, cold_in)`` and ``outlets`` ``(hot_out,
-    cold_out)``. The common segmented exchanger kernel determines duty and
-    phase inventories from exactly one closing specification.
+    cold_out)``. The same kernel as `fugacio.sim.heat_exchanger`, with one zone,
+    determines duty and phase inventories from exactly one closing specification.
 
     Attributes:
         duty: Duty spec (W), or ``None``.
@@ -684,7 +687,7 @@ class Column(Block):
             ``"condenser_duty"``, ``"reboiler_duty"`` and ``value`` is a `Spec`.
         condenser: ``"total"``, ``"partial"``, or ``None``.
         reboiler: ``"kettle"`` or ``None``.
-        efficiency: Murphree vapour efficiency.
+        efficiency: Murphree vapor efficiency.
         options: Extra keyword arguments forwarded to `rigorous_column`.
     """
 

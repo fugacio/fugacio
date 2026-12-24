@@ -18,7 +18,7 @@ The public surface is:
 
 * **parameters**: `SaftParameters`, `saft_parameters`,
   `saft_parameters_for` (named components from the curated bank);
-* **energy & properties**: `alpha_residual`, `compressibility_factor`,
+* **energy and properties**: `alpha_residual`, `compressibility_factor`,
   `pressure`, `molar_density`, `ln_fugacity_coefficients`,
   `residual_properties`, and `site_fractions`;
 * **phase equilibrium**: `flash_pt_saft`, `bubble_pressure_saft`,

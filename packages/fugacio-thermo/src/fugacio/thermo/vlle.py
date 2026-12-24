@@ -1,8 +1,8 @@
-"""Three-phase vapour-liquid-liquid equilibrium (VLLE).
+"""Three-phase vapor-liquid-liquid equilibrium (VLLE).
 
-When a vapour coexists with two partially miscible liquids (the heterogeneous
+When a vapor coexists with two partially miscible liquids (the heterogeneous
 azeotropes that make water/organic distillation and decantation work), neither a
-two-phase VLE flash nor an LLE flash alone suffices. VLLE couples them: a vapour
+two-phase VLE flash nor an LLE flash alone suffices. VLLE couples them: a vapor
 ``V`` and two liquids ``I`` and ``II`` all at equal temperature, pressure, and
 component fugacity.
 
@@ -64,7 +64,7 @@ class HeterogeneousAzeotrope(NamedTuple):
         t: Azeotrope temperature (K).
         x_i: Composition of liquid ``I``.
         x_ii: Composition of liquid ``II``.
-        y: Common vapour composition in equilibrium with *both* liquids.
+        y: Common vapor composition in equilibrium with *both* liquids.
     """
 
     t: Array
@@ -74,13 +74,13 @@ class HeterogeneousAzeotrope(NamedTuple):
 
 
 class VLLEResult(NamedTuple):
-    """Result of a three-phase vapour-liquid-liquid flash.
+    """Result of a three-phase vapor-liquid-liquid flash.
 
     Attributes:
-        beta_v: Vapour mole fraction of the feed.
+        beta_v: Vapor mole fraction of the feed.
         beta_l1: Mole fraction in liquid ``I`` (the reference liquid).
         beta_l2: Mole fraction in liquid ``II``.
-        y: Vapour composition.
+        y: Vapor composition.
         x_i: Liquid ``I`` composition.
         x_ii: Liquid ``II`` composition.
         three_phase: ``True`` when all three phase fractions are strictly positive.
@@ -155,7 +155,7 @@ def flash_vlle_with_info(
 ) -> VLLESolveResult:
     """Isothermal-isobaric three-phase (V-L-L) flash of feed ``z`` at ``(T, P)``.
 
-    Seeds a vapour/liquid split from the gamma-phi VLE flash and a
+    Seeds a vapor/liquid split from the gamma-phi VLE flash and a
     liquid/liquid split of its liquid from `fugacio.thermo.lle.flash_lle_with_info`,
     then drives both K-value sets to consistency with a 2x2 Rachford-Rice inner
     solve. Phase fractions and compositions come from the same root, so the
@@ -164,7 +164,7 @@ def flash_vlle_with_info(
     Returns:
         The state and its report. The report is ``INFEASIBLE`` (and the value
         must not be used) when the converged root has a phase fraction outside
-        ``[0, 1]``, i.e. the feed isn't three-phase at ``(T, P)``.
+        ``[0, 1]``, i.e., the feed isn't three-phase at ``(T, P)``.
     """
     z = jnp.asarray(z)
     options: dict[str, Any] = {
@@ -255,15 +255,15 @@ def heterogeneous_azeotrope(
 
     Inside a miscibility gap the two conjugate liquids have equal component
     activities (``a_i = x_i gamma_i`` matches across the LLE tie-line), so they
-    necessarily boil to the *same* vapour ``y_i = a_i Psat_i / P``. The
-    heterogeneous azeotrope is the temperature at which that shared vapour's total
+    necessarily boil to the *same* vapor ``y_i = a_i Psat_i / P``. The
+    heterogeneous azeotrope is the temperature at which that shared vapor's total
     pressure ``sum_i a_i Psat_i`` reaches the system pressure ``P``, a single,
     well-posed scalar root, located on a scanned bracket and
     differentiable in ``P`` and the model parameters.
 
     Returns:
         A `HeterogeneousAzeotrope` (the temperature, both liquid
-        compositions, and the common vapour), or NaN when no two-liquid boiling
+        compositions, and the common vapor), or NaN when no two-liquid boiling
         point exists on ``[t_min, t_max]``. Use a ``feed`` mole fraction (of
         component 1) that lies inside the miscibility gap.
     """

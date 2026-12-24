@@ -1,14 +1,15 @@
 """Ideal-gas thermodynamic properties from heat-capacity correlations.
 
-These functions integrate the four-parameter ``Cp/R = a + b*T + c*T**2 + d/T**2``
-correlation (see `fugacio.thermo.components.CpIdeal`) into the ideal-gas
-enthalpy, entropy, and Gibbs energy. They are the temperature-dependent backbone
-that the equation-of-state *departure functions* are added to in order to obtain
-real-fluid properties::
+These functions integrate the five-parameter
+``Cp/R = a + b*T + c*T**2 + d/T**2 + e*T**3`` correlation (see
+`fugacio.thermo.components.CpIdeal`) into the ideal-gas enthalpy, entropy,
+and Gibbs energy. They are the temperature-dependent backbone that the
+equation-of-state *departure functions* are added to in order to obtain real-fluid
+properties::
 
     H_real(T, P) = H_ideal(T) + H_departure(T, P)
 
-Everything is written in `jax.numpy`, so the coefficients ``a, b, c, d`` may
+Everything is written in `jax.numpy`, so the coefficients ``a`` to ``e`` may
 themselves be differentiated through (useful when regressing Cp data).
 """
 

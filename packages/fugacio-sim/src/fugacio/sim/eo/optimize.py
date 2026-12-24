@@ -50,8 +50,8 @@ class EOOptResult:
         objective: Objective value at the optimum.
         solution: The converged `EOSolution` at the optimum.
         converged: Whether the optimizer met its tolerances.
-        constraint_violation: Max flowsheet-equation violation (0 for the nested
-            formulation; the feasibility residual for the simultaneous one).
+        constraint_violation: Largest scaled flowsheet-equation residual at the
+            solution.
     """
 
     decision: dict[str, Array]
@@ -86,7 +86,7 @@ def optimize_flowsheet_eo(
         tol: Optimizer tolerance.
         max_iter: Optimizer outer-iteration cap.
         solve_kwargs: Extra keyword arguments forwarded to `EOFlowsheet.solve`
-            (e.g. ``sweeps``, ``tol``, ``max_iter``) in the nested formulation.
+            (e.g., ``sweeps``, ``tol``, ``max_iter``).
 
     Returns:
         An `EOOptResult` with the optimal decision and the converged flowsheet.
@@ -155,7 +155,7 @@ def _decision_scales(
     tiny. The single-step augmented-Lagrangian inner solver shares one step size
     across all variables, so such a decision is effectively frozen. Scaling each
     decision by the inverse magnitude of its residual-Jacobian column restores a
-    common footing; a decision that does not touch the residuals at the seed
+    common footing; a decision that doesn't touch the residuals at the seed
     falls back to its own magnitude.
     """
     feeds = flowsheet.feeds

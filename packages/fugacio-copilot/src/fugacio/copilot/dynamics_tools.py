@@ -1,4 +1,4 @@
-"""Copilot tools for the time-domain dynamics & control layer.
+"""Copilot tools for the time-domain dynamics and control layer.
 
 These expose `fugacio.sim.control` and `fugacio.sim.dynamics` to the LLM
 design agent as deterministic, JSON-in/JSON-out calculations: identify a first-
@@ -274,7 +274,7 @@ def _recommend_pid_tuning(
 
 
 def dynamics_tool_specs() -> list[Any]:
-    """ToolSpecs for the dynamics & control layer (folded into ``default_registry``)."""
+    """ToolSpecs for the dynamics and control layer (folded into ``default_registry``)."""
     from fugacio.copilot.tools import ToolSpec
 
     rule_enum = ["imc", "ziegler_nichols", "cohen_coon", "amigo"]

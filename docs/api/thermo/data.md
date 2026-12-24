@@ -1,20 +1,15 @@
-# Components & data
+---
+description: The component database, the lookups for binary interaction parameters, and the physical constants.
+---
 
-The curated open component database, the `Component` record, the helpers that
-turn component names into the constant arrays the rest of the engine consumes,
-and the physical constants.
+# Components and data
 
-## Components
+<p class="fg-lede" markdown>The component database, the lookups for binary interaction parameters, and the physical constants.</p>
+
+Guide: [Components](../../components.md)
 
 ::: fugacio.thermo.components
 
-## Binary interaction data
-
-Lookups that pull stored binary-interaction parameters (cubic-EOS `kij`, NRTL,
-and UNIQUAC) out of the database for a set of components.
-
 ::: fugacio.thermo.data
-
-## Constants
 
 ::: fugacio.thermo.constants

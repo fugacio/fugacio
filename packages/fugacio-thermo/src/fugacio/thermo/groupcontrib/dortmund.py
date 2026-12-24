@@ -1,6 +1,6 @@
 """Modified UNIFAC (Dortmund): predictive activity coefficients with T-dependence.
 
-The Dortmund revision of UNIFAC improves dilute-region and temperature behaviour
+The Dortmund revision of UNIFAC improves dilute-region and temperature behavior
 with two changes to classic UNIFAC (`fugacio.thermo.groupcontrib.unifac`):
 
 * a temperature-dependent group interaction,

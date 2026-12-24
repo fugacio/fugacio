@@ -4,12 +4,12 @@ Hydrogen-bonding fluids (water, alcohols, amines) carry short-range, directional
 association that the hard-chain and dispersion terms cannot capture. Fugacio uses
 the two-site-type model: every molecule has ``n_A`` electron-acceptor (type A) and
 ``n_B`` electron-donor (type B) sites, and only A-B bonds form. By the symmetry of
-that model all A sites on a component share one bonded fraction ``X_A`` and all B
+that model all A sites on a component share one nonbonded fraction ``X_A`` and all B
 sites share ``X_B``, so the unknowns collapse to two per component. This scheme
 reproduces the Huang-Radosz ``2B`` (alcohols, water), ``3B``, and ``4C`` cases; a
-pure self-bonding ``1A`` (e.g. carboxylic-acid dimerisation) is out of scope.
+pure self-bonding ``1A`` (e.g., carboxylic-acid dimerization) is out of scope.
 
-The bonded fractions solve the Wertheim mass-action law
+The nonbonded fractions solve the Wertheim mass-action law
 
     X_{A,i} = 1 / (1 + rho_N sum_j x_j n_{B,j} X_{B,j} Delta_ij),
     X_{B,i} = 1 / (1 + rho_N sum_j x_j n_{A,j} X_{A,j} Delta_ij),
@@ -156,7 +156,7 @@ def _solve_sites_jvp(primals: tuple[Any], tangents: tuple[Any]) -> tuple[Array, 
 def site_fractions(
     params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: Array
 ) -> tuple[Array, Array]:
-    """Bonded-site fractions ``(X_A, X_B)`` per component at ``(rho, T, x)``.
+    """Nonbonded-site fractions ``(X_A, X_B)`` per component at ``(rho, T, x)``.
 
     Args:
         params: PC-SAFT parameter set.

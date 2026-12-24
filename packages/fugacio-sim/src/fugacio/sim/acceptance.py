@@ -72,9 +72,11 @@ def audit_balance(
 ) -> SolveReport:
     """Check component and enthalpy flow closure at an explicit process boundary.
 
-    Heat and shaft work are positive into the fluid (watts). Reactions must
-    supply net component generation in mol/s and use a formation-consistent
-    enthalpy package. All streams must share package component order.
+    Heat and shaft work are positive into the fluid (watts). Reactions must supply net
+    component generation in mol/s. A package from `package_for` leaves out the
+    enthalpies of formation, so with reactions, also subtract
+    ``sum(h_formation * component_generation)`` from ``heat``. All streams must share
+    package component order.
     """
     if not inputs or not outputs:
         raise ValueError("balance requires input and output streams")

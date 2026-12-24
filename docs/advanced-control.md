@@ -1,238 +1,202 @@
-# Advanced process control (MPC & state estimation)
+---
+tags: [MPC, NMPC, LQR, Kalman filter, state estimation]
+description: Model predictive control, state estimation, and optimal control, with exact gradients through every controller.
+api:
+  - fugacio.sim
+---
 
-The [dynamics & control](dynamics.md) layer closes single PID loops around a
-plant. Real plants are **multivariable** and **constrained** (interacting loops,
-actuators that saturate, products that must stay on spec), and that's the
-province of *model predictive control*. At every sample MPC solves a small
-optimal-control problem over a receding horizon, honoring the constraints
-explicitly; paired with a **state estimator** it reconstructs the unmeasured
-state (and unmeasured disturbances) the controller needs.
+# Model predictive control
 
-The `fugacio.sim.mpc` subpackage builds this from the same autodiff primitives as
-the rest of the engine, so two things hold that are unusual for a control
-library. First, every solver (the Riccati recursion, the QP, the nonlinear
-program, the moving-horizon estimator) is **differentiable through its own
-solution**, so a closed-loop performance index has *exact* gradients with respect
-to the controller's tuning. Second, the controllers compose with the
-[dynamic flowsheet](dynamics.md) they regulate. The package is layered bottom-up,
-and so is this page.
+<p class="fg-lede" markdown>A PID loop reacts to the error it sees. A predictive controller looks ahead, plans around its limits, and handles several interacting variables at once.</p>
 
-## Riccati, LQR & the steady-state Kalman gain
+At every sample, model predictive control (MPC) solves a small optimization problem. It predicts the next few steps, finds the best sequence of inputs that respects the limits, and applies the first one. At the next sample, it measures and plans again.
 
-The bedrock of linear control is the algebraic Riccati equation. `dare` and
-`care` solve the discrete and continuous equations by fixed-iteration
-**structured-doubling** / matrix-sign recursions, no Python-level convergence
-branch, so the whole solve is a clean `jax.lax.scan` that backpropagates. From
-them, `dlqr` / `lqr` return the infinite-horizon **LQR** state-feedback gain
-`u = -K x` and its cost-to-go, and `kalman_gain` returns the dual: the
-steady-state **Kalman** filter gain and prior error covariance.
+## Build a controller
 
-```python
-import jax, jax.numpy as jnp
-from fugacio.sim import dlqr, kalman_gain
-
-dt = 0.1                                          # a discrete double integrator
-a = jnp.array([[1.0, dt], [0.0, 1.0]])           # state = (position, velocity)
-b = jnp.array([[0.5 * dt**2], [dt]])
-q = jnp.diag(jnp.array([1.0, 0.0]))              # penalize position error
-r = jnp.array([[0.1]])
-
-k, p_cost = dlqr(a, b, q, r)                      # optimal gain u = -K x
-c = jnp.array([[1.0, 0.0]])                       # measure position only
-gain, sigma = kalman_gain(a, c, 1e-3 * jnp.eye(2), jnp.array([[1e-2]]))
-```
-
-Because the solve is differentiable, the *sensitivity* of any LQR/Kalman quantity
-to the design weights is one `jax.grad` away, useful for control-aware design,
-where the plant and its controller are tuned together:
-
-```python
-# How the optimal cost-to-go responds to the input weight, through the Riccati solve.
-dP_dr = jax.grad(lambda w: dlqr(a, b, q, jnp.array([[w]]))[1][0, 0])(0.1)
-```
-
-## A differentiable quadratic program
-
-Linear MPC is, at heart, a convex **quadratic program** solved every sample.
-`solve_qp` is a small dense QP solver in the OSQP/ADMM style: a fixed number of
-ADMM iterations (a differentiable `scan`) followed by an active-set **polish**,
-and, crucially, a hand-written `custom_vjp` that differentiates the *solution*
-through the KKT system (the implicit-function theorem), not the iteration. So you
-can put a QP anywhere inside a differentiable program.
-
-```python
-import jax, jax.numpy as jnp
-from fugacio.sim import solve_qp
-
-p = jnp.array([[2.0, 0.0], [0.0, 2.0]])
-q = jnp.array([-2.0, -5.0])
-g = jnp.array([[1.0, 1.0]])                       # x0 + x1 <= 1
-sol = solve_qp(p, q, g_ineq=g, h_ineq=jnp.array([1.0]), lb=jnp.zeros(2))
-sol.x, sol.obj, bool(sol.converged)
-
-# Differentiate the optimizer: how the solution moves with the constraint bound.
-dx_dh = jax.jacobian(
-    lambda h: solve_qp(p, q, g_ineq=g, h_ineq=jnp.array([h]), lb=jnp.zeros(2)).x
-)(1.0)
-```
-
-## Linear & offset-free MPC
-
-`linear_mpc` assembles a ready controller from a `StateSpace` model and weights.
-It uses the **condensed** QP (decision variable = the input sequence), an **LQR
-terminal cost** (the DARE cost-to-go, so a short horizon inherits the stability of
-the infinite-horizon law), hard input magnitude/rate limits, and *soft* output
-limits. By default it carries an **output-disturbance observer**, the textbook
-recipe for **offset-free** tracking: a step load or plant/model mismatch is
-absorbed into an estimated disturbance and driven out of the steady-state error.
-
-The controller mirrors the [`PID`](dynamics.md) interface (`init_state` then
-`step(state, y_meas, r) -> (u, state)`), so it drops straight into a loop.
+You need a linear model of the plant and two weights: `q` for tracking error and `r` for control effort. This plant is a mass on a frictionless track, with its position as the output and a force as the input. A `StateSpace` holds the matrices of the model. The next state is `a @ x + b @ u`, and the output is `c @ x + d @ u`:
 
 ```python
 import jax.numpy as jnp
-from fugacio.sim import StateSpace, linear_mpc
+from fugacio.sim import (
+    StateSpace, constant_setpoint, linear_feedback, linear_mpc,
+    simulate_closed_loop,
+)
 
 dt = 0.1
-ss = StateSpace(
+plant = StateSpace(
     a=jnp.array([[1.0, dt], [0.0, 1.0]]),
     b=jnp.array([[0.5 * dt**2], [dt]]),
     c=jnp.array([[1.0, 0.0]]),
     d=jnp.zeros((1, 1)),
 )
-
-mpc = linear_mpc(ss, q=10.0, r=0.1, horizon=20, u_min=-1.0, u_max=1.0, du_max=0.3)
-
-state = mpc.init_state(jnp.zeros(2))
-u, state = mpc.step(state, jnp.array([0.0]), jnp.array([1.0]))   # first optimal move
-```
-
-Pass a *continuous* model with `discretize=True` and a `dt` to ZOH-discretize it
-first (`c2d` exposes the same conversion standalone). The terminal mode
-(`terminal="lqr"` / `"none"`) and the disturbance model (`disturbance="output"` /
-`"none"`) are both switchable.
-
-## State estimation: KF, EKF, UKF & MHE
-
-MPC needs the state; estimation supplies it. All four estimators share the
-`GaussianState(mean, cov)` belief and a uniform `predict` / `update` / `step` /
-`filter` interface (`filter` runs a whole sequence with one `scan`).
-
-* **`KalmanFilter`**: the optimal linear-Gaussian recursion, with a numerically
-  robust **Joseph-form** covariance update.
-* **`ExtendedKalmanFilter`**: the same recursion on the *exact autodiff
-  linearization* of an arbitrary nonlinear transition/measurement (`A = ∂f/∂x`,
-  `C = ∂h/∂x` via `jax.jacobian`, no finite differences).
-* **`UnscentedKalmanFilter`**: a derivative-free sigma-point filter for strongly
-  nonlinear models.
-* **`moving_horizon_estimate`**: optimization-based estimation over a sliding
-  window, the estimation dual of MPC: it fits the most recent measurements
-  subject to the dynamics, with an arrival cost summarizing older data.
-
-```python
-import jax.numpy as jnp
-from fugacio.sim import ExtendedKalmanFilter, GaussianState
-
-def f(x, u):                                      # nonlinear pendulum, one RK-free step
-    theta, omega = x
-    return jnp.array([theta + 0.05 * omega,
-                      omega - 0.05 * (9.81 * jnp.sin(theta) - u[0])])
-
-ekf = ExtendedKalmanFilter(f=f, h=lambda x: x[:1],     # measure the angle only
-                           q=1e-4 * jnp.eye(2), r=jnp.array([[1e-2]]))
-belief = GaussianState(mean=jnp.array([0.3, 0.0]), cov=0.1 * jnp.eye(2))
-belief = ekf.step(belief, jnp.array([0.0]), jnp.array([0.32]))   # predict + correct
-```
-
-## Nonlinear & economic MPC
-
-A linear MPC about one operating point is only locally valid. `nonlinear_mpc`
-optimizes over the *true* nonlinear model each step by direct **single shooting**:
-the prediction is a roll-out of a discrete transition `f(x, u, theta)`, the cost
-is a sum over that roll-out, and the open-loop problem is handed to
-[`argmin`](optimization.md), which differentiates *through the optimum* and is
-**warm-started** from the previous step's shifted plan. `discretize` turns a
-continuous right-hand side into the one-step transition; `quadratic_tracking`
-builds the usual stage/terminal costs, or supply an arbitrary stage cost for
-**economic** MPC (optimize energy or product value directly).
-
-```python
-import jax.numpy as jnp
-from fugacio.sim import discretize, nonlinear_mpc, quadratic_tracking
-
-def rhs(t, x, u, theta):                          # continuous pendulum
-    theta_, omega = x
-    return jnp.array([omega, -9.81 * jnp.sin(theta_) + u[0]])
-
-f = discretize(rhs, dt=0.05)                      # -> f(x, u, theta)
-stage, terminal = quadratic_tracking(q=jnp.array([10.0, 1.0]), r=jnp.array([0.1]))
-mpc = nonlinear_mpc(f, stage_cost=stage, terminal_cost=terminal,
-                    horizon=25, n_input=1, u_min=-5.0, u_max=5.0)
-
-u, warm = mpc.step(jnp.array([3.0, 0.0]), jnp.zeros(1), theta={"r": jnp.array([jnp.pi, 0.0])})
-```
-
-## Closed-loop simulation & gradient-based tuning
-
-`simulate_closed_loop` marches a plant and controller together as a single
-`jax.lax.scan` (measurement → control → plant step, with optional process and
-measurement noise) and returns the full state/output/input trajectory. The
-`linear_feedback` and `nonlinear_feedback` adapters wrap an MPC into the harness's
-`(state, measurement, setpoint) -> (input, state)` protocol, and
-`constant_setpoint` builds a setpoint program.
-
-Because the entire loop is differentiable (*through the controller's own QP*),
-`tune_mpc` descends a closed-loop performance index (`closed_loop_cost`, i.e.
-tracking ISE plus optional effort/move penalties) directly on the MPC **weights**.
-This is exact first-order tuning, not a grid search: the gradient knows how
-nudging `Q` or `R` changes the resulting trajectory.
-
-```python
-import jax.numpy as jnp
-from fugacio.sim import (
-    StateSpace, linear_mpc, linear_feedback, simulate_closed_loop,
-    constant_setpoint, closed_loop_cost, tune_mpc,
+mpc = linear_mpc(
+    plant, q=10.0, r=0.1, horizon=20, u_min=-1.0, u_max=1.0, du_max=0.3,
 )
 
-ss = StateSpace(a=jnp.array([[0.9]]), b=jnp.array([[0.1]]),
-                c=jnp.array([[1.0]]), d=jnp.zeros((1, 1)))
-
-def simulate(log_w):                              # build controller from the params, run the loop
-    mpc = linear_mpc(ss, q=jnp.exp(log_w[0]), r=jnp.exp(log_w[1]), horizon=15)
-    step, ctrl0 = linear_feedback(mpc, jnp.zeros(1))
-    return simulate_closed_loop(lambda x, u: ss.a @ x + ss.b @ u, step,
-                                jnp.zeros(1), ctrl0, constant_setpoint(1.0, 40),
-                                measure=lambda x: ss.c @ x)
-
-res = tune_mpc(simulate, jnp.array([0.0, 0.0]),    # tune (log q, log r)
-               performance=lambda loop: closed_loop_cost(loop, effort_weight=1e-3))
-res.x        # the tuned log-weights (gradients flowed through every QP solve)
+controller, memory = linear_feedback(mpc, jnp.zeros(2))
+loop = simulate_closed_loop(
+    lambda x, u: plant.a @ x + plant.b @ u,
+    controller, jnp.zeros(2), memory,
+    constant_setpoint(1.0, 60),
+    measure=lambda x: plant.c @ x,
+)
+loop.outputs[-1]  # [1.0]
 ```
 
-## The AI copilot for advanced control
+--8<-- "figures/mpc-step.html"
 
-`fugacio.copilot` exposes the layer to an LLM design agent as deterministic,
-JSON-in/JSON-out tools over a linear state-space plant:
+A PID controller can't look ahead to its limits, so it can't plan when to start braking. This one can, because the limits are part of its problem.
 
-* **`lqr_design`**: the LQR gain, Riccati cost-to-go and closed-loop poles for
-  given weights (discrete or continuous);
-* **`kalman_design`**: the steady-state Kalman gain, error covariance and
-  estimator poles for given noise covariances;
-* **`simulate_mpc`**: run a constrained, offset-free linear MPC in closed loop to
-  a setpoint (optionally with an unmeasured output disturbance) and report the
-  trajectories and step metrics;
-* **`tune_mpc_weights`**: descend the closed-loop tracking cost on the MPC
-  weights, exploiting the differentiability of the controller's own QP.
-
-`summarize_lqr_design` and `summarize_mpc_simulation` render the results as
-Markdown for a notebook or a chat reply.
+To run the controller yourself, call `mpc.init_state` once and `mpc.step` at every sample, with the state, the measurement, and the setpoint:
 
 ```python
-from fugacio.copilot import call_tool, summarize_mpc_simulation
-
-out = call_tool("simulate_mpc", {
-    "a": [[0.9]], "b": [[0.1]], "c": [[1.0]],
-    "q": 1.0, "r": 0.01, "setpoint": [1.0], "disturbance": [0.3],
-})
-print(summarize_mpc_simulation(out))     # reaches the setpoint with zero offset
+state = mpc.init_state(jnp.zeros(2))
+u, state = mpc.step(state, jnp.array([0.0]), jnp.array([1.0]))
+u  # [0.3], the most that the rate limit allows
 ```
+
+What the controller does by default:
+
+- **Input limits are hard.** The plan stays within `u_min`, `u_max`, and `du_max`, unless they conflict. That happens when the last input is so far outside its range that the rate limit can't bring it back in one step. Limits on the output are soft, so they never leave the problem without a solution.
+- **It removes steady offset.** It estimates a constant disturbance from the difference between the measurement and its prediction. On a stable plant, a load change or an imperfect model therefore doesn't leave a permanent error. A plant that integrates, such as the mass above, [does keep an offset](https://github.com/fugacio/fugacio/issues/36) under a steady push.
+- **It accounts for what comes after the horizon.** The cost of the final state comes from the infinite-horizon solution, which helps to keep a short horizon stable.
+
+Scale the inputs and outputs so that typical values are near 1. On a badly scaled problem, the optimizer can [stop early and still report success](https://github.com/fugacio/fugacio/issues/47).
+
+If your model is continuous, pass `discretize=True` and `dt`, or convert it with `c2d`. To get a linear model from a nonlinear one, use [`linearize`](dynamics.md#analyze-a-linear-model).
+
+## Estimate what you can't measure
+
+A controller needs the full state of the plant, but you usually measure only part of it. An estimator fills in the rest by combining a model with the measurements:
+
+| Estimator | Use it when |
+| --- | --- |
+| `KalmanFilter` | The model is linear |
+| `ExtendedKalmanFilter` | The model is mildly nonlinear |
+| `UnscentedKalmanFilter` | The model is strongly nonlinear |
+| `moving_horizon_estimate` | You want to refit a window of recent data at once |
+
+`moving_horizon_estimate` also accepts `state_bounds`, but for now they [limit only the oldest state](https://github.com/fugacio/fugacio/issues/33) in the window.
+
+The three filters hold a `GaussianState`, which is a mean and a covariance. This filter tracks a pendulum from its angle alone and estimates its speed:
+
+```python
+from fugacio.sim import ExtendedKalmanFilter, GaussianState
+
+def pendulum_step(x, u):
+    angle, speed = x
+    return jnp.array([
+        angle + 0.05 * speed,
+        speed - 0.05 * (9.81 * jnp.sin(angle) - u[0]),
+    ])
+
+ekf = ExtendedKalmanFilter(
+    f=pendulum_step, h=lambda x: x[:1],
+    q=1e-4 * jnp.eye(2), r=jnp.array([[1e-2]]),
+)
+belief = GaussianState(mean=jnp.array([0.3, 0.0]), cov=0.1 * jnp.eye(2))
+belief = ekf.step(belief, jnp.array([0.0]), jnp.array([0.32]))
+belief.mean  # [0.3182, -0.1525]
+```
+
+`step` takes the belief, the input, and the new measurement. It predicts and then corrects, and `filter` processes a whole sequence. The extended filter takes its derivatives from automatic differentiation, so you write only the model.
+
+## Control a nonlinear plant
+
+A linear model holds near one operating point. `nonlinear_mpc` plans with the real equations instead:
+
+```python
+from fugacio.sim import discretize, nonlinear_mpc, quadratic_tracking
+
+def pendulum(t, x, u, theta):
+    angle, speed = x
+    return jnp.array([speed, -9.81 * jnp.sin(angle) + u[0]])
+
+stage, terminal = quadratic_tracking(
+    q=jnp.array([10.0, 1.0]), r=jnp.array([0.1])
+)
+nmpc = nonlinear_mpc(
+    discretize(pendulum, dt=0.05), stage_cost=stage, terminal_cost=terminal,
+    horizon=25, n_input=1, u_min=-5.0, u_max=5.0,
+)
+
+upright = {"r": jnp.array([jnp.pi, 0.0])}
+u, plan = nmpc.step(jnp.array([3.0, 0.0]), jnp.zeros(1), theta=upright)
+u  # [3.016]
+```
+
+Pass `plan` to the next step as the starting guess. For *economic* MPC, replace the tracking cost with energy use or product value.
+
+## Tune by gradient
+
+The whole loop is differentiable, including the optimization inside the controller. `tune_mpc` uses that to improve the weights by following the gradient of a closed-loop cost:
+
+```python
+from fugacio.sim import closed_loop_cost, tune_mpc
+
+lag = StateSpace(
+    a=jnp.array([[0.9]]), b=jnp.array([[0.1]]),
+    c=jnp.array([[1.0]]), d=jnp.zeros((1, 1)),
+)
+
+def simulate(log_r):
+    mpc = linear_mpc(lag, q=1.0, r=jnp.exp(log_r[0]), horizon=15)
+    controller, memory = linear_feedback(mpc, jnp.zeros(1))
+    return simulate_closed_loop(
+        lambda x, u: lag.a @ x + lag.b @ u,
+        controller, jnp.zeros(1), memory,
+        constant_setpoint(1.0, 40),
+        measure=lambda x: lag.c @ x,
+    )
+
+def performance(loop):
+    return closed_loop_cost(loop, move_weight=0.05)
+
+tuned = tune_mpc(simulate, jnp.zeros(1), performance=performance)
+performance(simulate(jnp.zeros(1)))  # 2.883 before
+tuned.fun                            # 0.598 after
+jnp.exp(tuned.x[0])                  # 0.0247, the effort weight it found
+```
+
+Give the cost something to push back against speed, as `move_weight` does here. Without it, the best controller is the most violent one.
+
+## The building blocks
+
+### Optimal feedback
+
+`dlqr` and `lqr` compute the best constant gain for a linear plant without limits, in discrete and continuous time. `kalman_gain` solves the matching estimation problem:
+
+```python
+import jax
+from fugacio.sim import dlqr, kalman_gain
+
+q = jnp.diag(jnp.array([1.0, 0.0]))
+gain, cost_to_go = dlqr(plant.a, plant.b, q, jnp.array([[0.1]]))
+gain  # [[2.789, 2.362]], so u = -2.789 position - 2.362 speed
+
+filter_gain, covariance = kalman_gain(
+    plant.a, plant.c, 1e-3 * jnp.eye(2), jnp.array([[1e-2]])
+)
+```
+
+Both solve a Riccati equation, `dare` or `care`, and both are differentiable. You can therefore design a plant and its controller together.
+
+### Quadratic programs
+
+`solve_qp` is the solver inside linear MPC. It minimizes \(\tfrac{1}{2}x^{\mathsf T} P x + q^{\mathsf T} x\) subject to equalities, inequalities, and bounds, and you can use it for anything:
+
+```python
+from fugacio.sim import solve_qp
+
+def best(limit):
+    return solve_qp(
+        jnp.diag(jnp.array([2.0, 2.0])), jnp.array([-2.0, -5.0]),
+        g_ineq=jnp.array([[1.0, 1.0]]), h_ineq=jnp.array([limit]),
+        lb=jnp.zeros(2),
+    ).x
+
+best(3.0)                # [0.75, 2.25]
+jax.jacobian(best)(3.0)  # [0.5, 0.5]: extra room is shared equally
+```
+
+The derivative comes from the optimality conditions at the solution, not from the iterations.

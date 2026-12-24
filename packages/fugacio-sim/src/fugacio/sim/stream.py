@@ -112,7 +112,7 @@ class Stream:
 
     @property
     def z(self) -> Array:
-        """Mole fractions (the flow normalised to sum to one; all zero for an empty stream)."""
+        """Mole fractions (the flow normalized to sum to one; all zero for an empty stream)."""
         total = jnp.sum(self.n)
         return self.n / jnp.where(total > 0.0, total, 1.0)
 
@@ -131,10 +131,20 @@ class Stream:
 
         Use ``phase`` to distinguish saturated liquid and saturated vapor, which
         have the same temperature and pressure. For a partially vaporized state,
-        use :meth:`from_ph` or :meth:`from_ps`.
+        use `from_ph` or `from_ps`.
+
+        Args:
+            components: Component names.
+            z: Mole fractions, one per component, which must add up to 1.
+            flow: Total molar flow (mol/s).
+            t: Temperature (K).
+            p: Pressure (Pa).
+            phase: ``"liquid"``, ``"vapor"``, or ``None`` to leave the phase open.
 
         Raises:
-            ValueError: If ``phase`` is not liquid, vapor, or None.
+            ValueError: If ``phase`` isn't liquid, vapor, or None, or if ``z`` doesn't
+                match a list of distinct components.
+            ConvergenceError: If concrete mole fractions don't add up to 1.
         """
         if phase not in (None, "liquid", "vapor"):
             raise ValueError("phase must be 'liquid', 'vapor', or None")
@@ -173,6 +183,9 @@ class Stream:
 
         ``model`` sets the property package and its enthalpy reference.
         The phase split is retained even on a pure fluid's saturation line.
+
+        Raises:
+            ConvergenceError: If a concrete flash fails.
         """
         from fugacio.sim.properties import resolve_package
 
@@ -199,7 +212,11 @@ class Stream:
         *,
         model: Model = None,
     ) -> Stream:
-        """Build a stream from pressure and molar entropy (Pa, J/mol/K)."""
+        """Build a stream from pressure and molar entropy (Pa, J/mol/K).
+
+        Raises:
+            ConvergenceError: If a concrete flash fails.
+        """
         from fugacio.sim.properties import resolve_package
 
         pkg = resolve_package(components, model)

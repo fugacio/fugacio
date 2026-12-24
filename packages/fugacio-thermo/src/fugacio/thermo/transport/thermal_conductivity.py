@@ -141,6 +141,9 @@ def gas_thermal_conductivities(components: list[str] | list[Component], t: Array
     """Per-component dilute-gas thermal conductivities ``k_i(T)`` (W/m/K).
 
     Curated DIPPR-102 fit where available, Chung corresponding states otherwise.
+
+    Raises:
+        ValueError: For a component with neither a fit nor an ideal-gas ``Cp``.
     """
     resolved = _resolve(components)
     mu = gas_viscosities(resolved, t)

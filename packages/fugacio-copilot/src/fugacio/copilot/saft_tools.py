@@ -1,19 +1,21 @@
 """Copilot tools for the PC-SAFT molecular-based equation of state.
 
 These expose `fugacio.thermo.saft` (through ``package_for(..., "pcsaft")``) to the
-LLM design agent as deterministic, JSON-in/JSON-out calculations. Failed or
-out-of-domain solves raise, so the agent never receives an unconverged number:
+LLM design agent as deterministic, JSON-in/JSON-out calculations. The
+flash and saturation tools raise when a solve fails. ``saft_density`` doesn't check that
+the requested phase exists: at a state with only one phase, it returns the density of
+that phase, whatever was asked for.
 
-* ``saft_flash``: an isothermal-isobaric vapour-liquid flash on PC-SAFT;
+* ``saft_flash``: an isothermal-isobaric vapor-liquid flash on PC-SAFT;
 * ``saft_density``: molar/mass density and compressibility factor on a phase
   branch;
 * ``saft_saturation_pressure``: a pure-component saturation pressure;
-* ``saft_bubble_pressure``: a mixture bubble pressure and incipient vapour.
+* ``saft_bubble_pressure``: a mixture bubble pressure and incipient vapor.
 
 PC-SAFT is the method of choice for associating fluids (water, alcohols), so the
 tools accept the same component names as the rest of the registry but route them
 through the molecular-based model rather than a cubic EOS. Everything returned is
-plain Python (floats / lists) for trivial serialisation.
+plain Python (floats / lists) for trivial serialization.
 """
 
 from __future__ import annotations
@@ -108,7 +110,7 @@ def _saft_saturation_pressure(
 
 
 def _saft_bubble_pressure(components: list[str], x: list[float], temperature: float) -> JsonDict:
-    """Bubble pressure (Pa) and incipient vapour of a mixture from PC-SAFT."""
+    """Bubble pressure (Pa) and incipient vapor of a mixture from PC-SAFT."""
     model = package_for(components, "pcsaft")
     solved = model.bubble_pressure_with_info(float(temperature), jnp.asarray(x, dtype=float))
     require_converged(solved.report, "PC-SAFT bubble pressure")
@@ -156,10 +158,10 @@ def saft_tool_specs() -> list[Any]:
         ToolSpec(
             name="saft_flash",
             description=(
-                "Isothermal-isobaric vapour-liquid flash on the PC-SAFT equation of "
+                "Isothermal-isobaric vapor-liquid flash on the PC-SAFT equation of "
                 "state (the molecular-based method preferred for associating fluids "
-                "such as water and alcohols). Returns the vapour fraction and the "
-                "liquid/vapour compositions and K-values."
+                "such as water and alcohols). Returns the vapor fraction and the "
+                "liquid/vapor compositions and K-values."
             ),
             parameters={
                 "type": "object",
@@ -200,7 +202,7 @@ def saft_tool_specs() -> list[Any]:
         ToolSpec(
             name="saft_saturation_pressure",
             description=(
-                "Pure-component saturation (vapour) pressure from PC-SAFT by "
+                "Pure-component saturation (vapor) pressure from PC-SAFT by "
                 "equifugacity. A Wilson estimate seeds the solve when no guess is "
                 "given."
             ),
@@ -221,7 +223,7 @@ def saft_tool_specs() -> list[Any]:
         ToolSpec(
             name="saft_bubble_pressure",
             description=(
-                "Bubble-point pressure and incipient-vapour composition of a liquid "
+                "Bubble-point pressure and incipient-vapor composition of a liquid "
                 "mixture from PC-SAFT at a fixed temperature."
             ),
             parameters={
