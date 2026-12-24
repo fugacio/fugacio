@@ -245,7 +245,9 @@ def odeint(
         method: One of `FIXED_METHODS`: ``"euler"``, ``"rk4"`` (default),
             ``"dopri5"``, or the stiff ``"implicit_euler"`` / ``"trapezoidal"``.
         substeps: Number of inner integration steps per output interval (>= 1);
-            raise it to cut discretization error without densifying ``ts``.
+            raise it to cut discretization error without densifying ``ts``. An implicit
+            step that doesn't converge gives no warning, so raise it until the result
+            stops changing.
 
     Returns:
         The trajectory as a pytree of the same structure as ``y0`` with a leading

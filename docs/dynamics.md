@@ -174,7 +174,7 @@ end.y  # [-0.001536, 0.003415]
 
 Check `end.success` after `integrate`. If it runs out of steps, `end.y` holds [the state where it stopped](https://github.com/fugacio/fugacio/issues/37), not the end point.
 
-Choose an implicit method for a stiff system, which has both very fast and very slow parts.
+Choose an implicit method for a stiff system, which has both very fast and very slow parts. If the system is also strongly nonlinear, raise `substeps` until the result stops changing, because a step that [fails to converge](https://github.com/fugacio/fugacio/issues/56) gives no warning.
 
 ## Analyze a linear model
 
