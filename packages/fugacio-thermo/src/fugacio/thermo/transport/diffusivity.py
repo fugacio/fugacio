@@ -30,7 +30,7 @@ from fugacio.thermo.volumetric import liquid_molar_volumes, tyn_calus_vb
 
 ArrayLike = Array | float
 
-#: Fuller atomic diffusion-volume increments (Fuller, Ensley & Giddings 1969).
+#: Fuller atomic diffusion-volume increments (Fuller, Ensley and Giddings 1969).
 FULLER_ATOMIC: dict[str, float] = {
     "C": 15.9,
     "H": 2.31,

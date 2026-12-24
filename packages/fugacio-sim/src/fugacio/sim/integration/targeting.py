@@ -7,7 +7,7 @@ thermodynamic minimum hot- and cold-utility duties and locates the **pinch**, th
 temperature that divides the process into a heat-deficit region (above) and a
 heat-surplus region (below) and sets the ceiling on heat recovery.
 
-The construction is the textbook one (Linnhoff & Flower):
+The construction is the textbook one (Linnhoff and Flower):
 
 1. *Shift* temperatures into a common interval scale (hot streams down by
    ``dt_min / 2`` and cold streams up by ``dt_min / 2``) so that a hot and a

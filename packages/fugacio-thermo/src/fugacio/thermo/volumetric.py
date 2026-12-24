@@ -86,7 +86,7 @@ def costald_volume(t: ArrayLike, tc: ArrayLike, vchar: ArrayLike, omega_srk: Arr
 
     ``V = V* . V_R^0(Tr) . (1 - omega_SRK . V_R^delta(Tr))`` with the
     characteristic volume ``V*`` and SRK acentric factor from the curated tables
-    (Hankinson & Thomson 1979). Valid for ``0.25 < Tr < 0.95``: the upper
+    (Hankinson and Thomson 1979). Valid for ``0.25 < Tr < 0.95``: the upper
     clipping keeps the correlation finite as ``Tr -> 1``.
     """
     tr = jnp.clip(jnp.asarray(t) / tc, 0.0, 0.999)

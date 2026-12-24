@@ -1,6 +1,6 @@
 """The PC-SAFT reduced residual Helmholtz energy ``alpha_res(rho, T, x)``.
 
-PC-SAFT (Gross & Sadowski, *Ind. Eng. Chem. Res.* **2001**, 40, 1244) writes the
+PC-SAFT (Gross and Sadowski, *Ind. Eng. Chem. Res.* **2001**, 40, 1244) writes the
 residual molar Helmholtz energy, divided by ``RT``, as a sum of physically
 distinct contributions::
 

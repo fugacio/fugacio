@@ -50,7 +50,7 @@ def regular_solution_ln_gamma(x: Array, volume: Array, delta: Array, t: ArrayLik
     Args:
         x: Mole fractions, shape ``(n,)``.
         volume: Liquid molar volumes ``v_i`` (m^3/mol), shape ``(n,)``.
-        delta: Solubility parameters ``delta_i`` (Pa**0.5 = J**0.5/m**1.5), shape ``(n,)``.
+        delta: Solubility parameters ``delta_i`` (``Pa**0.5``), shape ``(n,)``.
         t: Temperature (K).
 
     Returns:

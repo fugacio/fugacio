@@ -224,7 +224,7 @@ class RegularSolution:
 
     Attributes:
         volume: Liquid molar volumes ``v_i`` (m^3/mol), shape ``(n,)``.
-        delta: Solubility parameters ``delta_i`` (Pa**0.5), shape ``(n,)``.
+        delta: Solubility parameters ``delta_i`` (``Pa**0.5``), shape ``(n,)``.
     """
 
     volume: Array
@@ -256,7 +256,7 @@ class Hildebrand:
 
     Attributes:
         volume: Liquid molar volumes ``v_i`` (m^3/mol), shape ``(n,)``.
-        delta: Solubility parameters ``delta_i`` (Pa**0.5), shape ``(n,)``.
+        delta: Solubility parameters ``delta_i`` (``Pa**0.5``), shape ``(n,)``.
     """
 
     volume: Array

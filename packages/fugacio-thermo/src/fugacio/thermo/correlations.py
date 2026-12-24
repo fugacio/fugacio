@@ -133,7 +133,7 @@ def mulero_cachadina(
 ) -> Array:
     """Mulero-Cachadina surface tension ``sum_k s_k * (1 - T/tc)^n_k`` (N/m).
 
-    The three-term REFPROP fit of Mulero, Cachadina & Parra (J. Phys. Chem. Ref.
+    The three-term REFPROP fit of Mulero, Cachadina, and Parra (J. Phys. Chem. Ref.
     Data, 2012). With a single term it reduces to the van der Waals-Guggenheim
     form ``sigma0 * (1-Tr)^1.26``. Clipped at ``Tr = 1`` so the tension is zero
     (not NaN) above the critical point.

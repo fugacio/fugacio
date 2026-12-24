@@ -5,9 +5,9 @@ evaluate equations of state, ideal-gas properties, and saturation pressures for
 one chemical species. The values bundled in `DATABASE` are textbook
 reference data drawn from open sources:
 
-* critical constants and acentric factors: Poling, Prausnitz & O'Connell,
+* critical constants and acentric factors: Poling, Prausnitz, and O'Connell,
   *The Properties of Gases and Liquids* (5th ed.), Appendix A;
-* ideal-gas heat capacities: Smith, Van Ness & Abbott,
+* ideal-gas heat capacities: Smith, Van Ness, and Abbott,
   *Introduction to Chemical Engineering Thermodynamics* (7th ed.), Table C.1,
   in the form ``Cp/R = a + b*T + c*T**2 + d/T**2``;
 * Antoine vapor-pressure constants: NIST Chemistry WebBook, in the form
@@ -50,7 +50,7 @@ class AntoineCoeffs:
 class CpIdeal:
     """Ideal-gas heat-capacity correlation ``Cp/R = a + b*T + c*T**2 + d/T**2 + e*T**3``.
 
-    The ``a, b, c, d`` form is the one tabulated by Smith, Van Ness & Abbott (at
+    The ``a, b, c, d`` form is the one tabulated by Smith, Van Ness, and Abbott (at
     most three coefficients non-zero per species, ``e = 0``). The extra cubic
     term ``e`` lets the same dataclass also hold Joback-style estimates
     (``a + b*T + c*T**2 + e*T**3``), keeping a single ideal-gas integrator for

@@ -12,7 +12,7 @@ differentiable stack:
 * `ExtendedKalmanFilter`: the Kalman filter on the *autodiff*
   linearization of a nonlinear model; the Jacobians are exact ``jax.jacobian``
   evaluations, not finite differences.
-* `UnscentedKalmanFilter`: the scaled unscented transform (Wan & van der
+* `UnscentedKalmanFilter`: the scaled unscented transform (Wan and van der
   Merwe), which propagates a deterministic set of sigma points through the true
   nonlinear maps and is typically more accurate than the EKF for strong
   nonlinearity, with no Jacobians at all.

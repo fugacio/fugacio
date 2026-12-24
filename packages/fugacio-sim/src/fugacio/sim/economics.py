@@ -9,7 +9,7 @@ respect to a reflux ratio or a heat-exchanger approach temperature.
 
 Sizing
 ------
-Physically-grounded sizing from process quantities: heat-exchanger area from duty
+Physically grounded sizing from process quantities: heat-exchanger area from duty
 and a log-mean temperature difference, column diameter from the Souders-Brown
 flooding velocity, vessel volume from a residence time, and so on.
 
@@ -29,7 +29,7 @@ These are smooth in the size and pressure, hence differentiable. The bundled
 coefficients are representative textbook values for screening-level estimates,
 not a substitute for a vendor quote.
 
-Operating cost & finance
+Operating cost and finance
 ------------------------
 Utility pricing on an energy basis, the capital-recovery factor, total annual
 cost, net present value, and discounted payback, all differentiable.

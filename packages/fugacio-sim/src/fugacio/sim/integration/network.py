@@ -2,7 +2,7 @@
 
 Targeting says *how much* heat to recover and *how much* area it needs; this
 module proposes an actual network of exchangers that meets the minimum-utility
-(MER) target. It follows Linnhoff & Hindmarsh's **pinch design method**:
+(MER) target. It follows Linnhoff and Hindmarsh's **pinch design method**:
 
 1. Divide the problem at the pinch: no heat crosses it, so the above- and
    below-pinch regions are designed independently.

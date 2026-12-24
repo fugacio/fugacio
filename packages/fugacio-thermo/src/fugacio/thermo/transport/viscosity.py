@@ -71,7 +71,7 @@ def chung_viscosity_gas(
     """Chung et al. dilute-gas viscosity (Pa*s).
 
     ``eta = 40.785 * Fc * sqrt(MW*T) / (Vc^(2/3) * Omega_v)`` in micropoise, with
-    ``Fc = 1 - 0.2756*omega + 0.059035*mu_r^4 + kappa`` (Chung, Lee & Starling
+    ``Fc = 1 - 0.2756*omega + 0.059035*mu_r^4 + kappa`` (Chung, Lee and Starling
     1984; Poling et al., 5th ed., eq. 9-4.10). ``mw`` in g/mol, ``vc`` in
     m^3/mol, ``dipole`` in debye; ``kappa`` is the association factor (0.076 for
     water, 0 for normal fluids).
