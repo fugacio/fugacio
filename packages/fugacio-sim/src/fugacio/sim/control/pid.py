@@ -5,7 +5,7 @@ memory (the integral action and the filtered derivative) are carried as ODE
 states, exactly like a vessel holdup, so a closed loop is just a larger
 differentiable ODE. Two things make it production-grade rather than a toy:
 
-* **A realizable, filtered derivative.** Pure derivative action is not causal and
+* **A realizable, filtered derivative.** Pure derivative action isn't causal and
   amplifies noise; instead the derivative acts on the measurement through a
   first-order filter with time constant ``tau_d / n_filter``, carried as a state
   ``x_d``. This also removes "derivative kick" on setpoint changes.
@@ -139,7 +139,7 @@ class PID:
         return jnp.asarray(self.u_bias) + p_term + state.i + d_term
 
     def output(self, state: PIDState, setpoint: ArrayLike, pv: ArrayLike) -> Array:
-        """Saturated controller output for the current state, setpoint and measurement."""
+        """Saturated controller output for the current state, setpoint, and measurement."""
         u = self._unsaturated(state, setpoint, pv)
         return jnp.clip(u, jnp.asarray(self.u_min), jnp.asarray(self.u_max))
 

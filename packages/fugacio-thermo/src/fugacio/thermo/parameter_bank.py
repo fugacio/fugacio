@@ -125,7 +125,7 @@ def fit_vle_dataset(
         dataset's first component.
 
     Raises:
-        ValueError: if the dataset is not a binary P-x table.
+        ValueError: if the dataset isn't a binary P-x table.
         KeyError: if a compound cannot be matched to the component database.
     """
     if len(dataset.components) != 2:

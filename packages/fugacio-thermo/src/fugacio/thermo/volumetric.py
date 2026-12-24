@@ -218,7 +218,7 @@ def mixture_liquid_volume(
     the transcribed DIPPR fits exactly. ``method="costald"`` opts into the
     Hankinson-Thomson corresponding-states mixing rules, which capture excess
     volume but require a curated characteristic volume for every component and
-    inherit COSTALD's weakness for strongly polar species (e.g. water).
+    inherit COSTALD's weakness for strongly polar species (e.g., water).
     ``method="amagat"`` is an explicit alias for the default ideal mixing.
     """
     resolved = _resolve(components)

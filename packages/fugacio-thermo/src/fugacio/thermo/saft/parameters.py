@@ -156,7 +156,7 @@ def saft_parameters_for(
         kij: Explicit ``(n, n)`` binary-correction matrix; takes precedence over
             the curated bank.
         use_database_kij: Fill the binary corrections from the curated
-            `fugacio.thermo.saft._data.SAFT_KIJ` set when ``kij`` is not given;
+            `fugacio.thermo.saft._data.SAFT_KIJ` set when ``kij`` isn't given;
             pairs without a curated value stay at zero.
 
     Returns:

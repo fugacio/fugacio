@@ -10,7 +10,7 @@ Enthalpy and entropy use the stream's resolved phase inventory when present.
 Otherwise, they run the equilibrium flash at its ``(T, P)`` and blend the phase
 properties. The same calls handle subcooled liquid, superheated vapor, and
 partially vaporized streams. Properties are differentiable with respect to the stream's flows,
-temperature, and pressure (the component constants are not differentiated, which
+temperature, and pressure (the component constants aren't differentiated, which
 is exactly right: they are reference data, not decision variables).
 
 Which *thermodynamic method* evaluates those properties is set by the ``model``

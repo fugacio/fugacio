@@ -25,7 +25,7 @@ up a plant:
   reboiler degrees of freedom: reflux ratio, distillate or bottoms rate, boilup
   ratio, a duty, a product purity, a component recovery, or a stage temperature;
 * any property package (`fugacio.sim.models.package_for`), so an ethanol/water
-  column runs on NRTL and a demethaniser on Peng-Robinson with the same code.
+  column runs on NRTL and a demethanizer on Peng-Robinson with the same code.
 
 Unknowns are the logarithms of the component liquid and vapor flows leaving
 every stage (so flows stay positive through the Newton iteration) plus the stage

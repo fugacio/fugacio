@@ -92,7 +92,7 @@ def joback_estimate(
             required by the critical-pressure correlation.
         name: Name to assign to the resulting component.
         formula: Optional molecular formula.
-        mw: Optional molar mass (g/mol); Joback does not estimate it.
+        mw: Optional molar mass (g/mol); Joback doesn't estimate it.
 
     Returns:
         A `Component` with estimated ``tc``
@@ -100,7 +100,7 @@ def joback_estimate(
         (J/mol), and an ideal-gas ``cp_ig`` correlation.
 
     Raises:
-        KeyError: if any group label is not in `GROUPS`.
+        KeyError: if any group label isn't in `GROUPS`.
     """
     unknown = [g for g in groups if g not in GROUPS]
     if unknown:

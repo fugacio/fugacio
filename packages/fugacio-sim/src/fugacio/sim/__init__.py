@@ -27,7 +27,7 @@ The layer provides:
 * a differentiable optimization toolkit (`minimize`, `argmin`,
   `least_squares`) that differentiates *through the optimum* by the
   implicit function theorem;
-* design specifications and set-point controllers (`meet_spec`,
+* design specifications and setpoint controllers (`meet_spec`,
   `solve_design`, `controller`) that adjust a degree of freedom to
   hit a target, plus end-to-end flowsheet optimization (`optimize_flowsheet`);
 * equipment sizing, Turton bare-module costing, utility pricing, and financial

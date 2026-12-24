@@ -82,7 +82,7 @@ class SolveResult(NamedTuple):
 
 
 def nan_unless_converged(value: Any, report: SolveReport) -> Any:
-    """Replace every leaf of ``value`` with NaN when ``report`` did not converge.
+    """Replace every leaf of ``value`` with NaN when ``report`` didn't converge.
 
     This is the value-only contract of Fugacio's public equilibrium calls: a
     failed solve never returns a finite number. The selection is on the primal,

@@ -369,7 +369,7 @@ def _auglag(
     the penalty ``mu`` until the constraints are satisfied. Inner minimizations
     use SPG when bounds are present, BFGS otherwise. Termination requires both
     feasibility *and* a settled inner solution, so a feasible-but-suboptimal
-    start does not stop the iteration prematurely.
+    start doesn't stop the iteration prematurely.
 
     Returns ``(x*, n_outer, grad_norm, constraint_violation, converged)``.
     """

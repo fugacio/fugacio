@@ -1,7 +1,7 @@
 """Tangent-plane stability analysis: does a phase split at all?
 
 A mixture of overall composition ``z`` is stable as a single phase only if no
-trial phase ``w`` lies below the Gibbs-energy tangent plane at ``z``, i.e. if the
+trial phase ``w`` lies below the Gibbs-energy tangent plane at ``z``, i.e., if the
 reduced tangent-plane distance
 
     tpd(w) = sum_i w_i (ln w_i + ln coeff_i(w) - d_i),   d_i = ln z_i + ln coeff_i(z)

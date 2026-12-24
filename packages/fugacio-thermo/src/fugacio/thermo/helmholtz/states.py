@@ -9,7 +9,7 @@ of every property, handling the two-phase dome:
   pins a two-phase mixture on the saturation line itself, a measure-zero set);
 * `state_ph` / `state_ps`: the energy-balance workhorses; inside
   the dome they return the saturation temperature and vapor quality ``q``
-  (this is exactly the "steam tables" calculation, e.g. finding the wetness at
+  (this is exactly the "steam tables" calculation, e.g., finding the wetness at
   a steam-turbine exhaust);
 * `state_tq` / `state_pq`: states on the dome by quality.
 
@@ -19,7 +19,7 @@ gradient of `state_ph` temperature with respect to pressure inside the
 dome *is* the Clausius-Clapeyron slope, with no finite differencing anywhere.
 
 In a two-phase state the bulk ``cp``, ``cv`` and speed of sound are undefined
-(the mixture is not a single thermodynamic phase); those fields are ``nan`` by
+(the mixture isn't a single thermodynamic phase); those fields are ``nan`` by
 construction there, while ``t``, ``p``, ``rho``, ``u``, ``h``, ``s``, ``g``
 and ``q`` remain well-defined mixture values.
 

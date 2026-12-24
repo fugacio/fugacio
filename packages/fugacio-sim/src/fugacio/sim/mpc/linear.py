@@ -57,7 +57,7 @@ def _to_floats(v: ArrayLike) -> list[float]:
     Constraint presence fixes the QP's structure, so it must be decided without a
     traced value: this reads the concrete bound (a scalar or array supplied by the
     caller, never a differentiated quantity) with pure Python so the controller can
-    be *built inside* a traced function (e.g. gradient-based tuning via ``tune_mpc``).
+    be *built inside* a traced function (e.g., gradient-based tuning via ``tune_mpc``).
     """
     data: Any = v.tolist() if hasattr(v, "tolist") else v  # concrete array -> Python floats
     if isinstance(data, (list, tuple)):

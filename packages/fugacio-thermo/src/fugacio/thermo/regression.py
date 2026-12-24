@@ -108,7 +108,7 @@ def gradient_descent(
 ) -> tuple[Any, Array]:
     """Minimize a scalar ``objective(theta)`` by fixed-step gradient descent.
 
-    A dependency-free fallback for objectives that are not least-squares; returns
+    A dependency-free fallback for objectives that aren't least-squares; returns
     ``(theta, objective(theta))``.
     """
     flat0, unravel = ravel_pytree(theta0)
@@ -281,7 +281,7 @@ def unifac_ln_gamma_grid(
         ``(m, 2)`` where ``m = points * n_temperatures``.
 
     Raises:
-        ValueError: if ``components`` is not a binary pair.
+        ValueError: if ``components`` isn't a binary pair.
     """
     if len(components) != 2:
         raise ValueError("UNIFAC->binary-parameter prediction expects exactly 2 components")

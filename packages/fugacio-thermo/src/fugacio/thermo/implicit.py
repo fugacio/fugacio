@@ -108,7 +108,7 @@ def newton_root(
     The forward Newton step uses the *autodiff* slope ``dr/dx`` and an optional
     ``damping`` (step multiplier in ``(0, 1]``) for stability; the converged root
     is differentiated with respect to ``params`` by the implicit function theorem
-    (the iteration itself is not traced).
+    (the iteration itself isn't traced).
 
     This is the inner-loop primitive for density branches, where a solve is
     repeated inside every property evaluation and the caller selects among
@@ -369,7 +369,7 @@ def newton_system_with_info(
         jacobian: Optional exact structured Jacobian factory ``(x, theta)``.
             It must describe the original residual, before the supplied scales.
         stall_tol: Residual accepted when no Newton step can reduce it further,
-            i.e. at the floating-point floor of a canceling residual. Zero (the
+            i.e., at the floating-point floor of a canceling residual. Zero (the
             default) never accepts a stalled iterate.
         gate: Give an unconverged root nonfinite derivatives. Pass ``False``
             only when the caller selects among roots and gates the result.
@@ -417,7 +417,7 @@ def fixed_point_with_info(
 ) -> SolveResult:
     """Converge a contraction and solve its derivative as a linear system.
 
-    The derivative does not repeat the forward fixed-point iteration, so a
+    The derivative doesn't repeat the forward fixed-point iteration, so a
     slowly converging adjoint cannot silently exhaust a separate iteration cap.
     """
     if tol <= 0 or max_iter < 0:

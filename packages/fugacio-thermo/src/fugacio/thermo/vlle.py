@@ -164,7 +164,7 @@ def flash_vlle_with_info(
     Returns:
         The state and its report. The report is ``INFEASIBLE`` (and the value
         must not be used) when the converged root has a phase fraction outside
-        ``[0, 1]``, i.e. the feed isn't three-phase at ``(T, P)``.
+        ``[0, 1]``, i.e., the feed isn't three-phase at ``(T, P)``.
     """
     z = jnp.asarray(z)
     options: dict[str, Any] = {

@@ -13,7 +13,7 @@ module proposes an actual network of exchangers that meets the minimum-utility
    a time, and top up the unmet duties with hot utility above the pinch and cold
    utility below.
 
-The synthesizer is a screening-level heuristic (it does not perform automatic
+The synthesizer is a screening-level heuristic (it doesn't perform automatic
 multi-branch stream splitting), so its result is always passed through a rigorous
 `verify_network`: per-exchanger terminal approaches, per-stream energy
 balances, and whether the design hits the MER utility targets. Areas use the
@@ -308,7 +308,7 @@ def _design_threshold(streams: list[HeatStream], dt: float) -> list[Exchanger]:
     With no pinch the design starts from the end that needs no utility (the hot
     end when only cold utility is required, the cold end when only hot utility is),
     so driving forces only open up away from it. The CP rule (a pinch concept)
-    does not apply; feasibility is confirmed afterwards by `verify_network`.
+    doesn't apply; feasibility is confirmed afterwards by `verify_network`.
     """
     casc = heat_cascade(streams, dt)
     anchor_hot_end = float(casc.hot_utility) <= float(casc.cold_utility)

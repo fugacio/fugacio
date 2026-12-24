@@ -78,7 +78,7 @@ def diffusion_volume(component: str | Component) -> float:
 
     Uses the special-molecule table when the species is listed there, otherwise
     sums the atomic increments over the molecular formula. Ring corrections are
-    not applied (the formula alone does not reveal rings), which makes the volumes of
+    not applied (the formula alone doesn't reveal rings), which makes the volumes of
     cyclic species too high.
 
     Raises:

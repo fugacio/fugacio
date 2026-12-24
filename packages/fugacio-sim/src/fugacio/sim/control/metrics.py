@@ -41,7 +41,7 @@ def overshoot(y: Array, setpoint: ArrayLike, *, y0: ArrayLike | None = None) -> 
     """Fractional overshoot of the peak beyond the setpoint (0 if none).
 
     ``(y_peak - sp) / (sp - y0)`` for a positive step; ``y0`` defaults to the first
-    sample. Returns 0 when the response does not exceed the setpoint.
+    sample. Returns 0 when the response doesn't exceed the setpoint.
     """
     sp = jnp.asarray(setpoint)
     start = y[0] if y0 is None else jnp.asarray(y0)

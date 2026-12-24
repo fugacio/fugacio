@@ -40,7 +40,7 @@ parameters as well as the operating conditions.
 Enthalpy and entropy are relative to the ideal-gas reference at ``T_REF`` /
 ``P_REF``, except for `HelmholtzPackage`, whose reference is the one built into
 the published formulation. Only differences are physical, and any consistent
-reference cancels in a balance, so do not mix packages with different
+reference cancels in a balance, so don't mix packages with different
 references across one energy balance.
 """
 
@@ -765,7 +765,7 @@ class _PackageBase:
         The blend is evaluated with a `jax.lax.switch` on the phase regime so a
         single-phase feed differentiates *only* the phase that exists. Naively
         multiplying an absent phase by zero would still propagate the ``NaN``
-        gradient of a cubic root that does not exist in that region. A failed
+        gradient of a cubic root that doesn't exist in that region. A failed
         flash (NaN phase fraction) gives a NaN property.
         """
         beta = _phase_classification(self, t, p, z).beta

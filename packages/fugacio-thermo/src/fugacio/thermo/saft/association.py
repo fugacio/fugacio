@@ -7,7 +7,7 @@ the two-site-type model: every molecule has ``n_A`` electron-acceptor (type A) a
 that model all A sites on a component share one nonbonded fraction ``X_A`` and all B
 sites share ``X_B``, so the unknowns collapse to two per component. This scheme
 reproduces the Huang-Radosz ``2B`` (alcohols, water), ``3B``, and ``4C`` cases; a
-pure self-bonding ``1A`` (e.g. carboxylic-acid dimerization) is out of scope.
+pure self-bonding ``1A`` (e.g., carboxylic-acid dimerization) is out of scope.
 
 The nonbonded fractions solve the Wertheim mass-action law
 

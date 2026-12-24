@@ -162,7 +162,7 @@ class ExtendedKalmanFilter:
     The discrete transition ``f(x, u) -> x+`` and measurement ``h(x) -> y`` are
     arbitrary differentiable callables; the filter linearizes them on the fly with
     `jax.jacobian` (``A = df/dx``, ``C = dh/dx``). For a continuous plant,
-    pass a one-step integrator as ``f`` (e.g. a wrapped
+    pass a one-step integrator as ``f`` (e.g., a wrapped
     `fugacio.sim.dynamics.odeint_final`).
     """
 

@@ -14,7 +14,7 @@ Two objective styles are supported through one machinery:
 
 * **Tracking NMPC**: the usual quadratic penalty on tracking error and input
   effort/move (build the cost with `quadratic_tracking`).
-* **Economic NMPC**: an arbitrary stage cost (e.g. minimize energy or maximize
+* **Economic NMPC**: an arbitrary stage cost (e.g., minimize energy or maximize
   product value directly), the form that closes the gap between control and
   real-time optimization.
 
@@ -46,7 +46,7 @@ def _any_finite(v: ArrayLike) -> bool:
 
     Whether a move-rate limit is enforced fixes the optimization's structure, so it
     must be a Python bool (not a traced value); reading the concrete bound here lets
-    the controller be built inside a traced function (e.g. ``tune_mpc``). A limit on
+    the controller be built inside a traced function (e.g., ``tune_mpc``). A limit on
     some inputs only is enforced on those inputs.
     """
     data: Any = v.tolist() if hasattr(v, "tolist") else v  # concrete array -> Python floats
@@ -209,7 +209,7 @@ class NonlinearMPC:
 
         Args:
             x0: Current state ``(n,)``.
-            theta: Parameters forwarded to the model and cost (e.g. the setpoint).
+            theta: Parameters forwarded to the model and cost (e.g., the setpoint).
             u_init: Optional warm-start move sequence ``(Nc, m)``.
             u_prev: Input in effect now, which the first move is limited against. It
                 defaults to zero, so always pass it when ``du_max`` is set.

@@ -257,7 +257,7 @@ def tear_solve(
     and the best iterate. ``check=False`` also returns that best iterate.
 
     Raises:
-        ConvergenceError: If an eager calculation does not converge.
+        ConvergenceError: If an eager calculation doesn't converge.
         ValueError: If numerical options are invalid.
     """
     result = tear_solve_with_info(
@@ -450,7 +450,7 @@ class Flowsheet:
         """Designate stream ``name`` as a recycle tear with an initial ``guess``.
 
         Hand-designated tears are honored by `partition` (and supplemented if
-        they do not break every loop). Designating a tear is also the way to
+        they don't break every loop). Designating a tear is also the way to
         provide a starting guess for a stream whose component list differs from
         the feeds', which the automatic seed cannot infer.
         """

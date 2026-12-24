@@ -452,7 +452,7 @@ class ODEResult(NamedTuple):
     """Outcome of an adaptive `integrate` call.
 
     Attributes:
-        y: Final state pytree at ``t1`` (differentiable w.r.t. ``y0`` and ``theta``).
+        y: Final state pytree at ``t1`` (differentiable with respect to ``y0`` and ``theta``).
         n_steps: Total attempted steps (accepted + rejected).
         n_accepted: Accepted steps.
         success: Whether the march reached ``t1`` within ``max_steps``.

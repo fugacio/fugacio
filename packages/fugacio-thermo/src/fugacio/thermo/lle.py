@@ -6,7 +6,7 @@ fugacities are equal. With an activity-coefficient model that equality is the
 
     x_i^I gamma_i(x^I, T) = x_i^II gamma_i(x^II, T),
 
-i.e. ``K_i = x_i^II / x_i^I = gamma_i^I / gamma_i^II``,
+i.e., ``K_i = x_i^II / x_i^I = gamma_i^I / gamma_i^II``,
 closed by the same Rachford-Rice material balance as a vapor-liquid flash, with
 the phase fraction ``psi`` now the mole fraction in phase ``II``:
 

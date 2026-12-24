@@ -184,9 +184,9 @@ class Column:
         number: The ``nVarNumber`` / ``nPropNumber`` within the dataset.
         role: ``"variable"`` (an independent, controlled quantity) or
             ``"property"`` (a measured quantity).
-        kind: The ThermoML type element local name, e.g. ``"eTemperature"``,
+        kind: The ThermoML type element local name, e.g., ``"eTemperature"``,
             ``"ePressure"``, ``"eComponentComposition"``.
-        label: Human-readable label including units, e.g. ``"Pressure, kPa"``.
+        label: Human-readable label including units, e.g., ``"Pressure, kPa"``.
         component: For composition columns, the ``org_num`` of the component the
             fraction refers to; otherwise ``None``.
     """
@@ -221,7 +221,7 @@ class Dataset:
         components: ``org_num`` of each component participating, in document order.
         columns: The variable and property columns, in document order.
         rows: Numeric rows aligned with ``columns``.
-        phase: The reported phase string, if any (e.g. ``"Liquid"``).
+        phase: The reported phase string, if any (e.g., ``"Liquid"``).
         number: The ``nPureOrMixtureDataNumber`` identifier, if present.
         phases: Every reported phase.
         uncertainties: Reported uncertainties, aligned with ``rows`` and ``columns``.
@@ -354,7 +354,7 @@ class Dataset:
         """Pressures converted to ``unit`` (default pascal).
 
         Accepts pressure stored either as a controlled variable (``ePressure``) or
-        as a measured property (e.g. a vapor-pressure column).
+        as a measured property (e.g., a vapor-pressure column).
         """
         col = self.find_column(kind="ePressure")
         if col is None:

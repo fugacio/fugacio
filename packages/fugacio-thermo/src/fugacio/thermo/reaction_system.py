@@ -69,7 +69,7 @@ class ReferenceRate:
     ``k_forward`` and ``k_reverse`` are rates in mol/(m^3 s) at
     ``reference_temperature`` for unit dimensionless inputs. Concentrations
     are divided by the reaction set's declared reference concentration first.
-    Independent reverse coefficients are empirical kinetics and do not imply
+    Independent reverse coefficients are empirical kinetics and don't imply
     thermodynamic detailed balance. Use ``detailed_balance=True`` with
     fugacity activities to derive the reverse rate from thermochemistry.
     """

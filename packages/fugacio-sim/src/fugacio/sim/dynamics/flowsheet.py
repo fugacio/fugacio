@@ -283,7 +283,7 @@ def simulate(
 ) -> Any:
     """Integrate a bare ``rhs(t, y, theta)`` over ``ts`` (a thin `odeint` alias).
 
-    For ad-hoc dynamic models that are not expressed as a `DynamicFlowsheet`.
+    For ad-hoc dynamic models that aren't expressed as a `DynamicFlowsheet`.
     Returns the state trajectory pytree (leading time axis), differentiable in
     ``y0`` and ``theta``.
     """

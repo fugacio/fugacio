@@ -72,7 +72,7 @@ class Component:
 
     Attributes:
         name: Canonical lower-case identifier (the database key).
-        formula: Molecular formula, e.g. ``"C2H6O"``.
+        formula: Molecular formula, e.g., ``"C2H6O"``.
         cas: CAS registry number as a string, or ``None`` if unassigned here.
         mw: Molar mass in g/mol.
         tc: Critical temperature in K.
@@ -6432,7 +6432,7 @@ def get(name: str) -> Component:
     """Return the `Component` for ``name`` (case-insensitive).
 
     Raises:
-        KeyError: if ``name`` is not present in `DATABASE`.
+        KeyError: if ``name`` isn't present in `DATABASE`.
     """
     key = name.strip().lower()
     if key not in DATABASE:

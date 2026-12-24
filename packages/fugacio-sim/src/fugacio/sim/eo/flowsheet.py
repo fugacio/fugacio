@@ -772,7 +772,7 @@ class EOFlowsheet:
             check: Raise for concrete failures; mask compiled failed values with NaNs.
             warm_start: Reuse the most recent converged state for this structure.
                 Ignored when ``guess`` is given.
-            check_dof: If ``True``, raise when the flowsheet is not square
+            check_dof: If ``True``, raise when the flowsheet isn't square
                 (``degrees_of_freedom != 0``).
 
         Returns:

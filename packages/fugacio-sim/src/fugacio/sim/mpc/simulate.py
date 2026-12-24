@@ -229,7 +229,7 @@ def nonlinear_feedback(
 
     Assumes full-state feedback (the measurement *is* the state). The setpoint passed
     by the harness is written into ``theta["r"]`` each step; any other entries of
-    ``theta`` (e.g. ``"u_ss"`` or model parameters) are carried through unchanged. The
+    ``theta`` (e.g., ``"u_ss"`` or model parameters) are carried through unchanged. The
     controller state is ``(u_prev, warm_start)``.
     """
     m = mpc.n_input
@@ -265,12 +265,12 @@ def tune_mpc(
 
     ``simulate(params)`` must build the controller from the ``params`` pytree, run the
     closed loop, and return the `ClosedLoop`; ``performance`` scores it
-    (defaults to `closed_loop_cost`, i.e. tracking ISE). The gradient flows
+    (defaults to `closed_loop_cost`, i.e., tracking ISE). The gradient flows
     through the simulation *and the MPC's own QP*, so the tune is exact first-order.
 
     Args:
         simulate: ``params -> ClosedLoop`` (the differentiable closed loop).
-        params0: Initial parameter pytree (e.g. ``{"q": ..., "r": ...}``; tune the
+        params0: Initial parameter pytree (e.g., ``{"q": ..., "r": ...}``; tune the
             *weights*, keeping integer horizons and constraint bounds static).
         performance: Scalar score ``ClosedLoop -> ()`` to minimize.
         bounds: Optional ``(lower, upper)`` box on ``params`` (recommended: keeps

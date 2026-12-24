@@ -1278,7 +1278,7 @@ def _size_column(
 
 
 def _finite(value: float) -> float | None:
-    """JSON-safe float: ``nan`` (e.g. quality outside the dome) becomes ``None``."""
+    """JSON-safe float: ``nan`` (e.g., quality outside the dome) becomes ``None``."""
     number = float(value)
     return None if math.isnan(number) else number
 
@@ -2409,7 +2409,7 @@ def call_tool(
     """Dispatch a tool call by name with a JSON argument dict.
 
     Raises:
-        KeyError: if ``name`` is not a registered tool.
+        KeyError: if ``name`` isn't a registered tool.
         ValueError: if an argument or the result contains NaN or infinity.
     """
     registry = default_registry() if registry is None else registry

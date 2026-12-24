@@ -103,7 +103,7 @@ def gilliland_stages(n_min: ArrayLike, r_min: ArrayLike, r: ArrayLike) -> Array:
     """Actual equilibrium-stage count from the Gilliland (Eduljee) correlation.
 
     With ``X = (R - R_min)/(R + 1)`` and ``Y = 0.75 (1 - X^0.5668)``, the stage
-    count follows from ``(N - N_min)/(N + 1) = Y``, i.e. ``N = (N_min + Y)/(1 - Y)``.
+    count follows from ``(N - N_min)/(N + 1) = Y``, i.e., ``N = (N_min + Y)/(1 - Y)``.
     """
     x = (jnp.asarray(r) - jnp.asarray(r_min)) / (jnp.asarray(r) + 1.0)
     y = 0.75 * (1.0 - x**0.5668)
@@ -175,7 +175,7 @@ def shortcut_column(
         lk: Light-key component index.
         hk: Heavy-key component index.
         reflux: Working reflux ratio. If ``None``, ``reflux_factor * R_min`` is used.
-        reflux_factor: Multiplier on ``R_min`` when ``reflux`` is not given.
+        reflux_factor: Multiplier on ``R_min`` when ``reflux`` isn't given.
 
     Returns:
         A `ShortcutResult`; every field is differentiable in the inputs.

@@ -142,7 +142,7 @@ class Stream:
             phase: ``"liquid"``, ``"vapor"``, or ``None`` to leave the phase open.
 
         Raises:
-            ValueError: If ``phase`` is not liquid, vapor, or None, or if ``z`` doesn't
+            ValueError: If ``phase`` isn't liquid, vapor, or None, or if ``z`` doesn't
                 match a list of distinct components.
             ConvergenceError: If concrete mole fractions don't add up to 1.
         """

@@ -154,7 +154,7 @@ def henry_constant(t: ArrayLike, a: ArrayLike, b: ArrayLike, c: ArrayLike, d: Ar
     The standard four-parameter correlation for the solubility of a
     non-condensable gas in a solvent; the liquid fugacity of a Henry component is
     ``f_i^L = x_i H_i(T)`` (an unsymmetric reference), replacing the
-    saturation-based reference that does not exist above the gas's critical
+    saturation-based reference that doesn't exist above the gas's critical
     temperature.
     """
     t = jnp.asarray(t)

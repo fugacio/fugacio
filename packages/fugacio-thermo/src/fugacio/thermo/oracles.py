@@ -161,7 +161,7 @@ def clapeyron_gamma(
 
     Requires a working Julia with ``Clapeyron.jl`` installed and the optional
     ``juliacall`` Python package (``HAVE_CLAPEYRON``). ``model`` names a Clapeyron
-    activity-model constructor (e.g. ``"UNIFAC"``, ``"NRTL"``, ``"Wilson"``) keyed by
+    activity-model constructor (e.g., ``"UNIFAC"``, ``"NRTL"``, ``"Wilson"``) keyed by
     component *names* in Clapeyron's database; ``pressure`` is accepted only for API
     symmetry since activity models are pressure-independent.
 
@@ -191,7 +191,7 @@ def clapeyron_pcsaft(
 
     Builds Clapeyron's stock ``PCSAFT`` model for ``components`` (keyed by name in
     its database) and evaluates the pressure of one mole of the mixture at molar
-    density ``rho`` (mol/m^3), i.e. total volume ``V = 1 / rho``. Returns the
+    density ``rho`` (mol/m^3), i.e., total volume ``V = 1 / rho``. Returns the
     pressure (Pa) and compressibility factor.
 
     This is the strongest external oracle for `fugacio.thermo.saft`: Clapeyron is
@@ -243,7 +243,7 @@ def modified_raoult_bubble_pressure(
 ) -> float:
     """Independent modified-Raoult bubble pressure ``P = sum_i x_i gamma_i Psat_i`` (Pa).
 
-    Combines a *reference* set of activity coefficients ``gamma`` (e.g. from
+    Combines a *reference* set of activity coefficients ``gamma`` (e.g., from
     `thermo_nrtl_gamma`) with Fugacio's own EOS saturation pressures, giving
     a check on the gamma-phi bubble-point assembly that is independent of Fugacio's
     activity kernel.
