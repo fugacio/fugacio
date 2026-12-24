@@ -380,21 +380,39 @@ _CLI_OPTIONS = {
     "--column-solver": "The linear solver inside rigorous columns.",
     "--plant-solver": "The linear solver for the process Jacobian.",
     "--recycle-method": "The method that converges recycle loops.",
-    "--overrides": "A JSON file of parameter values for this run. Only `run` accepts it; put a "
-    "study's overrides in its request file.",
+    "--overrides": "A JSON file of parameter values for this run.",
     "--workspace": "The directory that stores runs and studies.",
     "--jax-cache": "Keep compiled kernels in this directory. The `FUGACIO_JAX_CACHE` environment "
     "variable sets the default.",
+    "--report": "Also write a report in Markdown to this file.",
     "--output": "Also write the result as JSON to this file.",
     "name": "The example to export.",
     "output": "The file to write.",
-    "case": "The case file.",
-    "request": "The JSON file with the study's arguments.",
     "artifact_id": "The ID printed when the artifact was saved.",
     "baseline_id": "The run to compare against.",
     "candidate_id": "The run to compare.",
     "run_id": "The run to repeat.",
 }
+
+
+def _or(names: list[str]) -> str:
+    quoted = [f"`{name}`" for name in names]
+    if len(quoted) < 3:
+        return " or ".join(quoted)
+    return ", ".join(quoted[:-1]) + f", or {quoted[-1]}"
+
+
+def _cli_row(action: argparse.Action) -> list[str]:
+    flag = action.option_strings[0] if action.option_strings else ""
+    label = flag or action.dest
+    switch = flag and action.nargs == 0  # such as --report, which `run` gives a file
+    about = (not switch and _CLI_OPTIONS.get(label)) or f"{(action.help or '').rstrip('.')}."
+    about = about[0].upper() + about[1:]
+    if action.choices:
+        about += f" Choose {_or(list(action.choices))}."
+    if flag and isinstance(action.default, str):
+        about += f" The default is `{action.default}`."
+    return [f"`{flag or label.upper()}`", about]
 
 
 def _cli() -> str:
@@ -403,30 +421,46 @@ def _cli() -> str:
     missing = set(sub.choices) ^ set(_CLI_ABOUT)
     if missing:
         raise ValueError(f"describe these commands in scripts/docs_hooks.py: {sorted(missing)}")
+    actions = {
+        name: [a for a in command._actions if not isinstance(a, argparse._HelpAction)]
+        for name, command in sub.choices.items()
+    }
+    # The studies declare --overrides but always reject it (issue 30).
+    actions = {
+        name: [a for a in found if name == "run" or "--overrides" not in a.option_strings]
+        for name, found in actions.items()
+    }
+    used: dict[str, list[argparse.Action]] = {}
+    for action in (a for found in actions.values() for a in found if a.option_strings):
+        used.setdefault(action.option_strings[0], []).append(action)
+    shared = {flag: found[0] for flag, found in used.items() if len(found) > 2}
+
     parts = []
-    for name, command in sub.choices.items():
-        usage = f"fugacio {name}"
-        rows = []
-        for action in command._actions:
-            if isinstance(action, argparse._HelpAction):
-                continue
-            flag = action.option_strings[0] if action.option_strings else ""
-            label = flag or action.dest
-            about = _CLI_OPTIONS.get(label) or f"{(action.help or '').rstrip('.')}."
-            about = about[0].upper() + about[1:]
-            values = ", ".join(f"`{c}`" for c in action.choices) if action.choices else ""
-            default = f"`{action.default}`" if flag and isinstance(action.default, str) else ""
-            takes_value = flag and action.nargs != 0
-            shown = f"`{flag} {(action.metavar or label.lstrip('-')).upper()}`"
-            rows.append(
-                [shown if takes_value else f"`{flag or label.upper()}`", about, values, default]
-            )
-            if not flag:
-                usage += f" {label.upper()}"
-        if any(a.option_strings and a.dest != "help" for a in command._actions):
+    for name, found in actions.items():
+        usage = " ".join(
+            [f"fugacio {name}", *(a.dest.upper() for a in found if not a.option_strings)]
+        )
+        flags = [a.option_strings[0] for a in found if a.option_strings]
+        if flags:
             usage += " [OPTIONS]"
-        table = _table(["Argument", "Meaning", "Choices", "Default"], rows) if rows else ""
-        parts.append(f"### `{name}`\n\n{_CLI_ABOUT[name]}\n\n```bash\n{usage}\n```\n\n{table}")
+        rows = [
+            _cli_row(a)
+            for a in found
+            if a.dest not in {"case", "request"} and not set(a.option_strings) & set(shared)
+        ]
+        text = f"### `{name}`\n\n{_CLI_ABOUT[name]}\n\n```bash\n{usage}\n```\n\n"
+        if rows:
+            text += _table(["Argument", "Meaning"], rows) + "\n\n"
+        common = [flag for flag in flags if flag in shared]
+        also = "also " if rows else ""
+        if len(common) == len(shared):
+            text += f"It {also}takes every [shared option](#shared-options)."
+        elif common:
+            names = " and ".join(f"`{flag}`" for flag in common)
+            text += f"It {also}takes {names} from the [shared options](#shared-options)."
+        parts.append(text)
+    options = _table(["Option", "Meaning"], [_cli_row(action) for action in shared.values()])
+    parts.append(f"## Shared options\n\n{options}")
     return "\n\n".join(parts)
 
 

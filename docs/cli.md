@@ -1,4 +1,5 @@
 ---
+api: false
 description: The fugacio command line, for solving, studying, comparing, and replaying saved process cases.
 ---
 
@@ -32,7 +33,7 @@ A script can therefore treat status 0 as an accepted result.
 
 ## Study requests
 
-`sweep`, `optimize`, and `sensitivities` read their arguments from a JSON file.
+`sweep`, `optimize`, `sensitivities`, and `profile` read their arguments from a JSON file. `profile` takes the same request as `sensitivities`, or an empty one, `{}`, to time only the run.
 
 === "Sweep"
 
@@ -75,5 +76,7 @@ A script can therefore treat status 0 as an accepted result.
 These work with the `heater` example. [Process cases](process-cases.md#sweeps-sensitivities-and-optimization) explains what each study does and checks.
 
 ## Commands
+
+`CASE` is a case file, and `REQUEST` is a JSON file that holds a study's arguments.
 
 <!-- generated: cli -->

@@ -218,6 +218,7 @@ extra_javascript:
   - https://unpkg.com/katex@0.16.25/dist/katex.min.js
   - assets/javascripts/katex.js
   - assets/javascripts/figures.js
+  - assets/javascripts/tables.js
 
 hooks:
   - scripts/docs_hooks.py
