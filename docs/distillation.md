@@ -108,7 +108,7 @@ column.distillate.z[0]       # 0.9766 propane
 column.side_draws[0].total   # 13.82 mol/s
 ```
 
-- The pressure falls linearly between `p_top` and `p_bottom`.
+- The pressure changes linearly from `p_top` to `p_bottom`.
 - A side draw takes a fraction of the liquid or vapor that leaves its stage.
 - A stage duty is in watts, and positive means heat added.
 - The efficiency is a Murphree vapor efficiency.

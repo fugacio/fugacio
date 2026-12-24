@@ -77,7 +77,7 @@ jax.grad(vapor_flow)(320.0)  # 0.5798 mol/(s K)
 
 ## What you can build
 
-Every figure on this site is drawn from a real calculation by the engine.
+Every chart on this site plots results calculated by the engine.
 
 <div class="fg-gallery" markdown>
 <div markdown>

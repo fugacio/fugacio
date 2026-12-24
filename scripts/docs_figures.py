@@ -725,14 +725,14 @@ def design_spec() -> None:
         yticks=[0, 25, 50, 75, 100],
     )
     ax.hline(40.0)
-    ax.note(300, 40, "Set point: 40 mol/s", dx=4, dy=-8)
+    ax.note(300, 40, "Setpoint: 40 mol/s", dx=4, dy=-8)
     ax.line(ts, v, "vapor", name="Vapor flow", unit="mol/s")
     ax.dot(hit, 40.0, "ink")
     ax.note(hit, 40, f"{hit:.1f} K", dx=12, dy=16, cls="strong halo")
     save(
         fig,
         "design-spec",
-        "The controller moves the drum temperature until the vapor flow meets its set point.",
+        "The controller moves the drum temperature until the vapor flow meets its setpoint.",
     )
 
 
