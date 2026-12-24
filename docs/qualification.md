@@ -139,4 +139,4 @@ These results cover the vapor-liquid data for one pair. They say nothing about i
 
 ## Compare with an independent implementation
 
-Agreement with data can't tell a wrong equation from a wrong parameter. For that, `just clapeyron-oracles` compares PC-SAFT pressures with [Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl), using the same parameters on both sides. The 12 cases cover pure fluids and a mixture without association, and they must agree to 2 parts in 100,000. CI runs this too.
+Agreement with data can't tell a wrong equation from a wrong parameter. For that, [`just clapeyron-oracles`](contributing.md#set-up) compares PC-SAFT pressures with [Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl), using the same parameters on both sides. The 12 cases cover pure fluids and a mixture without association, and they must agree to 2 parts in 100,000. CI runs this too.

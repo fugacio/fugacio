@@ -6,7 +6,7 @@ api:
   - fugacio.sim
 ---
 
-# Nonideal phase equilibrium
+# Phase equilibrium
 
 <p class="fg-lede" markdown>Alcohols, water, ketones, and acids don't mix ideally. They form azeotropes and split into two liquids, and a cubic equation of state misses both. Use an activity-coefficient model for them.</p>
 
@@ -54,7 +54,7 @@ By default, the vapor is an ideal gas and both corrections are off, which gives 
 | UNIFAC | `"unifac"` | Molecular structure |
 | Modified UNIFAC (Dortmund) | `"dortmund"` | Molecular structure |
 
-Prefer NRTL or UNIQUAC when the parameters were fitted to data for your pair. If a pair has no curated parameters, `package_for` raises an error instead of assuming an ideal mixture. UNIFAC needs no fitted pairs, so it's the one to use for screening. `nrtl_from_database` and `uniquac_from_database` return the curated parameters themselves.
+Prefer NRTL or UNIQUAC when the parameters were fitted to data for your pair. If a pair has no curated parameters, `package_for` raises an error instead of assuming an ideal mixture. UNIFAC needs no fitted pairs, so it's the one to use for screening. The curated parameters come from the open ChemSep database. `has_nrtl` and `has_uniquac` tell you whether it covers your components, and `nrtl_from_database` and `uniquac_from_database` return the parameters themselves.
 
 You can also bring your own parameters. The lower-level functions take an activity model and the pure-component constants:
 
@@ -76,7 +76,20 @@ bubble.value        # 116698 Pa
 bubble.composition  # [0.7296, 0.2704]
 ```
 
-`gamma_phi_package` wraps the same ingredients in a package. Margules, van Laar, and Wilson models are available this way too.
+To use the model in a unit or a column, wrap it in a package:
+
+```python
+from fugacio.thermo import gamma_phi_package, get, ideal_gas_coeffs
+
+heat_capacity = ideal_gas_coeffs([get("ethanol"), get("water")])
+own = gamma_phi_package(
+    model, constants["tc"], constants["pc"], constants["omega"],
+    heat_capacity,
+)
+own.bubble_pressure(350.0, jnp.array([0.3, 0.7])).value  # 116698 Pa
+```
+
+Margules, van Laar, and Wilson models are available this way too.
 
 ## Liquid-liquid equilibrium
 
@@ -104,6 +117,7 @@ The solver tests stability first. A stable feed comes back as one phase with `ps
 | One tie line | `tie_line` |
 | The miscibility boundary | `binodal_curve`, `binary_binodal` |
 | Vapor and two liquids together | `flash_vlle` |
+| The outlet streams of a drum or a decanter | `three_phase_flash`, `decanter` |
 | The boiling point of two liquids | `heterogeneous_azeotrope` |
 
 ## Test phase stability
@@ -152,4 +166,4 @@ A close fit isn't evidence that the model predicts. [Measured qualification](qua
 
 ## How it's checked
 
-`just oracles` compares the activity models with the [`thermo`](https://github.com/CalebBell/thermo) library. Both sides get identical parameters, so a difference points to the implementation and not to the data.
+[`just oracles`](contributing.md#set-up) compares the activity models with the [`thermo`](https://github.com/CalebBell/thermo) library. Both sides get identical parameters, so a difference points to the implementation and not to the data.

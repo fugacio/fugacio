@@ -23,6 +23,7 @@ A steam problem rarely starts from temperature and density. The `state_*` functi
 | Pressure and enthalpy | `state_ph` |
 | Pressure and entropy | `state_ps` |
 | Pressure and vapor quality | `state_pq` |
+| Temperature and vapor quality | `state_tq` |
 
 A turbine is a pressure-entropy problem. Expand superheated steam to atmospheric pressure at constant entropy, and see how wet the exhaust is:
 
@@ -126,6 +127,6 @@ Use the `"iapws"` [property package](property-packages.md) to put steam through 
 ## How it's checked
 
 - The tests compare IAPWS-95 with the values printed in its release, and the transport equations with their own check tables.
-- `just oracles` compares six common fluids with [CoolProp](https://github.com/CoolProp/CoolProp) over a grid of states and spot-checks the rest, to about 1 part in 10⁸.
+- [`just oracles`](contributing.md#set-up) compares six common fluids with [CoolProp](https://github.com/CoolProp/CoolProp) over a grid of states and spot-checks the rest, to about 1 part in 10⁸.
 
 The coefficients come from CoolProp's fluid library through `scripts/gen_helmholtz.py`, which keeps the citation of each original paper. Fugacio doesn't need CoolProp at run time.

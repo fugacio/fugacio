@@ -252,7 +252,11 @@ for _kind in ("equilibrium_reactor", "cstr", "pfr"):
         required=("reaction_set",) + (("volume",) if _kind != "equilibrium_reactor" else ()),
         exactly_one=("t_out", "duty"),
         structural=("reaction_set",) + (("steps",) if _kind == "pfr" else ()),
-        description="Homogeneous package reactor with generation and phase/energy checks.",
+        description={
+            "equilibrium_reactor": "Reactor whose outlet reaches equilibrium in a single phase.",
+            "cstr": "Well-mixed tank with a given volume and kinetics.",
+            "pfr": "Plug-flow reactor with a given volume and kinetics.",
+        }[_kind],
     )
 UNIT_TYPES["reactive_flash"] = UnitType(
     "reactive_flash",

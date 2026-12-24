@@ -7,7 +7,7 @@ api:
   - fugacio.sim.cases
 ---
 
-# Reactive process workflows
+# Reactive workflows
 
 <p class="fg-lede" markdown>Define the chemistry once, as a reaction set. The same set then works in a reactor, a flash drum, a distillation column, or a saved case.</p>
 
@@ -132,7 +132,28 @@ Each doubling of the volume adds 0.8 to 1.0 mol/s of product. Whether that pays 
 
 ### Write the reactions in JSON
 
-Define the sets under `reaction_sets`, and name one in each unit's `reaction_set` setting. The rate fields match `ReferenceRate`. An equilibrium reactor doesn't need rates, but every kinetic unit does. [Case units and settings](case-units.md) lists the settings.
+Define the sets under `reaction_sets`, and name one in each unit's `reaction_set` setting:
+
+```json
+{
+  "isomerization": {
+    "phase": "vapor",
+    "rate_basis": "activity",
+    "reactions": [{
+      "name": "isomerize",
+      "nu": [-1, 1],
+      "rate": {
+        "k_forward": {"value": 1, "unit": "mol/(m3 s)"},
+        "ea_forward": {"value": 20000, "unit": "J/mol"},
+        "reference_temperature": {"value": 400, "unit": "K"},
+        "detailed_balance": true
+      }
+    }]
+  }
+}
+```
+
+The rate fields match `ReferenceRate`. An equilibrium reactor doesn't need rates, but every kinetic unit does. [Case units and settings](case-units.md) lists the settings of each unit.
 
 You can use the results of a reaction as metrics:
 

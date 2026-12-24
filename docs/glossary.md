@@ -41,6 +41,9 @@ Group contribution
 Helmholtz equation of state
 :   A multiparameter equation written in terms of the Helmholtz energy. The published equations for water and other well-measured fluids take this form.
 
+Holdout
+:   Measurements kept out of a parameter fit and used only to check it.
+
 K-value
 :   The ratio of a component's mole fraction in the vapor to its mole fraction in the liquid, \(K_i = y_i / x_i\).
 
@@ -50,28 +53,37 @@ K-value
 Property package
 :   The object that supplies both phase equilibrium and energy for a set of components. See [Property packages](property-packages.md).
 
+Property qualification
+:   Fugacio's record that a model reproduced independent measurements of a specific system within a stated tolerance. See [Measured qualification](qualification.md).
+
 Residue curve
 :   The path that the liquid composition follows during simple distillation. A map of them shows which separations are possible.
 
 Tangent-plane distance
 :   A measure of whether a phase would lower its energy by splitting. A negative value proves that the phase is unstable.
 
+Vapor quality
+:   The share of a boiling pure fluid that is vapor, from 0 for all liquid to 1 for all vapor.
+
 ## Process simulation
+
+Approach temperature
+:   The smallest temperature difference between the two sides of a heat exchanger.
+
+Distillate, bottoms
+:   The products that leave the top and the bottom of a column.
+
+Duty
+:   The rate at which heat is added or removed, in watts.
 
 Equation oriented
 :   Solving every unit and stream equation of a flowsheet together, instead of one unit at a time.
-
-Holdout
-:   Measurements kept out of a parameter fit and used only to check it.
 
 MESH equations
 :   The material balance, equilibrium, summation, and heat balance equations of each stage in a rigorous column.
 
 Pinch
 :   The point where hot and cold composite curves come closest. It limits how much heat a process can recover.
-
-Property qualification
-:   Fugacio's record that a model reproduced independent measurements of a specific system within a stated tolerance. See [Measured qualification](qualification.md).
 
 Recycle
 :   A stream that returns to an earlier unit, which makes the flowsheet a loop that has to be converged.

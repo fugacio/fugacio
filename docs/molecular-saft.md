@@ -6,7 +6,7 @@ api:
   - fugacio.thermo
 ---
 
-# Molecular SAFT
+# PC-SAFT
 
 <p class="fg-lede" markdown>Hydrogen bonds hold water and alcohols together in ways that a cubic equation can't describe. PC-SAFT models them directly, from a light gas to a dense liquid.</p>
 
@@ -107,4 +107,4 @@ For a mixture, `fit_saft_kij` fits the binary correction \(k_{ij}\) to bubble pr
 ## How it's checked
 
 - **Thermodynamic identities:** the pressure must equal the density derivative of the energy, and the fugacities must add up to the Gibbs energy. The tests check these and compare each gradient with finite differences.
-- **An independent implementation:** `just clapeyron-oracles` compares pressures with [Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl) for hydrocarbons, which don't associate, using identical parameters.
+- **An independent implementation:** [`just clapeyron-oracles`](contributing.md#set-up) compares pressures with [Clapeyron.jl](https://github.com/ClapeyronThermo/Clapeyron.jl) for hydrocarbons, which don't associate, using identical parameters.

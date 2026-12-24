@@ -249,6 +249,27 @@ def _tool_count() -> str:
     return str(len(default_registry()))
 
 
+#: What to write for each setting that isn't a single number with a unit.
+_STRUCTURED = {
+    "condenser": '`"total"` (the default), `"partial"`, or `null`',
+    "feed_stages": "A list with a stage number for each inlet",
+    "flow": '`"counter"` (the default) or `"co"`',
+    "fractions": "A list with a fraction for each outlet",
+    "key": "The name of the reactant that `conversion` refers to",
+    "n_stages": "A whole number from 2 to 500",
+    "nu": "A list with a stoichiometric coefficient for each component",
+    "reaction_set": "The name of a set under `reaction_sets`",
+    "reaction_volumes": "A list with a volume for each stage",
+    "reboiler": '`"kettle"` (the default) or `null`',
+    "side_draws": "A list of [side draws](#side-draws-and-stage-duties)",
+    "specs": "A list of [column specifications](#column-specifications)",
+    "split_to_top": "A list with a fraction for each component",
+    "stage_duties": "A list of [stage duties](#side-draws-and-stage-duties)",
+    "steps": "A whole number from 1 to 4,096; 64 by default",
+    "zones": "A whole number from 1 to 100; 1 by default",
+}
+
+
 def _case_units() -> str:
     from fugacio.sim.cases.quantities import UNITS
     from fugacio.sim.cases.registry import registry_schema
@@ -269,7 +290,7 @@ def _case_units() -> str:
         for setting in kind["settings"]:
             scalar = kind["scalar_settings"].get(setting)
             if scalar is None:
-                unit, limits = "Structured value", ""
+                unit, limits = _STRUCTURED[setting], ""
             else:
                 dimension = tuple(scalar["si_dimension"])
                 unit = "Dimensionless" if not any(dimension) else si.get(dimension, "")
@@ -297,7 +318,7 @@ def _case_units() -> str:
         parts.append(
             f"### `{kind['kind']}`\n\n{kind['description']} "
             f"Inlets: {count(kind['inlets'])}. Outlets: {count(kind['outlets'])}.\n\n"
-            + _table(["Setting", "Needed", "SI unit", "Limits"], rows)
+            + _table(["Setting", "Needed", "Value, in SI units", "Limits"], rows)
         )
     return "\n\n".join(parts)
 

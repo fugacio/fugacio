@@ -584,7 +584,7 @@ def mpc_step() -> None:
     save(
         fig,
         "mpc-step",
-        "A predictive controller moving a double integrator to its setpoint. It ramps the "
+        "A predictive controller moving a frictionless mass to its setpoint. It ramps the "
         "input at the rate limit, holds it at the magnitude limits, and brakes before arrival.",
     )
 

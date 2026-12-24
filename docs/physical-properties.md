@@ -40,7 +40,7 @@ column_diameter_for(vapor, liquid)  # 0.554 m
 
 Like everything else, the diameter is differentiable with respect to the feed, through both the flash and the correlations.
 
-`vapor_density` uses the vapor branch of a [property package](property-packages.md), which is Peng-Robinson unless you pass `model=`. The liquid and transport properties use the correlations below.
+`vapor_density` uses the vapor branch of a [property package](property-packages.md), which is Peng-Robinson unless you pass `model=`. The liquid and transport properties use the correlations below. `vapor_viscosity`, `liquid_thermal_conductivity`, `vapor_thermal_conductivity`, `mass_flow`, `liquid_volumetric_flow`, and `vapor_volumetric_flow` take a stream too.
 
 !!! warning "Dissolved gases"
 
@@ -113,7 +113,7 @@ Most of the methods follow Poling, Prausnitz, and O'Connell, *The Properties of 
 
 ## The ThermoML parameter bank
 
-Fugacio ships NRTL parameters fitted to five binary data sets, one entry for each:
+`ParameterBank` stores fitted NRTL parameters with a record of the data behind them. Fugacio includes a small bank to learn from, fitted to five sample data sets. It's separate from the parameters that `package_for` uses:
 
 ```python
 from fugacio.thermo import ParameterBank
@@ -136,4 +136,4 @@ The order of the names doesn't matter. `get` swaps the parameters to match the o
 ## How it's checked
 
 - **Unit tests** compare each correlation with values from the literature, check that every mixture rule returns the pure-component value at its limits, and test the gradients.
-- **Independent libraries** check the results in `just oracles`: [CoolProp](https://github.com/CoolProp/CoolProp) for the property values, and [`chemicals`](https://github.com/CalebBell/chemicals) for each correlation with identical inputs.
+- **Independent libraries** check the results in [`just oracles`](contributing.md#set-up): [CoolProp](https://github.com/CoolProp/CoolProp) for the property values, and [`chemicals`](https://github.com/CalebBell/chemicals) for each correlation with identical inputs.

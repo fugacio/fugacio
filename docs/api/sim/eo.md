@@ -6,7 +6,7 @@ description: Solve every unit, connection, and specification in one system of eq
 
 <p class="fg-lede" markdown>Solve every unit, connection, and specification in one system of equations.</p>
 
-Guide: [Equation-oriented flowsheeting](../../equation-oriented.md)
+Guide: [Equation-oriented solving](../../equation-oriented.md)
 
 ::: fugacio.sim.eo.flowsheet
 

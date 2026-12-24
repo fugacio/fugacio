@@ -54,7 +54,18 @@ NRTL keeps the feed liquid, as it should. Peng-Robinson with no fitted interacti
 
 ### Options and missing data
 
-Each method has its own options, such as `use_database_kij=True` for a cubic package or `poynting=True` for an activity model. [`package_for`](api/sim/models.md) lists them all. An option the method doesn't accept raises an error.
+Fugacio has Peng-Robinson interaction parameters for 155 pairs, but a cubic package doesn't use them unless you ask. Without them, every \(k_{ij}\) is zero:
+
+```python
+pair = ("carbon dioxide", "propane")
+half = jnp.array([0.5, 0.5])
+with_kij = package_for(pair, use_database_kij=True)
+
+with_kij.bubble_pressure(260.0, half).value / 1e5           # 17.9 bar
+package_for(pair).bubble_pressure(260.0, half).value / 1e5  # 12.6 bar
+```
+
+To use your own values, pass `kij`. Each method has options like these, such as `poynting=True` for an activity model. [`package_for`](api/sim/models.md) lists them all. An option the method doesn't accept raises an error.
 
 NRTL and UNIQUAC need parameters for every pair of components. If one is missing, `package_for` raises an error instead of assuming an ideal mixture:
 

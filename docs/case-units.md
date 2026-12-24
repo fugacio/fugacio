@@ -21,6 +21,41 @@ Use a temperature difference unit for an interval, such as an approach temperatu
 
 ## Unit kinds
 
-Limits are in the SI unit shown, whatever unit your file uses.
+Limits are in the SI unit shown, whatever unit your file uses. Any number can also be a parameter of the case, written as `{"parameter": "reflux"}`.
 
 <!-- generated: case-units -->
+
+## Column specifications
+
+A column needs one specification for its condenser and one for its reboiler. Each has a `kind` and a `value`:
+
+```json
+{
+  "kind": "mole_fraction",
+  "component": "propane",
+  "product": "distillate",
+  "value": 0.95
+}
+```
+
+| Kind | Value | Also needs |
+| --- | --- | --- |
+| `reflux_ratio`, `boilup_ratio` | A number | |
+| `reflux_rate`, `distillate_rate`, `bottoms_rate` | A molar flow | |
+| `condenser_duty`, `reboiler_duty` | A power | |
+| `mole_fraction`, `recovery` | A fraction | `component` and `product` |
+| `component_flow` | A molar flow | `component` and `product` |
+| `stage_temperature` | A temperature | `stage` |
+
+`product` is `"distillate"` or `"bottoms"`. [Distillation](distillation.md#choose-specifications) explains what each one fixes. In Python, `mole_fraction` is called `purity`.
+
+## Side draws and stage duties
+
+A side draw takes a fraction of the liquid or vapor that leaves a stage, and needs its own outlet after the distillate and the bottoms. A stage duty adds heat to a stage, or removes it if it's negative:
+
+```json
+{
+  "side_draws": [{"stage": 5, "phase": "liquid", "fraction": 0.1}],
+  "stage_duties": [{"stage": 8, "duty": {"value": -50, "unit": "kW"}}]
+}
+```

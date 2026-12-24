@@ -4,7 +4,7 @@ description: The five ideas behind Fugacio's interface, from streams and propert
 
 # Core concepts
 
-<p class="fg-lede" markdown>Fugacio has a large surface but few ideas. Once you know what a stream, a property package, a unit, a flowsheet, and a solve report are, the rest of the library reads the same way.</p>
+<p class="fg-lede" markdown>Fugacio has many functions but few ideas. Once you know what a stream, a property package, a unit, a flowsheet, and a solve report are, the rest of the library reads the same way. The [glossary](glossary.md) defines the engineering terms.</p>
 
 ## Three packages, one direction
 

@@ -13,7 +13,7 @@ hide:
 
 # Differentiate the whole plant
 
-<p class="fg-lede" markdown>Fugacio is an open-source process simulator written in JAX. It solves phase equilibrium, distillation columns, recycles, and controllers, and it returns the exact derivative of any result with respect to any input.</p>
+<p class="fg-lede" markdown>Fugacio is an open-source process simulator written in JAX. It solves phase equilibrium, distillation columns, recycles, and controllers, and it returns exact derivatives of the results with respect to the inputs.</p>
 
 ```bash
 pip install fugacio
@@ -123,7 +123,7 @@ Simulate a process [through time](dynamics.md), tune its PID loops by gradient, 
 <div class="fg-split" markdown>
 <div markdown>
 
-## A failed solve never looks like an answer
+## A failed solve shouldn't look like an answer
 
 A simulator that prints a plausible number after a failed iteration is worse than one that prints nothing. Fugacio checks the residual of every solve independently. If it fails, a unit operation raises an error that names the cause, a value-only call returns NaN, and a checked call returns the full report.
 

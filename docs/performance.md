@@ -70,7 +70,7 @@ structure = runner.diagnose_structure()
 
 | Option | Default | Alternative | Use the alternative to |
 | --- | --- | --- | --- |
-| `column_solver` (`linear_solver` in `rigorous_column`) | `"block"` | `"dense"` | Cross-check a column against the reference solve |
+| `column_solver` (`linear_solver` in `rigorous_column`) | `"block"` | `"dense"` | Cross-check a column, or [solve one just once](benchmarks.md#columns) |
 | `plant_solver` (`linear_solver` in `EOFlowsheet`) | `"sparse"` | `"dense"` | Cross-check a small process |
 | `recycle_method` | `"broyden"` | `"wegstein"`, `"newton"` | Handle an [unusual recycle](flowsheeting.md#tear-methods) |
 

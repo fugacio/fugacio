@@ -8,9 +8,9 @@ api:
   - fugacio.thermo.diagnostics
 ---
 
-# Reliable solves
+# Reliability
 
-<p class="fg-lede" markdown>An iteration that stops isn't the same as an iteration that converged. Fugacio checks every solution independently, and it never passes off a failed solve as an answer.</p>
+<p class="fg-lede" markdown>An iteration that stops isn't the same as an iteration that converged. Fugacio checks solutions independently, so that a failed solve doesn't pass for an answer. This page also points out the few known exceptions.</p>
 
 ## The failure contract
 
@@ -158,7 +158,7 @@ for name, report in result.reports.items():
 result.check()    # raises an error if anything above failed
 ```
 
-The physical audit runs when the flowsheet has a package: `Flowsheet(model=pkg)`. It checks each solved stream for equilibrium, stability, and the range of the model's parameters. `result.audits` holds the details. The audit runs once, after the recycles converge, so it doesn't slow them down.
+The physical audit runs when the flowsheet has a package: `Flowsheet(model=pkg)`. That package is only for the audit, so pass `model=pkg` to each unit too. It checks each solved stream for equilibrium, stability, and the range of the model's parameters. `result.audits` holds the details. The audit runs once, after the recycles converge, so it doesn't slow them down.
 
 An [equation-oriented](equation-oriented.md) solve reports in the same way, and its errors name the block equation or design specification that failed.
 

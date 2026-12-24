@@ -42,6 +42,31 @@ Stages count from the top. Stage 1 is the condenser, and the last stage is the r
 
 The result holds the profiles behind this figure: `column.t`, `column.liquid_flow`, `column.vapor_flow`, and the composition of each phase on each stage. The flows aren't constant, because every stage has its own energy balance.
 
+## Estimate the number of stages
+
+`shortcut_column` gives a first estimate from the split you want, with the Fenske, Underwood, and Gilliland correlations. Suppose that 99% of each component should leave in its own product:
+
+```python
+from fugacio.sim import package_for, relative_volatility, shortcut_column
+
+top = jnp.array([0.99, 0.01]) * feed.n
+alpha = relative_volatility(
+    package_for(feed.components), feed.t, feed.p, feed.z, ref=1,
+)
+estimate = shortcut_column(
+    feed.z, top, feed.n - top, alpha, q=1.0, lk=0, hk=1,
+)
+estimate.n_min       # 10.4 stages, with all the liquid returned
+estimate.r_min       # 1.36, with infinitely many stages
+estimate.r           # 1.77, which is 1.3 times the minimum
+estimate.n_stages    # 21.6
+estimate.feed_stage  # 10.8 stages above the feed
+```
+
+`lk` and `hk` are the light and heavy key components, the two that you want to separate. `q` is 1 for a feed of saturated liquid. The count includes the reboiler but not the condenser, so round it up and add one for `rigorous_column`.
+
+The estimate is close. With 23 stages and the feed on stage 13, the rigorous column needs a reflux ratio of 1.83 for the same split.
+
 ## Choose specifications
 
 A condenser and a reboiler each leave one thing free, so a column with both needs exactly two specifications, and a column with only one of them needs one. Choose from these:
@@ -58,7 +83,7 @@ A condenser and a reboiler each leave one thing free, so a column with both need
 | `stage_temperature(j, t)` | Temperature of stage `j` |
 | `condenser_duty(q)`, `reboiler_duty(q)` | A duty in watts, negative for heat removed |
 
-The products are `"distillate"`, `"bottoms"`, and `"draw:0"` for the first side draw. Components count from 0, in the order of the stream. Some pairs can't work, such as a purity that the column can't reach or two flows that don't add up. The solve then fails, and the error names the equation with the largest residual, which can be a stage balance instead of the specification itself.
+The products are `"distillate"`, `"bottoms"`, and `"draw:0"` for the first side draw. Components count from 0, in the order of the stream. Mind the order of the arguments: `recovery` takes the component first, but `purity` and `component_flow` take the product first. Some pairs can't work, such as a purity that the column can't reach or two flows that don't add up. The solve then fails, and the error names the equation with the largest residual, which can be a stage balance instead of the specification itself.
 
 A purity costs no more to solve than a reflux ratio, because both are simply equations in the same system. That also makes them differentiable. What does another point of purity cost in energy?
 
@@ -150,4 +175,4 @@ Two choices make this robust:
 - The flows are solved as logarithms, so they stay positive, and a component can fall by many orders of magnitude from one end of the column to the other.
 - Each stage touches only its neighbors, so the Jacobian is a narrow band of blocks. The default `linear_solver="block"` uses that structure, checks its own result, and falls back to a dense solve if needed. [Performance](performance.md) has timings.
 
-If a solve fails, `rigorous_column` raises an error that names the stage and the equation with the largest residual. With `check=False`, you get the best attempt and its `report`. [Reliable solves](reliability.md#when-a-solve-fails) suggests what to try next.
+If a solve fails, `rigorous_column` raises an error that names the stage and the equation with the largest residual. With `check=False`, you get the best attempt and its `report`. [Reliability](reliability.md#when-a-solve-fails) suggests what to try next.

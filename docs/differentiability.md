@@ -100,6 +100,8 @@ An optimizer that starts where the drum is all liquid sees a slope of zero and c
 
 **A constraint switches on or off.** The derivative of an optimum jumps when the set of active constraints changes.
 
+**You vary the target of a specification.** For now, the gradient with respect to `target` is wrongly zero. [Pass the target through `theta`](optimization.md#meet-a-design-specification) instead.
+
 **The solution isn't unique.** A pure fluid at its boiling point can have any vapor fraction at the same temperature and pressure. Specify enthalpy or vapor fraction instead. [Reliability](reliability.md#keep-a-streams-phase-state) explains how.
 
 ## Check a derivative

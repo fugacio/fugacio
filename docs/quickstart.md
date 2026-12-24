@@ -13,7 +13,7 @@ You need Python 3.11 or later and Fugacio:
 pip install fugacio
 ```
 
-Paste the blocks below into one script or notebook, in order. The first call to each new function takes a few seconds, because JAX compiles it.
+Paste the blocks below into one script or notebook, in order. The comment beside a line shows its value. Python doesn't display it in a script, so wrap the line in `print(...)` to see it. The first call to each new function takes a few seconds, because JAX compiles it.
 
 ## Separate a mixture
 
@@ -54,7 +54,7 @@ propane_recovery(280.0)            # 0.6885
 jax.grad(propane_recovery)(280.0)  # -0.00873 per K
 ```
 
-At 280 K, each extra kelvin loses about 0.9% of the propane to the vapor. That's the exact derivative of the converged equilibrium, not a finite difference, and it costs about as much as one more solve. [Differentiability](differentiability.md) explains why.
+A stream's `n` holds the flow of each component. Python counts from 0, so `n[1]` is propane. At 280 K, each extra kelvin loses about 0.9% of the propane to the vapor. That's the exact derivative of the converged equilibrium, not a finite difference, and it costs about as much as one more solve. [Differentiability](differentiability.md) explains why.
 
 ## Solve for a condition
 
@@ -75,6 +75,8 @@ def required_temperature(p):
 required_temperature(20e5)                  # 246.56 K
 jax.grad(required_temperature)(20e5) * 1e5  # 1.29 K per bar
 ```
+
+Here, `u0` is the first guess, and `lo` and `hi` bound the search. `theta` carries anything else the function needs, which is the pressure.
 
 The answer is differentiable too. Raising the pressure by 1 bar lets the drum run about 1.3 K warmer for the same recovery, which is the number you need to weigh compression against refrigeration.
 
@@ -149,13 +151,15 @@ result.streams["recycle"].total         # 16.363 mol/s
 result.units["compressor"].work / 1000  # 72.6 kW
 ```
 
+Each `lambda` is a small function. Its last argument, `th`, is the dictionary of parameters.
+
 `solve_with_info` returns every stream, the heat and work of every unit, and a report on every solve. `plant.solve(...)` returns just the streams, and it raises an error if anything failed.
 
 You can differentiate a converged plant in the same way as a single drum. The first gradient through a recycle can take minutes to compile, so read [Performance](performance.md) before you optimize one.
 
 ## Save and share a process
 
-A [process case](process-cases.md) holds a complete process in one JSON file, with its units of measure, bounds, and economics. Export an example, and solve it from the command line:
+A [process case](process-cases.md) holds a complete process in one JSON file, with its units of measure, bounds, and economics. Export an example, and solve it. Type these commands in a terminal, not in Python:
 
 ```bash
 fugacio example heater heater.json

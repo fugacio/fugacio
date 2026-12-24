@@ -13,7 +13,7 @@ At every sample, model predictive control (MPC) solves a small optimization prob
 
 ## Build a controller
 
-You need a linear model of the plant and two weights: `q` for tracking error and `r` for control effort. This plant is a mass on a frictionless track, with its position as the output and a force as the input:
+You need a linear model of the plant and two weights: `q` for tracking error and `r` for control effort. This plant is a mass on a frictionless track, with its position as the output and a force as the input. A `StateSpace` holds the matrices of the model. The next state is `a @ x + b @ u`, and the output is `c @ x + d @ u`:
 
 ```python
 import jax.numpy as jnp
@@ -47,7 +47,7 @@ loop.outputs[-1]  # [1.0]
 
 A PID controller can't look ahead to its limits, so it can't plan when to start braking. This one can, because the limits are part of its problem.
 
-To run the controller yourself, call `mpc.init_state` once and `mpc.step` at every sample:
+To run the controller yourself, call `mpc.init_state` once and `mpc.step` at every sample, with the state, the measurement, and the setpoint:
 
 ```python
 state = mpc.init_state(jnp.zeros(2))
@@ -97,7 +97,7 @@ belief = ekf.step(belief, jnp.array([0.0]), jnp.array([0.32]))
 belief.mean  # [0.3182, -0.1525]
 ```
 
-`step` predicts and then corrects with one measurement, and `filter` processes a whole sequence. The extended filter takes its derivatives from automatic differentiation, so you write only the model.
+`step` takes the belief, the input, and the new measurement. It predicts and then corrects, and `filter` processes a whole sequence. The extended filter takes its derivatives from automatic differentiation, so you write only the model.
 
 ## Control a nonlinear plant
 

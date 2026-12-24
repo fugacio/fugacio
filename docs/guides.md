@@ -4,7 +4,7 @@ description: Find the Fugacio guide for your task, from phase equilibrium to mod
 
 # Guides
 
-<p class="fg-lede" markdown>Each guide solves real problems with code you can run. Start from the task you have, or read a section from top to bottom.</p>
+<p class="fg-lede" markdown>Each guide solves real problems with code you can run. Start from the task you have, or read a section from top to bottom. The [glossary](glossary.md) defines the terms they use.</p>
 
 ## Thermodynamics
 

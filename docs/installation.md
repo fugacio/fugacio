@@ -48,7 +48,7 @@ Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in your environment. Nothing else in
 from fugacio.sim import package_for
 
 water = package_for(("water",), "iapws")
-water.bubble_temperature(101325.0, [1.0]).value  # 373.124 K
+print(water.bubble_temperature(101325.0, [1.0]).value)  # 373.124 K
 ```
 
 If that prints about 373.12, you're ready for the [quickstart](quickstart.md).

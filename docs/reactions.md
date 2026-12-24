@@ -109,7 +109,7 @@ conversion(feed, tank.outlet, 0)  # 0.215
 conversion(feed, tube.outlet, 0)  # 0.274
 ```
 
-Both fall short of the 34% limit. The tube does better than the tank at the same volume, because most of its gas sees a higher reactant concentration. These coefficients are made up for the example, so use your own for real work.
+Both fall short of the 34% limit. The tube does better than the tank at the same volume, because most of its gas sees a higher reactant concentration. Here, `k_forward` is in mol/(m³ s), and `ea_forward` is in J/mol. The values are made up for the example, so use your own for real work.
 
 `PowerLaw`, `MassActionReversible`, and `LHHW` are also available, with concentrations in mol/m³. A plain `PowerLaw` has no reverse reaction, so it can push a reaction further than equilibrium allows:
 
@@ -128,7 +128,7 @@ Nothing warns you, because the solve is correct for the rate law it was given. U
 
 The parameters of a rate law are part of the gradient like any other input. You can fit them to data, or ask how much an uncertain activation energy matters.
 
-[Reactive process workflows](reactive-workflows.md) covers rate units and the full set of results, such as profiles along a tube.
+[Reactive workflows](reactive-workflows.md) covers rate units and the full set of results, such as profiles along a tube.
 
 ## React and separate together
 
@@ -141,4 +141,4 @@ Both take a property package and a `ReactionSet`.
 
 ## How it's checked
 
-`just oracles` compares the heats, equilibrium constants, and compositions with [Cantera](https://github.com/Cantera/cantera). Cantera is given Fugacio's own formation data, so any difference points to the calculation and not to the data.
+[`just oracles`](contributing.md#set-up) compares the heats, equilibrium constants, and compositions with [Cantera](https://github.com/Cantera/cantera). Cantera is given Fugacio's own formation data, so any difference points to the calculation and not to the data.

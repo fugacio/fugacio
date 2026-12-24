@@ -23,7 +23,7 @@ Install the library for your model provider, and set its API key in your environ
 pip install "fugacio-copilot[llm]"
 ```
 
-`AnthropicProvider` and `OpenAIProvider` implement the same small interface, so you can swap one for the other or write your own. `LLMProvider` has a single method, `chat`.
+`AnthropicProvider` and `OpenAIProvider` implement the same small interface, so you can swap one for the other or write your own. `LLMProvider` has a single method, `chat`. Each provider has a default model. To choose another, pass its name as `model`.
 
 ## Ask a question
 

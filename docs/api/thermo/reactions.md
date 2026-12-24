@@ -6,7 +6,7 @@ description: Stoichiometry, heats of reaction, equilibrium constants, chemical e
 
 <p class="fg-lede" markdown>Stoichiometry, heats of reaction, equilibrium constants, chemical equilibrium, and rate laws.</p>
 
-Guides: [Reactions and reactors](../../reactions.md) and [Reactive process workflows](../../reactive-workflows.md)
+Guides: [Reactions and reactors](../../reactions.md) and [Reactive workflows](../../reactive-workflows.md)
 
 ::: fugacio.thermo.reactions
 

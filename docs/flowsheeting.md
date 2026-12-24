@@ -5,7 +5,7 @@ api:
   - fugacio.sim
 ---
 
-# Flowsheeting
+# Flowsheets and recycles
 
 <p class="fg-lede" markdown>Name your streams, declare your units in any order, and solve. Fugacio finds the recycles, decides where to break them, and converges them for you.</p>
 
@@ -58,7 +58,27 @@ result.converged                        # True
 result.units["compressor"].work / 1000  # 72.6 kW
 ```
 
-[Reliable solves](reliability.md#accept-a-flowsheet-calculation) explains the reports and the physical audit that you get with `Flowsheet(model=pkg)`.
+[Reliability](reliability.md#accept-a-flowsheet-calculation) explains the reports, and the physical audit that you get with `Flowsheet(model=pkg)`.
+
+!!! warning "Give each unit its package"
+
+    `Flowsheet(model=pkg)` only chooses the package that audits the solved streams. To calculate with it, pass it to each unit too, as in `flash_drum(s, 300.0, 20e5, model=pkg)`. A unit without a `model` uses Peng-Robinson. An `EOFlowsheet` is different: its `model` applies to every block.
+
+### Available units
+
+| To | Use |
+| --- | --- |
+| Combine or divide streams | `mix`, `splitter` |
+| Heat, cool, or exchange heat | `heater`, [`heat_exchanger`](#two-sided-heat-exchanger) |
+| Change the pressure | `valve`, `pump`, `compressor`, `turbine` |
+| Separate vapor and liquid at a set temperature | `flash_drum` |
+| Separate them adiabatically, or at a set duty | `adiabatic_flash` |
+| Separate two liquids, with or without vapor | `three_phase_flash`, `decanter` |
+| Split by component, without modeling how | `component_separator` |
+| Distill, absorb, or strip | [`rigorous_column`, `absorber`, `stripper`](distillation.md) |
+| React | [`stoichiometric_reactor`, `equilibrium_reactor`, `cstr`, `pfr`](reactions.md) |
+
+The [API reference](api/sim/units.md) lists every argument.
 
 ## How recycles are solved
 
@@ -177,6 +197,6 @@ A unit compiles the first time it runs, and the compiled code is reused in every
 
 ## Sequential or equation-oriented?
 
-`Flowsheet` works through the units in order. An [equation-oriented](equation-oriented.md) flowsheet solves every equation at once instead. Both use the same unit models and reach the same answer, although a few options, such as an exchanger's `zones`, exist only for `Flowsheet`.
+By default, `Flowsheet` works through the units in order. An [equation-oriented](equation-oriented.md) flowsheet solves every equation at once instead. Both use the same unit models and reach the same answer, although a few options, such as an exchanger's `zones`, exist only for `Flowsheet`.
 
 Start with `Flowsheet`. It accepts any Python function as a unit, and it copes better with a poor initial guess. Choose the equation-oriented form for a plant with many recycles or design specifications, or to optimize a process without converging it at every step.

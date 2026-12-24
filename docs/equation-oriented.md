@@ -6,7 +6,7 @@ api:
   - fugacio.sim
 ---
 
-# Equation-oriented flowsheeting
+# Equation-oriented solving
 
 <p class="fg-lede" markdown>Instead of working through units one at a time, write down every equation in the plant and solve them all together. Recycles and design specifications become ordinary equations.</p>
 
