@@ -58,6 +58,8 @@ A dynamic unit stores material or energy, and that inventory changes with time. 
 
 A feed can be constant or a function of time.
 
+A controller can read only what follows from a unit's contents, such as its level, temperature, pressure, or composition. Flows and heat release are recorded in the results, but they can't drive a controller. A valve that nothing drives stays shut.
+
 !!! warning "`ThermalMass` uses ideal-gas heat capacities"
 
     For a liquid, that can be less than half the real value. Liquid water, for example, would need only about half the duty it should, and it would warm up about twice as fast. [Issue 32](https://github.com/fugacio/fugacio/issues/32) tracks this.

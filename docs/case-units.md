@@ -51,7 +51,7 @@ A column needs one specification for its condenser and one for its reboiler. Eac
 
 ## Side draws and stage duties
 
-A side draw takes a fraction of the liquid or vapor that leaves a stage, and needs its own outlet after the distillate and the bottoms. A stage duty adds heat to a stage, or removes it if it's negative:
+A side draw takes liquid or vapor from a stage, and needs its own outlet after the distillate and the bottoms. Its `fraction` is [the ratio of the draw to the flow that continues](distillation.md#build-a-more-complex-column) past the stage. A stage duty adds heat to a stage, or removes it if it's negative:
 
 ```json
 {

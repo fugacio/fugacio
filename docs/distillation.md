@@ -134,7 +134,7 @@ column.side_draws[0].total   # 13.82 mol/s
 ```
 
 - The pressure changes linearly from `p_top` to `p_bottom`.
-- A side draw takes a fraction of the liquid or vapor that leaves its stage.
+- The `fraction` of a side draw compares it with the flow that continues past the stage, not with the total. Here, 138.2 mol/s of liquid continues to stage 9 and 13.8 is drawn off, so 0.1 takes 9.1% of the liquid. To draw off a share `f` of the total, pass `f / (1 - f)`.
 - A stage duty is in watts, and positive means heat added.
 - The efficiency is a Murphree vapor efficiency.
 

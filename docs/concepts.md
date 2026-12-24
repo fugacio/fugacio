@@ -61,7 +61,7 @@ There are [two ways to solve it](equation-oriented.md): one unit at a time, or a
 
 ## Every solve has a report
 
-An iterative calculation can fail, and Fugacio never hides it. Each equation solver checks its own residual, and the result reaches you in one of three ways:
+An iterative calculation can fail, and Fugacio is built to tell you when it does. Each equation solver checks its own residual, and the result reaches you in one of three ways:
 
 - **Call a unit directly**, and it raises an error that names the cause.
 - **Ask for a value**, such as `pkg.bubble_pressure(...)`, and a failure is NaN.
