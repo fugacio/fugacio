@@ -1,4 +1,6 @@
 ---
+search:
+  boost: 0.5
 description: Breaking changes in recent Fugacio releases, and what to use instead.
 ---
 

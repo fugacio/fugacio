@@ -1,4 +1,5 @@
 ---
+tags: [compile, JIT, slow, cache, speed, GPU]
 description: What Fugacio compiles and when, how to reuse compiled code, and how the structured solvers keep large columns and plants fast.
 api:
   - fugacio.sim.cases

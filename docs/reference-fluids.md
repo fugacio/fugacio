@@ -1,4 +1,5 @@
 ---
+tags: [steam, IAPWS, refrigerant, CO2, Helmholtz]
 description: Reference equations of state for water, carbon dioxide, refrigerants, and other pure fluids, with steam tables and utility calculations.
 api:
   - fugacio.thermo.helmholtz

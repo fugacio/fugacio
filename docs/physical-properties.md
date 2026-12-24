@@ -1,4 +1,5 @@
 ---
+tags: [density, viscosity, thermal conductivity, diffusivity, surface tension]
 description: Densities, viscosities, conductivities, diffusivities, and surface tension for equipment sizing, plus the bundled parameter bank.
 api:
   - fugacio.thermo

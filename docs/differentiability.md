@@ -1,4 +1,5 @@
 ---
+tags: [gradient, derivative, implicit function theorem, autodiff]
 description: How Fugacio differentiates converged solutions with the implicit function theorem, and when a derivative doesn't exist.
 api:
   - fugacio.thermo.implicit

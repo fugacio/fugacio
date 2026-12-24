@@ -1,4 +1,5 @@
 ---
+tags: [PID, controller, tuning, ODE, transient]
 description: Simulate processes through time, tune PID controllers, fit models to step data, and optimize trajectories with gradients.
 api:
   - fugacio.sim

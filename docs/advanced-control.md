@@ -1,4 +1,5 @@
 ---
+tags: [MPC, NMPC, LQR, Kalman filter, state estimation]
 description: Model predictive control, state estimation, and optimal control, with exact gradients through every controller.
 api:
   - fugacio.sim

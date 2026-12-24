@@ -1,4 +1,5 @@
 ---
+tags: [LLM, AI, agent, OpenAI, Anthropic, API key]
 description: Connect a language model to Fugacio's engine, and get designs that are backed by saved, audited runs.
 ---
 

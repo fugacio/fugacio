@@ -1,4 +1,5 @@
 ---
+tags: [pinch, utility, heat exchanger network]
 description: Find the minimum utilities for a set of streams, choose the approach temperature, and design a heat exchanger network that achieves both.
 api:
   - fugacio.sim

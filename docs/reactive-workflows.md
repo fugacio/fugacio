@@ -1,4 +1,5 @@
 ---
+tags: [reactive distillation, reactive flash]
 description: Share one set of reactions and kinetics between reactors, reactive flashes, columns, and saved process cases.
 api:
   - fugacio.thermo

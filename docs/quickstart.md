@@ -1,4 +1,5 @@
 ---
+tags: [tutorial, getting started]
 description: Go from a single flash drum to a converged recycle and a saved, audited process case in about ten minutes.
 ---
 

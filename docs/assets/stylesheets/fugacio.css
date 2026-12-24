@@ -334,6 +334,12 @@
   border-radius: 0 0 var(--fg-radius) var(--fg-radius);
 }
 
+/* Names in a table wrap where the hook allows it, never in the middle. */
+.md-typeset :is(td, th) code {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
 /* Captured output sits directly under the code that printed it. */
 .md-typeset .highlight.output,
 .md-typeset .output.highlight {

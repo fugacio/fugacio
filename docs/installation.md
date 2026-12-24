@@ -1,4 +1,5 @@
 ---
+tags: [pip, uv, API key, Windows, macOS, Linux]
 description: Install Fugacio from PyPI or from source, add the language model extras, and check that it works.
 ---
 

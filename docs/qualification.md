@@ -1,4 +1,5 @@
 ---
+tags: [validation, experimental data, accuracy]
 description: How Fugacio tests its thermodynamics against published measurements, and how to test your own fit on data it hasn't seen.
 api:
   - fugacio.thermo.measured_regression

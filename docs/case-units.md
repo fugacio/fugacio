@@ -1,4 +1,7 @@
 ---
+api: false
+search:
+  boost: 0.5
 description: Every unit kind a saved process case can use, with its settings, ports, and accepted units of measure.
 ---
 

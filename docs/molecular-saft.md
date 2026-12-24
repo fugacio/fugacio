@@ -1,4 +1,5 @@
 ---
+tags: [PC-SAFT, association, hydrogen bonding, polymer]
 description: PC-SAFT for associating fluids, with densities, phase equilibrium, and parameter fitting through exact derivatives.
 api:
   - fugacio.thermo.saft

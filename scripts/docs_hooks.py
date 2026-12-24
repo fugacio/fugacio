@@ -563,25 +563,45 @@ def on_page_markdown(markdown: str, *, page: Any, **_: Any) -> str:
             _CACHE[name] = TABLES[name]()
         return _CACHE[name]
 
+    # The API pages are so long that they'd come first in every search.
+    if not page.file.src_path.startswith("api/"):
+        page.meta.setdefault("search", {"boost": 3})
+
     markdown = re.sub(r"^[ ]*<!-- docs-test: .*?-->\n", "", markdown, flags=re.S | re.M)
     return re.sub(r"<!-- generated: ([\w-]+) -->", expand, markdown)
 
 
 def on_page_content(html: str, *, page: Any, **_: Any) -> str:
     """Link inline code to the API reference."""
-    return _link_code(html, page.meta.get("api", []))
+    prefer = page.meta.get("api", [])
+    return html if prefer is False else _link_code(html, prefer)
+
+
+_CELL_NAME = re.compile(r"(?<=<code>)[a-z0-9_.]{9,}(?=</code>)")
 
 
 def on_post_page(output: str, **_: Any) -> str:
-    """Name the parts of the theme that have no accessible name of their own."""
+    """Tidy what the theme and the plugins write."""
+    # A screen reader would announce these without a name, or with a duplicate.
     for tag, label in (
         ('<div class="md-search" data-md-component="search" role="dialog"', "Search"),
         ('<div class="md-progress" data-md-component="progress" role="progressbar"', "Loading"),
     ):
         output = output.replace(tag, f'{tag} aria-label="{label}"')
-    return output.replace(
+    output = output.replace(
         '<nav class="md-path" aria-label="Navigation"',
         '<nav class="md-path" aria-label="Breadcrumbs"',
+    )
+    # The tooltip of a link to a symbol is its import path, not escaped markup.
+    output = re.sub(
+        r'title="&lt;code class=[^"]*?&lt;code&gt;([\w.]+)&lt;/code&gt;\)"', r'title="\1"', output
+    )
+    # On a narrow screen, a name in a table breaks after an underscore.
+    return re.sub(
+        r"<td.*?</td>",
+        lambda cell: _CELL_NAME.sub(lambda name: name[0].replace("_", "_<wbr>"), cell[0]),
+        output,
+        flags=re.S,
     )
 
 

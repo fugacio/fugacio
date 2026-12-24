@@ -1,4 +1,5 @@
 ---
+tags: [cost, CAPEX, OPEX, NPV, design specification, optimizer]
 description: Optimize a process, meet design specifications, and estimate capital and operating costs, all with exact gradients.
 api:
   - fugacio.sim

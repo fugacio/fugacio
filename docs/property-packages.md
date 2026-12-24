@@ -1,4 +1,5 @@
 ---
+tags: [flash, equation of state, activity coefficient, Peng-Robinson, SRK, NRTL, UNIQUAC, UNIFAC]
 description: One interface for cubic equations of state, activity models, PC-SAFT, and reference fluids, and how to choose between them.
 api:
   - fugacio.sim

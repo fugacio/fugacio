@@ -1,4 +1,5 @@
 ---
+tags: [reactor, CSTR, PFR, kinetics, chemical equilibrium, Gibbs]
 description: Heats of reaction, chemical equilibrium, rate laws, and reactors, all differentiable with respect to conditions and kinetics.
 api:
   - fugacio.thermo

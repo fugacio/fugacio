@@ -1,4 +1,7 @@
 ---
+api: false
+search:
+  boost: 0.5
 description: The engine tools that the Fugacio copilot offers a language model, with their arguments.
 ---
 

@@ -1,4 +1,5 @@
 ---
+tags: [recycle, tear stream, heat exchanger, compressor, pump, valve]
 description: Connect units into a flowsheet with automatic recycle handling, two-sided heat exchangers, and heat integration around a column.
 api:
   - fugacio.sim

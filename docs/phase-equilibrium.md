@@ -1,4 +1,5 @@
 ---
+tags: [flash, VLE, LLE, VLLE, azeotrope, bubble point, dew point, stability, residue curve]
 description: Azeotropes, liquid-liquid splits, phase stability, and residue curves with activity-coefficient models.
 api:
   - fugacio.thermo

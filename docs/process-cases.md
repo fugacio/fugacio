@@ -1,4 +1,5 @@
 ---
+tags: [JSON, sweep, sensitivity, workspace, report]
 description: Save a whole process in one JSON file, then run, sweep, differentiate, optimize, and replay it with a full record of every result.
 api:
   - fugacio.sim.cases

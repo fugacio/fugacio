@@ -1,4 +1,5 @@
 ---
+tags: [NaN, convergence, residual, error, SolveReport]
 description: What Fugacio does when a solve fails, how to read a solve report, and how to accept a result before you rely on it.
 api:
   - fugacio.sim

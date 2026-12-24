@@ -1,4 +1,5 @@
 ---
+tags: [EO, Newton, degrees of freedom]
 description: Solve a whole flowsheet as one system of equations, with recycles, design specifications, and optimization handled together.
 api:
   - fugacio.sim.eo
