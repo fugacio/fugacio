@@ -1,4 +1,4 @@
-"""Opt-in persistent compilation cache for repeated process studies.
+"""Compilation settings: a persistent cache, and kernels that a large solver shares.
 
 Every Fugacio kernel compiles once per process (see `fugacio.sim.units`), but a
 fresh process compiles again. `enable_compilation_cache` points JAX's
@@ -12,7 +12,10 @@ the directory grows with every distinct program compiled.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import wraps
 from pathlib import Path
+from typing import Any
 
 import jax
 
@@ -48,4 +51,24 @@ def enable_compilation_cache(directory: str | Path, *, min_compile_time_s: float
     return path
 
 
-__all__ = ["enable_compilation_cache"]
+def share_kernels(function: Callable[..., Any]) -> Callable[..., Any]:
+    """Compile a function so that it calls the kernels it shares instead of copying them.
+
+    XLA copies a compiled function, such as the root of a cubic equation of state, into
+    each of its uses. A large solver compiles and runs faster when it doesn't. Put this
+    decorator inside `jax.jit`. It has no effect on versions of JAX without the setting.
+    """
+
+    @wraps(function)
+    def traced(*args: Any, **kwargs: Any) -> Any:
+        try:
+            from jax.experimental.xla_metadata import set_xla_metadata
+        except ImportError:
+            return function(*args, **kwargs)
+        with set_xla_metadata(inlineable="false"):
+            return function(*args, **kwargs)
+
+    return traced
+
+
+__all__ = ["enable_compilation_cache", "share_kernels"]

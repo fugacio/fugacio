@@ -157,7 +157,10 @@ raw = Stream.from_fractions(
     ("propane", "n-butane", "n-pentane"),
     jnp.array([0.40, 0.35, 0.25]), flow=100.0, t=300.0, p=16e5,
 )
-specs = [recovery("propane", "distillate", 0.98), purity("propane", "distillate", 0.95)]
+specs = [
+    recovery("propane", "distillate", 0.98),
+    purity("propane", "distillate", 0.95),
+]
 
 def economizer(cold, hot, th):
     result = heat_exchanger(hot, cold, min_approach=th["approach"])

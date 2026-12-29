@@ -55,6 +55,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim.compilation import share_kernels
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.reaction_units import reaction_parameter_validity
 from fugacio.sim.stream import Stream, component_index
@@ -923,11 +924,7 @@ def _seed(
     big_l = jnp.maximum(big_l, 0.02 * f_total)
     big_v = jnp.maximum(big_v, 0.02 * f_total)
 
-    # Temperature seed: the flow-weighted feed temperature everywhere, refined
-    # stage by stage by the bubble-point sweeps below (a bracketed bubble/dew
-    # solve of the combined feed would be more elegant, but a cubic EOS has no
-    # saturation point for a component above its critical temperature and the
-    # brackets would have to be guessed anyway).
+    # An absorber or a stripper keeps the temperatures of its feeds.
     refine_t = st.has_condenser or st.has_reboiler
     balanced = st.has_condenser and st.has_reboiler
     coldest, hottest = jnp.asarray(60.0), jnp.asarray(1500.0)
@@ -1108,8 +1105,12 @@ def _structured_system(st: _Structure, theta: dict[str, Any]) -> tuple[Any, ...]
         original = (v * th["_column_scales"])[jnp.argsort(th["_column_columns"])]
         return _residuals(original, th, st)[jnp.asarray(ordering)]
 
+    def specifications(v: Array, th: Any) -> Array:
+        un = _unpack((v * th["_column_scales"])[jnp.argsort(th["_column_columns"])], st)
+        return _spec_rows(un, jnp.exp(un.ln_l), jnp.exp(un.ln_v), th, st)
+
     def jacobian(v: Array, th: Any) -> Any:
-        return layout.linearize(residual, v, th)
+        return layout.linearize(residual, v, th, specifications)
 
     return encode, decode, residual, jacobian, rows, columns, scales
 
@@ -1134,6 +1135,7 @@ class _March(NamedTuple):
 
 
 @partial(jax.jit, static_argnames=("st", "tol", "max_iter", "linear_solver"))
+@share_kernels
 def _solve(
     theta: dict[str, Any],
     feeds: list[Stream],
@@ -1269,14 +1271,20 @@ def _solve(
         usable = jnp.all(jnp.isfinite(newton))
         newton = jnp.where(usable, newton, 0.0)
 
+        # Each phase's part of a component's flow from a stage.
+        share = jax.nn.softmax(m.u[:flows].reshape(2, st.n, st.c), axis=0)
+
         def move(alpha: Array, linear: Array) -> Array:
-            # Two updates agree to first order: the step in the logarithm of a flow, and
-            # the same step in the flow itself. The logarithm suits a trace component,
-            # whose equations are linear in it. A flow that has to grow needs the other
-            # one, because its logarithm overshoots.
+            # Two updates agree to first order: a step in the logarithms of the flows, and
+            # one that is linear in the flows, as the balances are. In the second one, a
+            # component's total on a stage changes linearly, and its split between the
+            # phases changes with the logarithms, because its equilibrium does.
             d = alpha * newton
-            grown = is_flow & (d > 0.0) & linear
-            return jnp.clip(m.u + jnp.where(grown, jnp.log1p(jnp.abs(d)), d), lower, upper)
+            change = d[:flows].reshape(2, st.n, st.c)
+            total = jnp.sum(share * change, axis=0)
+            by_flow = jnp.log1p(jnp.maximum(total, -0.999)) + change - total
+            d = jnp.where(linear, d.at[:flows].set(by_flow.ravel()), d)
+            return jnp.clip(m.u + d, lower, upper)
 
         def merit(u: Array) -> Array:
             values = residual(encode(u), th)
@@ -1664,7 +1672,7 @@ def rigorous_column(
     solve_report = solve_report._replace(
         status=jnp.where(valid, solve_report.status, SolveStatus.INVALID_INPUT)
     )
-    u_star = gate_derivative(u_star, solve_report.converged)
+    u_star = gate_derivative(u_star, solve_report.converged, theta)
     if check:
         labels = tuple(
             [f"stage {stage + 1}: material {comp}" for stage in range(n) for comp in components]
