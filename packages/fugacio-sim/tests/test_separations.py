@@ -10,6 +10,7 @@ from fugacio.sim import (
     decanter,
     decanter_with_info,
     enthalpy_flow,
+    flash_drum,
     package_for,
     three_phase_flash,
     three_phase_flash_with_info,
@@ -90,16 +91,67 @@ def test_separator_duties_close_the_energy_balance() -> None:
     assert float(warm.duty) > 0.0
 
 
-def test_separators_need_an_activity_package() -> None:
+GAS = ("methane", "ethane", "propane", "n-butane", "carbon dioxide", "water")
+WET_GAS = Stream.from_fractions(
+    GAS, jnp.array([0.85, 0.07, 0.04, 0.02, 0.015, 0.005]), flow=100.0, t=313.15, p=70e5
+)
+
+
+@pytest.mark.parametrize("method", ["pr", "srk"])
+def test_three_phase_flash_of_wet_gas_with_an_equation_of_state(method: str) -> None:
+    package = package_for(GAS, method)
+    drum = three_phase_flash_with_info(WET_GAS, 258.0, 69e5, model=package)
+    products = drum.vapor, drum.liquid_i, drum.liquid_ii
+    np.testing.assert_allclose(sum(s.n for s in products), WET_GAS.n, atol=1e-8)
+    condensate, aqueous = drum.liquid_i, drum.liquid_ii
+    assert float(aqueous.z[-1]) > 0.999 and float(condensate.z[-1]) < 0.01
+    # Each component has one fugacity, and no fourth phase would form.
+    fugacity = [
+        jnp.log(s.z) + package.ln_phi(258.0, 69e5, s.z, phase=phase)
+        for s, phase in zip(products, ("vapor", "liquid", "liquid"), strict=True)
+    ]
+    np.testing.assert_allclose(fugacity[1], fugacity[0], atol=1e-9)
+    np.testing.assert_allclose(fugacity[2], fugacity[0], atol=1e-9)
+    assert all(bool(package.stability(258.0, 69e5, s.z).stable) for s in products)
+
+
+def test_three_phase_flash_of_wet_gas_is_differentiable() -> None:
+    def condensate(t: jax.Array) -> jax.Array:
+        return three_phase_flash(WET_GAS, t, 69e5)[1].total
+
+    slope = (condensate(258.001) - condensate(257.999)) / 0.002
+    assert float(jax.grad(condensate)(258.0)) == pytest.approx(float(slope), rel=1e-6)
+
+
+def test_flash_drum_points_a_wet_gas_to_the_drum_that_works() -> None:
+    with pytest.warns(PhysicalAcceptanceWarning, match="three_phase_flash, or decanter if"):
+        flash_drum(WET_GAS, 258.0, 69e5)
+    # Warmer, no condensate forms, and one liquid is enough.
+    with pytest.raises(ConvergenceError, match="flash_drum"):
+        three_phase_flash(WET_GAS, 273.15, 69e5)
+    assert float(flash_drum(WET_GAS, 273.15, 69e5)[1].z[-1]) > 0.999
+
+
+def test_decanter_drains_water_from_oil_with_an_equation_of_state() -> None:
+    names = ("n-hexane", "n-octane", "water")
+    feed = Stream.from_fractions(names, jnp.array([0.4, 0.4, 0.2]), flow=10.0, t=310.0, p=10e5)
+    oil, water = decanter(feed)
+    np.testing.assert_allclose(oil.n + water.n, feed.n, atol=1e-9)
+    assert float(water.z[-1]) > 0.9999 and float(oil.z[-1]) < 0.05
+    package = package_for(names)
+    ends = [
+        jnp.log(s.z[-1]) + package.ln_phi(310.0, 10e5, s.z, phase="liquid")[-1]
+        for s in (oil, water)
+    ]
+    assert float(ends[0]) == pytest.approx(float(ends[1]), abs=1e-9)
+
+
+def test_separators_reject_a_package_for_other_components() -> None:
     feed = Stream(jnp.ones(3), jnp.asarray(320.0), jnp.asarray(1e5), COMPONENTS)
     for call in (
         lambda **kw: decanter(feed, **kw),
         lambda **kw: three_phase_flash(feed, 320.0, 1e5, **kw),
     ):
-        with pytest.raises(TypeError, match="nrtl"):
-            call()
-        with pytest.raises(TypeError, match="nrtl"):
-            call(model=package_for(COMPONENTS))
         with pytest.raises(ValueError, match="component"):
             call(model=package_for(("water", "benzene"), "unifac"))
 
