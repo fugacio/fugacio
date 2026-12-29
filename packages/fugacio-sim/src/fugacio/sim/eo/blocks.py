@@ -136,7 +136,7 @@ class Block:
     outlets: tuple[str, ...]
 
     def __post_init__(self) -> None:
-        """Accept one name for one port, and check the number of ports."""
+        """Accept one name for one port, and check the ports and specifications."""
         for side, ports in (("inlets", self.inlet_ports), ("outlets", self.outlet_ports)):
             names = getattr(self, side)
             names = (names,) if isinstance(names, str) else tuple(names)
@@ -145,6 +145,20 @@ class Block:
                 raise ValueError(
                     f"{type(self).__name__} {side} must be ({', '.join(ports)}), got {names}"
                 )
+        for name, value in self._specifications().items():
+            if callable(value):
+                raise TypeError(
+                    f"{type(self).__name__} {name} must be a number or the name of a parameter, "
+                    "such as 'T'; an equation-oriented block doesn't take a function"
+                )
+
+    def _specifications(self) -> dict[str, Any]:
+        """The value of every field annotated as a `Spec`."""
+        return {
+            spec.name: getattr(self, spec.name)
+            for spec in fields(self)
+            if spec.type in ("Spec", "Spec | None", Spec, Spec | None)
+        }
 
     def residual_dependencies(self, ctx: Context) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
         """Declare stream and auxiliary dependencies, or return None for all unknowns.
@@ -167,12 +181,8 @@ class Block:
         differentiated reaches the implicit derivative. It covers every field
         annotated as a `Spec`; override it if specifications hide elsewhere.
         """
-        values = {
-            spec.name: getattr(self, spec.name)
-            for spec in fields(self)
-            if spec.type in ("Spec", "Spec | None", Spec, Spec | None)
-        }
-        values = {k: v for k, v in values.items() if v is not None and not isinstance(v, str)}
+        given = self._specifications()
+        values = {k: v for k, v in given.items() if v is not None and not isinstance(v, str)}
         names: dict[str, Any] = {name: prefix + name for name in values}
         return replace(self, **names), {names[name]: value for name, value in values.items()}
 
