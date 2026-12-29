@@ -27,6 +27,7 @@ from jax.flatten_util import ravel_pytree
 from jax.interpreters import ad
 
 from fugacio.sim.compilation import make_room
+from fugacio.sim.continuation import ContinuationResult, continuation_solve
 from fugacio.sim.graph import (
     CompiledGraph,
     Partition,
@@ -812,13 +813,25 @@ class Flowsheet:
         *,
         solve_options: Mapping[str, Any] | None = None,
         **options: Any,
-    ) -> Any:
-        """Continue between operating conditions with accepted recycle warm starts.
+    ) -> ContinuationResult:
+        """Step from one set of parameters to another, starting each solve from the last.
 
-        ``options`` are forwarded to `continuation_solve`. Configure the
-        recycle method and tolerances through ``solve_options``.
+        Use this for conditions that don't converge from a cold start. A step that
+        fails is shortened. The result isn't differentiable; to get derivatives, solve
+        at ``target`` with ``guess=path.value.streams``.
+
+        Args:
+            start: Parameters that the flowsheet can solve from a cold start.
+            target: Parameters to reach, with the same names.
+            solve_options: Options for each solve, such as its tolerance.
+            **options: Options for `continuation_solve`, such as ``initial_step``.
+
+        Returns:
+            The result at ``target``, with its report and every step that was tried.
+
+        Raises:
+            ConvergenceError: If the path doesn't reach ``target``.
         """
-        from fugacio.sim.continuation import continuation_solve
 
         def solve(params: Any, previous: Any) -> tuple[FlowsheetResult, SolveReport]:
             settings = dict(solve_options or {})

@@ -35,6 +35,8 @@ from pathlib import Path
 from typing import IO
 from xml.etree import ElementTree as ET
 
+from fugacio.thermo.constants import T_ZERO_CELSIUS
+
 __all__ = [
     "Column",
     "Compound",
@@ -91,8 +93,8 @@ def convert_values(values: tuple[float, ...], source: str, target: str) -> tuple
     ]
     for group in groups:
         if source in group and target in group:
-            offset_in = 273.15 if source in ("degC", "C", "°C") else 0.0
-            offset_out = 273.15 if target in ("degC", "C", "°C") else 0.0
+            offset_in = T_ZERO_CELSIUS if source in ("degC", "C", "°C") else 0.0
+            offset_out = T_ZERO_CELSIUS if target in ("degC", "C", "°C") else 0.0
             return tuple(
                 (v * group[source] + offset_in - offset_out) / group[target] for v in values
             )
@@ -284,17 +286,6 @@ class Dataset:
                 continue
             return c
         return None
-
-    def select_column(self, **filters: str | int) -> Column:
-        """Select exactly one column; reject missing and ambiguous measurements."""
-        matches = [
-            c
-            for c in self.columns
-            if all(getattr(c, key) == value for key, value in filters.items())
-        ]
-        if len(matches) != 1:
-            raise ValueError(f"expected one column for {filters}, found {len(matches)}")
-        return matches[0]
 
     def values_in(self, col: Column, unit: str) -> tuple[float, ...]:
         """Read a direct measurement in a supported unit, without guessing its basis."""
