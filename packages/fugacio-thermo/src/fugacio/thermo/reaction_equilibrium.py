@@ -12,13 +12,13 @@ phase the activity of species ``i`` is
 so the equilibrium condition for reaction ``j`` is
 ``sum_i nu_ij ln a_i = ln K_j(T)``.
 
-The unknowns are the reaction extents ``xi`` (one per reaction); the full
-composition is ``n = n_feed + xi . Nu``. A single reaction is solved by a robust
-bracketed root over the physically feasible extent range; several simultaneous
-reactions are solved by a damped Newton system. Both solvers differentiate the
-*converged* extent with respect to ``T``, ``P``, and the feed by implicit
-differentiation (see `fugacio.thermo.implicit`), so conversions and yields
-carry exact gradients.
+The unknowns are the logarithms of the mole numbers together with the reaction
+extents ``xi`` (one per reaction), tied by ``n = n_feed + xi . Nu``. Solving for
+the logarithms keeps a species that is nearly used up accurate: a combustion
+reaction leaves perhaps 1e-30 mol of fuel, which the difference
+``n_feed + xi . Nu`` can't represent. The converged state is differentiated with
+respect to ``T``, ``P``, and the feed by implicit differentiation (see
+`fugacio.thermo.implicit`), so conversions and yields carry exact gradients.
 
 The standard state is the ideal gas at ``P_ref`` (1 bar), matching the tabulated
 formation data used to build ``K(T)``.
@@ -29,7 +29,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from fugacio.thermo.constants import P_REF, R
@@ -40,10 +42,19 @@ from fugacio.thermo.diagnostics import (
     with_status,
 )
 from fugacio.thermo.eos import PR, CubicEOS, ln_phi_mixture
-from fugacio.thermo.implicit import bracketed_root_with_info, gate_tree, newton_system_with_info
-from fugacio.thermo.reactions import Reaction, delta_g_rxn, reaction_arrays
+from fugacio.thermo.implicit import gate_tree, newton_system_with_info
+from fugacio.thermo.reactions import Reaction, check_elements, delta_g_rxn, reaction_arrays
 
 ArrayLike = Array | float
+
+#: Trace of each reacting species (per mole of feed) that makes any feed feasible.
+_TRACE = 1e-14
+#: Amount (per mole of feed) below which a balance is judged absolutely.
+_BALANCE_FLOOR = 1e-4
+#: Log mole fractions of the CEA step limits: a trace species, and how far it may grow at once.
+_LN_TRACE, _LN_GROWN = -18.4, -9.21
+#: Largest exponent representable in double precision.
+_MAX_LN = 709.0
 
 
 class EquilibriumResult(NamedTuple):
@@ -68,17 +79,22 @@ def _as_list(reactions: Reaction | Sequence[Reaction]) -> list[Reaction]:
     return [reactions] if isinstance(reactions, Reaction) else list(reactions)
 
 
-def _stack(reactions: Sequence[Reaction]) -> tuple[tuple[str, ...], Array]:
+def _stack(reactions: Sequence[Reaction]) -> tuple[tuple[str, ...], np.ndarray]:
     components = reactions[0].components
     for r in reactions:
         if r.components != components:
             raise ValueError("all reactions must share the same component ordering")
-    nu = jnp.stack([jnp.asarray(r.nu) for r in reactions])
+    nu = np.stack([np.asarray(r.nu, dtype=float) for r in reactions])
+    if np.linalg.matrix_rank(nu) < len(reactions):
+        raise ValueError(
+            "the reactions aren't independent: one is a combination of the others, so their "
+            "extents have no unique solution; drop the redundant reaction"
+        )
     return components, nu
 
 
-def _ln_activity(
-    n: Array,
+def _ln_phi(
+    y: Array,
     t: ArrayLike,
     p: ArrayLike,
     *,
@@ -89,22 +105,77 @@ def _ln_activity(
     omega: Array | None,
     kij: Array | None,
 ) -> Array:
-    """Log activities ``ln a_i`` of a gas mixture with composition moles ``n``."""
-    total = jnp.sum(n)
-    y = n / total
-    ln_y = jnp.log(jnp.clip(y, 1e-300, None))
-    ln_a = ln_y + jnp.log(jnp.asarray(p) / P_REF)
-    if basis == "phi":
-        if tc is None or pc is None or omega is None:
-            raise ValueError("basis='phi' requires tc, pc, omega")
-        ln_phi, _ = ln_phi_mixture(eos, t, p, y, tc, pc, omega, phase="vapor", kij=kij)
-        ln_a = ln_a + ln_phi
-    return ln_a
+    """Log fugacity coefficients of the gas, zero for ``basis="ideal-gas"``."""
+    if basis == "ideal-gas":
+        return jnp.zeros_like(y)
+    if tc is None or pc is None or omega is None:
+        raise ValueError("basis='phi' requires tc, pc, omega")
+    ln_phi, _ = ln_phi_mixture(eos, t, p, y, tc, pc, omega, phase="vapor", kij=kij)
+    return ln_phi
 
 
 def _ln_k(nu_row: Array, t: ArrayLike, hf: Array, gf: Array, coeffs: tuple[Array, ...]) -> Array:
     a, b, c, d, e = coeffs
     return -delta_g_rxn(nu_row, t, hf, gf, a, b, c, d, e) / (R * jnp.asarray(t))
+
+
+def _ideal_state(
+    nu: Array, feed: Array, reacting: Array, ln_k: Array, ln_p: Array, tol: float, max_iter: int
+) -> tuple[Array, Array]:
+    """Solve the ideal-gas equilibrium from any feed, returning the state and iterations.
+
+    This is Newton's method on the logarithms of the amounts and the extents, with
+    the step limits of the NASA CEA program (Gordon and McBride, NASA RP-1311,
+    section 2.3): no major species changes by more than a factor of ``e**2`` per
+    step, and no trace species grows past a fraction of about 1e-4 in one step.
+    """
+    size = feed.size
+    order = jnp.sum(nu, axis=1)
+    start = jnp.log(jnp.where(reacting, jnp.maximum(feed, 1.0 / size), 1.0))
+
+    def equations(state: Array) -> tuple[Array, Array, Array]:
+        ln_n, extent = state[:size], state[size:]
+        n = jnp.where(reacting, jnp.exp(ln_n), feed)
+        total = jnp.sum(n)
+        weight = 1.0 / (n + feed + _BALANCE_FLOOR)
+        balance = jnp.where(reacting, (n - feed - extent @ nu) * weight, ln_n)
+        action = nu @ ln_n + order * (ln_p - jnp.log(total)) - ln_k
+        return jnp.concatenate([balance, action]), n, total
+
+    def cond(carry: tuple[Array, Array]) -> Array:
+        state, i = carry
+        error = jnp.max(jnp.abs(equations(state)[0]))
+        return (error > tol) & (i < max_iter)
+
+    def body(carry: tuple[Array, Array]) -> tuple[Array, Array]:
+        state, i = carry
+        r, n, total = equations(state)
+        # Scale each balance by its own species, so that a trace isn't lost.
+        own = jnp.where(reacting, 1.0 / (n + feed), 1.0)
+        diagonal = jnp.where(reacting, n * own, 1.0)
+        share = jnp.where(reacting, n / total, 0.0)
+        matrix = jnp.block(
+            [
+                [jnp.diag(diagonal), -(nu * own).T],
+                [nu - order[:, None] * share, jnp.zeros((order.size, order.size))],
+            ]
+        )
+        scale = jnp.where(reacting, own * (n + feed + _BALANCE_FLOOR), 1.0)
+        step = jnp.linalg.solve(matrix, -r * jnp.concatenate([scale, jnp.ones_like(order)]))
+        d_ln_n = step[:size]
+        d_ln_total = jnp.sum(share * d_ln_n)
+        ln_y = state[:size] - jnp.log(total)
+        major = reacting & (ln_y > _LN_TRACE)
+        change = jnp.max(jnp.where(major, jnp.abs(d_ln_n), 5.0 * jnp.abs(d_ln_total)))
+        growth = d_ln_n - d_ln_total
+        rising = reacting & ~major & (growth > 0.0)
+        room = jnp.where(rising, (_LN_GROWN - ln_y) / jnp.where(rising, growth, 1.0), 1.0)
+        damping = jnp.minimum(2.0 / jnp.maximum(change, 2.0), jnp.min(room))
+        return state + jnp.minimum(damping, 1.0) * step, i + 1
+
+    return jax.lax.while_loop(
+        cond, body, (jnp.concatenate([start, jnp.zeros_like(order)]), jnp.asarray(0))
+    )
 
 
 def equilibrium(
@@ -120,7 +191,7 @@ def equilibrium(
     omega: Array | None = None,
     kij: Array | None = None,
     tol: float = 1e-11,
-    max_iter: int = 60,
+    max_iter: int = 200,
 ) -> EquilibriumResult:
     """Solve for the equilibrium composition of a reacting gas mixture.
 
@@ -137,68 +208,91 @@ def equilibrium(
         pc: Component critical pressures (Pa), required for ``"phi"``.
         omega: Component acentric factors, required for ``"phi"``.
         kij: Optional binary interaction matrix for the EOS.
-        tol: Convergence tolerance on the reaction extents.
-        max_iter: Iteration cap for several reactions; a single one ignores it.
+        tol: Convergence tolerance on the relative material balances and on
+            ``ln Q - ln K``.
+        max_iter: Iteration cap.
 
     Returns:
         An `EquilibriumResult` with extents, moles, mole fractions, ``K(T)``,
         and the solve report. Differentiable in ``t``, ``p``, and ``n_feed``. An
-        unconverged solve, or one whose composition leaves a negative amount,
-        is reported (``INFEASIBLE`` for the latter) and its values are NaN.
+        unconverged solve or an invalid feed, temperature, or pressure is reported
+        and its values are NaN. A feed may lack a reactant or a product: each
+        reacting species is taken to be present at 1e-14 of the feed at least.
+
+    Raises:
+        ValueError: If ``basis`` is unknown, ``n_feed`` has the wrong shape, the
+            critical constants that ``"phi"`` needs are missing, a reaction doesn't
+            conserve every element, or the reactions aren't independent.
     """
-    rxns = _as_list(reactions)
-    components, nu = _stack(rxns)
+    if basis not in ("ideal-gas", "phi"):
+        raise ValueError(f"unknown basis {basis!r}; use 'ideal-gas' or 'phi'")
+    components, coefficients = _stack(_as_list(reactions))
+    for row in coefficients:
+        check_elements(components, row)
     n_feed = jnp.asarray(n_feed, dtype=float)
-    hf, gf, coeffs = reaction_arrays(components)
-
-    def moles_of(extent: Array) -> Array:
-        return n_feed + extent @ nu
-
-    theta = (jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float), n_feed)
-
-    if len(rxns) == 1:
-        nu_row = nu[0]
-
-        def residual_scalar(xi: Array, th: tuple[Array, Array, Array]) -> Array:
-            t_, p_, nf = th
-            n = nf + xi * nu_row
-            ln_a = _ln_activity(n, t_, p_, basis=basis, eos=eos, tc=tc, pc=pc, omega=omega, kij=kij)
-            return jnp.sum(nu_row * ln_a) - _ln_k(nu_row, t_, hf, gf, coeffs)
-
-        reactant = nu_row < 0.0
-        product = nu_row > 0.0
-        xi_hi = jnp.min(jnp.where(reactant, n_feed / jnp.where(reactant, -nu_row, 1.0), jnp.inf))
-        xi_lo = -jnp.min(jnp.where(product, n_feed / jnp.where(product, nu_row, 1.0), jnp.inf))
-        span = xi_hi - xi_lo
-        lo = xi_lo + 1e-7 * span
-        hi = xi_hi - 1e-7 * span
-        solved = bracketed_root_with_info(residual_scalar, theta, lo, hi, tol)
-        extent = jnp.reshape(solved.value, (1,))
-    else:
-
-        def residual_vec(extent: Array, th: tuple[Array, Array, Array]) -> Array:
-            t_, p_, nf = th
-            n = nf + extent @ nu
-            ln_a = _ln_activity(n, t_, p_, basis=basis, eos=eos, tc=tc, pc=pc, omega=omega, kij=kij)
-            ln_k = jnp.stack([_ln_k(nu[j], t_, hf, gf, coeffs) for j in range(nu.shape[0])])
-            return nu @ ln_a - ln_k
-
-        # Interior start: advance each reaction a small, feasibility-safe step.
-        reactant = nu < 0.0
-        cap = jnp.min(
-            jnp.where(reactant, n_feed[None, :] / jnp.where(reactant, -nu, 1.0), jnp.inf), axis=1
+    if n_feed.shape != (len(components),):
+        raise ValueError(
+            f"n_feed must have shape ({len(components)},), one amount per component, "
+            f"not {n_feed.shape}"
         )
-        solved = newton_system_with_info(residual_vec, 0.1 * cap, theta, tol, max_iter)
-        extent = solved.value
+    hf, gf, coeffs = reaction_arrays(components)
+    theta = (jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float), n_feed)
+    total = jnp.sum(n_feed)
+    valid = (
+        jnp.all(jnp.isfinite(n_feed) & (n_feed >= 0.0))
+        & (total > 0.0)
+        & jnp.isfinite(theta[0] + theta[1])
+        & (theta[0] > 0.0)
+        & (theta[1] > 0.0)
+    )
+    reacting = jnp.asarray(np.any(coefficients != 0.0, axis=0))
+    nu = jnp.asarray(coefficients)
+    size = n_feed.size
 
-    n_eq = moles_of(extent)
-    y_eq = n_eq / jnp.sum(n_eq)
-    k = jnp.stack([jnp.exp(_ln_k(nu[j], t, hf, gf, coeffs)) for j in range(nu.shape[0])])
-    feasible = jnp.all(n_eq >= -1e-12 * jnp.maximum(jnp.sum(n_feed), 1.0))
-    report = with_status(solved.report, ~feasible, SolveStatus.INFEASIBLE)
-    values = gate_tree((extent, n_eq, y_eq, k), report.converged, theta)
-    extent, n_eq, y_eq, k = nan_unless_converged(values, report)
-    return EquilibriumResult(extent=extent, moles=n_eq, y=y_eq, k=k, report=report)
+    def fractions(feed: Array) -> Array:
+        """Feed per mole of feed, with a trace of every reacting species."""
+        return feed / jnp.sum(feed) + _TRACE * reacting
+
+    def ln_k(t_: Array) -> Array:
+        return jnp.stack([_ln_k(row, t_, hf, gf, coeffs) for row in nu])
+
+    def residual(state: Array, th: tuple[Array, Array, Array]) -> Array:
+        t_, p_, feed = th
+        ln_n, extent = state[:size], state[size:]
+        z = fractions(feed)
+        # An inert species keeps its feed, which may be zero; its unknown is unused.
+        n = jnp.where(reacting, jnp.exp(ln_n), z)
+        ln_total = jnp.log(jnp.sum(n))
+        ln_a = ln_n - ln_total + jnp.log(p_ / P_REF)
+        ln_a = ln_a + _ln_phi(
+            n / jnp.sum(n), t_, p_, basis=basis, eos=eos, tc=tc, pc=pc, omega=omega, kij=kij
+        )
+        weight = jax.lax.stop_gradient(1.0 / (n + z + _BALANCE_FLOOR))
+        balance = jnp.where(reacting, (n - z - extent @ nu) * weight, ln_n)
+        return jnp.concatenate([balance, nu @ ln_a - ln_k(t_)])
+
+    detached = jax.lax.stop_gradient(theta)
+    start, steps = _ideal_state(
+        nu,
+        fractions(detached[2]),
+        reacting,
+        ln_k(detached[0]),
+        jnp.log(detached[1] / P_REF),
+        tol,
+        max_iter,
+    )
+    solved = newton_system_with_info(residual, start, theta, tol, max_iter)
+    report = with_status(solved.report, ~valid, SolveStatus.INVALID_INPUT)
+    report = report._replace(iterations=report.iterations + steps)
+    ln_n, extent = solved.value[:size], total * solved.value[size:]
+    moles = jnp.where(reacting, total * jnp.exp(ln_n), n_feed)
+    log_k = ln_k(theta[0])
+    # A large exothermic reaction overflows K at ambient temperature.
+    finite = log_k < _MAX_LN
+    k = jnp.where(finite, jnp.exp(jnp.where(finite, log_k, 0.0)), jnp.inf)
+    values = gate_tree((extent, moles, moles / jnp.sum(moles), k), report.converged, theta)
+    extent, moles, y, k = nan_unless_converged(values, report)
+    return EquilibriumResult(extent=extent, moles=moles, y=y, k=k, report=report)
 
 
 def conversion(result: EquilibriumResult, n_feed: Array, component_index: int) -> Array:
