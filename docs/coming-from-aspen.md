@@ -47,6 +47,7 @@ Fugacio has no electrolytes, solids, petroleum assays, or multistream exchangers
 | --- | --- |
 | PENG-ROB | `"pr"` with `use_database_kij=True` |
 | RK-SOAVE | `"srk"` with `use_database_kij=True` |
+| IDEAL | `"ideal"` |
 | NRTL, UNIQUAC | `"nrtl"`, `"uniquac"` |
 | NRTL-RK | `"nrtl"` with `vapor="eos"` and `eos=RK`, from `fugacio.thermo` |
 | UNIFAC, UNIF-DMD | `"unifac"`, `"dortmund"` |

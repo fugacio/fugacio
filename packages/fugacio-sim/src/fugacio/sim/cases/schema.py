@@ -318,7 +318,7 @@ def _package_schema(raw: Any, components: tuple[str, ...]) -> None:
     supported = {"parameter_policy"}
     if method in ("pr", "srk", "rk", "vdw", "pcsaft"):
         supported |= {"kij", "use_database_kij"}
-    elif method in ("nrtl", "uniquac", "unifac", "dortmund"):
+    elif method in ("ideal", "nrtl", "uniquac", "unifac", "dortmund"):
         supported |= {"eos", "kij", "vapor", "poynting", "phi_saturation"}
         supported |= {"alpha_default"} if method == "nrtl" else set()
     opts = object_fields(d.get("options", {}), "property_package.options", allowed=supported)

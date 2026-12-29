@@ -51,7 +51,26 @@ slope(100e5) * 1e5  # 0.001321
 
 --8<-- "figures/ammonia.html"
 
-Pass a list of reactions to solve several at once. The gas is ideal unless you pass `basis="phi"` with the critical constants, which adds fugacity coefficients from a cubic equation of state. If a solve fails, the fields are NaN, and `result.report` says why.
+Pass a list of reactions to solve several at once. If a solve fails, the fields are NaN, and `result.report` says why.
+
+`equilibrium` treats the gas as ideal. At 100 bar that's a little off, and `basis="phi"` corrects it with fugacity coefficients from a cubic equation of state:
+
+```python
+from fugacio.thermo import component_arrays
+
+gas = component_arrays(components)
+real = equilibrium(
+    synthesis, feed, 700.0, 100e5,
+    basis="phi", tc=gas["tc"], pc=gas["pc"], omega=gas["omega"],
+)
+real.extent  # [0.3409]
+```
+
+The reactors in the next section always include this correction for a cubic package, which is their default.
+
+!!! note "Small errors in formation data matter"
+
+    An equilibrium constant depends exponentially on the Gibbs energy of reaction, so an error of 1 kJ/mol at 500 K changes it by about 27%. Published values for the same molecule can differ by that much. If a result disagrees with your reference, compare `reaction_properties(...).k` first.
 
 ## Reactors
 

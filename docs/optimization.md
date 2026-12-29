@@ -175,7 +175,19 @@ def annual_cost(area):
 jax.grad(annual_cost)(area)  # $67.50 a year for each additional m^2
 ```
 
-The equipment prices follow the bare-module method in Turton's *Analysis, Synthesis, and Design of Chemical Processes*, scaled by the CEPCI cost index to 2018 dollars. Pass a newer index as `cepci` to update them. Each correlation covers a range of sizes, such as 10 to 1,000 m² for a heat exchanger. Outside it, the price stays flat, so its gradient is zero, and `in_range` is false. The material is carbon steel unless you choose stainless steel (`"SS"`), nickel alloy (`"Ni"`), or titanium (`"Ti"`), and pressure adds to the cost of a vessel's wall. Utilities assume 8,000 operating hours a year unless you say otherwise. Estimates like these are for comparing alternatives. They aren't a budget, and they can easily be off by 30%.
+The equipment prices follow the bare-module method in Turton's *Analysis, Synthesis, and Design of Chemical Processes*, scaled by the CEPCI cost index to 2018 dollars. Pass a newer index as `cepci` to update them. Each correlation covers a range of sizes, such as 10 to 1,000 m² for a heat exchanger. Outside it, the price stays flat, so its gradient is zero, and `in_range` is false. The material is carbon steel unless you choose stainless steel (`"SS"`), nickel alloy (`"Ni"`), or titanium (`"Ti"`), and an alloy or a high design pressure adds to the cost. Utilities assume 8,000 operating hours a year unless you say otherwise.
+
+An exchanger is a floating-head shell and tube, with both sides in the material you choose and the design pressure on the tube side. A higher pressure on the shell side costs more than this. `pressure_barg` is a gauge pressure, as in Turton's correlations. The result has two prices:
+
+```python
+exchanger = bare_module_cost(
+    "heat_exchanger", 200.0, material="SS", pressure_barg=20.0,
+)
+exchanger.purchased    # $55,168, in carbon steel at low pressure
+exchanger.bare_module  # $346,360, with material, pressure, and installation
+```
+
+Estimates like these are for comparing alternatives. They aren't a budget, and they can easily be off by 30%.
 
 ## Related guides
 

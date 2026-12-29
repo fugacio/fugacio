@@ -2,6 +2,7 @@
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from fugacio.sim import (
@@ -16,7 +17,7 @@ from fugacio.sim import (
     three_phase_flash,
     txy_diagram,
 )
-from fugacio.thermo import component_arrays, get
+from fugacio.thermo import component_arrays, get, vapor_pressures_for
 from fugacio.thermo.activity.models import nrtl
 from fugacio.thermo.ideal import ideal_gas_coeffs
 from fugacio.thermo.package import CubicPackage, GammaPhiPackage, gamma_phi_package
@@ -43,6 +44,36 @@ def test_package_bridge_constructs_expected_types() -> None:
     assert isinstance(package_for(EW, "uniquac"), GammaPhiPackage)
     assert isinstance(package_for(EW, "dortmund"), GammaPhiPackage)
     assert isinstance(package_for(["propane", "n-butane"]), CubicPackage)
+
+
+def test_ideal_package_is_raoults_law() -> None:
+    components = ("acetone", "acetonitrile", "nitromethane")
+    package = package_for(components, "ideal")
+    x = jnp.array([0.45, 0.35, 0.2])
+    pressures = vapor_pressures_for(components).pressure(353.15)
+    bubble = package.bubble_pressure(353.15, x)
+    assert float(bubble.value) == pytest.approx(float(x @ pressures), rel=1e-9)
+    np.testing.assert_allclose(bubble.composition, x * pressures / bubble.value, rtol=1e-9)
+    assert {pair.kind for pair in package.evidence.pairs} == {"assumed_zero"}
+
+    # With zero interactions, UNIQUAC still has its combinatorial term.
+    uniquac = package_for(components, "uniquac", parameter_policy="allow_ideal")
+    assert float(uniquac.bubble_pressure(353.15, x).value) != pytest.approx(float(bubble.value))
+
+
+@pytest.mark.parametrize(
+    ("components", "method", "message"),
+    [
+        (("acetone", "n-hexane"), "nrtl", r"\('acetone', 'n-hexane'\).*'unifac'.*allow_ideal"),
+        (("acetone", "n-hexane"), "uniquac", r"no curated UNIQUAC .*allow_ideal"),
+        (("water", "hydrogen"), "dortmund", "no group assignment for hydrogen"),
+        (("propane", "carbon dioxide"), "unifac", "no group assignment for carbon dioxide"),
+        (("1,1,1-trichloroethane", "1-butyne"), "unifac", "no interaction parameters .*1-butyne"),
+    ],
+)
+def test_missing_parameters_are_named(components, method: str, message: str) -> None:
+    with pytest.raises(KeyError, match=message):
+        package_for(components, method)
 
 
 def test_gamma_phi_flash_drum_two_phase_balance() -> None:
