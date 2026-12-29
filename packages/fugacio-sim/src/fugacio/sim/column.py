@@ -48,6 +48,9 @@ def relative_volatility(
         p: Pressure (Pa).
         z: Mole fractions.
         ref: Reference component, by name or index.
+
+    Returns:
+        The volatilities, shape ``(n,)``.
     """
     z = jnp.asarray(z)
     k = model.k_values(t, p, z, z)
@@ -76,6 +79,9 @@ def fenske_min_stages(d: Array, b: Array, lk: int, hk: int, alpha: Array) -> Arr
         lk: Index of the light key component.
         hk: Index of the heavy key component.
         alpha: Relative volatility of each component.
+
+    Returns:
+        Minimum number of stages.
 
     Raises:
         ValueError: If the light key isn't the more volatile one.
@@ -237,6 +243,9 @@ def kirkbride_feed_stage(
         b_total: Bottoms flow (mol/s).
         lk: Index of the light key component.
         hk: Index of the heavy key component.
+
+    Returns:
+        Number of stages above the feed.
     """
     flow_ratio = jnp.asarray(b_total) / jnp.asarray(d_total)
     ratio = (z[hk] / z[lk]) * (x_b[lk] / x_d[hk]) ** 2 * flow_ratio

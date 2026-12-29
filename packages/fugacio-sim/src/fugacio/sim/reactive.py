@@ -49,7 +49,7 @@ from fugacio.sim.reaction_units import (
     require_reaction,
 )
 from fugacio.sim.stream import Stream
-from fugacio.sim.units import _f, _run
+from fugacio.sim.units import _f, _run, warn_if_unstable
 from fugacio.thermo.constants import P_REF
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -241,6 +241,7 @@ def reactive_flash(
         return result
     require_reaction(result.report, "reactive flash", feed.components)
     products = nan_unless_converged(result, result.report)
+    warn_if_unstable(pkg, products.vapor, products.liquid)
     return products._replace(report=result.report, phase_report=result.phase_report)
 
 
@@ -257,6 +258,17 @@ def reactive_column(
     selects interior stages and a vector explicitly selects each stage. This
     rigorous entry point closes stage energy balances for any reaction
     stoichiometry.
+
+    Args:
+        feeds: Feeds and their stages.
+        n_stages: Number of stages, with the condenser and the reboiler.
+        reactions: The reactions and their rate laws.
+        reaction_volumes: Volume of the reacting phase (m^3): one value for the interior
+            stages, or one per stage.
+        **kwargs: Other arguments of `rigorous_column`.
+
+    Returns:
+        The products, the duties, and the profiles of the column.
     """
     from fugacio.sim.distillation import rigorous_column
 

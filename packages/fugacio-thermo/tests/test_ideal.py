@@ -38,7 +38,7 @@ def test_entropy_pressure_term() -> None:
     t = 350.0
     s1 = ideal.entropy_ig(t, 1e5, A, B, C, D, E)
     s2 = ideal.entropy_ig(t, 2e5, A, B, C, D, E)
-    assert float(s1 - s2) == pytest.approx(R * jnp.log(2.0), rel=1e-12)
+    assert float(s1 - s2) == pytest.approx(float(R * jnp.log(2.0)), rel=1e-12)
 
 
 def test_reference_state_is_zero() -> None:

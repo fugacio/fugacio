@@ -57,7 +57,15 @@ def _no_cost_reference(value: Any, document: dict[str, Any]) -> bool:
 def parse_economics(
     document: dict[str, Any], parameters: dict[str, Parameter]
 ) -> dict[str, Any] | None:
-    """Compile declared utility prices, operating duration, and annualization inputs."""
+    """Compile declared utility prices, operating duration, and annualization inputs.
+
+    Args:
+        document: The case as plain data.
+        parameters: Declared parameters, by name.
+
+    Returns:
+        The compiled declaration, or ``None`` if there isn't one.
+    """
     if "economics" not in document:
         return None
     d = object_fields(
@@ -97,7 +105,12 @@ def parse_economics(
 
 
 def validate_economic_values(compiled: dict[str, Any] | None, parameters: dict[str, float]) -> None:
-    """Reject negative utility prices, invalid annualization, and impossible operating time."""
+    """Reject negative utility prices, invalid annualization, and impossible operating time.
+
+    Args:
+        compiled: The compiled declaration.
+        parameters: Parameter values in SI units, by name.
+    """
     if compiled is None:
         return
     values = {
@@ -121,7 +134,13 @@ def validate_economic_values(compiled: dict[str, Any] | None, parameters: dict[s
 def validate_economics(
     document: dict[str, Any], units: tuple[UnitDefinition, ...], parameters: dict[str, Parameter]
 ) -> None:
-    """Validate the explicit economics declaration and dimensioned equipment sizes."""
+    """Validate the explicit economics declaration and dimensioned equipment sizes.
+
+    Args:
+        document: The case as plain data.
+        units: The case's compiled units.
+        parameters: Declared parameters, by name.
+    """
     from fugacio.sim.economics import _TURTON
 
     compiled = parse_economics(document, parameters)
@@ -213,6 +232,15 @@ def evaluate_economics(
     reported separately and receives no automatic electricity-sale credit.
     An item outside the range of its correlation fails the economics check. Its
     ``quantity`` counts identical items, and trays also get the factor for small sets.
+
+    Args:
+        evaluation: A solved case.
+        document: The case as plain data.
+        package: Property package.
+        parameters: Declared parameters, by name.
+
+    Returns:
+        ``(costs, equipment)``: totals in USD or USD/s, and one record per item.
     """
     from fugacio.sim.economics import bare_module_cost, tray_quantity_factor
 

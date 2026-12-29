@@ -15,7 +15,7 @@ def test_reference_reduces_to_psat_without_corrections() -> None:
     ln_f = ref.ln_liquid_reference_fugacity(
         measured, 370.0, 1.5e5, omega, poynting=False, phi_saturation=False
     )
-    assert jnp.exp(ln_f) == pytest.approx(measured.pressure(370.0), rel=1e-12)
+    assert jnp.allclose(jnp.exp(ln_f), measured.pressure(370.0), rtol=1e-12)
 
 
 def test_poynting_factor_is_unity_at_saturation() -> None:

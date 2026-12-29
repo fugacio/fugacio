@@ -68,7 +68,14 @@ _B_CONST = jnp.array(
 
 
 def number_density(rho: ArrayLike) -> Array:
-    """Molecular number density ``rho_N = N_A rho`` (1/m^3) from molar ``rho`` (mol/m^3)."""
+    """Molecular number density ``rho_N = N_A rho`` (1/m^3) from molar ``rho`` (mol/m^3).
+
+    Args:
+        rho: Molar density (mol/m^3).
+
+    Returns:
+        Number density (1/m^3).
+    """
     return N_A * jnp.asarray(rho, dtype=float)
 
 
@@ -78,6 +85,12 @@ def zeta_moments(params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: Array)
     ``zeta_n = (pi/6) rho_N sum_i x_i m_i d_i^n`` with ``rho_N`` the number
     density and ``d_i(T)`` the segment diameter. ``zeta_3`` is the packing
     fraction ``eta``.
+
+    Args:
+        params: PC-SAFT parameters.
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+        x: Mole fractions, shape ``(n,)``.
 
     Returns:
         Array ``[zeta_0, zeta_1, zeta_2, zeta_3]``.
@@ -104,6 +117,15 @@ def alpha_hard_chain(params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: Ar
 
     The BMCSL hard-sphere reference scaled by the mean segment number, less the
     chain term ``sum_i x_i (m_i - 1) ln g_ii^hs`` (Gross-Sadowski eqs. 5-8).
+
+    Args:
+        params: PC-SAFT parameters.
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+        x: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        The contribution, dimensionless.
     """
     x = jnp.asarray(x, dtype=float)
     zeta = zeta_moments(params, rho, t, x)
@@ -155,7 +177,17 @@ def _dispersion_sums(params: SaftParameters, t: ArrayLike, x: Array) -> tuple[Ar
 
 
 def alpha_dispersion(params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: Array) -> Array:
-    """Dispersion contribution ``alpha_disp`` (Gross-Sadowski eqs. 16-19)."""
+    """Dispersion contribution ``alpha_disp`` (Gross-Sadowski eqs. 16-19).
+
+    Args:
+        params: PC-SAFT parameters.
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+        x: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        The contribution, dimensionless.
+    """
     x = jnp.asarray(x, dtype=float)
     mbar = jnp.sum(x * params.m)
     eta = zeta_moments(params, rho, t, x)[3]

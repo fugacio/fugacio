@@ -80,6 +80,14 @@ def c2d(ss: StateSpace, dt: ArrayLike, *, method: str = "zoh") -> StateSpace:
     Zero-order-hold exactly via the matrix exponential of the augmented block
     ``[[A, B], [0, 0]]``: ``expm(.. * dt) = [[Ad, Bd], [0, I]]``. The output map
     ``(C, D)`` is unchanged. Differentiable in ``dt`` and the model matrices.
+
+    Args:
+        ss: The continuous system.
+        dt: Sample time (s).
+        method: ``"zoh"``, a zero-order hold, is the only one.
+
+    Returns:
+        The discrete system.
     """
     if method != "zoh":
         raise ValueError(f"unknown discretization method {method!r}; only 'zoh' is supported")

@@ -54,10 +54,24 @@ G_PER_MOL_TO_KG_PER_MOL = 1.0e-3
 
 
 def celsius_to_kelvin(t_celsius: float) -> float:
-    """Convert a temperature from degrees Celsius to kelvin."""
+    """Convert a temperature from degrees Celsius to kelvin.
+
+    Args:
+        t_celsius: Temperature (degrees Celsius).
+
+    Returns:
+        Temperature (K).
+    """
     return t_celsius + T_ZERO_CELSIUS
 
 
 def kelvin_to_celsius(t_kelvin: float) -> float:
-    """Convert a temperature from kelvin to degrees Celsius."""
+    """Convert a temperature from kelvin to degrees Celsius.
+
+    Args:
+        t_kelvin: Temperature (K).
+
+    Returns:
+        Temperature (degrees Celsius).
+    """
     return t_kelvin - T_ZERO_CELSIUS

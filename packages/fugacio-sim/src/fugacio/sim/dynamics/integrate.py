@@ -348,6 +348,9 @@ def odeint_final(
         theta: Parameters.
         method: Fixed-step method of `odeint`.
         steps: Number of steps.
+
+    Returns:
+        The state at ``t1``.
     """
     ts = jnp.stack([jnp.asarray(t0, dtype=float), jnp.asarray(t1, dtype=float)])
     traj = odeint(func, y0, ts, theta, method=method, substeps=steps)

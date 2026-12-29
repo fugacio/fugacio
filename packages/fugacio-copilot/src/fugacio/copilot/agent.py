@@ -76,6 +76,12 @@ def stopped_early(reason: str | None) -> bool:
 
     Anything but a known way to finish (or pause) counts, because a provider can add
     reasons, such as a full context window, that leave a reply cut off.
+
+    Args:
+        reason: The reply's stop reason, if it has one.
+
+    Returns:
+        Whether it must not.
     """
     return (reason or "") not in _COMPLETE | {"pause_turn"}
 
@@ -300,6 +306,9 @@ def llm_planner(
         provider: The language model.
         system: System prompt.
         max_tokens: Cap on the length of each reply.
+
+    Returns:
+        The planner.
     """
 
     def planner(goal: str, schemas: list[JsonDict], transcript: list[JsonDict]) -> JsonDict:
@@ -356,6 +365,9 @@ def heuristic_planner(rules: Sequence[tuple[str, JsonDict]], *, default_answer: 
     Args:
         rules: Pairs of a keyword and a decision, in order.
         default_answer: The planner's final answer.
+
+    Returns:
+        The planner.
     """
 
     def planner(goal: str, schemas: list[JsonDict], transcript: list[JsonDict]) -> JsonDict:

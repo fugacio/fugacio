@@ -72,6 +72,14 @@ def convert_values(values: tuple[float, ...], source: str, target: str) -> tuple
 
     Supported dimensions are pressure, temperature, molar energy, mass density,
     molar volume, and dimensionless composition. No unit is inferred when absent.
+
+    Args:
+        values: Values in the source unit.
+        source: Their unit.
+        target: Unit to convert to.
+
+    Returns:
+        The converted values.
     """
     groups = [
         _PRESSURE_TO_PA,
@@ -698,7 +706,14 @@ def _parse_root(root: ET.Element) -> ThermoMLData:
 
 
 def loads(text: str | bytes) -> ThermoMLData:
-    """Parse a ThermoML document from an in-memory string or bytes."""
+    """Parse a ThermoML document from an in-memory string or bytes.
+
+    Args:
+        text: Contents of the document.
+
+    Returns:
+        The parsed document.
+    """
     from dataclasses import replace
 
     raw = text.encode() if isinstance(text, str) else text
@@ -728,12 +743,23 @@ def _samples_dir() -> Path:
 
 
 def list_samples() -> list[str]:
-    """Names (without extension) of the bundled ThermoML sample datasets."""
+    """Names (without extension) of the bundled ThermoML sample datasets.
+
+    Returns:
+        The names.
+    """
     return sorted(p.stem for p in _samples_dir().glob("*.xml"))
 
 
 def sample_path(name: str) -> Path:
-    """Filesystem path of a bundled sample (with or without the ``.xml`` suffix)."""
+    """Filesystem path of a bundled sample (with or without the ``.xml`` suffix).
+
+    Args:
+        name: Name of the sample, with or without ``.xml``.
+
+    Returns:
+        The path.
+    """
     stem = name[:-4] if name.endswith(".xml") else name
     if Path(stem).name != stem or stem in (".", ".."):
         raise ValueError("sample name must be a plain filename")
@@ -745,7 +771,14 @@ def sample_path(name: str) -> Path:
 
 
 def load_sample(name: str) -> ThermoMLData:
-    """Parse a bundled ThermoML sample by name (see `list_samples`)."""
+    """Parse a bundled ThermoML sample by name (see `list_samples`).
+
+    Args:
+        name: Name of the sample, with or without ``.xml``.
+
+    Returns:
+        The parsed sample.
+    """
     from dataclasses import replace
 
     return replace(read_thermoml(sample_path(name)), source_type="synthetic")

@@ -38,6 +38,12 @@ def example_case(name: str = "heater") -> ProcessCase:
     Economic prices and CEPCI are illustrative declared assumptions, not live
     market data. The depropanizer reproduces the existing rigorous plant test's
     95% propane purity and 98% recovery with feed/bottoms heat recovery.
+
+    Args:
+        name: Name of the case.
+
+    Returns:
+        The case.
     """
     if name not in EXAMPLES:
         raise ValueError(f"unknown example {name!r}; choose from {EXAMPLES}")
@@ -300,6 +306,9 @@ def jt_separator_case() -> ProcessCase:
     cooled two-phase outlet settles in a drum with no heat input (a flash at
     zero duty). The letdown pressure is the design parameter: a lower pressure
     chills the gas more and condenses more heavy ends. Illustrative feed.
+
+    Returns:
+        The case.
     """
     document: dict[str, Any] = {
         "schema_version": 1,
@@ -364,6 +373,12 @@ def ethanol_train_case(n_stages: int = 12) -> ProcessCase:
 
     Uses the curated parameter case from the existing numerical plant test.
     This performance example makes no new measured qualification claim.
+
+    Args:
+        n_stages: Number of stages in the column.
+
+    Returns:
+        The case.
     """
     if isinstance(n_stages, bool) or not isinstance(n_stages, int) or not 6 <= n_stages <= 100:
         raise ValueError("ethanol train needs from six to 100 stages")
@@ -420,6 +435,12 @@ def heater_bank_case(count: int = 24) -> ProcessCase:
     heat and annual cost depend on every variable, so a reverse derivative
     measures the cost of increasing the parameter count without adding an
     artificial optimization objective.
+
+    Args:
+        count: Number of heaters.
+
+    Returns:
+        The case.
     """
     if isinstance(count, bool) or not isinstance(count, int) or not 2 <= count <= 80:
         raise ValueError("heater bank needs from two to 80 units")
@@ -467,6 +488,14 @@ def reactive_case(*, separation: bool = False) -> ProcessCase:
     measured catalyst data. Detailed balance derives the reverse activity rate
     from the component formation data. The separation variant reacts in liquid
     stage volumes; the vapor variant closes a component-selective recycle.
+
+    Args:
+        separation: Whether the reactions happen in a column, rather than in a stirred
+            reactor with a
+            recycle.
+
+    Returns:
+        The case.
     """
     document: dict[str, Any] = {
         "schema_version": 1,

@@ -308,7 +308,11 @@ def _size_column(
 
 
 def column_tool_specs() -> list[ToolSpec]:
-    """Tools for distillation columns and absorbers."""
+    """Tools for distillation columns and absorbers.
+
+    Returns:
+        The tools.
+    """
     recovery = {"exclusiveMinimum": 0, "exclusiveMaximum": 1}
     stages = integer("Equilibrium stages, with the condenser and the reboiler", 3, 200)
     feed: JsonDict = {

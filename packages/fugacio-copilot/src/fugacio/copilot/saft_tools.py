@@ -215,7 +215,11 @@ def _saft_residual_enthalpy(
 
 
 def saft_tool_specs() -> list[ToolSpec]:
-    """Tools for the PC-SAFT equation of state."""
+    """Tools for the PC-SAFT equation of state.
+
+    Returns:
+        The tools.
+    """
     phase = {
         "phase": choice(
             ["liquid", "vapor", "stable"], "Phase to evaluate (default stable, the more stable)"

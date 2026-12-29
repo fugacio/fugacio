@@ -31,6 +31,13 @@ def nrtl_params(name_i: str, name_j: str) -> tuple[float, float, float] | None:
 
     ``tau_ij = b_ij / T``. Lookup is order-insensitive; the result is oriented so
     that ``b_ij`` is the coefficient acting on the ``i -> j`` direction.
+
+    Args:
+        name_i: First component name.
+        name_j: Second component name.
+
+    Returns:
+        ``(b_ij, b_ji, alpha_ij)``, with ``b`` in K, or ``None``.
     """
     name_i, name_j = canonical_name(name_i), canonical_name(name_j)
     if (name_i, name_j) in NRTL_BINARY:
@@ -45,6 +52,13 @@ def uniquac_params(name_i: str, name_j: str) -> tuple[float, float] | None:
     """Oriented binary UNIQUAC params ``(b_ij, b_ji)`` or ``None`` if absent.
 
     ``tau_ij = exp(b_ij / T)``; lookup is order-insensitive (see `nrtl_params`).
+
+    Args:
+        name_i: First component name.
+        name_j: Second component name.
+
+    Returns:
+        ``(b_ij, b_ji)`` in K, or ``None``.
     """
     name_i, name_j = canonical_name(name_i), canonical_name(name_j)
     if (name_i, name_j) in UNIQUAC_BINARY:
@@ -59,6 +73,13 @@ def pr_kij(name_i: str, name_j: str) -> float | None:
     """Curated Peng-Robinson binary interaction coefficient ``k_ij`` or ``None``.
 
     Order-insensitive (``k_ij`` is symmetric for the standard one-fluid rule).
+
+    Args:
+        name_i: First component name.
+        name_j: Second component name.
+
+    Returns:
+        ``k_ij``, or ``None``.
     """
     name_i, name_j = canonical_name(name_i), canonical_name(name_j)
     if (name_i, name_j) in PR_KIJ:
@@ -74,6 +95,12 @@ def kij_from_database(components: list[str]) -> Array:
     Pairs without a curated value default to ``0`` (ideal van der Waals mixing).
     The result is an ``(n, n)`` array suitable for `fugacio.thermo.cubic_package`
     (or ``package_for(..., kij=...)`` in `fugacio.sim`).
+
+    Args:
+        components: Component names.
+
+    Returns:
+        The symmetric matrix, shape ``(n, n)``.
     """
     n = len(components)
     k = [[0.0] * n for _ in range(n)]
@@ -87,6 +114,12 @@ def kij_from_database(components: list[str]) -> Array:
 
 def uniquac_rq(components: list[str]) -> tuple[Array, Array]:
     """Return the UNIQUAC ``(r, q)`` arrays for named components.
+
+    Args:
+        components: Component names.
+
+    Returns:
+        ``(r, q)``, each of shape ``(n,)``.
 
     Raises:
         KeyError: if any component lacks curated ``r``/``q`` data.
@@ -146,6 +179,13 @@ def uniquac_from_database(components: list[str], *, strict: bool = False) -> UNI
     Uses curated ``r``/``q`` and binary ``b`` coefficients. Pairs without data
     default to ``b = 0`` (``tau = 1``) unless ``strict=True``.
 
+    Args:
+        components: Component names.
+        strict: Whether to raise for a pair without parameters, rather than assume none.
+
+    Returns:
+        The model.
+
     Raises:
         KeyError: if any component lacks ``r``/``q`` (always), or any pair lacks
             interaction parameters (only when ``strict=True``).
@@ -169,7 +209,14 @@ def uniquac_from_database(components: list[str], *, strict: bool = False) -> UNI
 
 
 def has_nrtl(components: list[str]) -> bool:
-    """Whether every binary pair in ``components`` has curated NRTL parameters."""
+    """Whether every binary pair in ``components`` has curated NRTL parameters.
+
+    Args:
+        components: Component names.
+
+    Returns:
+        Whether they do.
+    """
     return all(
         nrtl_params(components[i], components[j]) is not None
         for i in range(len(components))
@@ -178,7 +225,14 @@ def has_nrtl(components: list[str]) -> bool:
 
 
 def has_uniquac(components: list[str]) -> bool:
-    """Whether ``components`` have curated UNIQUAC ``r``/``q`` and all pair params."""
+    """Whether ``components`` have curated UNIQUAC ``r``/``q`` and all pair params.
+
+    Args:
+        components: Component names.
+
+    Returns:
+        Whether they do.
+    """
     if any(canonical_name(c) not in UNIQUAC_RQ for c in components):
         return False
     return all(

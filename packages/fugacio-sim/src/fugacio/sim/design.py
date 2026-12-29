@@ -259,6 +259,9 @@ def controller(
         lo: Lowest value of the parameter.
         hi: Highest value of the parameter.
         name: Label for reports.
+
+    Returns:
+        The specification.
     """
     return DesignSpec(
         manipulated=manipulated,

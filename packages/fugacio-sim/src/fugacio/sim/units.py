@@ -300,7 +300,7 @@ _flash_drum_kernel = jax.jit(_flash_drum_impl, static_argnames=("duty",))
 _STABILITY_TOLERANCE = 1e-7
 
 _UNSTABLE_OUTLET = (
-    "a flash-drum outlet is unstable: a trial phase lowers its Gibbs energy, so the "
+    "an outlet is unstable: a trial phase lowers its Gibbs energy, so the "
     "feed splits into more phases than a vapor-liquid flash represents (for example, "
     "two liquids). Use decanter or three_phase_flash with an activity-coefficient "
     "package, or flash_drum_checked to make this an error."
@@ -320,8 +320,14 @@ def _outlet_stability_impl(vapor: Stream, liquid: Stream, pkg: Any) -> Array:
 _outlet_stability_kernel = jax.jit(_outlet_stability_impl)
 
 
-def _warn_if_unstable(pkg: Any, vapor: Stream, liquid: Stream) -> None:
-    """Warn, for a concrete result, when an outlet phase isn't stable."""
+def warn_if_unstable(pkg: Any, vapor: Stream, liquid: Stream) -> None:
+    """Warn, for a concrete result, when an outlet phase isn't stable.
+
+    Args:
+        pkg: Property package.
+        vapor: Vapor outlet.
+        liquid: Liquid outlet.
+    """
     if isinstance(vapor.t, jax.core.Tracer):
         return
     tpd = _run(_outlet_stability_kernel, _outlet_stability_impl, pkg, vapor, liquid)
@@ -353,7 +359,7 @@ def flash_drum_with_info(
     limits.require(limits.pressure_not_raised(feed.p, p), "flash drum: " + limits.NO_PRESSURE_RISE)
     result = _run(_flash_drum_kernel, _flash_drum_impl, pkg, feed, _f(t), _f(p), duty=True)
     _raise(result.report, "flash drum", ("PT flash",))
-    _warn_if_unstable(pkg, result.vapor, result.liquid)
+    warn_if_unstable(pkg, result.vapor, result.liquid)
     return result
 
 
@@ -384,7 +390,7 @@ def flash_drum(
     limits.require(limits.pressure_not_raised(feed.p, p), "flash drum: " + limits.NO_PRESSURE_RISE)
     result = _run(_flash_drum_kernel, _flash_drum_impl, pkg, feed, _f(t), _f(p), duty=False)
     _raise(result.report, "flash drum", ("PT flash",))
-    _warn_if_unstable(pkg, result.vapor, result.liquid)
+    warn_if_unstable(pkg, result.vapor, result.liquid)
     return result.vapor, result.liquid
 
 
@@ -648,6 +654,15 @@ def valve(
     results from the pressure drop) follows from an isenthalpic solve. The
     outlet may be two-phase; its phase inventory is retained on the stream.
 
+    Args:
+        feed: Inlet stream.
+        p_out: Outlet pressure (Pa).
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+        allow_extrapolation: Whether to accept a state outside the parameters' observed bounds.
+
+    Returns:
+        The outlet stream.
+
     Raises:
         ValueError: If ``p_out`` exceeds the inlet pressure.
         ConvergenceError: If an eager solve fails.
@@ -709,6 +724,15 @@ def pump(
     volume; the actual work is divided by ``efficiency`` and the inefficiency is
     deposited as heat, so the outlet temperature is found from an isenthalpic
     balance on ``H_out = H_in + W_actual``.
+
+    Args:
+        feed: Inlet stream.
+        p_out: Outlet pressure (Pa).
+        efficiency: Hydraulic efficiency, above 0 and at most 1.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        The outlet, the work (W), and the report.
 
     Raises:
         ValueError: For an efficiency outside ``(0, 1]``, a pressure decrease, or
@@ -808,6 +832,15 @@ def compressor(
     ``W_ideal / efficiency`` and the extra enthalpy sets the (higher) real outlet
     temperature via an isenthalpic solve.
 
+    Args:
+        feed: Inlet stream.
+        p_out: Outlet pressure (Pa).
+        efficiency: Isentropic efficiency, above 0 and at most 1.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        The outlet, the actual and the ideal work (W), and the report.
+
     Raises:
         ValueError: For an efficiency outside ``(0, 1]`` or ``p_out`` below the inlet.
         ConvergenceError: If an eager solve fails.
@@ -828,6 +861,15 @@ def turbine(
     ``work`` is negative (power delivered to the shaft) and the real outlet is
     warmer than the isentropic outlet because of the lost work.
 
+    Args:
+        feed: Inlet stream.
+        p_out: Outlet pressure (Pa).
+        efficiency: Isentropic efficiency, above 0 and at most 1.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        The outlet, the actual and the ideal work (W), and the report.
+
     Raises:
         ValueError: For an efficiency outside ``(0, 1]`` or ``p_out`` above the inlet.
         ConvergenceError: If an eager solve fails.
@@ -846,6 +888,13 @@ def splitter(feed: Stream, fractions: ArrayLike) -> tuple[Stream, ...]:
     ``fractions`` holds one split fraction per outlet; each outlet carries that
     fraction of every component flow (and of the vapor inventory). The fractions
     must each lie in ``[0, 1]`` and sum to one, so the split conserves matter.
+
+    Args:
+        feed: Inlet stream.
+        fractions: Fraction of the feed in each outlet. They add up to 1.
+
+    Returns:
+        The outlet streams, one per fraction.
 
     Raises:
         ValueError: For invalid fractions (NaN outlets when traced).
@@ -876,6 +925,17 @@ def component_separator(
     stand-in for a column or absorber whose recoveries are known. Product
     temperatures and pressures default to the feed's; product pressures can't
     exceed it.
+
+    Args:
+        feed: Inlet stream.
+        split_to_top: Fraction of each component in the top product, shape ``(n,)``.
+        top_t: Temperature of the top product (K). Defaults to the feed's.
+        top_p: Pressure of the top product (Pa). Defaults to the feed's.
+        bottom_t: Temperature of the bottom product (K). Defaults to the feed's.
+        bottom_p: Pressure of the bottom product (Pa). Defaults to the feed's.
+
+    Returns:
+        ``(top, bottom)``.
 
     Raises:
         ValueError: For recoveries outside ``[0, 1]`` or a raised pressure.
@@ -948,6 +1008,15 @@ def mix(
     accounted for; pass ``t`` to fix the outlet temperature instead (its heat
     is then the enthalpy change). Outlet pressure defaults to the lowest inlet
     pressure and can't exceed it.
+
+    Args:
+        streams: Inlet streams, with the same components.
+        t: Outlet temperature (K). ``None`` closes the energy balance.
+        p: Outlet pressure (Pa). Defaults to the lowest inlet pressure.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        The outlet stream.
 
     Raises:
         ValueError: If the streams are empty, don't share a component list, or

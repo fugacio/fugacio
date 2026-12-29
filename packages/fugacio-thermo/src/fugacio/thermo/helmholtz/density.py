@@ -48,6 +48,15 @@ def density_root(
 
     The value is the closest point found if the branch doesn't reach ``p``, and its
     derivative isn't gated, so the caller must act on the second result.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+        p: Pressure (Pa).
+        liquid: Whether to find the liquid root rather than the vapor root.
+
+    Returns:
+        The density (mol/m^3), and whether the branch reaches ``p``.
     """
     liquid = jnp.asarray(liquid)
     frozen, t_, p_ = lax.stop_gradient((fluid, t, p))
@@ -74,7 +83,16 @@ def density_root(
 
 
 def vapor_density_guess(fluid: HelmholtzFluid, t: ArrayLike, p: ArrayLike) -> Array:
-    """Ideal-gas molar density (mol/m^3), the vapor-branch seed."""
+    """Ideal-gas molar density (mol/m^3), the vapor-branch seed.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+        p: Pressure (Pa).
+
+    Returns:
+        Molar density (mol/m^3).
+    """
     return jnp.asarray(p, dtype=float) / (fluid.gas_constant * jnp.asarray(t, dtype=float))
 
 
@@ -84,6 +102,13 @@ def liquid_density_guess(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
     Clipped to the subcritical range where the ancillary is defined; for
     ``t >= t_critical`` the isotherm has a single root anyway, so the seed only
     needs to be on the dense side.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+
+    Returns:
+        Molar density (mol/m^3).
     """
     t_anc = jnp.clip(jnp.asarray(t, dtype=float), fluid.t_triple, 0.9999 * fluid.t_critical)
     return rho_liquid_ancillary(fluid, t_anc)

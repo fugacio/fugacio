@@ -203,6 +203,9 @@ def minimum_utilities(streams: list[HeatStream], dt_min: ArrayLike) -> tuple[Arr
     Args:
         streams: Hot and cold streams, from `make_stream` or `heat_stream`.
         dt_min: Minimum approach temperature (K).
+
+    Returns:
+        ``(hot_utility, cold_utility)`` (W).
     """
     casc = heat_cascade(streams, dt_min)
     return casc.hot_utility, casc.cold_utility
@@ -361,6 +364,9 @@ def grand_composite_curve(streams: list[HeatStream], dt_min: ArrayLike) -> Grand
     Args:
         streams: Hot and cold streams, from `make_stream` or `heat_stream`.
         dt_min: Minimum approach temperature (K).
+
+    Returns:
+        The curve.
     """
     casc = heat_cascade(streams, dt_min)
     return GrandComposite(

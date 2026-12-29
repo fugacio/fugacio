@@ -72,7 +72,16 @@ def _delta_power(delta: Array, exponent: Array) -> Array:
 
 
 def ideal_alpha(fluid: HelmholtzFluid, delta: ArrayLike, tau: ArrayLike) -> Array:
-    """Ideal-gas part ``alpha0(delta, tau)`` of the reduced Helmholtz energy."""
+    """Ideal-gas part ``alpha0(delta, tau)`` of the reduced Helmholtz energy.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        delta: Density over its reducing value.
+        tau: Reducing temperature over the temperature.
+
+    Returns:
+        ``alpha0``, dimensionless.
+    """
     delta = jnp.asarray(delta)
     tau = jnp.asarray(tau)
     total = jnp.log(delta) + fluid.lead_a1 + fluid.lead_a2 * tau + fluid.log_tau * jnp.log(tau)
@@ -84,7 +93,16 @@ def ideal_alpha(fluid: HelmholtzFluid, delta: ArrayLike, tau: ArrayLike) -> Arra
 
 
 def residual_alpha(fluid: HelmholtzFluid, delta: ArrayLike, tau: ArrayLike) -> Array:
-    """Residual part ``alphar(delta, tau)`` of the reduced Helmholtz energy."""
+    """Residual part ``alphar(delta, tau)`` of the reduced Helmholtz energy.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        delta: Density over its reducing value.
+        tau: Reducing temperature over the temperature.
+
+    Returns:
+        ``alphar``, dimensionless.
+    """
     delta = jnp.asarray(delta)
     tau = jnp.asarray(tau)
     total = jnp.asarray(0.0)
@@ -161,6 +179,14 @@ def first_derivatives(
     One reverse-mode pass over each scalar term sum produces both reduced
     partials at once, which keeps the traced graph small enough to embed in
     iterative solvers (density, Maxwell construction).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        ``(a0, a0_t, ar, ar_d, ar_t)``.
     """
     delta = jnp.asarray(rho, dtype=float) / fluid.rho_reducing
     tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
@@ -183,6 +209,14 @@ def alpha_derivatives(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Al
     First derivatives come from one reverse pass over the packed
     ``(delta, tau)`` vector; second derivatives from one forward-over-reverse
     Hessian. Nothing is hand-derived.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        The derivatives.
     """
     delta = jnp.asarray(rho, dtype=float) / fluid.rho_reducing
     tau = fluid.t_reducing / jnp.asarray(t, dtype=float)

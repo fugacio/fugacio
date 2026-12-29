@@ -253,6 +253,16 @@ def fit_measured_nrtl(
     Uses damped Gauss-Newton with exact autodiff Jacobians. Rank deficiency is a
     failed fit even if the objective is stationary; covariance is then unknown.
     The returned status must be checked before using coefficients in a package.
+
+    Args:
+        observations: Measurements of one binary pair.
+        alpha: Fixed nonrandomness factor.
+        weights: Assumed uncertainty of each kind of measurement that doesn't state one.
+        max_iter: Largest number of iterations.
+        initial: First estimate of the four scaled coefficients.
+
+    Returns:
+        The fit, with its diagnostics.
     """
     components = _check_observations(observations)
     if not 0 < alpha < 1 or max_iter < 1 or not np.all(np.isfinite(initial)):
@@ -369,6 +379,14 @@ def prediction_errors(
 
     Properties without a measurement have a count of zero and no error. A nonfinite
     prediction raises.
+
+    Args:
+        model: The NRTL model to test.
+        observations: Measurements of one binary pair.
+        weights: Assumed uncertainties, which don't affect the errors.
+
+    Returns:
+        ``(errors, counts)``.
     """
     a = _arrays(observations, weights)
     p, y, h = _predictions(model, a)
@@ -395,6 +413,14 @@ def validate_fit(
 
     Training/holdout ID overlap raises. Passing a limit qualifies only these
     properties, systems, and conditions, never an entire model family.
+
+    Args:
+        fit: The fit to test.
+        holdout: Measurements that weren't used in the fit.
+        limits: Largest accepted error of each property.
+
+    Returns:
+        The errors, the limits, and whether the fit is accepted.
     """
     if _check_observations(holdout) != fit.components:
         raise ValueError("holdout component order differs from fit")

@@ -69,7 +69,15 @@ class ClosedLoop(NamedTuple):
 
 
 def constant_setpoint(r: ArrayLike, n_steps: int) -> Array:
-    """A constant output setpoint trajectory ``(n_steps, p)``."""
+    """A constant output setpoint trajectory ``(n_steps, p)``.
+
+    Args:
+        r: Setpoint of each output, shape ``(p,)``.
+        n_steps: Number of samples.
+
+    Returns:
+        The trajectory, shape ``(n_steps, p)``.
+    """
     r = jnp.atleast_1d(jnp.asarray(r, dtype=float))
     return jnp.tile(r, (int(n_steps), 1))
 
@@ -194,6 +202,16 @@ def closed_loop_cost(
     Each weight may be a scalar, a per-channel vector, or a full matrix. This is the
     natural objective for `tune_mpc`.
 
+    Args:
+        loop: The simulated loop.
+        error_weight: Weight on the output error.
+        effort_weight: Weight on the input's distance from ``u_ref``.
+        move_weight: Weight on the input's change per sample.
+        u_ref: Reference input.
+
+    Returns:
+        The cost.
+
     Raises:
         ValueError: If there isn't one setpoint per output, as when only some of the
             outputs are controlled. Score such a loop with a function of your own.
@@ -227,6 +245,15 @@ def linear_feedback(
     Returns ``(step, ctrl0)`` ready for `simulate_closed_loop`; ``step`` is the
     controller's own estimate-optimize-advance iteration and ``ctrl0`` its initial
     estimator state.
+
+    Args:
+        mpc: The controller.
+        x0: First estimate of the state, shape ``(n,)``.
+        u0: Input before the first step. Defaults to zero.
+        d0: First estimate of the disturbance. Defaults to zero.
+
+    Returns:
+        ``(step, state)`` for `simulate_closed_loop`.
     """
     return mpc.step, mpc.init_state(x0, u0, d0)
 
@@ -243,6 +270,14 @@ def nonlinear_feedback(
     by the harness is written into ``theta["r"]`` each step; any other entries of
     ``theta`` (e.g., ``"u_ss"`` or model parameters) are carried through unchanged. The
     controller state is ``(u_prev, warm_start)``.
+
+    Args:
+        mpc: The controller.
+        u0: Input before the first step. Defaults to zero.
+        theta: Parameters of the prediction model.
+
+    Returns:
+        ``(step, state)`` for `simulate_closed_loop`.
     """
     m = mpc.n_input
     nc = mpc.n_ctrl

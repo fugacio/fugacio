@@ -92,6 +92,11 @@ class ReactionResult(NamedTuple):
 def require_reaction(report: SolveReport, context: str, components: tuple[str, ...]) -> None:
     """Raise for a concrete failed report, and explain a temperature out of range.
 
+    Args:
+        report: Report of the solve.
+        context: Name of the unit, for the message.
+        components: Component names, in order.
+
     Raises:
         ConvergenceError: If a concrete report indicates failure.
     """
@@ -116,6 +121,16 @@ def as_reaction_set(
 ) -> ReactionSet:
     """The reactions of a unit as a validated set over the feed's components.
 
+    Args:
+        reactions: One reaction, several, or a `ReactionSet`.
+        components: The feed's component names, in order.
+        rate_laws: One rate law per reaction, for a kinetic unit.
+        phase: Phase that the reactions take place in, ``"vapor"`` or ``"liquid"``.
+        rate_basis: Quantity that the rate laws depend on.
+
+    Returns:
+        The set.
+
     Raises:
         ValueError: If a `ReactionSet` comes with separate rate laws, or if the reactions
             don't share the feed's components in the same order.
@@ -137,7 +152,14 @@ def as_reaction_set(
 
 
 def reaction_parameter_validity(system: ReactionSet) -> Array:
-    """Check finite reaction parameters and element conservation under JAX too."""
+    """Check finite reaction parameters and element conservation under JAX too.
+
+    Args:
+        system: The reactions.
+
+    Returns:
+        Whether they are.
+    """
     valid = jnp.all(jnp.isfinite(system.nu)) & (
         jnp.max(jnp.abs(system.atoms @ system.nu.T)) <= 1e-9
     )
@@ -563,7 +585,7 @@ def reaction_reactor(
         kind: ``equilibrium``, ``cstr``, or ``pfr``.
         model: Property package; defaults to Peng-Robinson.
         volume: Reacting-phase volume (m^3), required positive for kinetic units.
-        t_out: Isothermal temperature. Omission retains inlet T if duty is omitted.
+        t_out: Isothermal temperature (K). Omission retains inlet T if duty is omitted.
         duty: Specified heat input (W); zero selects adiabatic operation.
             Mutually exclusive with t_out. PFR heat is distributed uniformly.
         t_init: Temperature a CSTR with a specified duty starts up from (K);
@@ -802,6 +824,22 @@ def batch_reaction(
     counts mol where a flow reactor counts mol/s: its ``outlet`` holds the final
     contents, ``duty`` is the total heat added (J), and ``coordinate`` is the time
     (s).
+
+    Args:
+        charge: Contents at the start (mol), as a stream.
+        system: The reactions and their rate laws.
+        time: Duration (s).
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+        volume: Volume of a rigid vessel (m^3). ``None`` keeps the pressure constant.
+        t_out: Constant temperature (K).
+        duty: Total heat added (J).
+        steps: Number of points to record.
+        integration_rtol: Relative tolerance of the integration.
+        integration_atol: Absolute tolerance of the integration.
+        check: Whether to raise if an eager solve fails.
+
+    Returns:
+        The final contents, the heat (J), and the path.
     """
     if t_out is not None and duty is not None:
         raise ValueError("specify t_out or duty, not both")

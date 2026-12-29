@@ -341,14 +341,30 @@ class UnitDefinition:
 
 
 def component_index(name: Any, components: tuple[str, ...], path: str) -> int:
-    """Resolve component names in specifications, rejecting index ambiguity."""
+    """Resolve component names in specifications, rejecting index ambiguity.
+
+    Args:
+        name: Component name.
+        components: Component names, in order.
+        path: Where the value sits in the document, for error messages.
+
+    Returns:
+        Position of the component.
+    """
     if not isinstance(name, str) or name.strip().lower() not in components:
         name = choice(name, components, path, "component of this case")
     return components.index(name.strip().lower())
 
 
 def element_matrix(components: tuple[str, ...]) -> tuple[tuple[str, ...], list[list[float]]]:
-    """Read exact element counts from the component formulas, including parentheses."""
+    """Read exact element counts from the component formulas, including parentheses.
+
+    Args:
+        components: The case's component names.
+
+    Returns:
+        The elements, and the number of atoms of each (rows) in each component (columns).
+    """
     from fugacio.thermo.reaction_system import element_matrix as shared_elements
 
     try:
@@ -530,7 +546,17 @@ def parse_units(
     parameters: dict[str, Parameter],
     reaction_sets: Any = None,
 ) -> tuple[UnitDefinition, ...]:
-    """Compile registered unit specifications with strict port and setting validation."""
+    """Compile registered unit specifications with strict port and setting validation.
+
+    Args:
+        raw: The declarations in the case.
+        components: The case's component names.
+        parameters: Declared parameters, by name.
+        reaction_sets: Compiled reaction sets, by name.
+
+    Returns:
+        The compiled units.
+    """
     from fugacio.sim.cases.reactions import parse_reaction_sets
 
     sets = parse_reaction_sets(
@@ -670,6 +696,10 @@ def validate_topology(feeds: tuple[FeedDefinition, ...], units: tuple[UnitDefini
     A split is explicit equipment; connecting the same material stream twice
     would otherwise duplicate matter. Recycles are allowed and need a path from
     a feed plus at least one external product.
+
+    Args:
+        feeds: The compiled feeds.
+        units: The case's compiled units.
     """
     from fugacio.sim.graph import connection_edges
 
@@ -727,7 +757,12 @@ def _limit_message(rule: ScalarSetting, value: float) -> str:
 
 
 def validate_unit_values(units: tuple[UnitDefinition, ...], parameters: dict[str, float]) -> None:
-    """Check resolved physical setting limits at each concrete operating point."""
+    """Check resolved physical setting limits at each concrete operating point.
+
+    Args:
+        units: The case's compiled units.
+        parameters: Parameter values in SI units, by name.
+    """
 
     def r(value: Any) -> float:
         return parameters[value] if isinstance(value, str) else float(value)
@@ -821,7 +856,19 @@ def evaluate_unit(
     guess: dict[str, Any] | None = None,
     column_solver: str = "block",
 ) -> UnitEvaluation:
-    """Evaluate a registered unit using the existing public numerical kernels."""
+    """Evaluate a registered unit using the existing public numerical kernels.
+
+    Args:
+        definition: The unit.
+        inputs: Inlet streams.
+        parameters: Parameter values in SI units, by name.
+        package: Property package.
+        guess: First estimate for the unit's solver, if there is one.
+        column_solver: Linear solver of a column's Newton steps.
+
+    Returns:
+        The unit's outlets, heat, work, and reports.
+    """
     from fugacio.sim import distillation as dist
     from fugacio.sim import units as ops
     from fugacio.sim.cases.reactions import REACTOR_KINDS, build_reaction_set
@@ -1053,7 +1100,11 @@ def evaluate_unit(
 
 
 def registry_schema() -> list[dict[str, Any]]:
-    """Describe the portable unit vocabulary for CLI clients and copilot planning."""
+    """Describe the portable unit vocabulary for CLI clients and copilot planning.
+
+    Returns:
+        One description per kind of unit.
+    """
     return [
         {
             "kind": entry.name,

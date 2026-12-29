@@ -162,7 +162,15 @@ def check_arguments(spec: ToolSpec, arguments: JsonDict) -> JsonDict:
 # Schema vocabulary
 # --------------------------------------------------------------------------- #
 def parameters(required: JsonDict, optional: JsonDict | None = None) -> JsonDict:
-    """The schema of a tool's arguments, from its required and its optional properties."""
+    """The schema of a tool's arguments, from its required and its optional properties.
+
+    Args:
+        required: Schemas of the required arguments, by name.
+        optional: Schemas of the optional arguments, by name.
+
+    Returns:
+        The schema.
+    """
     return {
         "type": "object",
         "properties": {**required, **(optional or {})},
@@ -172,27 +180,68 @@ def parameters(required: JsonDict, optional: JsonDict | None = None) -> JsonDict
 
 
 def number(description: str, **bounds: float) -> JsonDict:
-    """Schema of a number. ``description`` gives its unit, ``bounds`` JSON-schema limits."""
+    """Schema of a number. ``description`` gives its unit, ``bounds`` JSON-schema limits.
+
+    Args:
+        description: What the value means, with its unit.
+        **bounds: Limits, such as ``minimum`` and ``maximum``.
+
+    Returns:
+        The schema.
+    """
     return {"type": "number", "description": description, **bounds}
 
 
 def positive(description: str) -> JsonDict:
-    """Schema of a number above zero."""
+    """Schema of a number above zero.
+
+    Args:
+        description: What the value means, with its unit.
+
+    Returns:
+        The schema.
+    """
     return number(description, exclusiveMinimum=0)
 
 
 def integer(description: str, low: int, high: int) -> JsonDict:
-    """Schema of a whole number from ``low`` to ``high``."""
+    """Schema of a whole number from ``low`` to ``high``.
+
+    Args:
+        description: What the value means, with its unit.
+        low: Smallest number or length.
+        high: Largest number or length.
+
+    Returns:
+        The schema.
+    """
     return {"type": "integer", "description": description, "minimum": low, "maximum": high}
 
 
 def choice(options: Sequence[str], description: str) -> JsonDict:
-    """Schema of a string from a fixed set."""
+    """Schema of a string from a fixed set.
+
+    Args:
+        options: The accepted strings.
+        description: What the value means, with its unit.
+
+    Returns:
+        The schema.
+    """
     return {"type": "string", "enum": list(options), "description": description}
 
 
 def numbers(description: str, *, low: int = 1, high: int = 1000) -> JsonDict:
-    """Schema of a list of ``low`` to ``high`` numbers."""
+    """Schema of a list of ``low`` to ``high`` numbers.
+
+    Args:
+        description: What the value means, with its unit.
+        low: Smallest number or length.
+        high: Largest number or length.
+
+    Returns:
+        The schema.
+    """
     return {
         "type": "array",
         "items": {"type": "number"},
@@ -203,7 +252,15 @@ def numbers(description: str, *, low: int = 1, high: int = 1000) -> JsonDict:
 
 
 def component_list(low: int = 1, high: int = 20) -> JsonDict:
-    """Schema of a list of ``low`` to ``high`` component names."""
+    """Schema of a list of ``low`` to ``high`` component names.
+
+    Args:
+        low: Smallest number or length.
+        high: Largest number or length.
+
+    Returns:
+        The schema.
+    """
     return {
         "type": "array",
         "items": {"type": "string"},
@@ -214,17 +271,38 @@ def component_list(low: int = 1, high: int = 20) -> JsonDict:
 
 
 def mole_fractions(what: str) -> JsonDict:
-    """Schema of the mole fractions of ``what``."""
+    """Schema of the mole fractions of ``what``.
+
+    Args:
+        what: What the value describes.
+
+    Returns:
+        The schema.
+    """
     return numbers(f"{what} mole fractions, one per component, which add up to 1", high=20)
 
 
 def temperature(what: str = "Temperature") -> JsonDict:
-    """Schema of an absolute temperature."""
+    """Schema of an absolute temperature.
+
+    Args:
+        what: What the value describes.
+
+    Returns:
+        The schema.
+    """
     return positive(f"{what} (K)")
 
 
 def pressure(what: str = "Pressure") -> JsonDict:
-    """Schema of an absolute pressure."""
+    """Schema of an absolute pressure.
+
+    Args:
+        what: What the value describes.
+
+    Returns:
+        The schema.
+    """
     return positive(f"{what} (Pa, absolute)")
 
 
@@ -247,18 +325,38 @@ FEED: JsonDict = {
 # JSON to engine objects, and back
 # --------------------------------------------------------------------------- #
 def finite(value: Any) -> float | None:
-    """``value`` as a JSON number, or ``None`` if it's NaN or infinite."""
+    """``value`` as a JSON number, or ``None`` if it's NaN or infinite.
+
+    Args:
+        value: The number.
+
+    Returns:
+        The number, or ``None``.
+    """
     result = float(value)
     return result if math.isfinite(result) else None
 
 
 def floats(values: Any) -> list[float]:
-    """An array as a list of floats."""
+    """An array as a list of floats.
+
+    Args:
+        values: The array.
+
+    Returns:
+        The list.
+    """
     return [float(v) for v in values]
 
 
 def distinct(components: Sequence[str]) -> list[str]:
     """The database names of ``components``, which must be known and differ.
+
+    Args:
+        components: Component names, in any accepted spelling.
+
+    Returns:
+        The database names.
 
     Raises:
         ValueError: If a name isn't in the database or appears twice.
@@ -310,6 +408,14 @@ def fractions(components: Sequence[str], values: Sequence[float], name: str) -> 
 def amounts(components: Sequence[str], values: Sequence[float], name: str) -> Array:
     """Check amounts or molar flows, one per component, against their components.
 
+    Args:
+        components: Component names.
+        values: Amounts (mol) or molar flows (mol/s).
+        name: Name of the argument, for error messages.
+
+    Returns:
+        The amounts.
+
     Raises:
         ValueError: If the count is wrong, one is negative, or all are zero.
     """
@@ -324,6 +430,14 @@ def amounts(components: Sequence[str], values: Sequence[float], name: str) -> Ar
 def index(value: int, components: Sequence[str], name: str) -> int:
     """Check a component index.
 
+    Args:
+        value: The position.
+        components: Component names.
+        name: Name of the argument, for error messages.
+
+    Returns:
+        The position.
+
     Raises:
         ValueError: If there's no such component.
     """
@@ -335,20 +449,47 @@ def index(value: int, components: Sequence[str], name: str) -> int:
 
 
 def package(components: Sequence[str], method: str = "pr") -> Any:
-    """Property package for ``components`` by method name."""
+    """Property package for ``components`` by method name.
+
+    Args:
+        components: Component names.
+        method: Name of the property method.
+
+    Returns:
+        The package.
+    """
     return package_for(distinct(components), method)
 
 
 def stream(
     components: Sequence[str], z: Sequence[float], flow: float, t: float, p: float, name: str = "z"
 ) -> Stream:
-    """A feed `Stream` from a tool's arguments (mol/s, K, and Pa)."""
+    """A feed `Stream` from a tool's arguments (mol/s, K, and Pa).
+
+    Args:
+        components: Component names.
+        z: Mole fractions, in the order of ``components``.
+        flow: Molar flow (mol/s).
+        t: Temperature (K).
+        p: Pressure (Pa).
+        name: Name of the argument, for error messages.
+
+    Returns:
+        The stream.
+    """
     known = distinct(components)
     return Stream.from_fractions(tuple(known), fractions(known, z, name), flow, t, p)
 
 
 def stream_dict(s: Stream) -> JsonDict:
-    """The state of a stream as JSON."""
+    """The state of a stream as JSON.
+
+    Args:
+        s: The stream.
+
+    Returns:
+        The state in SI units.
+    """
     return {
         "flow_mol_s": float(s.total),
         "composition": floats(s.z),
@@ -358,7 +499,15 @@ def stream_dict(s: Stream) -> JsonDict:
 
 
 def with_evidence(result: JsonDict, model: Any) -> JsonDict:
-    """Add what's known about the package's parameters, and what wasn't checked."""
+    """Add what's known about the package's parameters, and what wasn't checked.
+
+    Args:
+        result: The tool's result, which is changed.
+        model: The property package.
+
+    Returns:
+        The same result.
+    """
     result.setdefault("parameter_evidence", model.evidence.to_dict())
     result.setdefault("physical_acceptance", "not_checked")
     result.setdefault("empirical_qualification", "not_checked")

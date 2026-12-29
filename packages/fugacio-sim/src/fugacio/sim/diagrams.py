@@ -304,6 +304,9 @@ def pxy_diagram(
         n: Number of compositions.
         eps: Mole fraction that the grid stays away from each pure component.
 
+    Returns:
+        The compositions, and the bubble and dew pressures (Pa).
+
     Raises:
         TypeError: If ``model`` isn't a property package.
         ValueError: If ``model`` isn't binary, or for an unusable grid.
@@ -337,6 +340,9 @@ def txy_diagram(
         eps: Mole fraction that the grid stays away from each pure component.
         t_min: Lower temperature (K) of the search; defaults to the package's.
         t_max: Upper temperature (K) of the search; defaults to the package's.
+
+    Returns:
+        The compositions, and the bubble and dew temperatures (K).
 
     Raises:
         TypeError: If ``model`` isn't a property package.
@@ -461,6 +467,9 @@ def azeotrope_pressure(
         x_lo: Lower end of the search, as a mole fraction of component 1.
         x_hi: Upper end of the search.
 
+    Returns:
+        The composition, the pressure (Pa), and a report.
+
     Raises:
         TypeError: If ``model`` isn't a property package.
         ValueError: If ``model`` isn't binary, or for a range outside ``(0, 1)``.
@@ -488,6 +497,9 @@ def azeotrope_temperature(
         x_hi: Upper end of the search.
         t_min: Lower temperature (K) of the bubble search; defaults to the package's.
         t_max: Upper temperature (K) of the bubble search; defaults to the package's.
+
+    Returns:
+        The composition, the temperature (K), and a report.
 
     Raises:
         TypeError: If ``model`` isn't a property package.

@@ -33,7 +33,11 @@ from fugacio.copilot.unit_tools import unit_tool_specs
 
 
 def default_registry() -> dict[str, ToolSpec]:
-    """Return the built-in tool registry keyed by tool name."""
+    """Return the built-in tool registry keyed by tool name.
+
+    Returns:
+        The tools, by name.
+    """
     specs = [
         *property_tool_specs(),
         *unit_tool_specs(),
@@ -53,7 +57,14 @@ def default_registry() -> dict[str, ToolSpec]:
 
 
 def tool_schemas(registry: dict[str, ToolSpec] | None = None) -> list[JsonDict]:
-    """Return the function-calling schemas for every tool in the registry."""
+    """Return the function-calling schemas for every tool in the registry.
+
+    Args:
+        registry: Tools by name. ``None`` means the built-in ones.
+
+    Returns:
+        One schema per tool.
+    """
     registry = default_registry() if registry is None else registry
     return [
         {"name": s.name, "description": s.description, "parameters": s.parameters}
@@ -84,6 +95,9 @@ def call_tool(
         name: Name of the tool.
         arguments: Arguments of the call.
         registry: Tools to choose from; the default is `default_registry`.
+
+    Returns:
+        The tool's result, as JSON data.
 
     Raises:
         KeyError: If ``name`` isn't a registered tool.

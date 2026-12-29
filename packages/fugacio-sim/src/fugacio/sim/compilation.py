@@ -31,6 +31,9 @@ def default_cache_directory() -> Path:
 
     Compiled programs use the instructions of the processor that they were compiled on,
     so machines that share a home directory get a directory for each kind.
+
+    Returns:
+        The directory, which might not exist yet.
     """
     if sys.platform == "win32":
         root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
@@ -84,6 +87,12 @@ def share_kernels(function: Callable[..., Any]) -> Callable[..., Any]:
     XLA copies a compiled function, such as the root of a cubic equation of state, into
     each of its uses. A large solver compiles and runs faster when it doesn't. Put this
     decorator inside `jax.jit`. It has no effect on versions of JAX without the setting.
+
+    Args:
+        function: The function to compile.
+
+    Returns:
+        The compiled function.
     """
 
     @wraps(function)

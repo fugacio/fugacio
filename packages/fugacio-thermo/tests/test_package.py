@@ -9,6 +9,8 @@ generic isochoric flash inverts the volume, and the Wilson seed lets a staged
 solver start from a phi-phi package where ``K = 1`` would otherwise be returned.
 """
 
+from dataclasses import dataclass
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -32,8 +34,10 @@ from fugacio.thermo import (
 )
 from fugacio.thermo import components as comp
 from fugacio.thermo.constants import R
-from fugacio.thermo.equilibrium import classify_trivial, wilson_k
+from fugacio.thermo.equilibrium import classify_single_phase, wilson_k
+from fugacio.thermo.groupcontrib import unifac_activity
 from fugacio.thermo.helmholtz import reference_fluid, state_tp
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 LIGHT = ["methane", "propane", "n-pentane"]
 Z = jnp.array([0.5, 0.3, 0.2])
@@ -54,6 +58,25 @@ def _ethanol_water() -> GammaPhiPackage:
     names = ["ethanol", "water"]
     tc, pc, omega, cp = _consts(names)
     return gamma_phi_package(nrtl_from_database(names), tc, pc, omega, cp)
+
+
+@dataclass(frozen=True)
+class _Unifac:
+    """UNIFAC as an activity model."""
+
+    names: tuple[str, ...]
+
+    def ln_gamma(self, x: jax.Array, t: jax.Array) -> jax.Array:
+        return jnp.log(unifac_activity(list(self.names), x, t))
+
+
+jax.tree_util.register_dataclass(_Unifac, data_fields=[], meta_fields=["names"])
+
+
+def _unifac(names: list[str]) -> GammaPhiPackage:
+    tc, pc, omega, cp = _consts(names)
+    curves = vapor_pressures_for(names)
+    return gamma_phi_package(_Unifac(tuple(names)), tc, pc, omega, cp, vapor_pressure=curves)
 
 
 def _saft() -> SAFTPackage:
@@ -287,24 +310,59 @@ def test_single_phase_properties_do_not_differentiate_an_absent_phase() -> None:
     assert actual[0] == pytest.approx(float(finite_difference), rel=1e-6)
 
 
-def test_classify_trivial_leaves_interior_solutions_alone() -> None:
+def test_wilson_k_values_name_a_single_phase() -> None:
     z = jnp.array([0.5, 0.5])
-    k = jnp.array([3.0, 0.2])
-    beta = jnp.asarray(0.4)
-    assert float(classify_trivial(z, k, beta, k, jnp.asarray(0.9))) == 0.4
-    trivial = jnp.ones(2)
-    assert (
-        float(
-            classify_trivial(z, trivial, jnp.asarray(0.0), jnp.array([5.0, 2.0]), jnp.asarray(0.9))
-        )
-        == 1.0
-    )
-    assert (
-        float(
-            classify_trivial(z, trivial, jnp.asarray(0.0), jnp.array([0.2, 0.5]), jnp.asarray(0.1))
-        )
-        == 0.0
-    )
+    # Superheated and subcooled by Wilson's estimate, whatever the root looks like.
+    assert float(classify_single_phase(z, jnp.array([5.0, 2.0]), jnp.asarray(0.1))) == 1.0
+    assert float(classify_single_phase(z, jnp.array([0.2, 0.5]), jnp.asarray(0.9))) == 0.0
+    # Where Wilson expects two phases, the density decides.
+    between = jnp.array([3.0, 0.2])
+    assert float(classify_single_phase(z, between, jnp.asarray(0.9))) == 1.0
+    assert float(classify_single_phase(z, between, jnp.asarray(0.1))) == 0.0
+
+
+# Water and n-hexane: a vapor beside the water-rich or the hexane-rich liquid, which a
+# substitution from Raoult's or Wilson's K-values misses.
+@pytest.mark.parametrize("method", ["pr", "unifac"])
+def test_a_flash_finds_the_split_of_an_immiscible_pair(method: str) -> None:
+    names = ["water", "n-hexane"]
+    pkg = _cubic(names) if method == "pr" else _unifac(names)
+    t = jnp.linspace(300.0, 450.0 if method == "pr" else 390.0, 16)
+    p = 10.0 ** jnp.linspace(4.5, 6.5, 12)
+    x1 = jnp.array([0.02, 0.1, 0.3, 0.5, 0.7, 0.9, 0.98])
+    states = [v.ravel() for v in jnp.meshgrid(t, p, x1, indexing="ij")]
+
+    def check(t, p, x1):
+        z = jnp.array([x1, 1.0 - x1])
+
+        def gibbs(w, phase):
+            return jnp.sum(w * (jnp.log(w) + pkg.ln_phi(t, p, w, phase=phase)))
+
+        solved = pkg.flash_pt_with_info(t, p, z)
+        beta, x, y = solved.value.beta, solved.value.x, solved.value.y
+        split = (1.0 - beta) * gibbs(x, "liquid") + beta * gibbs(y, "vapor")
+        single = jnp.minimum(gibbs(z, "liquid"), gibbs(z, "vapor"))
+        return solved.report.converged, beta, split - single, pkg.stability(t, p, z).tpd
+
+    converged, beta, gain, tpd = jax.jit(jax.vmap(check))(*states)
+    # Between two of Peng-Robinson's density branches, no vapor and liquid balance.
+    assert int(jnp.sum(~converged)) <= (2 if method == "pr" else 0)
+    beta = jnp.where(converged, beta, 0.0)
+    two_phase = (beta > 0.0) & (beta < 1.0)
+    assert int(jnp.sum(two_phase)) > 150
+    assert bool(jnp.all(jnp.where(two_phase, gain, 0.0) < 1e-9))
+    # A vapor on its own is really stable. A liquid may still split into two.
+    assert bool(jnp.all(jnp.where(beta == 1.0, tpd, 0.0) > -1e-7))
+
+
+def test_an_absent_phase_that_never_settles_does_not_fail_the_flash() -> None:
+    # The trial phase alternates between two density branches of Peng-Robinson.
+    pkg = _cubic(["methanol", "dimethyl ether", "water"])
+    z = jnp.array([0.4596, 0.0010, 0.5394])
+    solved = pkg.flash_pt_with_info(381.9, 26.09e5, z)
+    assert bool(solved.report.converged)
+    assert float(solved.value.beta) == 0.0
+    assert jnp.allclose(solved.value.x, z)
 
 
 def test_package_gradient_with_respect_to_kij() -> None:

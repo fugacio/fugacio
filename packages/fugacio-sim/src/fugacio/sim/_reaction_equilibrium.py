@@ -27,6 +27,9 @@ _BALANCE_FLOOR = 1e-4
 #: Log mole fractions of the step limits: a trace species, and how far it may grow at once.
 _LN_TRACE, _LN_GROWN = -18.4, -9.21
 
+#: Least curvature of the Gibbs energy, relative to an ideal mixture's, for a Newton step.
+_LEAST_CURVATURE = 0.05
+
 
 def temperature_range(components: tuple[str, ...]) -> tuple[float, float]:
     """Temperatures (K) that an energy balance over these components may reach.
@@ -118,13 +121,34 @@ def chemical_equilibrium(
             terms.append(jnp.atleast_1d(gap / 1e4))
         return jnp.concatenate(terms)
 
+    def downhill(matrix: Array, nu: Array, inverse: Array, share: Array) -> Array:
+        """Step matrix that lowers the Gibbs energy of the mixture.
+
+        The Gibbs energy of an ideal mixture is convex in the extents, but that of a
+        liquid that would rather split isn't. Newton's method then climbs, so leave the
+        activity coefficients' share out of the matrix until the curvature is positive.
+        """
+        gaps = slice(size, size + count)
+        ideal = jnp.where(inverse > 0.0, nu, 0.0) - jnp.sum(nu, axis=1)[:, None] * share
+        convex = (ideal * inverse) @ nu.T
+        curvature = (matrix[gaps, :size] * inverse) @ nu.T
+        scale = 1.0 / jnp.sqrt(jnp.diag(convex))
+        factor = jnp.linalg.cholesky(scale[:, None] * convex * scale + 1e-12 * jnp.eye(count))
+        half = jax.scipy.linalg.solve_triangular(
+            factor, scale[:, None] * (curvature + curvature.T) * scale / 2.0, lower=True
+        )
+        relative = jax.scipy.linalg.solve_triangular(factor, half.T, lower=True)
+        curved = jnp.linalg.eigvalsh(relative)[0] > _LEAST_CURVATURE
+        rows = jnp.where(curved, matrix[gaps, :size], ideal)
+        return matrix.at[gaps, :size].set(rows)
+
     def iterate(th: Any) -> tuple[Array, Array, Array, Array]:
         """Newton's method with the step limits of the NASA CEA program.
 
         No major species changes by more than a factor of ``e**2`` in one step, the
         temperature changes by at most a fifth, and no trace species grows past a
         fraction of about 1e-4 (Gordon and McBride, NASA RP-1311, section 2.3). That
-        makes any feed a good enough start.
+        makes any feed a good enough start for an ideal mixture. See `downhill` for others.
         """
         _, fed, reacting = amounts(jnp.zeros(size), th)
         start = jnp.concatenate(
@@ -148,9 +172,10 @@ def chemical_equilibrium(
             n, _, _ = amounts(ln_n, th)
             # Scale each balance by its own species, so that a trace isn't lost.
             own = jnp.where(reacting, 1.0 + _BALANCE_FLOOR / (n + fed), 1.0)
+            share = jnp.where(reacting, n / jnp.sum(n), 0.0)
+            matrix = downhill(matrix, th["nu"], jnp.where(reacting, 1.0 / n, 0.0), share)
             rows = jnp.concatenate([own, jnp.ones(count + thermal)])
             step = jnp.linalg.solve(rows[:, None] * matrix, -rows * value)
-            share = jnp.where(reacting, n / jnp.sum(n), 0.0)
             d_ln_n = step[:size]
             d_ln_whole = jnp.sum(share * d_ln_n)
             ln_z = ln_n - jnp.log(jnp.sum(n))

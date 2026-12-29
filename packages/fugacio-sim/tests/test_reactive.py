@@ -15,6 +15,7 @@ import pytest
 
 from fugacio.sim import ReactionSet, Stream, equilibrium_reactor, package_for, reactive_flash
 from fugacio.thermo import component_arrays, get
+from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 from fugacio.thermo.activity.models import nrtl
 from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.ideal import ideal_gas_coeffs
@@ -157,3 +158,15 @@ def test_reactive_flash_of_a_gas_matches_the_equilibrium_reactor() -> None:
 def test_reactive_flash_does_not_raise_the_pressure() -> None:
     with pytest.raises(ValueError, match="pressure"):
         reactive_flash(_feed(), RX, 355.0, 2.0 * P, model=_model())
+
+
+def test_reactive_flash_warns_about_a_liquid_that_splits() -> None:
+    names = ("methanol", "dimethyl ether", "water")
+    reaction = Reaction.parse("2 methanol = dimethyl ether + water", names)
+    model = package_for(names, "pr")
+    # Peng-Robinson without fitted interactions separates dimethyl ether from water. The
+    # flash inside the reaction balance used to fail at one end of the extent's range.
+    feed = Stream.from_fractions(names, jnp.array([0.22, 0.094, 0.686]), 1.0, 353.2, 21.97e5)
+    with pytest.warns(PhysicalAcceptanceWarning, match="unstable"):
+        result = reactive_flash(feed, reaction, 353.2, 21.97e5, model=model)
+    assert bool(result.report.converged)

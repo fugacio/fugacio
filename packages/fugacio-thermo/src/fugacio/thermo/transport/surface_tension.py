@@ -40,6 +40,15 @@ def brock_bird_surface_tension(t: ArrayLike, tb: ArrayLike, tc: ArrayLike, pc: A
     (converted to N/m here); typical accuracy is ~5% for non-polar and weakly
     polar liquids, worse for alcohols and water (Poling et al., 5th ed.,
     eq. 12-3.5).
+
+    Args:
+        t: Temperature (K).
+        tb: Normal boiling points (K).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+
+    Returns:
+        Surface tension (N/m).
     """
     tc = jnp.asarray(tc)
     pc = jnp.asarray(pc)
@@ -57,6 +66,14 @@ def winterfeld_scriven_davis(x: Array, sigma: Array, v_liquid: Array) -> Array:
     ``sigma_m = sum_i sum_j x_i x_j V_i V_j sqrt(sigma_i sigma_j)
     / (sum_i x_i V_i)^2``: volume-fraction-squared weighting of the geometric
     pair means (Winterfeld, Scriven and Davis 1978). Exact in the pure limits.
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        sigma: Surface tensions of the pure liquids (N/m), shape ``(n,)``.
+        v_liquid: Molar volumes of the pure liquids (m^3/mol), shape ``(n,)``.
+
+    Returns:
+        Surface tension (N/m).
     """
     x = jnp.asarray(x)
     sigma = jnp.asarray(sigma)
@@ -78,6 +95,9 @@ def surface_tensions(components: list[str] | list[Component], t: ArrayLike) -> A
     Args:
         components: Component names or records.
         t: Temperature (K), one for all components or one for each.
+
+    Returns:
+        Surface tensions (N/m), shape ``(n,)``.
     """
     resolved = resolve(components)
     values: list[Array] = []
@@ -103,6 +123,14 @@ def mixture_surface_tension(
 
     A dissolved gas counts with the properties of its liquid at a lower temperature
     (`fugacio.thermo.correlations.liquid_mixture_temperatures`).
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+
+    Returns:
+        Surface tension (N/m).
     """
     resolved = resolve(components)
     t = liquid_mixture_temperatures(resolved, t, x)

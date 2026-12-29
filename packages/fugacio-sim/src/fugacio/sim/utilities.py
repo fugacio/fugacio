@@ -312,6 +312,12 @@ def saturated_steam_temperature(pressure: ArrayLike) -> Array:
     The driving-force side of reboiler design: pinch margins against a
     header's condensing temperature, differentiable in the pressure. It's NaN outside
     the triple-point and critical pressures.
+
+    Args:
+        pressure: Pressure (Pa).
+
+    Returns:
+        Temperature (K).
     """
     water = reference_fluid("water")
     p = jnp.asarray(pressure, dtype=float)
@@ -328,6 +334,14 @@ def steam_quality_after_letdown(
     superheated, which is the usual case: letting saturated steam down from 42 to 11 bar
     or from 11 to 5 bar superheats it. Only a high supply pressure leaves the outlet wet,
     such as 100 to 42 bar, which gives 0.956.
+
+    Args:
+        p_supply: Pressure of the supply (Pa).
+        p_use: Pressure after the valve (Pa).
+        superheat: Temperature of the supply above saturation (K).
+
+    Returns:
+        Vapor quality, or NaN for a superheated outlet.
     """
     water = reference_fluid("water")
     p_supply = jnp.asarray(p_supply, dtype=float)
@@ -345,6 +359,13 @@ def condensate_flash_fraction(p_trap: ArrayLike, p_flash: ArrayLike) -> Array:
 
     Saturated liquid at ``p_trap`` flashed isenthalpically to ``p_flash``
     (a flash-steam recovery drum); returns the vapor fraction.
+
+    Args:
+        p_trap: Pressure of the condensate (Pa).
+        p_flash: Pressure of the flash tank (Pa).
+
+    Returns:
+        Fraction that becomes vapor.
     """
     water = reference_fluid("water")
     sat = saturation_state(water, p=jnp.asarray(p_trap, dtype=float))
@@ -358,6 +379,14 @@ def steam_enthalpy(
 
     Provide ``quality`` for a state on the dome or ``temperature`` for a
     single-phase state (exactly one of the two).
+
+    Args:
+        pressure: Pressure (Pa).
+        quality: Mass fraction of vapor, for a wet state.
+        temperature: Temperature (K), for a single-phase state.
+
+    Returns:
+        Enthalpy (J/mol).
     """
     water = reference_fluid("water")
     p = jnp.asarray(pressure, dtype=float)

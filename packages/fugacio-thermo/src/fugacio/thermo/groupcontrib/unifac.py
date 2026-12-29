@@ -140,6 +140,13 @@ def require_parameters(
     Treating an unknown interaction as zero would predict nearly ideal behavior for
     pairs that may not even be miscible.
 
+    Args:
+        components: Component names.
+        assignments: Number of each subgroup in each component.
+        subgroups: Name, main group, and size parameters of each subgroup.
+        interactions: Pairs of main groups that have parameters.
+        method: Name of the method, for the error message.
+
     Raises:
         KeyError: Naming the components without groups or the pairs without
             interaction parameters.

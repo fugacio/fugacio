@@ -77,6 +77,13 @@ def _check_state(z: Array, flow: ArrayLike, t: ArrayLike, p: ArrayLike) -> None:
 def component_index(components: Sequence[str], component: int | str) -> int:
     """Position of a component, given by name or already by position.
 
+    Args:
+        components: Component names, in order.
+        component: Component name or position.
+
+    Returns:
+        Position of the component, from 0.
+
     Raises:
         ValueError: If there's no such component.
     """

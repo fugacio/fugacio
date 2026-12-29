@@ -76,6 +76,15 @@ def discretize(
     Wraps `fugacio.sim.dynamics.odeint_final` to integrate
     ``dx/dt = rhs(t, x, u, theta)`` over one sample ``dt`` holding ``u`` constant,
     yielding ``f(x, u, theta) -> x(dt)`` for use as an NMPC prediction model.
+
+    Args:
+        rhs: Right-hand side ``rhs(t, x, u, theta)``.
+        dt: Sample time (s).
+        method: Name of the integration method.
+        substeps: Integration steps per sample.
+
+    Returns:
+        The transition ``f(x, u, theta)``.
     """
 
     def transition(x: Array, u: Array, theta: Any) -> Array:
@@ -105,6 +114,14 @@ def quadratic_tracking(
     ``||y - r||^2_Q + ||u - u_ss||^2_R`` (with ``y = output(x)``, default ``y = x``)
     and the terminal cost is ``||y_N - r||^2_Q``. They raise a `ValueError` unless there's
     one setpoint per output. Pair with `NonlinearMPC`.
+
+    Args:
+        q: Weight on the output error: a scalar, a vector, or a matrix.
+        r: Weight on the input: a scalar, a vector, or a matrix.
+        output: Function from the state to the output. Defaults to the state itself.
+
+    Returns:
+        ``(stage_cost, terminal_cost)``.
     """
     q_arr = jnp.asarray(q, dtype=float)
     r_arr = jnp.asarray(r, dtype=float)
@@ -330,6 +347,9 @@ def nonlinear_mpc(
         method: Source of the optimizer's Hessian. ``"newton"`` computes it, which takes
             a few iterations per move. ``"bfgs"`` builds it from gradients, for a model
             that can't be differentiated twice.
+
+    Returns:
+        The controller.
 
     Raises:
         ValueError: If a horizon is out of range.

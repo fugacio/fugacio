@@ -290,6 +290,9 @@ def tear_solve(
         max_iter: Iteration cap.
         check: Raise if an eager solve fails.
 
+    Returns:
+        The converged recycle, with the structure of ``tear0``.
+
     Raises:
         ConvergenceError: If an eager calculation doesn't converge.
         ValueError: If numerical options are invalid.

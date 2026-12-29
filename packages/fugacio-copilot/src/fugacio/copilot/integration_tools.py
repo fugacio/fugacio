@@ -189,7 +189,11 @@ def _heat_exchanger_network(
 
 
 def integration_tool_specs() -> list[ToolSpec]:
-    """Tools for pinch analysis and heat-exchanger networks."""
+    """Tools for pinch analysis and heat-exchanger networks.
+
+    Returns:
+        The tools.
+    """
     streams = {
         "type": "array",
         "minItems": 1,

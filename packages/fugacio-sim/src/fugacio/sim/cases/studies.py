@@ -97,7 +97,15 @@ def _names(runner: CaseRunner, names: Any, path: str, *, metrics: bool = False) 
 
 
 def study_request(study: Callable[..., StudyResult], request: Any) -> dict[str, Any]:
-    """Check a study's arguments, such as those in a request file, against its signature."""
+    """Check a study's arguments, such as those in a request file, against its signature.
+
+    Args:
+        study: Kind of study.
+        request: The request, as plain data.
+
+    Returns:
+        The request, checked and complete.
+    """
     arguments = {
         k: p
         for k, p in inspect.signature(study).parameters.items()
@@ -145,6 +153,9 @@ def sweep(
         grid: A list of quantities for each parameter, by name.
         workspace: Where to save the runs and the study. Nothing is saved without one.
         max_points: Largest number of points to accept, up to 1000.
+
+    Returns:
+        The study, with every run it made.
     """
     if not isinstance(grid, dict) or not grid:
         raise CaseValidationError(
@@ -325,6 +336,9 @@ def sensitivities(
         derivative_batch_size: Number of derivative directions to compute at once.
         workspace: Where to save the runs and the study. Nothing is saved without one.
         recorder: Timer that observes the phases of the study.
+
+    Returns:
+        The study, with every run it made.
     """
     names = _names(runner, parameters, "parameters")
     outputs = _names(runner, metrics, "metrics", metrics=True)
@@ -565,6 +579,9 @@ def optimize(
         derivative_batch_size: Number of derivative directions to compute at once.
         workspace: Where to save the runs and the study. Nothing is saved without one.
         recorder: Timer that observes the phases of the study.
+
+    Returns:
+        The study, with every run it made.
     """
     names = _names(runner, variables, "variables")
     boolean(release_caches, "release_caches")
