@@ -5,7 +5,7 @@ time dimension while keeping everything end-to-end differentiable:
 
 * `integrate`: the ODE integration core: a fixed
   output-grid `odeint` (explicit and stiff implicit steppers, differentiable
-  in both modes) and an adaptive `integrate` with a continuous-adjoint
+  in both modes) and an adaptive `integrate` with a discrete-adjoint
   ``custom_vjp``;
 * `units`: dynamic unit operations carried as ODEs in
   conserved holdups (buffer/level tanks, mixing tanks, dynamic CSTR, dynamic
