@@ -142,7 +142,7 @@ The solver tests stability first. A stable feed comes back as one phase with `ps
 
 ## Test phase stability
 
-A vapor-liquid flash looks for one vapor and one liquid. If the mixture really forms two liquids, the flash can converge to the wrong answer. A tangent-plane stability test catches that. It asks whether a small amount of some other phase would lower the Gibbs energy:
+A vapor-liquid flash looks for one vapor and one liquid, from several starting points, and returns a split only if it has a lower Gibbs energy than the feed as one phase. It can't return two liquids. If the mixture really forms them, the answer is the best that one vapor and one liquid can do, but it isn't the equilibrium. A tangent-plane stability test catches that. It asks whether a small amount of some other phase would lower the Gibbs energy:
 
 ```python
 import jax.numpy as jnp
@@ -157,7 +157,7 @@ result.trial   # [1.0, 0.0], so nearly pure water wants to separate
 
 A negative `tpd` proves that the mixture is unstable. The opposite isn't proof, because the search starts from a finite number of trial phases. Trust a `stable` result only if `converged` is also true.
 
-Every package has this method. `liquid_stability` runs the same test on a bare activity model. `flash_drum` also checks its outlets and warns when one is unstable, and `flash_pt_checked` rejects the state.
+Every package has this method. `liquid_stability` runs the same test on a bare activity model. `flash_drum` and `reactive_flash` also check their outlets and warn when one is unstable, and `flash_pt_checked` rejects the state.
 
 ## Residue curves
 
