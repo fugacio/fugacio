@@ -73,7 +73,7 @@ from fugacio.thermo import (
 )
 
 heat_of_vaporization(["water", "ethanol"], 298.15)  # [43869, 42542] J/mol
-liquid_heat_capacity(["water", "ethanol"], 298.15)  # [99.1, 167.9] J/(mol K)
+liquid_heat_capacity(["water", "ethanol"], 298.15)  # [75.4, 112.3] J/(mol K)
 
 x = jnp.array([0.5, 0.5])
 liquid_mixture_viscosity(["benzene", "toluene"], 298.15, x)  # 0.000577 Pa*s
@@ -90,7 +90,7 @@ slope(298.15)  # -35.9 J/(mol K)
 | Property | Function | Fitted | Estimated |
 | --- | --- | --- | --- |
 | Heat of vaporization | `heat_of_vaporization` | DIPPR 106 | Pitzer |
-| Liquid heat capacity | `liquid_heat_capacity` | None | Rowlinson-Bondi |
+| Liquid heat capacity | `liquid_heat_capacity` | DIPPR 100 | Rowlinson-Bondi |
 | Liquid volume | `liquid_molar_volumes` | DIPPR 105 | COSTALD, then Rackett |
 | Surface tension | `surface_tensions` | Mulero-Cachadiña | Brock-Bird |
 | Gas viscosity | `gas_viscosities` | DIPPR 102 | Chung |
