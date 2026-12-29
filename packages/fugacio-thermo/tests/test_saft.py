@@ -8,6 +8,7 @@ first-principles autodiff identities live in ``test_saft_consistency.py`` and th
 Clapeyron.jl cross-checks in ``test_saft_oracles.py``.
 """
 
+import jax
 import jax.numpy as jnp
 import pytest
 
@@ -21,6 +22,7 @@ from fugacio.thermo.saft import (
     molar_density,
     pressure,
     psat_saft,
+    psat_saft_with_info,
     saft_parameters_for,
     segment_diameter,
     site_fractions,
@@ -194,6 +196,42 @@ def test_saturation_pressure_increases_with_temperature() -> None:
 # ---------------------------------------------------------------------------
 # Mixture fugacity and the pure-component limit
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "t", "expected"),
+    # Reference equations of state in CoolProp (Pa), at 95% of the critical temperature.
+    [("nitrogen", 119.9, 2.498e6), ("oxygen", 146.9, 3.727e6), ("propane", 351.4, 3.031e6)],
+)
+def test_psat_close_to_the_critical_point_from_a_poor_guess(
+    name: str, t: float, expected: float
+) -> None:
+    """Both phases coexist only in a narrow range there, which Newton's method missed."""
+    solved = psat_saft_with_info(saft_parameters_for([name]), t, 1.4 * expected)
+    assert bool(solved.report.converged)
+    assert float(solved.value) == pytest.approx(expected, rel=0.03)
+
+
+def test_density_branches_exist_over_one_unbroken_range_of_pressures() -> None:
+    """A Newton step that rounded to zero used to send the search to the other phase."""
+    params, x = saft_parameters_for(["oxygen"]), jnp.ones(1)
+
+    def branches(p: jnp.ndarray) -> jnp.ndarray:
+        return jnp.stack(
+            [molar_density(params, 146.9, p, x, phase=phase) for phase in ("liquid", "vapor")]
+        )
+
+    pressures = jnp.linspace(2.5e6, 4.2e6, 4000)
+    liquid, vapor = jax.jit(jax.vmap(branches))(pressures).T
+    both = jnp.abs(liquid - vapor) > 1e-6 * liquid
+    assert int(jnp.sum(both[1:] != both[:-1])) == 2
+    assert bool(jnp.all(jnp.diff(liquid[both]) > 0.0) and jnp.all(jnp.diff(vapor[both]) > 0.0))
+
+
+def test_psat_is_undefined_above_the_critical_temperature() -> None:
+    solved = psat_saft_with_info(saft_parameters_for(["propane"]), 400.0, 4e6)
+    assert not bool(solved.report.converged)
+    assert bool(jnp.isnan(psat_saft(saft_parameters_for(["propane"]), 400.0, 4e6)))
 
 
 def test_mixture_fugacity_reduces_to_pure_in_the_pure_limit() -> None:
