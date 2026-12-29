@@ -289,7 +289,11 @@ def _optimize_flash_temperature(
 
 
 def unit_tool_specs() -> list[ToolSpec]:
-    """Tools for flash drums, heat exchangers, and pressure changers."""
+    """Tools for flash drums, heat exchangers, and pressure changers.
+
+    Returns:
+        The tools.
+    """
     method = {"method": METHOD}
     efficiency = number(
         "Efficiency relative to the ideal machine (0 to 1, default 0.75)",

@@ -61,6 +61,19 @@ def continuation_solve(
     convergence failures. The final solve supplies the endpoint's own implicit
     derivative; no derivative is defined through the adaptive path selection.
 
+    Args:
+        solve: Function of the parameters and the previous value.
+        start: Parameters that are easy to solve.
+        target: Parameters that are wanted.
+        guess: First estimate at ``start``.
+        initial_step: First step, as a fraction of the way.
+        min_step: Smallest step before the path fails.
+        max_steps: Largest number of solves.
+        check: Whether to raise if an eager solve fails.
+
+    Returns:
+        The endpoint, its report, and the path.
+
     Raises:
         ValueError: If path controls or parameter tree structures are invalid.
         ConvergenceError: If ``check`` is true and the endpoint can't be reached.

@@ -98,7 +98,17 @@ class ApplicabilityReport(NamedTuple):
 def assess_applicability(
     evidence: PackageEvidence, t: Array | float, p: Array | float, z: Array
 ) -> ApplicabilityReport:
-    """Check declared ranges without inferring empirical validity from convergence."""
+    """Check declared ranges without inferring empirical validity from convergence.
+
+    Args:
+        evidence: Where the parameters come from and the range they cover.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+
+    Returns:
+        The outcome of each check.
+    """
 
     def inside(value: Array | float, bounds: tuple[float, float] | None) -> Array:
         v = jnp.asarray(value)
@@ -128,7 +138,19 @@ def database_evidence(
     use_database_kij: bool = False,
     explicit_kij: bool = False,
 ) -> PackageEvidence:
-    """Describe actual factory choices, distinguishing missing pairs from zero assumptions."""
+    """Describe actual factory choices, distinguishing missing pairs from zero assumptions.
+
+    Args:
+        components: Component names, or `Component` records.
+        method: Name of the property method.
+        allow_ideal: Whether a missing pair is an assumption of ideal behavior, rather than
+            an omission.
+        use_database_kij: Whether the package uses the curated ``kij``.
+        explicit_kij: Whether the user supplied ``kij``.
+
+    Returns:
+        The evidence.
+    """
     names = tuple(get(c).name for c in components)
     pairs = []
     assumptions = []

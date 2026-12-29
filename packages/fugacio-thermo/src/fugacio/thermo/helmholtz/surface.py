@@ -21,7 +21,15 @@ ArrayLike = Array | float
 
 
 def surface_tension(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
-    """Vapor-liquid surface tension (N/m) at ``t`` (K); zero at and above ``Tc``."""
+    """Vapor-liquid surface tension (N/m) at ``t`` (K); zero at and above ``Tc``.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+
+    Returns:
+        Surface tension (N/m).
+    """
     theta = jnp.clip(1.0 - jnp.asarray(t, dtype=float) / fluid.sigma_tc, 0.0, 1.0)
     positive = theta > 0.0
     powered = jnp.where(positive, theta, 1.0) ** fluid.sigma_e

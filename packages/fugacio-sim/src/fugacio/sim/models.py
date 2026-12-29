@@ -97,6 +97,12 @@ def helmholtz_package_for(component: str) -> HelmholtzPackage:
     ``component`` is the database name of any of the 26 vendored multiparameter
     formulations. Short names that `fugacio.thermo.reference_fluid` accepts, such as
     ``"CO2"`` and ``"steam"``, raise ``KeyError`` here.
+
+    Args:
+        component: Component name or alias.
+
+    Returns:
+        The package.
     """
     return replace(
         helmholtz_package(reference_fluid(component)), component_names=(get(component).name,)

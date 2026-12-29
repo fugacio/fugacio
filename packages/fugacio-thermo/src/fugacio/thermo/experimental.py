@@ -134,6 +134,15 @@ def normalize_document(
     Unknown identifiers, conflicting identifiers, ambiguous joins, nonfinite
     cells, transformed properties, and incomplete conditions raise ValueError.
     A DOI and raw-file checksum are required for measured evidence.
+
+    Args:
+        data: The parsed document.
+        identities: CAS number and name of each compound, by InChIKey.
+        selected: Numbers of the tables to use.
+        excluded_rows: Reasons for leaving out rows, by table and row.
+
+    Returns:
+        One observation per accepted row.
     """
     if not data.doi or not data.sha256:
         raise ValueError("measured records require a DOI and raw-file checksum")
@@ -252,7 +261,11 @@ def normalize_document(
 
 
 def corpus_manifest() -> dict[str, Any]:
-    """Read source citations, checksums, identity mappings, and explicit exclusions."""
+    """Read source citations, checksums, identity mappings, and explicit exclusions.
+
+    Returns:
+        The manifest.
+    """
     manifest = json.loads(_ROOT.joinpath("manifest.json").read_text())
     if manifest["schema_version"] != 1:
         raise ValueError("unsupported corpus schema")
@@ -260,7 +273,11 @@ def corpus_manifest() -> dict[str, Any]:
 
 
 def load_corpus() -> tuple[Observation, ...]:
-    """Verify all raw checksums and reconstruct the measured corpus offline."""
+    """Verify all raw checksums and reconstruct the measured corpus offline.
+
+    Returns:
+        Every measurement.
+    """
     manifest = corpus_manifest()
     observations: list[Observation] = []
     for source in manifest["sources"]:
@@ -298,6 +315,14 @@ def grouped_split(
     Temperature keys use ``format(T, '.12g')``. Dataset keys use ``DOI#number``;
     selecting any joined table holds out the whole observation. No random row
     splitting is offered. Both partitions must be nonempty; missing keys raise.
+
+    Args:
+        observations: Measurements to divide.
+        by: ``"source"``, ``"temperature"``, or ``"dataset"``.
+        holdout: Keys of the measurements to hold out.
+
+    Returns:
+        ``(training, holdout)``.
     """
     if by not in ("source", "temperature", "dataset") or not holdout:
         raise ValueError("choose source, temperature, or dataset and nonempty holdout keys")

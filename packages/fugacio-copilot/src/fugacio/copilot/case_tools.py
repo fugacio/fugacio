@@ -22,7 +22,11 @@ _STUDIES: dict[str, Any] = {
 
 
 def case_format() -> dict[str, Any]:
-    """Return units, registry capabilities, and a complete editable example."""
+    """Return units, registry capabilities, and a complete editable example.
+
+    Returns:
+        The format, as plain data.
+    """
     return {
         "schema_version": 1,
         "units": list(UNITS),
@@ -149,7 +153,11 @@ def _reading_specs() -> list[ToolSpec]:
 
 
 def case_tool_specs() -> list[ToolSpec]:
-    """Stateless schema, validation, and audited solve tools for the general copilot."""
+    """Stateless schema, validation, and audited solve tools for the general copilot.
+
+    Returns:
+        The tools.
+    """
     return [
         *_reading_specs(),
         ToolSpec(

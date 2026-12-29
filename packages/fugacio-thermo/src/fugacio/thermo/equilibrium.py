@@ -99,6 +99,16 @@ def wilson_k(t: ArrayLike, p: ArrayLike, tc: Array, pc: Array, omega: Array) -> 
     """Wilson correlation for initial K-values ``K_i = y_i / x_i``.
 
     ``K_i = (Pc_i / P) * exp[5.373 (1 + omega_i)(1 - Tc_i / T)]``.
+
+    Args:
+        t: Temperature (K).
+        p: Pressure (Pa).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+
+    Returns:
+        K-values, shape ``(n,)``.
     """
     t = jnp.asarray(t)
     p = jnp.asarray(p)
@@ -106,7 +116,17 @@ def wilson_k(t: ArrayLike, p: ArrayLike, tc: Array, pc: Array, omega: Array) -> 
 
 
 def wilson_psat(t: ArrayLike, tc: ArrayLike, pc: ArrayLike, omega: ArrayLike) -> Array:
-    """Wilson's vapor-pressure estimate (Pa), an initialization only."""
+    """Wilson's vapor-pressure estimate (Pa), an initialization only.
+
+    Args:
+        t: Temperature (K).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+
+    Returns:
+        Vapor pressures (Pa).
+    """
     t = jnp.asarray(t, dtype=float)
     return jnp.asarray(pc) * jnp.exp(5.373 * (1.0 + jnp.asarray(omega)) * (1.0 - tc / t))
 
@@ -123,6 +143,13 @@ def rachford_rice(z: Array, k: Array) -> Array:
     for a superheated vapor, and the interior root otherwise. The residual
     ``sum_i z_i (K_i - 1) / (1 + beta (K_i - 1))`` is monotonically decreasing in
     ``beta`` on ``(0, 1)``, so a bisection is used for the interior root.
+
+    Args:
+        z: Overall mole fractions, shape ``(n,)``.
+        k: K-values ``y_i / x_i``, shape ``(n,)``.
+
+    Returns:
+        Molar vapor fraction, from 0 to 1.
     """
     z = jnp.asarray(z)
     k = jnp.asarray(k)
@@ -178,6 +205,14 @@ def classify_single_phase(z: Array, k_wilson: Array, z_factor: Array) -> Array:
     pressure (``sum z_i (K_i - 1) <= 0``). If Wilson claims two phases where
     the rigorous iteration found one, the compressibility factor of the single
     root decides (``Z > 0.5`` is vapor-like).
+
+    Args:
+        z: Overall mole fractions, shape ``(n,)``.
+        k_wilson: Wilson's K-values at the state, shape ``(n,)``.
+        z_factor: Compressibility factor of the feed.
+
+    Returns:
+        1 for a vapor, 0 for a liquid.
     """
     f0 = jnp.sum(z * (k_wilson - 1.0))
     f1 = jnp.sum(z * (k_wilson - 1.0) / k_wilson)
@@ -189,6 +224,14 @@ def phase_compositions(z: Array, k: Array, beta: Array) -> tuple[Array, Array]:
 
     A present phase's composition follows from Rachford-Rice. An absent phase
     is the incipient trial phase, normalized so both are mole fractions.
+
+    Args:
+        z: Overall mole fractions, shape ``(n,)``.
+        k: K-values ``y_i / x_i``, shape ``(n,)``.
+        beta: Molar vapor fraction.
+
+    Returns:
+        ``(x, y)``, each of shape ``(n,)``.
     """
     denom = 1.0 + beta * (k - 1.0)
     x = z / denom
@@ -207,6 +250,14 @@ def input_report(t: ArrayLike, p: ArrayLike, z: Array) -> Array:
     """Whether ``(T, P, z)`` is a physical state specification.
 
     Mole fractions must add up to one within `COMPOSITION_TOLERANCE`.
+
+    Args:
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+
+    Returns:
+        Whether it is.
     """
     t = jnp.asarray(t)
     p = jnp.asarray(p)
@@ -372,7 +423,24 @@ def flash_pt(
     tol: float = 1e-12,
     max_iter: int = 300,
 ) -> FlashResult:
-    """Isothermal flash value; NaN when `flash_pt_with_info` reports failure."""
+    """Isothermal flash value; NaN when `flash_pt_with_info` reports failure.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+        tol: Largest residual in ``ln K``, or in the logarithm of the pressure.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The vapor fraction, the phase compositions, and the K-values.
+    """
     solved = flash_pt_with_info(eos, t, p, z, tc, pc, omega, kij=kij, tol=tol, max_iter=max_iter)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -400,6 +468,22 @@ def flash_pt_with_info(
     respect to ``(T, P, z, ...)`` via implicit differentiation of the fixed point.
     This flash considers one liquid and one vapor; test the result's stability
     when a second liquid can form.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+        tol: Largest residual in ``ln K``, or in the logarithm of the pressure.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The split and its report.
     """
     z = jnp.asarray(z)
     tc = jnp.asarray(tc)
@@ -539,7 +623,20 @@ def psat_eos(
     tol: float = 1e-10,
     max_iter: int = 100,
 ) -> Array:
-    """Saturation pressure (Pa); NaN when `psat_eos_with_info` reports failure."""
+    """Saturation pressure (Pa); NaN when `psat_eos_with_info` reports failure.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        tol: Largest residual in ``ln K``, or in the logarithm of the pressure.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        Vapor pressure (Pa).
+    """
     solved = psat_eos_with_info(eos, t, tc, pc, omega, tol=tol, max_iter=max_iter)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -572,6 +669,9 @@ def saturation_seed(
             vapor at its dew point.
         pressure: Whether to estimate the pressure, rather than the temperature.
         bracket: Temperature range (K) to search; only for a temperature.
+
+    Returns:
+        The estimate, and the limits of the search.
     """
 
     def excess(t: Array, p: ArrayLike) -> Array:
@@ -645,6 +745,19 @@ def bubble_pressure_eos_with_info(
     Above the mixture's critical temperature, no bubble point exists: the report
     is ``TRIVIAL`` where the liquid and vapor become identical, or ``INFEASIBLE``
     where the envelope has only dew points.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        The pressure (Pa) and the incipient composition, with a report.
     """
     return _eos_saturation_pressure(eos, t, x, tc, pc, omega, kij, bubble=True)
 
@@ -659,7 +772,21 @@ def bubble_pressure_eos(
     *,
     kij: Array | None = None,
 ) -> SaturationResult:
-    """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure."""
+    """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        The pressure (Pa) and the incipient composition.
+    """
     solved = bubble_pressure_eos_with_info(eos, t, x, tc, pc, omega, kij=kij)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -679,6 +806,19 @@ def dew_pressure_eos_with_info(
     The dew-point counterpart of `bubble_pressure_eos_with_info`. Between the
     critical temperature and the cricondentherm, a mixture has two dew
     pressures, and this is the lower one.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        y: Vapor mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        The pressure (Pa) and the incipient composition, with a report.
     """
     return _eos_saturation_pressure(eos, t, y, tc, pc, omega, kij, bubble=False)
 
@@ -693,6 +833,20 @@ def dew_pressure_eos(
     *,
     kij: Array | None = None,
 ) -> SaturationResult:
-    """Dew pressure and incipient liquid ``(P, x)``; NaN on failure."""
+    """Dew pressure and incipient liquid ``(P, x)``; NaN on failure.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        y: Vapor mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        The pressure (Pa) and the incipient composition.
+    """
     solved = dew_pressure_eos_with_info(eos, t, y, tc, pc, omega, kij=kij)
     return nan_unless_converged(solved.value, solved.report)

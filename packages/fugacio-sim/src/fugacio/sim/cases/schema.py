@@ -36,14 +36,32 @@ _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
 
 
 def identifier(value: Any, path: str) -> str:
-    """Validate a portable identifier usable in files, metrics, and connections."""
+    """Validate a portable identifier usable in files, metrics, and connections.
+
+    Args:
+        value: The name.
+        path: Where the value sits in the document, for error messages.
+
+    Returns:
+        The name.
+    """
     if not isinstance(value, str) or not _NAME.fullmatch(value):
         raise CaseValidationError(path, "use a letter followed by up to 63 letters, digits, _ or -")
     return value
 
 
 def sequence(value: Any, path: str, *, minimum: int = 0, maximum: int = 1000) -> list[Any]:
-    """Read a bounded array with a path-aware length error."""
+    """Read a bounded array with a path-aware length error.
+
+    Args:
+        value: The JSON value.
+        path: Where the value sits in the document, for error messages.
+        minimum: Smallest length.
+        maximum: Largest length.
+
+    Returns:
+        The list.
+    """
     if not isinstance(value, list) or not minimum <= len(value) <= maximum:
         raise CaseValidationError(path, f"expected an array with {minimum} to {maximum} items")
     return value
@@ -78,7 +96,14 @@ class Parameter:
 
 
 def parse_parameters(data: Any) -> dict[str, Parameter]:
-    """Parse scalar parameter declarations, converting defaults and bounds together."""
+    """Parse scalar parameter declarations, converting defaults and bounds together.
+
+    Args:
+        data: The declarations in the case.
+
+    Returns:
+        The compiled parameters, by name.
+    """
     if not isinstance(data, dict) or len(data) > 1000:
         raise CaseValidationError("parameters", "expected an object with at most 1000 parameters")
     result = {}
@@ -117,7 +142,18 @@ def value_spec(
     *,
     difference: bool = False,
 ) -> float | str:
-    """Compile a literal or ``{"parameter": name}`` reference into an SI value spec."""
+    """Compile a literal or ``{"parameter": name}`` reference into an SI value spec.
+
+    Args:
+        value: The literal or the reference.
+        dimension: Dimension that it must have.
+        parameters: Declared parameters, by name.
+        path: Where the value sits in the document, for error messages.
+        difference: Whether a temperature is a difference.
+
+    Returns:
+        The value in SI units, or the name of a parameter.
+    """
     if isinstance(value, dict) and "parameter" in value:
         d = object_fields(value, path, allowed={"parameter"}, required={"parameter"})
         name = d["parameter"]
@@ -135,7 +171,15 @@ def value_spec(
 
 
 def resolve_value(value: Any, parameters: dict[str, Any]) -> Any:
-    """Resolve an already validated SI value tree without making traced values concrete."""
+    """Resolve an already validated SI value tree without making traced values concrete.
+
+    Args:
+        value: A compiled value, or a mapping or list of them.
+        parameters: Parameter values in SI units, by name.
+
+    Returns:
+        The values in SI units.
+    """
     if isinstance(value, str):
         return parameters[value]
     if isinstance(value, list | tuple):
@@ -174,7 +218,16 @@ class FeedDefinition:
 def parse_feeds(
     data: Any, components: tuple[str, ...], parameters: dict[str, Parameter]
 ) -> tuple[FeedDefinition, ...]:
-    """Validate feed bases and specifications without running thermodynamics."""
+    """Validate feed bases and specifications without running thermodynamics.
+
+    Args:
+        data: The declarations in the case.
+        components: The case's component names.
+        parameters: Declared parameters, by name.
+
+    Returns:
+        The compiled feeds.
+    """
     if not isinstance(data, dict) or not 1 <= len(data) <= 1000:
         raise CaseValidationError("feeds", "expected one to 1000 named feeds")
     result = []
@@ -216,7 +269,12 @@ def parse_feeds(
 
 
 def validate_feed_values(feeds: tuple[FeedDefinition, ...], parameters: dict[str, float]) -> None:
-    """Check a concrete set of feed conditions before compiling any physical calculation."""
+    """Check a concrete set of feed conditions before compiling any physical calculation.
+
+    Args:
+        feeds: The compiled feeds.
+        parameters: Parameter values in SI units, by name.
+    """
 
     def r(value: float | str) -> float:
         return parameters[value] if isinstance(value, str) else value

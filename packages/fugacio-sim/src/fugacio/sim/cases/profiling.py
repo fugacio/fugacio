@@ -34,6 +34,9 @@ def peak_rss_bytes() -> int | None:
 
     This includes compilation and native allocations. It is a high-water mark
     for this process, not an allocation counter or a per-phase memory delta.
+
+    Returns:
+        Memory (bytes), or ``None``.
     """
     try:
         import resource
@@ -171,6 +174,20 @@ def profile(
     numerical evaluations. They aren't finite-difference verification; use
     ``sensitivities`` for that independent check. Failed physics remains failed
     regardless of speed. Peak RSS includes every prior allocation in the process.
+
+    Args:
+        runner: Runner of the case.
+        overrides: Parameter values for this study, as quantities by name.
+        parameters: Parameters to differentiate with respect to, if any.
+        metrics: Metrics to differentiate, if any.
+        derivative_mode: ``"auto"``, ``"forward"``, or ``"reverse"``.
+        derivative_batch_size: Derivative directions to evaluate at once.
+        warm_repeats: Number of repeated evaluations to time.
+        workspace: Where to save the study, if anywhere.
+        recorder: Recorder of timings, if any.
+
+    Returns:
+        The study, with every run it made.
     """
     _repeats(warm_repeats)
     if (parameters is None) != (metrics is None):

@@ -38,6 +38,9 @@ def qualify_ethanol_water() -> tuple[MeasuredFit, dict[str, Any]]:
 
     This tests an extrapolation of at least 28 K, and the fit misses the pressure limit.
     ``report["curated_nrtl"]`` has the same test of the curated parameters.
+
+    Returns:
+        ``(fit, report)``.
     """
     train, test = _ethanol_water_publications()
     fit = fit_measured_nrtl(train)
@@ -57,6 +60,9 @@ def qualify_ethanol_water_interpolation() -> tuple[MeasuredFit, dict[str, Any]]:
 
     The held-out temperatures lie inside the fitted range, so a pass qualifies the fit
     for interpolation in that range only.
+
+    Returns:
+        ``(fit, report)``.
     """
     observations, _ = _ethanol_water_publications()
     temperatures = sorted({o.temperature for o in observations})
@@ -77,6 +83,9 @@ def measured_matrix() -> list[dict[str, Any]]:
     limit is 150 J/mol. Cloud-point compositions are compared with the nearest
     nontrivial binodal branch, with 0.05 mole-fraction RMSE. Cloud-point tests
     don't infer unreported conjugate compositions from the measured data.
+
+    Returns:
+        One record per system and property.
     """
     groups: dict[tuple[tuple[str, str], str], list[Observation]] = defaultdict(list)
     for obs in load_corpus():

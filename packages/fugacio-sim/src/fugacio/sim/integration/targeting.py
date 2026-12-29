@@ -195,7 +195,15 @@ def pinch_analysis(streams: list[HeatStream], dt_min: ArrayLike) -> PinchResult:
 
 
 def minimum_utilities(streams: list[HeatStream], dt_min: ArrayLike) -> tuple[Array, Array]:
-    """Return just ``(hot_utility, cold_utility)`` minimum duties (W), a convenience."""
+    """Return just ``(hot_utility, cold_utility)`` minimum duties (W), a convenience.
+
+    Args:
+        streams: Hot and cold process streams.
+        dt_min: Smallest temperature difference (K).
+
+    Returns:
+        ``(hot_utility, cold_utility)`` (W).
+    """
     casc = heat_cascade(streams, dt_min)
     return casc.hot_utility, casc.cold_utility
 
@@ -349,6 +357,13 @@ def grand_composite_curve(streams: list[HeatStream], dt_min: ArrayLike) -> Grand
     The GCC is the master diagram for utility selection: its shape shows where
     multiple utility levels can be placed and where heat pockets recover
     internally.
+
+    Args:
+        streams: Hot and cold process streams.
+        dt_min: Smallest temperature difference (K).
+
+    Returns:
+        The curve.
     """
     casc = heat_cascade(streams, dt_min)
     return GrandComposite(

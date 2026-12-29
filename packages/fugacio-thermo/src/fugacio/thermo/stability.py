@@ -93,6 +93,14 @@ def tangent_plane_distance(ln_coeff_fn: LnCoeffFn, z: Array, w: Array) -> Array:
     negative value means the trial phase ``w`` lies below the tangent plane at
     ``z`` and the feed can lower its Gibbs energy by forming it. Components
     absent from ``z`` must be absent from ``w``; they contribute nothing.
+
+    Args:
+        ln_coeff_fn: Function from mole fractions to log activity or fugacity coefficients.
+        z: Mole fractions of the tested phase, shape ``(n,)``.
+        w: Mole fractions of the trial phase, shape ``(n,)``.
+
+    Returns:
+        The distance over ``R T``. It's negative if the trial phase shows an instability.
     """
     z = jnp.asarray(z)
     w = jnp.asarray(w)
@@ -223,14 +231,32 @@ def tpd_search(
 
 
 def enrichment_starts(z: Array, *, strength: float = 0.95) -> Array:
-    """Trial compositions enriched toward each pure component, plus the feed."""
+    """Trial compositions enriched toward each pure component, plus the feed.
+
+    Args:
+        z: Overall mole fractions, shape ``(n,)``.
+        strength: Mole fraction that each start adds of its component.
+
+    Returns:
+        Mole fractions, shape ``(n + 1, n)``.
+    """
     z = jnp.asarray(z, dtype=float)
     spikes = strength * jnp.eye(z.shape[0]) + (1.0 - strength) * z[None, :]
     return jnp.concatenate((z[None, :], spikes))
 
 
 def feed_potentials(branches: Sequence[LnCoeffFn], z: Array, support: Array) -> Array:
-    """Reference potentials of the feed's lowest-Gibbs single-phase branch."""
+    """Reference potentials of the feed's lowest-Gibbs single-phase branch.
+
+    Args:
+        branches: Functions from mole fractions to log fugacity coefficients, one for each
+            phase branch.
+        z: Overall mole fractions, shape ``(n,)``.
+        support: Which components are present, shape ``(n,)``.
+
+    Returns:
+        ``ln z_i + ln phi_i`` of the feed, shape ``(n,)``.
+    """
     z = jnp.asarray(z, dtype=float)
     ln_z = jnp.log(jnp.where(support, z, 1.0))
     values = jnp.stack([fn(z) for fn in branches])
@@ -252,6 +278,18 @@ def liquid_stability(
     Uses the activity coefficients as the trial function and starts enriched
     toward each pure component. A negative ``tpd`` flags a miscibility gap; the
     returned ``trial`` seeds `fugacio.thermo.lle.flash_lle`.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        z: Mole fractions of the liquid, shape ``(n,)``.
+        iterations: Evaluations of a trial phase per start.
+        tol: Largest change of a stationary trial composition, and the distance below zero
+            that counts
+            as unstable.
+
+    Returns:
+        The verdict and the most unstable trial phase.
     """
     z = jnp.asarray(z, dtype=float)
     support = z > 0

@@ -120,6 +120,14 @@ def newton_root(
     the returned point (as the SAFT and reference-fluid branch selectors do)
     before accepting it. Use `newton_root_with_info` for a checked scalar root.
 
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual.
+        x0: First estimate; it carries no derivative.
+        tol: Step size that ends the iteration.
+        max_iter: Largest number of iterations.
+        damping: Step multiplier in ``(0, 1]``.
+
     Returns:
         The final iterate; differentiable with respect to ``params``.
     """
@@ -177,6 +185,16 @@ def implicit_solution(
     ``jacobian="sequential"`` builds a dense matrix one direction at a time,
     sharing one residual linearization between state and parameter directions.
     This avoids repeated nested unit linearizations in a recycle residual.
+
+    Args:
+        residual: System ``residual(x, theta)`` that ``value`` solves.
+        value: The detached root.
+        theta: Differentiable parameters.
+        valid: Whether the root may be used; if not, its derivative is NaN.
+        jacobian: Structured Jacobian factory ``(x, theta)``. ``None`` means a dense one.
+
+    Returns:
+        ``value``, with its implicit derivative.
     """
     return value
 
@@ -217,6 +235,14 @@ def attach_derivative(function: ResidualFn, value: Array, params: Any) -> Array:
     Use this for a value that a detached search has already computed. ``function`` is
     traced only if something differentiates the result, so an ordinary evaluation
     doesn't compile it.
+
+    Args:
+        function: Function of ``(value, params)`` with the derivative that's wanted.
+        value: The detached value.
+        params: Differentiable parameters of ``function``.
+
+    Returns:
+        ``value``, with the derivative of ``function``.
     """
     return value
 
@@ -561,6 +587,16 @@ def fixed_point_with_info(
 
     The derivative doesn't repeat the forward fixed-point iteration, so a
     slowly converging adjoint cannot silently exhaust a separate iteration cap.
+
+    Args:
+        g: The map ``g(x, theta)``.
+        x0: First estimate; it carries no derivative.
+        theta: Differentiable parameters.
+        tol: Largest residual ``g(x) - x`` of a fixed point.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The fixed point and its report.
     """
     if tol <= 0 or max_iter < 0:
         raise ValueError("tol must be positive and max_iter must be nonnegative")
@@ -593,6 +629,16 @@ def fixed_point(
 
     Use `fixed_point_with_info` to inspect termination. An unconverged
     iterate has nonfinite derivatives.
+
+    Args:
+        g: The map ``g(x, theta)``.
+        x0: First estimate; it carries no derivative.
+        theta: Differentiable parameters.
+        tol: Largest residual ``g(x) - x`` of a fixed point.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The last iterate.
     """
     return fixed_point_with_info(g, x0, theta, tol, max_iter).value
 
@@ -817,6 +863,18 @@ def scanned_root_with_info(
     are finite with ``f <= 0 < f``; that cell is shrunk as in
     `bracketed_root_with_info`. No such cell is reported as ``INVALID_INPUT``.
 
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual.
+        lo: Lower end of the bracket.
+        hi: Upper end of the bracket.
+        tol: Width of the bracket, or size of the residual, that ends the iteration.
+        max_iter: Largest number of iterations.
+        points: Number of grid points.
+        residual_tol: Absolute residual that a root may have, in the residual's units.
+        relative_tol: Residual that a root may have, relative to the smaller one at the
+            bracket's ends.
+
     Returns:
         The root and its report, differentiable with respect to ``params``.
 
@@ -851,6 +909,17 @@ def bracketed_root(
     The value is the best estimate of `bracketed_root_with_info`. An
     invalid bracket or an unconverged residual gives nonfinite derivatives; use
     the ``_with_info`` form to accept or reject the value itself.
+
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual.
+        lo: Lower end of the bracket.
+        hi: Upper end of the bracket.
+        tol: Width of the bracket, or size of the residual, that ends the iteration.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The best estimate of the root.
     """
     return bracketed_root_with_info(residual, params, lo, hi, tol, max_iter).value
 
@@ -865,7 +934,20 @@ def newton_root_with_info(
     lower: Array | None = None,
     upper: Array | None = None,
 ) -> SolveResult:
-    """Solve a scalar root with residual-decreasing steps and a checked report."""
+    """Solve a scalar root with residual-decreasing steps and a checked report.
+
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual.
+        x0: First estimate; it carries no derivative.
+        tol: Largest residual of a root.
+        max_iter: Largest number of iterations.
+        lower: Lower bound of the root, for the search only.
+        upper: Upper bound of the root, for the search only.
+
+    Returns:
+        The root and its report.
+    """
     result = newton_system_with_info(
         lambda x, th: jnp.atleast_1d(residual(x[0], th)),
         jnp.atleast_1d(x0),

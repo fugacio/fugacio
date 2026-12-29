@@ -1255,7 +1255,16 @@ def excess_enthalpy(activity: ActivityModel, x: Array, t: ArrayLike) -> Array:
 
 
 def excess_entropy(activity: ActivityModel, x: Array, t: ArrayLike) -> Array:
-    """Excess entropy ``s^E = (h^E - g^E) / T`` (J/mol/K)."""
+    """Excess entropy ``s^E = (h^E - g^E) / T`` (J/mol/K).
+
+    Args:
+        activity: Liquid activity model.
+        x: Mole fractions, shape ``(n,)``.
+        t: Temperature (K).
+
+    Returns:
+        Entropy (J/mol/K).
+    """
     t_arr = jnp.asarray(t, dtype=float)
     x = jnp.asarray(x)
     g_e = R * t_arr * _excess_gibbs_over_rt(activity, x, t_arr)
@@ -1855,7 +1864,20 @@ def cubic_package(
     kij: Array | None = None,
     eos: CubicEOS = PR,
 ) -> CubicPackage:
-    """Construct a `CubicPackage` from component constants and ``Cp`` coefficients."""
+    """Construct a `CubicPackage` from component constants and ``Cp`` coefficients.
+
+    Args:
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+        eos: Cubic equation of state.
+
+    Returns:
+        The package.
+    """
     return CubicPackage(
         tc=jnp.asarray(tc, dtype=float),
         pc=jnp.asarray(pc, dtype=float),
@@ -1886,6 +1908,23 @@ def gamma_phi_package(
     it, the vapor pressures are the Ambrose-Walton estimate from ``tc``, ``pc``, and
     ``omega``.
 
+    Args:
+        activity: Liquid activity model.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+        kij: Binary interaction matrix of an EOS vapor.
+        eos: Cubic equation of state for an EOS vapor and for the corrections.
+        vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
+        poynting: Whether to correct the liquid for pressures above its vapor pressure.
+        phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
+        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
+            critical constants.
+
+    Returns:
+        The package.
+
     Raises:
         ValueError: If ``vapor`` isn't ``"ideal"`` or ``"eos"``.
     """
@@ -1911,7 +1950,18 @@ def gamma_phi_package(
 def saft_package(
     params: SaftParameters, tc: Array, pc: Array, omega: Array, cp: CpCoeffs
 ) -> SAFTPackage:
-    """Construct a `SAFTPackage` from PC-SAFT parameters, seeding constants, and ``Cp``."""
+    """Construct a `SAFTPackage` from PC-SAFT parameters, seeding constants, and ``Cp``.
+
+    Args:
+        params: PC-SAFT parameters.
+        tc: Critical temperatures (K), for first estimates.
+        pc: Critical pressures (Pa), for first estimates.
+        omega: Acentric factors, for first estimates.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+
+    Returns:
+        The package.
+    """
     return SAFTPackage(
         params=params,
         tc=jnp.asarray(tc, dtype=float),
@@ -1922,7 +1972,14 @@ def saft_package(
 
 
 def helmholtz_package(fluid: HelmholtzFluid) -> HelmholtzPackage:
-    """Wrap a reference fluid as a one-component `HelmholtzPackage`."""
+    """Wrap a reference fluid as a one-component `HelmholtzPackage`.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+
+    Returns:
+        The package.
+    """
     return HelmholtzPackage(fluid=fluid)
 
 
@@ -1935,6 +1992,15 @@ def equilibrium_split(
     those of an absent phase can have a singular derivative. Here, a single-phase
     result has a constant vapor fraction, and the present phase has the composition of
     the feed, so material balances built on it have regular derivatives everywhere.
+
+    Args:
+        pkg: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+
+    Returns:
+        The split and its report.
     """
     values = tuple(jnp.asarray(v, dtype=float) for v in (t, p, z))
     if _is_pytree(pkg):
@@ -2068,6 +2134,18 @@ def energy_flash_report(
     property. The iteration count is zero because this is a verification of
     the returned state, not its iteration log. A state outside the package's
     domain is ``OUT_OF_DOMAIN``.
+
+    Args:
+        pkg: Property package.
+        result: The state to verify.
+        p: Pressure (Pa).
+        target: Specified molar enthalpy (J/mol) or entropy (J/mol/K).
+        z: Overall mole fractions, shape ``(n,)``.
+        prop: ``"enthalpy"`` or ``"entropy"``.
+        tol: Largest scaled residual that's accepted.
+
+    Returns:
+        The report.
     """
     fn = getattr(pkg, prop)
     beta = result.beta

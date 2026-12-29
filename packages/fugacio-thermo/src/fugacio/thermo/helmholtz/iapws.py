@@ -163,6 +163,13 @@ def water_viscosity(t: ArrayLike, rho: ArrayLike) -> Array:
 
     IAPWS R12-08 including the critical enhancement, with the required
     ``(d rho/d P)_T`` derivatives taken from IAPWS-95 by autodiff.
+
+    Args:
+        t: Temperature (K).
+        rho: Molar density (mol/m^3).
+
+    Returns:
+        Viscosity (Pa*s).
     """
     return _water_viscosity(
         reference_fluid("water"), jnp.asarray(t, dtype=float), jnp.asarray(rho, dtype=float)
@@ -210,6 +217,13 @@ def water_thermal_conductivity(t: ArrayLike, rho: ArrayLike) -> Array:
     IAPWS R15-11 including the critical enhancement; the correlation length is
     built from autodiff compressibilities of IAPWS-95 and the enhancement's
     ``cp``, ``cv`` and (non-enhanced) viscosity come from the same graph.
+
+    Args:
+        t: Temperature (K).
+        rho: Molar density (mol/m^3).
+
+    Returns:
+        Thermal conductivity (W/m/K).
     """
     return _water_thermal_conductivity(
         reference_fluid("water"), jnp.asarray(t, dtype=float), jnp.asarray(rho, dtype=float)

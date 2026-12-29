@@ -217,12 +217,29 @@ jax.tree_util.register_dataclass(
 
 
 def pi(kc: ArrayLike, tau_i: ArrayLike, **kwargs: ArrayLike) -> PID:
-    """Convenience constructor for a PI controller (no derivative action)."""
+    """Convenience constructor for a PI controller (no derivative action).
+
+    Args:
+        kc: Proportional gain.
+        tau_i: Integral time (s).
+        **kwargs: Other fields of `PID`.
+
+    Returns:
+        The controller.
+    """
     return PID(kc=kc, tau_i=tau_i, tau_d=0.0, **kwargs)  # type: ignore[arg-type]
 
 
 def p_only(kc: ArrayLike, **kwargs: ArrayLike) -> PID:
-    """Convenience constructor for a proportional-only controller."""
+    """Convenience constructor for a proportional-only controller.
+
+    Args:
+        kc: Proportional gain.
+        **kwargs: Other fields of `PID`.
+
+    Returns:
+        The controller.
+    """
     return PID(kc=kc, tau_i=jnp.inf, tau_d=0.0, **kwargs)  # type: ignore[arg-type]
 
 

@@ -30,6 +30,15 @@ def first_order_step(t: ArrayLike, gain: ArrayLike, tau: ArrayLike, *, u: ArrayL
     """Response of ``K/(tau s + 1)`` to a step of size ``u`` at ``t = 0``.
 
     ``y(t) = K u (1 - exp(-t/tau))`` for ``t >= 0``.
+
+    Args:
+        t: Times (s).
+        gain: Steady-state gain.
+        tau: Time constant (s).
+        u: Size of the input step.
+
+    Returns:
+        The response at each time.
     """
     t = jnp.asarray(t)
     resp = (
@@ -47,6 +56,16 @@ def fopdt_step(
 
     ``y(t) = K u (1 - exp(-(t - L)/tau))`` for ``t >= L`` (the dead time ``L``),
     else ``0``. The workhorse model for PID tuning.
+
+    Args:
+        t: Times (s).
+        gain: Steady-state gain.
+        tau: Time constant (s).
+        dead_time: Dead time (s).
+        u: Size of the input step.
+
+    Returns:
+        The response at each time.
     """
     t = jnp.asarray(t)
     shifted = t - jnp.asarray(dead_time)
@@ -64,6 +83,16 @@ def second_order_step(
     """Step response of ``K wn^2 / (s^2 + 2 zeta wn s + wn^2)`` (size ``u``).
 
     The response and its derivatives are continuous in ``zeta`` through critical damping.
+
+    Args:
+        t: Times (s).
+        gain: Steady-state gain.
+        wn: Natural frequency (rad/s).
+        zeta: Damping ratio.
+        u: Size of the input step.
+
+    Returns:
+        The response at each time.
     """
     # With T = wn t and x = T^2 (1 - zeta^2), the response is
     # 1 - exp(-zeta T) (C(x) + zeta T S(x)), where C(x) = cos(sqrt(x)) and
@@ -96,7 +125,15 @@ def second_order_step(
 # State-space realizations (for embedding in a dynamic simulation)
 # --------------------------------------------------------------------------- #
 def first_order_ss(gain: ArrayLike, tau: ArrayLike) -> tuple[Array, Array, Array, Array]:
-    """State-space ``(A, B, C, D)`` of ``K/(tau s + 1)`` (one state)."""
+    """State-space ``(A, B, C, D)`` of ``K/(tau s + 1)`` (one state).
+
+    Args:
+        gain: Steady-state gain.
+        tau: Time constant (s).
+
+    Returns:
+        ``(A, B, C, D)``.
+    """
     tau = jnp.asarray(tau)
     a = jnp.array([[-1.0]]) / tau
     b = jnp.array([[1.0]]) / tau
@@ -108,7 +145,16 @@ def first_order_ss(gain: ArrayLike, tau: ArrayLike) -> tuple[Array, Array, Array
 def second_order_ss(
     gain: ArrayLike, wn: ArrayLike, zeta: ArrayLike
 ) -> tuple[Array, Array, Array, Array]:
-    """State-space ``(A, B, C, D)`` of the standard second-order block (two states)."""
+    """State-space ``(A, B, C, D)`` of the standard second-order block (two states).
+
+    Args:
+        gain: Steady-state gain.
+        wn: Natural frequency (rad/s).
+        zeta: Damping ratio.
+
+    Returns:
+        ``(A, B, C, D)``.
+    """
     wn = jnp.asarray(wn)
     zeta = jnp.asarray(zeta)
     a = jnp.array([[0.0, 1.0], [0.0, 0.0]])
@@ -122,7 +168,18 @@ def second_order_ss(
 def lead_lag(
     t: ArrayLike, gain: ArrayLike, tau_lead: ArrayLike, tau_lag: ArrayLike, *, u: ArrayLike = 1.0
 ) -> Array:
-    """Step response of a lead-lag compensator ``K (tau_lead s + 1)/(tau_lag s + 1)``."""
+    """Step response of a lead-lag compensator ``K (tau_lead s + 1)/(tau_lag s + 1)``.
+
+    Args:
+        t: Times (s).
+        gain: Steady-state gain.
+        tau_lead: Lead time constant (s).
+        tau_lag: Lag time constant (s).
+        u: Size of the input step.
+
+    Returns:
+        The response at each time.
+    """
     t = jnp.clip(jnp.asarray(t), 0.0, None)
     k = jnp.asarray(gain) * jnp.asarray(u)
     tl = jnp.asarray(tau_lead)
@@ -134,19 +191,44 @@ def lead_lag(
 # Static actuator nonlinearities (differentiable a.e.)
 # --------------------------------------------------------------------------- #
 def saturate(u: ArrayLike, u_min: ArrayLike, u_max: ArrayLike) -> Array:
-    """Clamp ``u`` to ``[u_min, u_max]``."""
+    """Clamp ``u`` to ``[u_min, u_max]``.
+
+    Args:
+        u: The input.
+        u_min: Lower limit.
+        u_max: Upper limit.
+
+    Returns:
+        The limited input.
+    """
     return jnp.clip(jnp.asarray(u), jnp.asarray(u_min), jnp.asarray(u_max))
 
 
 def dead_band(e: ArrayLike, width: ArrayLike) -> Array:
-    """Symmetric dead band of total width ``2*width`` centered at zero."""
+    """Symmetric dead band of total width ``2*width`` centered at zero.
+
+    Args:
+        e: The error.
+        width: Half of the band's width, in the units of ``e``.
+
+    Returns:
+        The error outside the band, or zero inside it.
+    """
     e = jnp.asarray(e)
     w = jnp.asarray(width)
     return jnp.sign(e) * jnp.clip(jnp.abs(e) - w, 0.0, None)
 
 
 def rate_limit(du_desired: ArrayLike, max_rate: ArrayLike) -> Array:
-    """Limit a desired rate of change to ``+/- max_rate``."""
+    """Limit a desired rate of change to ``+/- max_rate``.
+
+    Args:
+        du_desired: Desired rate of change.
+        max_rate: Largest rate of change.
+
+    Returns:
+        The limited rate.
+    """
     return jnp.clip(jnp.asarray(du_desired), -jnp.asarray(max_rate), jnp.asarray(max_rate))
 
 

@@ -81,6 +81,12 @@ def diffusion_volume(component: str | Component) -> float:
     not applied (the formula alone doesn't reveal rings), which makes the volumes of
     cyclic species too high.
 
+    Args:
+        component: Component name or record.
+
+    Returns:
+        Diffusion volume.
+
     Raises:
         ValueError: if the formula contains an element without a Fuller increment.
     """
@@ -116,6 +122,17 @@ def fuller_diffusivity(
     ``D_AB = 0.00143 * T^1.75 / (P_bar * sqrt(M_AB) * (Vd_A^(1/3) + Vd_B^(1/3))^2)``
     in cm^2/s, with ``M_AB = 2 / (1/M_A + 1/M_B)`` (g/mol) and the tabulated
     diffusion volumes ``Vd``; converted to SI here (``p`` in Pa).
+
+    Args:
+        t: Temperature (K).
+        p: Pressure (Pa).
+        mw_a: Molar mass of A (g/mol).
+        mw_b: Molar mass of B (g/mol).
+        v_a: Diffusion volume of A.
+        v_b: Diffusion volume of B.
+
+    Returns:
+        Diffusivity (m^2/s).
     """
     t = jnp.asarray(t)
     p_bar = jnp.asarray(p) * 1.0e-5
@@ -142,6 +159,16 @@ def wilke_chang_diffusivity(
     ``V_A`` in cm^3/mol; SI in and out here (``mu_solvent`` in Pa*s,
     ``vb_solute`` in m^3/mol). ``phi`` is the solvent association factor (2.6
     water, 1.9 methanol, 1.5 ethanol, 1.0 otherwise).
+
+    Args:
+        t: Temperature (K).
+        mu_solvent: Viscosity of the solvent (Pa*s).
+        mw_solvent: Molar mass of the solvent (g/mol).
+        vb_solute: Molar volume of the solute at its boiling point (m^3/mol).
+        phi: Association factor of the solvent.
+
+    Returns:
+        Diffusivity (m^2/s).
     """
     mu_cp = jnp.asarray(mu_solvent) * 1.0e3
     vb_cm3 = jnp.asarray(vb_solute) * 1.0e6
@@ -160,7 +187,17 @@ def wilke_chang_diffusivity(
 def gas_diffusivity(
     component_a: str | Component, component_b: str | Component, t: ArrayLike, p: ArrayLike
 ) -> Array:
-    """Binary gas-phase diffusion coefficient ``D_AB(T, P)`` by Fuller (m^2/s)."""
+    """Binary gas-phase diffusion coefficient ``D_AB(T, P)`` by Fuller (m^2/s).
+
+    Args:
+        component_a: First component, a name or a record.
+        component_b: Second component.
+        t: Temperature (K).
+        p: Pressure (Pa).
+
+    Returns:
+        Diffusivity (m^2/s).
+    """
     a = get(component_a) if isinstance(component_a, str) else component_a
     b = get(component_b) if isinstance(component_b, str) else component_b
     return fuller_diffusivity(t, p, a.mw, b.mw, diffusion_volume(a), diffusion_volume(b))
@@ -173,6 +210,14 @@ def liquid_diffusivity(solute: str | Component, solvent: str | Component, t: Arr
     solute boiling-point volume from Tyn-Calus (needs the solute's ``vc``; falls
     back to the tabulated liquid molar volume at the system temperature when
     ``vc`` is missing).
+
+    Args:
+        solute: The dissolved component, a name or a record.
+        solvent: The solvent.
+        t: Temperature (K).
+
+    Returns:
+        Diffusivity (m^2/s).
     """
     sol = get(solute) if isinstance(solute, str) else solute
     sv = get(solvent) if isinstance(solvent, str) else solvent

@@ -225,7 +225,11 @@ def _steam_turbine(
 
 
 def steam_tool_specs() -> list[ToolSpec]:
-    """Tools for steam tables, reference fluids, and steam utilities."""
+    """Tools for steam tables, reference fluids, and steam utilities.
+
+    Returns:
+        The tools.
+    """
     fluid = {
         "type": "string",
         "description": f"One of: {', '.join(helmholtz.reference_fluid_names())}",

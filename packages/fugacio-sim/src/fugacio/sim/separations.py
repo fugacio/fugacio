@@ -59,6 +59,13 @@ def decanter(
     A feed outside any miscibility gap is one liquid: ``liquid_I`` carries it all
     and ``liquid_II`` is empty.
 
+    Args:
+        feed: Inlet stream.
+        model: Activity-coefficient package.
+        t: Temperature (K). ``None`` keeps the feed's.
+        tol: Largest residual in ``ln K``.
+        max_iter: Largest number of iterations.
+
     Returns:
         ``(liquid_I, liquid_II)`` product streams. The two isoactivity roots are
         symmetric, so the order is made deterministic by returning the product
@@ -105,6 +112,14 @@ def three_phase_flash(
     with the package's activity liquid and its EOS or ideal vapor. Use it where a
     vapor coexists with two liquids (water/organic decantation, heteroazeotropic
     distillation).
+
+    Args:
+        feed: Inlet stream.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        model: Activity-coefficient package.
+        tol: Largest residual in ``ln K``.
+        max_iter: Largest number of iterations.
 
     Returns:
         ``(vapor, liquid_I, liquid_II)`` product streams.

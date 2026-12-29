@@ -46,7 +46,14 @@ _ACTIVITY_METHODS = ("nrtl", "uniquac", "unifac", "dortmund")
 
 
 def activity_method(default: str) -> JsonDict:
-    """Schema of the choice of an activity model."""
+    """Schema of the choice of an activity model.
+
+    Args:
+        default: Model to use if the caller names none.
+
+    Returns:
+        The schema.
+    """
     return choice(
         _ACTIVITY_METHODS,
         "Activity model: nrtl and uniquac need curated pairs, unifac and dortmund predict "
@@ -369,7 +376,11 @@ def _fit_activity_parameters(
 
 
 def phase_tool_specs() -> list[ToolSpec]:
-    """Tools for nonideal liquids: activity models, diagrams, and azeotropes."""
+    """Tools for nonideal liquids: activity models, diagrams, and azeotropes.
+
+    Returns:
+        The tools.
+    """
     binary = component_list(2, 2)
     bracket = {
         "t_min": temperature("Lowest boiling point to look for (default 200)"),

@@ -112,6 +112,14 @@ def ziegler_nichols(model: FOPDTModel, *, controller: str = "PID", **kwargs: Arr
     ``controller`` is ``"P"``, ``"PI"`` or ``"PID"``. Aggressive (quarter-amplitude
     decay) tuning, a classic baseline, often detuned in practice. Extra
     keywords, such as output limits, go to `PID`.
+
+    Args:
+        model: First-order-plus-dead-time model of the process.
+        controller: ``"P"``, ``"PI"``, or ``"PID"``.
+        **kwargs: Other fields of `PID`.
+
+    Returns:
+        The controller.
     """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
     r = tau / (k * lag)
@@ -128,6 +136,14 @@ def cohen_coon(model: FOPDTModel, *, controller: str = "PID", **kwargs: ArrayLik
     """Cohen-Coon tuning from an FOPDT model (better than ZN for larger ``L/tau``).
 
     ``controller`` is ``"PI"`` or ``"PID"``. Extra keywords go to `PID`.
+
+    Args:
+        model: First-order-plus-dead-time model of the process.
+        controller: ``"PI"`` or ``"PID"``.
+        **kwargs: Other fields of `PID`.
+
+    Returns:
+        The controller.
     """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
     ratio = lag / tau
@@ -156,6 +172,15 @@ def imc_tuning(
     ``max(0.1 tau, 0.8 L)``, a robust middle-of-the-road choice. Larger ``tau_c``
     gives a slower but more robust loop. ``controller`` is ``"PI"`` or ``"PID"``. Extra
     keywords go to `PID`.
+
+    Args:
+        model: First-order-plus-dead-time model of the process.
+        tau_c: Closed-loop time constant (s). Defaults to ``max(0.1 tau, 0.8 L)``.
+        controller: ``"PI"`` or ``"PID"``.
+        **kwargs: Other fields of `PID`.
+
+    Returns:
+        The controller.
     """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
     tc = jnp.maximum(0.1 * tau, 0.8 * lag) if tau_c is None else jnp.asarray(tau_c)
@@ -173,6 +198,14 @@ def amigo(model: FOPDTModel, *, controller: str = "PI", **kwargs: ArrayLike) -> 
     """AMIGO (Astrom-Hagglund) robust tuning from an FOPDT model.
 
     ``controller`` is ``"PI"`` or ``"PID"``. Extra keywords go to `PID`.
+
+    Args:
+        model: First-order-plus-dead-time model of the process.
+        controller: ``"PI"`` or ``"PID"``.
+        **kwargs: Other fields of `PID`.
+
+    Returns:
+        The controller.
     """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
     if controller == "PI":

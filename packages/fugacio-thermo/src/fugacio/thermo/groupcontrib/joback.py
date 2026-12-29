@@ -95,6 +95,14 @@ def lee_kesler_omega(tb: float, tc: float, pc: float) -> float:
 
     Solves the Lee-Kesler vapor-pressure equation for the acentric factor that
     gives 1 atm at ``tb`` (Poling et al., 5th ed., eq. 2-3.4).
+
+    Args:
+        tb: Normal boiling point (K).
+        tc: Critical temperature (K).
+        pc: Critical pressure (Pa).
+
+    Returns:
+        Acentric factor.
     """
     theta = tb / tc
     f0 = 5.92714 - 6.09648 / theta - 1.28862 * math.log(theta) + 0.169347 * theta**6

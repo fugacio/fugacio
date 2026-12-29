@@ -168,6 +168,24 @@ def flash_vlle_with_info(
     solve. Phase fractions and compositions come from the same root, so the
     returned state always closes the material balance.
 
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        kij: Binary interaction matrix of an EOS vapor.
+        vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
+        poynting: Whether to correct the liquid for pressures above its vapor pressure.
+        phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
+        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
+            critical constants.
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
+
     Returns:
         The state and its report. The report is ``INFEASIBLE`` (and the value
         must not be used) when the converged root has a phase fraction outside
@@ -253,7 +271,21 @@ def flash_vlle(
     omega: Array,
     **options: Any,
 ) -> VLLEResult:
-    """Three-phase flash value; NaN when `flash_vlle_with_info` reports failure."""
+    """Three-phase flash value; NaN when `flash_vlle_with_info` reports failure.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        **options: Options of `flash_vlle_with_info`.
+
+    Returns:
+        The fractions and compositions of the three phases.
+    """
     solved = flash_vlle_with_info(model, t, p, z, tc, pc, omega, **options)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -282,6 +314,20 @@ def heterogeneous_azeotrope(
     pressure ``sum_i a_i Psat_i`` reaches the system pressure ``P``, a single,
     well-posed scalar root, located on a scanned bracket and
     differentiable in ``P`` and the model parameters.
+
+    Args:
+        model: Liquid activity model.
+        p: Pressure (Pa).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
+            critical constants.
+        feed: Mole fraction of component 1, which must lie inside the miscibility gap.
+        t_min: Lower end of the search (K).
+        t_max: Upper end of the search (K).
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
 
     Returns:
         A `HeterogeneousAzeotrope` (the temperature, both liquid

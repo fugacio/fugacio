@@ -209,6 +209,16 @@ def state_tp(
     below the triple point's temperature, above ``fluid.t_max``, or above
     ``fluid.p_max``. The melting curve isn't checked, so a state where the solid
     is stable can still return a metastable liquid.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+        p: Pressure (Pa).
+        phase: ``"liquid"`` or ``"vapor"``.
+
+    Returns:
+        The state and its properties. They're NaN if the solve failed or the state lies outside the
+        fluid's range.
     """
     if phase not in ("auto", "liquid", "vapor", "supercritical"):
         raise ValueError(f"unknown phase {phase!r}")
@@ -227,6 +237,15 @@ def state_tq(fluid: HelmholtzFluid, t: ArrayLike, q: ArrayLike) -> FluidState:
 
     Every field is NaN if no saturation state exists at ``t`` or ``q`` isn't
     between 0 and 1.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+        q: Molar vapor fraction, from 0 to 1.
+
+    Returns:
+        The state and its properties. They're NaN if the solve failed or the state lies outside the
+        fluid's range.
     """
     return _state_tq(fluid, jnp.asarray(t, dtype=float), jnp.asarray(q, dtype=float))
 
@@ -243,6 +262,15 @@ def state_pq(fluid: HelmholtzFluid, p: ArrayLike, q: ArrayLike) -> FluidState:
 
     Every field is NaN if no saturation state exists at ``p`` or ``q`` isn't
     between 0 and 1.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        p: Pressure (Pa).
+        q: Molar vapor fraction, from 0 to 1.
+
+    Returns:
+        The state and its properties. They're NaN if the solve failed or the state lies outside the
+        fluid's range.
     """
     return _state_pq(fluid, jnp.asarray(p, dtype=float), jnp.asarray(q, dtype=float))
 
@@ -302,6 +330,15 @@ def state_ph(fluid: HelmholtzFluid, p: ArrayLike, h: ArrayLike) -> FluidState:
     outside it the temperature solves ``h(T, P) = h`` on the stable branch,
     where enthalpy always increases with ``T``. Every field is NaN if no state in
     the published range has this enthalpy.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        p: Pressure (Pa).
+        h: Molar enthalpy (J/mol).
+
+    Returns:
+        The state and its properties. They're NaN if the solve failed or the state lies outside the
+        fluid's range.
     """
     return _state_ph(fluid, jnp.asarray(p, dtype=float), jnp.asarray(h, dtype=float))
 
@@ -316,6 +353,15 @@ def state_ps(fluid: HelmholtzFluid, p: ArrayLike, s: ArrayLike) -> FluidState:
 
     The isentropic twin of `state_ph`, the building block of ideal
     compressor/turbine outlets. Same dome semantics and limits.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        p: Pressure (Pa).
+        s: Molar entropy (J/mol/K).
+
+    Returns:
+        The state and its properties. They're NaN if the solve failed or the state lies outside the
+        fluid's range.
     """
     return _state_ps(fluid, jnp.asarray(p, dtype=float), jnp.asarray(s, dtype=float))
 

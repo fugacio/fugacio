@@ -39,7 +39,14 @@ _WORKSPACE_HELP = "the directory that stores runs and studies"
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run a CLI command; return 0 on success, 1 for input errors, or 2 for failed checks."""
+    """Run a CLI command; return 0 on success, 1 for input errors, or 2 for failed checks.
+
+    Args:
+        argv: Arguments. ``None`` reads them from the command line.
+
+    Returns:
+        The exit code.
+    """
     parser = argparse.ArgumentParser(prog="fugacio", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('fugacio-sim')}")
     commands = parser.add_subparsers(dest="command", required=True)

@@ -23,7 +23,14 @@ from fugacio.thermo.components import get
 
 
 def json_value(value: Any) -> Any:
-    """Detach arrays into strict JSON; unavailable nonfinite diagnostics become null."""
+    """Detach arrays into strict JSON; unavailable nonfinite diagnostics become null.
+
+    Args:
+        value: The value to convert.
+
+    Returns:
+        The plain data.
+    """
     if isinstance(value, dict):
         return {k: json_value(v) for k, v in value.items()}
     if isinstance(value, tuple | list):
@@ -52,13 +59,29 @@ _NO_SHAFT_WORK = frozenset(
 
 
 def sealed(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Create a content-addressed envelope with no timestamp-dependent identity."""
+    """Create a content-addressed envelope with no timestamp-dependent identity.
+
+    Args:
+        kind: Kind of artifact.
+        payload: Its contents.
+
+    Returns:
+        The envelope.
+    """
     body = json_value({"schema_version": 1, "kind": kind, **payload})
     return {**body, "artifact_id": digest(body)}
 
 
 def verify_artifact(value: Any, kind: str | None = None) -> dict[str, Any]:
-    """Verify a strict JSON envelope's content integrity, not its external authenticity."""
+    """Verify a strict JSON envelope's content integrity, not its external authenticity.
+
+    Args:
+        value: The envelope.
+        kind: Kind that it must have, if it matters.
+
+    Returns:
+        The contents.
+    """
     data = loads(canonical_json(value))
     if not isinstance(data, dict) or data.get("schema_version") != 1 or "artifact_id" not in data:
         raise ValueError("unsupported artifact envelope")
@@ -167,7 +190,18 @@ def build_run(
     solver: dict[str, Any],
     policy: dict[str, Any],
 ) -> CaseRun:
-    """Audit every unit boundary, the plant boundary, streams, and declared outputs."""
+    """Audit every unit boundary, the plant boundary, streams, and declared outputs.
+
+    Args:
+        runner: Runner of the case.
+        evaluation: A solved case.
+        requested: Parameter values that the user asked for.
+        solver: Options of the solver, for the record.
+        policy: Acceptance options, for the record.
+
+    Returns:
+        The run.
+    """
     from fugacio.sim import __version__ as sim_version
     from fugacio.thermo import __version__ as thermo_version
 
@@ -516,7 +550,14 @@ def _failure_detail(check: dict[str, Any]) -> str:
 
 
 def render_report(run: CaseRun) -> str:
-    """Render only recorded values, keeping qualification and acceptance distinct."""
+    """Render only recorded values, keeping qualification and acceptance distinct.
+
+    Args:
+        run: The run.
+
+    Returns:
+        The report, in Markdown.
+    """
     d = run.to_dict()
     lines = [
         f"# {_cell(d['case']['name'])}",
@@ -614,6 +655,12 @@ def render_artifact(artifact: dict[str, Any]) -> str:
 
     A run gets the full engineering report (`render_report`). Studies and
     comparisons get a summary of their recorded fields; nothing is recomputed.
+
+    Args:
+        artifact: The artifact.
+
+    Returns:
+        The report, in Markdown.
     """
     data = verify_artifact(artifact)
     if data.get("kind") == "run":
@@ -646,7 +693,15 @@ def render_artifact(artifact: dict[str, Any]) -> str:
 
 
 def compare_runs(baseline: CaseRun, candidate: CaseRun) -> dict[str, Any]:
-    """Compare compatible case metrics in SI, recording both acceptance states."""
+    """Compare compatible case metrics in SI, recording both acceptance states.
+
+    Args:
+        baseline: The first run.
+        candidate: The second run.
+
+    Returns:
+        The metrics of both runs and their differences.
+    """
     from fugacio.sim.cases.quantities import unit_for
 
     a, b = baseline.to_dict(), candidate.to_dict()

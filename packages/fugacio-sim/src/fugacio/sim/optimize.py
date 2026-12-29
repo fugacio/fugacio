@@ -690,6 +690,21 @@ def argmin(
     differentiate an optimized design with respect to prices, feed specifications,
     or the parameters of a thermodynamic model.
 
+    Args:
+        fun: The objective ``fun(x, theta)``.
+        x0: First estimate, any pytree.
+        theta: Differentiable parameters of the problem.
+        method: Name of the method.
+        bounds: Lower and upper bounds, each with the structure of ``x0``.
+        eq_constraints: Function that's zero at a feasible point.
+        ineq_constraints: Function that's zero or more at a feasible point.
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
+        jit: Whether to compile the problem.
+
+    Returns:
+        The minimizer, with the structure of ``x0``.
+
     Raises:
         ConvergenceError: If an eager optimization fails. A traced one returns the
             best iterate with nonfinite derivatives.

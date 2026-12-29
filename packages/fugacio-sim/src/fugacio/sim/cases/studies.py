@@ -91,6 +91,15 @@ def sweep(
     Invalid point inputs and failed physical solves are retained, never silently
     omitted from averages or presented as successful operating points. ``grid`` maps
     each parameter name to a list of quantities, such as ``{"value": 350, "unit": "K"}``.
+
+    Args:
+        runner: Runner of the case.
+        grid: Quantities to try, by parameter name.
+        workspace: Where to save the study, if anywhere.
+        max_points: Largest number of runs.
+
+    Returns:
+        The study, with every run it made.
     """
     if not isinstance(grid, dict) or not grid:
         raise ValueError("sweep needs a nonempty parameter grid")
@@ -256,6 +265,22 @@ def sensitivities(
     and 1.
     An optional ``recorder`` observes derivative phases without changing the
     study's identity or acceptance criteria.
+
+    Args:
+        runner: Runner of the case.
+        parameters: Names of the parameters.
+        metrics: Names of the metrics.
+        overrides: Parameter values for this study, as quantities by name.
+        relative_step: Size of the finite-difference step, relative to the parameter's scale.
+        relative_tolerance: Largest relative disagreement that still verifies a derivative.
+        release_caches: Whether to clear compiled code between phases, which saves memory.
+        derivative_mode: ``"auto"``, ``"forward"``, or ``"reverse"``.
+        derivative_batch_size: Derivative directions to evaluate at once.
+        workspace: Where to save the study, if anywhere.
+        recorder: Recorder of timings, if any.
+
+    Returns:
+        The study, with every run it made.
     """
     names = _names(runner, parameters)
     outputs = _names(runner, metrics, metrics=True)
@@ -478,6 +503,23 @@ def optimize(
     one or both of ``lower`` and ``upper``, given as quantities.
     An optional ``recorder`` measures each local linearization and Jacobian
     application without adding timing fields to the study artifact.
+
+    Args:
+        runner: Runner of the case.
+        variables: Names of the parameters to change.
+        objective: Name of the metric to optimize.
+        sense: ``"min"`` or ``"max"``.
+        constraints: Limits on other metrics.
+        overrides: Parameter values for this study, as quantities by name.
+        max_iterations: Largest number of iterations.
+        release_caches: Whether to clear compiled code between phases, which saves memory.
+        derivative_mode: ``"auto"``, ``"forward"``, or ``"reverse"``.
+        derivative_batch_size: Derivative directions to evaluate at once.
+        workspace: Where to save the study, if anywhere.
+        recorder: Recorder of timings, if any.
+
+    Returns:
+        The study, with every run it made.
     """
     from scipy.optimize import minimize
 

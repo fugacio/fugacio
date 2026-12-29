@@ -104,6 +104,9 @@ def ambrose_walton(tc: Array, pc: Array, omega: Array) -> VaporPressure:
         tc: Critical temperatures (K).
         pc: Critical pressures (Pa).
         omega: Acentric factors.
+
+    Returns:
+        The curves.
     """
     tc, pc, omega = (jnp.asarray(v, dtype=float) for v in (tc, pc, omega))
     terms = jnp.asarray(_AMBROSE_WALTON)
@@ -116,6 +119,15 @@ def boiling_point_omega(tc: float, pc: float, omega: float, tb: float) -> float:
 
     The curve is quadratic in the acentric factor. ``omega`` selects the root, and is
     the answer if there is none.
+
+    Args:
+        tc: Critical temperature (K).
+        pc: Critical pressure (Pa).
+        omega: First estimate of the acentric factor.
+        tb: Normal boiling point (K).
+
+    Returns:
+        Acentric factor.
     """
     tr = tb / tc
     tau = 1.0 - tr
@@ -136,6 +148,12 @@ def vapor_pressures_for(components: Sequence[str] | Sequence[Component]) -> Vapo
 
     A component without fitted coefficients gets the Ambrose-Walton estimate, scaled
     through its normal boiling point if that's known.
+
+    Args:
+        components: Component names, or `Component` records.
+
+    Returns:
+        The curves, with the source of each.
     """
     records = resolve(components)
     rows, lows, sources = [], [], []

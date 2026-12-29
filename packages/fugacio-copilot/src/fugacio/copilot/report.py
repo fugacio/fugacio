@@ -30,7 +30,19 @@ def summarize_bubble_point(
     a12: float = 0.0,
     a21: float = 0.0,
 ) -> str:
-    """Return a one-line natural-language summary of a binary bubble point."""
+    """Return a one-line natural-language summary of a binary bubble point.
+
+    Args:
+        x1: Mole fraction of component 1 in the liquid.
+        temperature: Temperature, in the units of the coefficients.
+        antoine1: Antoine coefficients ``(a, b, c)`` of component 1.
+        antoine2: Antoine coefficients ``(a, b, c)`` of component 2.
+        a12: Margules parameter ``A12``.
+        a21: Margules parameter ``A21``.
+
+    Returns:
+        The summary.
+    """
     pressure, y1 = bubble_pressure(x1, temperature, antoine1, antoine2, a12, a21)
     return (
         f"At T={temperature:g} and x1={x1:g}, the bubble-point pressure is "
@@ -77,6 +89,13 @@ def summarize_optimization(result: Any, *, title: str = "Optimization") -> str:
 
     Reads the common fields by duck typing, so it accepts either the raw optimizer
     result (``fun``) or a flowsheet optimization result (``objective``).
+
+    Args:
+        result: The result to describe.
+        title: Heading of the summary.
+
+    Returns:
+        The summary, in Markdown.
     """
     objective = getattr(result, "objective", None)
     if objective is None:
@@ -147,6 +166,12 @@ def summarize_pid_tuning(recommendation: Mapping[str, Any]) -> str:
     Accepts the dict returned by the ``recommend_pid_tuning`` copilot tool (a list
     of candidate rules with their gains and closed-loop metrics) and renders the
     comparison plus the recommended rule.
+
+    Args:
+        recommendation: Result of the tool.
+
+    Returns:
+        The summary, in Markdown.
     """
     candidates = list(recommendation.get("candidates", []))
     controller = recommendation.get("controller", "PI")
@@ -177,6 +202,12 @@ def summarize_heat_integration(targets: Mapping[str, Any]) -> str:
     Accepts the dict returned by the ``heat_integration_targets`` copilot tool
     (minimum utilities, pinch, recovery, area/unit/cost targets) and lays it out
     as a compact engineer-facing report.
+
+    Args:
+        targets: The energy targets.
+
+    Returns:
+        The summary, in Markdown.
     """
     pinch = targets.get("pinch", {})
     lines = [
@@ -211,6 +242,12 @@ def summarize_lqr_design(design: Mapping[str, Any]) -> str:
     """Render an `lqr_design` result (gain, poles, stability) as Markdown.
 
     Accepts the dict returned by the ``lqr_design`` copilot tool.
+
+    Args:
+        design: Result of the tool.
+
+    Returns:
+        The summary, in Markdown.
     """
     continuous = bool(design.get("continuous", False))
     gain = design.get("gain", [])
@@ -237,6 +274,12 @@ def summarize_mpc_simulation(result: Mapping[str, Any]) -> str:
 
     Accepts the dict returned by the ``simulate_mpc`` copilot tool (per-output step
     metrics, setpoint, and final value) and lays it out as an engineer-facing table.
+
+    Args:
+        result: The result to describe.
+
+    Returns:
+        The summary, in Markdown.
     """
     setpoint = list(result.get("setpoint", []))
     final = list(result.get("final_output", []))

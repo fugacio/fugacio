@@ -93,6 +93,10 @@ def parse_reaction(equation: str, components: Sequence[str]) -> Array:
     that stands for one of ``components``: its name, a synonym, or a formula such as
     ``"H2"`` (`fugacio.thermo.components.canonical_name`).
 
+    Args:
+        equation: The equation, such as ``"N2 + 3 H2 = 2 NH3"``.
+        components: Component names, in the order of the coefficients.
+
     Returns:
         The stoichiometric vector aligned with ``components``.
 
@@ -186,7 +190,14 @@ class ReactionProperties(NamedTuple):
 
 
 def element_matrix(components: Sequence[str]) -> tuple[tuple[str, ...], list[list[float]]]:
-    """Return elemental incidence, rejecting incomplete or ambiguous formulas."""
+    """Return elemental incidence, rejecting incomplete or ambiguous formulas.
+
+    Args:
+        components: Component names.
+
+    Returns:
+        The elements, and the number of atoms of each (rows) in each component (columns).
+    """
     compositions = []
     for name in components:
         formula = get(name).formula
@@ -253,6 +264,9 @@ def _require(value: float | None, name: str, field: str) -> float:
 def reaction_arrays(components: Sequence[str]) -> tuple[Array, Array, CpCoeffs]:
     """Standard formation data for ``components`` from the curated database.
 
+    Args:
+        components: Component names, in the order of the coefficients.
+
     Returns:
         ``(hf, gf, (*cp))``: ideal-gas formation enthalpies and Gibbs
         energies (J/mol at 298.15 K) and the stacked ideal-gas ``Cp`` coefficients.
@@ -271,13 +285,34 @@ def reaction_arrays(components: Sequence[str]) -> tuple[Array, Array, CpCoeffs]:
 
 
 def delta_h_rxn(nu: Array, t: ArrayLike, hf: Array, *cp: ArrayLike) -> Array:
-    """Standard enthalpy of reaction ``DH_rxn(T)`` (J/mol), via Kirchhoff's law."""
+    """Standard enthalpy of reaction ``DH_rxn(T)`` (J/mol), via Kirchhoff's law.
+
+    Args:
+        nu: Stoichiometric coefficients, negative for reactants, shape ``(n,)``.
+        t: Temperature (K).
+        hf: Enthalpies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        *cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+
+    Returns:
+        Enthalpy of reaction (J/mol).
+    """
     h_t = hf + enthalpy_ig(t, *cp)
     return jnp.sum(nu * h_t)
 
 
 def delta_s_rxn(nu: Array, t: ArrayLike, hf: Array, gf: Array, *cp: ArrayLike) -> Array:
-    """Standard entropy of reaction ``DS_rxn(T)`` (J/mol/K)."""
+    """Standard entropy of reaction ``DS_rxn(T)`` (J/mol/K).
+
+    Args:
+        nu: Stoichiometric coefficients, negative for reactants, shape ``(n,)``.
+        t: Temperature (K).
+        hf: Enthalpies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        gf: Gibbs energies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        *cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+
+    Returns:
+        Entropy of reaction (J/mol/K).
+    """
     ds0 = (jnp.sum(nu * hf) - jnp.sum(nu * gf)) / T_REF
     # entropy_ig at p = P_REF is exactly the temperature integral of Cp/T.
     ds_t = jnp.sum(nu * entropy_ig(t, P_REF, *cp))
@@ -285,14 +320,36 @@ def delta_s_rxn(nu: Array, t: ArrayLike, hf: Array, gf: Array, *cp: ArrayLike) -
 
 
 def delta_g_rxn(nu: Array, t: ArrayLike, hf: Array, gf: Array, *cp: ArrayLike) -> Array:
-    """Standard Gibbs energy of reaction ``DG_rxn(T) = DH_rxn - T DS_rxn`` (J/mol)."""
+    """Standard Gibbs energy of reaction ``DG_rxn(T) = DH_rxn - T DS_rxn`` (J/mol).
+
+    Args:
+        nu: Stoichiometric coefficients, negative for reactants, shape ``(n,)``.
+        t: Temperature (K).
+        hf: Enthalpies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        gf: Gibbs energies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        *cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+
+    Returns:
+        Gibbs energy of reaction (J/mol).
+    """
     dh = delta_h_rxn(nu, t, hf, *cp)
     ds = delta_s_rxn(nu, t, hf, gf, *cp)
     return dh - jnp.asarray(t) * ds
 
 
 def equilibrium_constant(nu: Array, t: ArrayLike, hf: Array, gf: Array, *cp: ArrayLike) -> Array:
-    """Thermodynamic equilibrium constant ``K(T) = exp(-DG_rxn / R T)``."""
+    """Thermodynamic equilibrium constant ``K(T) = exp(-DG_rxn / R T)``.
+
+    Args:
+        nu: Stoichiometric coefficients, negative for reactants, shape ``(n,)``.
+        t: Temperature (K).
+        hf: Enthalpies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        gf: Gibbs energies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        *cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+
+    Returns:
+        ``K``, dimensionless.
+    """
     dg = delta_g_rxn(nu, t, hf, gf, *cp)
     return jnp.exp(-dg / (R * jnp.asarray(t)))
 
@@ -303,6 +360,13 @@ def reaction_properties(reaction: Reaction, t: ArrayLike) -> ReactionProperties:
     Resolves the component formation/heat-capacity data from the curated database
     and evaluates `delta_h_rxn`, `delta_s_rxn`, `delta_g_rxn`,
     and `equilibrium_constant`.
+
+    Args:
+        reaction: The reaction.
+        t: Temperature (K).
+
+    Returns:
+        The properties.
 
     Raises:
         ValueError: If the reaction doesn't conserve every element, or a component
@@ -319,7 +383,15 @@ def reaction_properties(reaction: Reaction, t: ArrayLike) -> ReactionProperties:
 
 
 def equilibrium_constant_of(reaction: Reaction, t: ArrayLike) -> Array:
-    """Equilibrium constant ``K(T)`` for a `Reaction` (database-resolved)."""
+    """Equilibrium constant ``K(T)`` for a `Reaction` (database-resolved).
+
+    Args:
+        reaction: The reaction.
+        t: Temperature (K).
+
+    Returns:
+        ``K``, dimensionless.
+    """
     return reaction_properties(reaction, t).k
 
 

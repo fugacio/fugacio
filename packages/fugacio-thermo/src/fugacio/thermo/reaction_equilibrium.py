@@ -295,7 +295,16 @@ def equilibrium(
 
 
 def conversion(result: EquilibriumResult, n_feed: Array, component_index: int) -> Array:
-    """Fractional conversion of a feed component, ``(n0 - n_eq) / n0``."""
+    """Fractional conversion of a feed component, ``(n0 - n_eq) / n0``.
+
+    Args:
+        result: The equilibrium.
+        n_feed: Amounts in the feed (mol), shape ``(n,)``.
+        component_index: Position of the component.
+
+    Returns:
+        Fraction of the component that reacted.
+    """
     n_feed = jnp.asarray(n_feed, dtype=float)
     n0 = n_feed[component_index]
     return (n0 - result.moles[component_index]) / n0

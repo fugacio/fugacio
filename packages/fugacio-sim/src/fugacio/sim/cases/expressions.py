@@ -101,7 +101,20 @@ def expression_dimension(
     stack: tuple[str, ...] = (),
     depth: int = 0,
 ) -> Dimension:
-    """Validate an expression and infer its SI dimension before numerical evaluation."""
+    """Validate an expression and infer its SI dimension before numerical evaluation.
+
+    Args:
+        expression: The expression, as plain data.
+        document: The case as plain data.
+        units: The case's compiled units.
+        parameters: Declared parameters, by name.
+        path: Where the expression sits in the document, for error messages.
+        stack: Names of the metrics being expanded, to find a loop.
+        depth: Depth of nesting so far.
+
+    Returns:
+        The dimension.
+    """
     if depth > 24:
         raise CaseValidationError(path, "expression nesting exceeds 24 levels")
     if isinstance(expression, int | float) and not isinstance(expression, bool):
@@ -268,7 +281,16 @@ def expression_dimension(
 def temperature_kind(
     expression: Any, document: dict[str, Any], parameters: dict[str, Parameter]
 ) -> str | None:
-    """Track absolute temperatures versus intervals through declared arithmetic."""
+    """Track absolute temperatures versus intervals through declared arithmetic.
+
+    Args:
+        expression: The expression, as plain data.
+        document: The case as plain data.
+        parameters: Declared parameters, by name.
+
+    Returns:
+        ``"absolute"``, ``"difference"``, or ``None`` if it isn't a temperature.
+    """
     if not isinstance(expression, dict):
         return None
     if "value" in expression:
@@ -321,7 +343,15 @@ def temperature_kind(
 
 
 def output_derived(expression: Any, document: dict[str, Any]) -> bool:
-    """Whether a metric depends on process outputs, rather than only declared inputs."""
+    """Whether a metric depends on process outputs, rather than only declared inputs.
+
+    Args:
+        expression: The expression, as plain data.
+        document: The case as plain data.
+
+    Returns:
+        Whether it does.
+    """
     if not isinstance(expression, dict):
         return False
     if any(k in expression for k in ("stream", "plant")) or (
@@ -336,7 +366,13 @@ def output_derived(expression: Any, document: dict[str, Any]) -> bool:
 def validate_metrics(
     document: dict[str, Any], units: tuple[UnitDefinition, ...], parameters: dict[str, Parameter]
 ) -> None:
-    """Validate named result measurements and their requested display units."""
+    """Validate named result measurements and their requested display units.
+
+    Args:
+        document: The case as plain data.
+        units: The case's compiled units.
+        parameters: Declared parameters, by name.
+    """
     metrics = document.setdefault("metrics", {})
     if not isinstance(metrics, dict) or len(metrics) > 1000:
         raise CaseValidationError("metrics", "expected at most 1000 named measurements")
@@ -368,7 +404,13 @@ def validate_metrics(
 def validate_specifications(
     document: dict[str, Any], units: tuple[UnitDefinition, ...], parameters: dict[str, Parameter]
 ) -> None:
-    """Validate bounded manipulated parameters and target measurement dimensions."""
+    """Validate bounded manipulated parameters and target measurement dimensions.
+
+    Args:
+        document: The case as plain data.
+        units: The case's compiled units.
+        parameters: Declared parameters, by name.
+    """
     specs = document.setdefault("specifications", [])
     names, manipulated = set(), set()
     for i, raw in enumerate(sequence(specs, "specifications", maximum=100)):
@@ -406,7 +448,17 @@ def validate_specifications(
 def evaluate_expression(
     expression: Any, evaluation: Any, document: dict[str, Any], package: Any
 ) -> Any:
-    """Evaluate validated arithmetic over a differentiable case evaluation in SI."""
+    """Evaluate validated arithmetic over a differentiable case evaluation in SI.
+
+    Args:
+        expression: The expression, as plain data.
+        evaluation: A solved case.
+        document: The case as plain data.
+        package: Property package.
+
+    Returns:
+        The value in SI units.
+    """
     from fugacio.sim import properties
 
     if isinstance(expression, int | float):
@@ -481,7 +533,16 @@ def evaluate_expression(
 
 
 def metric_values(evaluation: Any, document: dict[str, Any], package: Any) -> dict[str, Any]:
-    """Read every named metric in SI, preserving JAX gradients."""
+    """Read every named metric in SI, preserving JAX gradients.
+
+    Args:
+        evaluation: A solved case.
+        document: The case as plain data.
+        package: Property package.
+
+    Returns:
+        The values in SI units, by name.
+    """
     return {
         name: evaluate_expression(m["expression"], evaluation, document, package)
         for name, m in document["metrics"].items()

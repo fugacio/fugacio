@@ -209,7 +209,16 @@ def response_metrics(
 
 
 def unsettled_note(metrics: JsonDict, setpoint: float, name: str = "The response") -> str:
-    """A sentence that explains a response that didn't settle."""
+    """A sentence that explains a response that didn't settle.
+
+    Args:
+        metrics: The response's metrics.
+        setpoint: The setpoint.
+        name: Name of the response, to begin the sentence.
+
+    Returns:
+        The sentence.
+    """
     final = setpoint - metrics["steady_state_error"]
     return (
         f"{name} didn't settle within 2% of the step by the end of the simulation. It ends "
@@ -381,7 +390,11 @@ def _recommend_pid_tuning(
 
 
 def dynamics_tool_specs() -> list[ToolSpec]:
-    """Tools for process identification and PID control."""
+    """Tools for process identification and PID control.
+
+    Returns:
+        The tools.
+    """
     process = {
         "gain": number("Steady-state gain K, output change per input change; not zero"),
         "tau": positive("Time constant (s)"),

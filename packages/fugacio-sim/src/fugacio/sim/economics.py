@@ -174,7 +174,15 @@ _TURTON: dict[str, _Turton] = {
 
 
 def only_if(valid: ArrayLike, value: Array) -> Array:
-    """``value`` where ``valid`` is true, and NaN with a NaN derivative elsewhere."""
+    """``value`` where ``valid`` is true, and NaN with a NaN derivative elsewhere.
+
+    Args:
+        valid: Where the value may be used.
+        value: The value.
+
+    Returns:
+        The value, or NaN.
+    """
     return value * jnp.where(valid, 1.0, jnp.nan)
 
 
@@ -207,6 +215,13 @@ def lmtd(dt1: ArrayLike, dt2: ArrayLike) -> Array:
     to their common limit, with a series expansion used near equality so the
     gradient stays finite. The result is NaN if an approach is negative, because the
     temperatures cross.
+
+    Args:
+        dt1: Temperature difference at one end (K).
+        dt2: Temperature difference at the other end (K).
+
+    Returns:
+        Temperature difference (K).
     """
     d1 = jnp.asarray(dt1, dtype=float)
     d2 = jnp.asarray(dt2, dtype=float)
@@ -228,12 +243,23 @@ def heat_exchanger_area(
         u: Overall heat-transfer coefficient (W/m^2/K).
         dt_hot: Terminal temperature approach at the hot end (K).
         dt_cold: Terminal temperature approach at the cold end (K).
+
+    Returns:
+        Area (m^2).
     """
     return jnp.abs(jnp.asarray(duty)) / (jnp.asarray(u) * lmtd(dt_hot, dt_cold))
 
 
 def vapor_molar_volume_ideal(t: ArrayLike, p: ArrayLike) -> Array:
-    """Ideal-gas molar volume ``V = R T / P`` (m^3/mol), a sizing convenience."""
+    """Ideal-gas molar volume ``V = R T / P`` (m^3/mol), a sizing convenience.
+
+    Args:
+        t: Temperature (K).
+        p: Pressure (Pa).
+
+    Returns:
+        Molar volume (m^3/mol).
+    """
     return R * jnp.asarray(t) / jnp.asarray(p)
 
 
@@ -280,6 +306,14 @@ def column_height(
     """Tangent-to-tangent column height from the stage count and tray spacing (m).
 
     ``extra`` (m) is the added height for the sump, disengagement, and nozzles.
+
+    Args:
+        n_stages: Number of trays.
+        tray_spacing: Distance between trays (m).
+        extra: Height above and below the trays (m).
+
+    Returns:
+        Height (m).
     """
     return jnp.asarray(n_stages) * jnp.asarray(tray_spacing) + jnp.asarray(extra)
 
@@ -290,12 +324,28 @@ def vessel_volume(
     """Vessel volume (m^3) from a volumetric flow (m^3/s) and liquid residence time (s).
 
     ``fill`` is the fraction of the vessel that the liquid takes up (0 to 1).
+
+    Args:
+        volumetric_flow: Liquid flow (m^3/s).
+        residence_time: Residence time of the liquid (s).
+        fill: Fraction of the vessel that holds liquid.
+
+    Returns:
+        Volume (m^3).
     """
     return jnp.asarray(volumetric_flow) * jnp.asarray(residence_time) / jnp.asarray(fill)
 
 
 def cylinder_volume(diameter: ArrayLike, height: ArrayLike) -> Array:
-    """Volume of a vertical cylinder (m^3), a column shell from its size."""
+    """Volume of a vertical cylinder (m^3), a column shell from its size.
+
+    Args:
+        diameter: Diameter (m).
+        height: Height (m).
+
+    Returns:
+        Volume (m^3).
+    """
     d = jnp.asarray(diameter)
     return jnp.pi * d**2 / 4.0 * jnp.asarray(height)
 
@@ -349,6 +399,9 @@ def pressure_factor(
         pressure_barg: Design gauge pressure (barg).
         diameter: Diameter of a vessel (m), which its pressure factor needs.
 
+    Returns:
+        The factor.
+
     Raises:
         KeyError: For an unknown ``kind``.
         ValueError: For a vessel without a ``diameter``.
@@ -370,6 +423,12 @@ def tray_quantity_factor(n_trays: ArrayLike) -> Array:
 
     Small orders cost more per tray: the factor is 3 for a single tray and falls to 1 at
     20 trays.
+
+    Args:
+        n_trays: Number of trays.
+
+    Returns:
+        The factor.
     """
     log_n = jnp.log10(jnp.clip(jnp.asarray(n_trays, dtype=float), 1.0, 20.0))
     return jnp.maximum(10.0 ** (0.4771 + 0.08516 * log_n - 0.3473 * log_n**2), 1.0)
@@ -475,6 +534,9 @@ def utility_cost(
         kind: Utility key in `UTILITIES`.
         hours_per_year: Operating hours per year.
 
+    Returns:
+        Cost ($/yr).
+
     Raises:
         KeyError: For an unknown ``kind``.
     """
@@ -495,6 +557,13 @@ def capital_recovery_factor(rate: ArrayLike, years: ArrayLike) -> Array:
     """Capital-recovery factor ``i(1+i)^n / ((1+i)^n - 1)`` for interest ``i`` over ``n`` years.
 
     Without interest, it's ``1 / n``.
+
+    Args:
+        rate: Interest or discount rate per year, as a fraction.
+        years: Lifetime (years).
+
+    Returns:
+        The factor (1/yr).
     """
     i = jnp.asarray(rate, dtype=float)
     n = jnp.asarray(years, dtype=float)
@@ -506,19 +575,46 @@ def capital_recovery_factor(rate: ArrayLike, years: ArrayLike) -> Array:
 def annualized_capital(
     capex: ArrayLike, *, rate: ArrayLike = 0.1, years: ArrayLike = 10.0
 ) -> Array:
-    """Annualized capital charge ``CRF * CAPEX`` ($/yr)."""
+    """Annualized capital charge ``CRF * CAPEX`` ($/yr).
+
+    Args:
+        capex: Capital cost ($).
+        rate: Interest or discount rate per year, as a fraction.
+        years: Lifetime (years).
+
+    Returns:
+        Cost ($/yr).
+    """
     return capital_recovery_factor(rate, years) * jnp.asarray(capex)
 
 
 def total_annual_cost(
     capex: ArrayLike, opex: ArrayLike, *, rate: ArrayLike = 0.1, years: ArrayLike = 10.0
 ) -> Array:
-    """Total annual cost ``TAC = CRF * CAPEX + OPEX`` ($/yr), the screening objective."""
+    """Total annual cost ``TAC = CRF * CAPEX + OPEX`` ($/yr), the screening objective.
+
+    Args:
+        capex: Capital cost ($).
+        opex: Operating cost ($/yr).
+        rate: Interest or discount rate per year, as a fraction.
+        years: Lifetime (years).
+
+    Returns:
+        Cost ($/yr).
+    """
     return annualized_capital(capex, rate=rate, years=years) + jnp.asarray(opex)
 
 
 def npv(cash_flows: Array, *, rate: ArrayLike = 0.1) -> Array:
-    """Net present value of a cash-flow stream (index 0 is now), discounted at ``rate``."""
+    """Net present value of a cash-flow stream (index 0 is now), discounted at ``rate``.
+
+    Args:
+        cash_flows: Cash flow of each year ($), shape ``(n,)``.
+        rate: Interest or discount rate per year, as a fraction.
+
+    Returns:
+        Net present value ($).
+    """
     cf = jnp.asarray(cash_flows, dtype=float)
     periods = jnp.arange(cf.shape[0])
     return jnp.sum(cf / (1.0 + jnp.asarray(rate)) ** periods)
@@ -531,6 +627,14 @@ def discounted_payback(capex: ArrayLike, annual_cash: ArrayLike, *, rate: ArrayL
     differentiable in all arguments. Without interest, it's ``capex / annual_cash``. The
     result is ``nan`` when the project never pays back, that is, when
     ``capex * rate >= annual_cash``.
+
+    Args:
+        capex: Capital cost ($).
+        annual_cash: Cash inflow per year ($/yr).
+        rate: Interest or discount rate per year, as a fraction.
+
+    Returns:
+        Time (years).
     """
     i = jnp.asarray(rate, dtype=float)
     a = jnp.asarray(annual_cash, dtype=float)
@@ -546,6 +650,14 @@ def discounted_payback(capex: ArrayLike, annual_cash: ArrayLike, *, rate: ArrayL
 
 
 def installed_capital(items: list[EquipmentCost], *, lang_factor: ArrayLike = 1.0) -> Array:
-    """Total installed capital from a list of costed items (optionally Lang-scaled)."""
+    """Total installed capital from a list of costed items (optionally Lang-scaled).
+
+    Args:
+        items: Costed items.
+        lang_factor: Factor for costs that the items leave out.
+
+    Returns:
+        Cost ($).
+    """
     total = sum((it.bare_module for it in items), jnp.asarray(0.0))
     return jnp.asarray(lang_factor) * total

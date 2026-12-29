@@ -33,7 +33,16 @@ REACTOR_KINDS = ("equilibrium_reactor", "cstr", "pfr", "reactive_flash")
 def parse_reaction_sets(
     raw: Any, components: tuple[str, ...], parameters: dict[str, Parameter]
 ) -> dict[str, dict[str, Any]]:
-    """Validate every reusable definition, including currently unused sets."""
+    """Validate every reusable definition, including currently unused sets.
+
+    Args:
+        raw: The declarations in the case.
+        components: The case's component names.
+        parameters: Declared parameters, by name.
+
+    Returns:
+        The compiled sets, by name.
+    """
     if not isinstance(raw, dict) or len(raw) > 100:
         raise CaseValidationError("reaction_sets", "expected at most 100 named sets")
     result = {}
@@ -124,7 +133,16 @@ def parse_reaction_sets(
 def build_reaction_set(
     definition: dict[str, Any], components: tuple[str, ...], parameters: dict[str, Any]
 ) -> ReactionSet:
-    """Bind kinetic parameters as pytree leaves, preserving JIT and implicit derivatives."""
+    """Bind kinetic parameters as pytree leaves, preserving JIT and implicit derivatives.
+
+    Args:
+        definition: The compiled reaction set.
+        components: The case's component names.
+        parameters: Parameter values in SI units, by name.
+
+    Returns:
+        The reaction set.
+    """
     reactions, laws, names = [], [], []
     for item in definition["reactions"]:
         reactions.append(Reaction(components, jnp.asarray(item["nu"])))
@@ -148,7 +166,14 @@ def build_reaction_set(
 def validate_reaction_values(
     definition: dict[str, Any], parameters: dict[str, float], components: tuple[str, ...], path: str
 ) -> None:
-    """Reject invalid operating coefficients before compiling a case or study point."""
+    """Reject invalid operating coefficients before compiling a case or study point.
+
+    Args:
+        definition: The compiled reaction set.
+        parameters: Parameter values in SI units, by name.
+        components: The case's component names.
+        path: Where the value sits in the document, for error messages.
+    """
     from fugacio.sim.reaction_units import reaction_parameter_validity
 
     try:

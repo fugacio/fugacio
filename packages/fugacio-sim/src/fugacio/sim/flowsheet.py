@@ -256,6 +256,21 @@ def tear_solve(
     value is nonfinite; use `tear_solve_with_info` to retain diagnostics
     and the best iterate. ``check=False`` also returns that best iterate.
 
+    Args:
+        g: Function ``g(tear, theta)`` that gives the recycle's next value.
+        tear0: First estimate of the recycle, any pytree.
+        theta: Differentiable parameters of ``g``.
+        method: Name of the acceleration method.
+        q_min: Smallest Wegstein factor.
+        q_max: Largest Wegstein factor.
+        tol: Largest relative residual of a converged recycle.
+        atol: Largest absolute residual of a converged recycle.
+        max_iter: Largest number of iterations.
+        check: Whether to raise if an eager solve fails.
+
+    Returns:
+        The converged recycle, with the structure of ``tear0``.
+
     Raises:
         ConvergenceError: If an eager calculation doesn't converge.
         ValueError: If numerical options are invalid.
