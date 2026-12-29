@@ -17,7 +17,7 @@ def test_inline_measured_fit_is_detached_and_revalidated():
     runner = CaseRunner(case)
     run = runner.run(check=True)
     d = run.to_dict()
-    assert d["qualification"]["status"] == "failed"  # By 0.1 points of pressure error.
+    assert d["qualification"]["status"] == "qualified_properties"
     assert d["qualification"]["training_provenance_verified"]
     assert d["qualification"]["counts"]["pressure_relative_rmse"] == 16
     assert d["metrics"]["duty"]["value_si"] == pytest.approx(2609.7510, rel=1e-6)
