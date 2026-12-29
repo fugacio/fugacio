@@ -25,6 +25,8 @@ from typing import Any
 
 import jax.numpy as jnp
 
+from fugacio.copilot.dynamics_tools import response_metrics, unsettled_note
+from fugacio.copilot.registry import JsonDict, ToolSpec
 from fugacio.sim import (
     StateSpace,
     closed_loop_cost,
@@ -35,11 +37,8 @@ from fugacio.sim import (
     linear_mpc,
     lqr,
     simulate_closed_loop,
-    step_info,
     tune_mpc,
 )
-
-JsonDict = dict[str, Any]
 
 
 # --------------------------------------------------------------------------- #
@@ -235,27 +234,49 @@ def _simulate_mpc(
     )
     t = loop.t
     outputs = loop.outputs
+    # An output that should stay put is judged against the largest step of the others.
+    scale = float(jnp.max(jnp.abs(sp - outputs[0]))) or 1.0
     metrics = []
+    notes = []
     for j in range(p):
-        info = step_info(t, outputs[:, j], float(sp[j]))
-        metrics.append(
-            {
-                "output": j,
-                "overshoot_fraction": float(info.overshoot),
-                "rise_time_s": float(info.rise_time),
-                "settling_time_s": float(info.settling_time),
-                "steady_state_error": float(info.steady_state_error),
-                "iae": float(info.iae),
-            }
+        target = float(sp[j])
+        own_step = abs(target - float(outputs[0, j]))
+        info = response_metrics(t, outputs[:, j], target, scale=own_step or scale)
+        metrics.append({"output": j, **info})
+        if not info["settled"]:
+            notes.append(unsettled_note(info, target, f"y[{j}]"))
+    limits = _active_limits(loop.inputs[-1], constraints)
+    if notes and limits:
+        notes.append(
+            f"At the end, {' and '.join(limits)}, so the controller can't push further. "
+            "Widen the limit, or choose a setpoint within reach."
         )
-    return {
+    elif notes:
+        notes.append("Try more steps, or a smaller input weight r.")
+    result: JsonDict = {
         "time_s": _thin(t, points),
         "outputs": [_thin(outputs[:, j], points) for j in range(p)],
         "inputs": [_thin(loop.inputs[:, k], points) for k in range(model.b.shape[1])],
         "setpoint": [float(v) for v in sp],
         "final_output": [float(v) for v in outputs[-1]],
+        "active_input_limits": limits,
+        "settled": all(m["settled"] for m in metrics),
         "metrics": metrics,
     }
+    if notes:
+        result["note"] = " ".join(notes)
+    return result
+
+
+def _active_limits(u: jnp.ndarray, constraints: JsonDict) -> list[str]:
+    """Which input limits hold the inputs ``u`` in place, in words."""
+    active = []
+    for k, value in enumerate(u.tolist()):
+        for key, side in (("u_min", "lower"), ("u_max", "upper")):
+            limit = constraints.get(key)
+            if limit is not None and abs(value - limit) <= 1e-4 * max(1.0, abs(limit)):
+                active.append(f"u[{k}] is at its {side} limit of {limit:g}")
+    return active
 
 
 def _tune_mpc_weights(
@@ -337,8 +358,6 @@ def _tune_mpc_weights(
 # --------------------------------------------------------------------------- #
 def mpc_tool_specs() -> list[Any]:
     """ToolSpecs for the advanced-control layer (folded into ``default_registry``)."""
-    from fugacio.copilot.tools import ToolSpec
-
     matrix_schema = {"type": "array", "items": {"type": "array", "items": {"type": "number"}}}
     weight_schema = {
         "description": "Scalar, per-channel list (diagonal), or full matrix.",
@@ -390,9 +409,10 @@ def mpc_tool_specs() -> list[Any]:
                 "Simulate a constrained, offset-free linear model predictive "
                 "controller in closed loop against an output setpoint (optionally "
                 "with a constant unmeasured output disturbance). Handles input "
-                "magnitude/rate limits and reaches the setpoint with zero "
-                "steady-state offset; returns the response/input trajectories and "
-                "step metrics (overshoot, settling time, IAE)."
+                "magnitude and rate limits. It removes the steady-state offset unless "
+                "an input limit is active, so check 'settled' and 'note'. Returns the "
+                "response and input trajectories and step metrics (overshoot, settling "
+                "time, IAE); the settling time is null if an output never settles."
             ),
             parameters={
                 "type": "object",

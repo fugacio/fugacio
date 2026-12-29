@@ -21,6 +21,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 
+from fugacio.copilot.registry import JsonDict, ToolSpec, finite
 from fugacio.sim import (
     PID,
     FOPDTModel,
@@ -32,8 +33,6 @@ from fugacio.sim import (
     step_info,
     ziegler_nichols,
 )
-
-JsonDict = dict[str, Any]
 
 _RULES = {
     "imc": imc_tuning,
@@ -112,16 +111,71 @@ def _simulate_closed_loop(
     return t, ys, us
 
 
-def _metrics(t: jnp.ndarray, y: jnp.ndarray, setpoint: float) -> JsonDict:
+def response_metrics(
+    t: jnp.ndarray, y: jnp.ndarray, setpoint: float, *, scale: float | None = None
+) -> JsonDict:
+    """Step metrics of one response, with null for a time or ratio that doesn't exist.
+
+    Args:
+        t: Times (s).
+        y: Response at each time.
+        setpoint: Setpoint.
+        scale: Size of the change that the 2% settling band refers to. The default is
+            the distance from the first sample to the setpoint.
+
+    Returns:
+        The metrics. ``settled`` says whether the response stays within 2% of the step
+        around the setpoint by the end of the record.
+    """
+    if not bool(jnp.all(jnp.isfinite(y))):
+        raise ValueError(
+            "the closed loop is unstable: its response grows without limit; "
+            "check the sign of the controller gain and make the gain smaller"
+        )
     info = step_info(t, y, setpoint)
+    step = abs(setpoint - float(y[0]))
+    settling_time = finite(info.settling_time)
+    settled = abs(float(y[-1]) - setpoint) <= 0.02 * (scale or step)
+    if step == 0.0:  # there's no step to rise along or overshoot
+        return {
+            "settled": settled,
+            "overshoot_fraction": None,
+            "rise_time_s": None,
+            "settling_time_s": None,
+            "peak_time_s": None,
+            "steady_state_error": float(info.steady_state_error),
+            "iae": float(info.iae),
+        }
+    settled = settled and settling_time is not None and settling_time < float(t[-1])
     return {
+        "settled": settled,
         "overshoot_fraction": float(info.overshoot),
-        "rise_time_s": float(info.rise_time),
-        "settling_time_s": float(info.settling_time),
+        "rise_time_s": finite(info.rise_time),
+        "settling_time_s": settling_time if settled else None,
         "peak_time_s": float(info.peak_time),
         "steady_state_error": float(info.steady_state_error),
         "iae": float(info.iae),
     }
+
+
+def unsettled_note(metrics: JsonDict, setpoint: float, name: str = "The response") -> str:
+    """A sentence that explains a response that didn't settle."""
+    final = setpoint - metrics["steady_state_error"]
+    return (
+        f"{name} didn't settle within 2% of the step by the end of the simulation. It ends "
+        f"at {final:.4g} against a setpoint of {setpoint:.4g}."
+    )
+
+
+def _loop_result(t: jnp.ndarray, y: jnp.ndarray, setpoint: float) -> JsonDict:
+    """Metrics of a PID loop, with a note if it didn't settle."""
+    metrics = response_metrics(t, y, setpoint)
+    if not metrics["settled"]:
+        metrics["note"] = unsettled_note(metrics, setpoint) + (
+            " Check for a saturated output, a loop without integral action, or gains that "
+            "are too high or too low."
+        )
+    return metrics
 
 
 def _thin(values: jnp.ndarray, points: int) -> list[float]:
@@ -183,7 +237,7 @@ def _tune_pid(
         "kc": float(jnp.asarray(pid.kc)),
         "tau_i_s": float(jnp.asarray(pid.tau_i)),
         "tau_d_s": float(jnp.asarray(pid.tau_d)),
-        "closed_loop": _metrics(t, y, float(setpoint)),
+        "closed_loop": _loop_result(t, y, float(setpoint)),
     }
 
 
@@ -224,7 +278,7 @@ def _closed_loop_response(
         "time_s": _thin(t, points),
         "response": _thin(y, points),
         "control": _thin(u, points),
-        "metrics": _metrics(t, y, float(setpoint)),
+        "metrics": _loop_result(t, y, float(setpoint)),
     }
 
 
@@ -252,7 +306,7 @@ def _recommend_pid_tuning(
         except ValueError:
             continue
         t, y, _u = _simulate_closed_loop(model, pid, float(setpoint), t_final)
-        metrics = _metrics(t, y, float(setpoint))
+        metrics = response_metrics(t, y, float(setpoint))
         candidates.append(
             {
                 "rule": rule,
@@ -261,22 +315,26 @@ def _recommend_pid_tuning(
                 "tau_d_s": float(jnp.asarray(pid.tau_d)),
                 "iae": metrics["iae"],
                 "overshoot_fraction": metrics["overshoot_fraction"],
+                "settled": metrics["settled"],
                 "settling_time_s": metrics["settling_time_s"],
             }
         )
-    finite = [c for c in candidates if jnp.isfinite(c["iae"])]
-    best = min(finite or candidates, key=lambda c: c["iae"]) if candidates else None
-    return {
+    settled = [c for c in candidates if c["settled"]]
+    result: JsonDict = {
         "controller": controller,
         "candidates": candidates,
-        "recommended_rule": best["rule"] if best else None,
+        "recommended_rule": min(settled, key=lambda c: c["iae"])["rule"] if settled else None,
     }
+    if not settled:
+        result["note"] = (
+            "No rule brings this loop to its setpoint, so none is recommended. Check that "
+            "gain * output reaches the setpoint within output_min and output_max."
+        )
+    return result
 
 
 def dynamics_tool_specs() -> list[Any]:
     """ToolSpecs for the dynamics and control layer (folded into ``default_registry``)."""
-    from fugacio.copilot.tools import ToolSpec
-
     rule_enum = ["imc", "ziegler_nichols", "cohen_coon", "amigo"]
     return [
         ToolSpec(

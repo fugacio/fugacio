@@ -118,3 +118,38 @@ def test_tune_mpc_weights_does_not_worsen_cost() -> None:
     assert out["tuned"]["cost"] <= out["initial"]["cost"] + 1e-6
     assert out["improved"] is True
     assert out["tuned"]["q"] > 0.0 and out["tuned"]["r"] > 0.0
+
+
+PLANT = {"a": A, "b": B, "c": C, "q": 1.0, "r": 0.1, "setpoint": [1.0]}
+
+
+def test_mpc_that_cannot_reach_its_setpoint_says_so() -> None:
+    out = call_tool("simulate_mpc", PLANT | {"u_max": 0.9})
+    assert out["settled"] is False
+    assert out["metrics"][0]["settling_time_s"] is None
+    assert out["active_input_limits"] == ["u[0] is at its upper limit of 0.9"]
+    assert "didn't settle" in out["note"]
+    report = summarize_mpc_simulation(out)
+    assert "Not settled" in report and "upper limit" in report
+
+
+def test_mpc_report_names_a_small_offset() -> None:
+    # The offset is within the 2% band, so the loop settles, but not at its setpoint.
+    out = call_tool("simulate_mpc", PLANT | {"u_max": 0.985})
+    assert out["settled"] is True
+    assert "with an offset of up to 0.017" in summarize_mpc_simulation(out)
+    assert "within 0.1%" in summarize_mpc_simulation(call_tool("simulate_mpc", PLANT))
+
+
+def test_mpc_output_that_should_stay_put_has_no_step_metrics() -> None:
+    two = {
+        "a": [[0.9, 0.0], [0.1, 0.8]],
+        "b": [[0.1, 0.0], [0.0, 0.2]],
+        "c": [[1.0, 0.0], [0.0, 1.0]],
+        "q": 1.0,
+        "r": 0.01,
+        "setpoint": [1.0, 0.0],
+    }
+    out = call_tool("simulate_mpc", two)
+    assert out["settled"] is True
+    assert out["metrics"][1]["overshoot_fraction"] is None

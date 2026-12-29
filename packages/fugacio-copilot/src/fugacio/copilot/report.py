@@ -160,10 +160,12 @@ def summarize_pid_tuning(recommendation: Mapping[str, Any]) -> str:
         lines.append(
             f"| {c['rule']}{star} | {float(c['kc']):.4g} | {float(c['tau_i_s']):.4g} | "
             f"{float(c['tau_d_s']):.4g} | {float(c['iae']):.4g} | "
-            f"{float(c['overshoot_fraction']):.1%} | {float(c['settling_time_s']):.4g} |"
+            f"{_cell(c['overshoot_fraction'], '.1%')} | {_cell(c['settling_time_s'], '.4g')} |"
         )
     if recommended is not None:
         lines += ["", f"**Recommended:** `{recommended}` (lowest closed-loop IAE)."]
+    elif recommendation.get("note"):
+        lines += ["", f"**No recommendation.** {recommendation['note']}"]
     return "\n".join(lines)
 
 
@@ -249,11 +251,20 @@ def summarize_mpc_simulation(result: Mapping[str, Any]) -> str:
         offset = fv - sp
         lines.append(
             f"| y[{m.get('output', i)}] | {sp:.4g} | {fv:.4g} | {offset:+.2e} | "
-            f"{float(m.get('overshoot_fraction', 0.0)):.1%} | "
-            f"{float(m.get('settling_time_s', 0.0)):.4g} | "
-            f"{float(m.get('iae', 0.0)):.4g} |"
+            f"{_cell(m.get('overshoot_fraction'), '.1%')} | "
+            f"{_cell(m.get('settling_time_s'), '.4g')} | "
+            f"{_cell(m.get('iae'), '.4g')} |"
         )
-    lines += ["", "_Offset-free tracking: the steady-state offset is driven to zero._"]
+    largest = max((abs(float(m["steady_state_error"])) for m in metrics), default=0.0)
+    if not result.get("settled", False):
+        lines += ["", f"**Not settled.** {result.get('note', '')}".rstrip()]
+    elif largest <= 1e-3 * max((abs(float(v)) for v in setpoint), default=0.0):
+        lines += ["", "Every output reaches its setpoint within 0.1%."]
+    else:
+        lines += ["", f"The loop settles, but with an offset of up to {largest:.2g}."]
+        limits = result.get("active_input_limits")
+        if limits:
+            lines[-1] += f" At the end, {' and '.join(limits)}."
     return "\n".join(lines)
 
 
@@ -286,6 +297,11 @@ def summarize_transcript(result: AgentResult | DesignAgentResult, *, max_chars: 
         lines.append(f"{i}. _{event}_: `{_clip(entry.get('content', ''), max_chars)}`")
     lines += ["", f"**Answer:** {result.answer}"]
     return "\n".join(lines)
+
+
+def _cell(value: float | None, spec: str) -> str:
+    """A number for a table, or a dash if there isn't one."""
+    return "-" if value is None else format(float(value), spec)
 
 
 def _clip(value: Any, max_chars: int) -> str:

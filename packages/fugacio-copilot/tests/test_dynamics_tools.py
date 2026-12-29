@@ -87,3 +87,22 @@ def test_saturation_limits_are_respected() -> None:
     )
     assert max(out["control"]) <= 1.0 + 1e-9
     assert min(out["control"]) >= 0.0 - 1e-9
+
+
+SLOW = {"gain": 2.0, "tau": 5.0, "dead_time": 1.5}
+
+
+def test_loop_that_never_settles_has_a_null_settling_time_and_a_note() -> None:
+    # The output can only bring the process to 0.6.
+    out = call_tool("tune_pid", SLOW | {"output_max": 0.3})["closed_loop"]
+    assert out["settled"] is False and out["settling_time_s"] is None
+    assert "ends at 0.6 against a setpoint of 1" in out["note"]
+    # Proportional control alone leaves an offset.
+    out = call_tool("closed_loop_response", SLOW | {"kc": 0.5})["metrics"]
+    assert out["settled"] is False and out["steady_state_error"] == pytest.approx(0.5)
+
+
+def test_no_rule_is_recommended_when_none_reaches_the_setpoint() -> None:
+    out = call_tool("recommend_pid_tuning", SLOW | {"output_max": 0.3})
+    assert out["recommended_rule"] is None
+    assert "No recommendation" in summarize_pid_tuning(out)
