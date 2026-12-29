@@ -8,7 +8,7 @@ api:
 
 # Phase equilibrium
 
-<p class="fg-lede" markdown>Alcohols, water, ketones, and acids don't mix ideally. They form azeotropes and split into two liquids, and a cubic equation of state misses both. Use an activity-coefficient model for them.</p>
+<p class="fg-lede" markdown>Alcohols, water, ketones, and acids don't mix ideally. They form azeotropes and split into two liquids, and a cubic equation of state often gets both wrong. Use an activity-coefficient model for them.</p>
 
 ## An azeotrope in two lines
 
@@ -182,7 +182,7 @@ from fugacio.sim import package_for
 pkg = package_for(("water", "n-hexane"))
 result = pkg.stability(300.0, 101325.0, jnp.array([0.5, 0.5]))
 result.stable  # False
-result.tpd     # -2.3996
+result.tpd     # -2.3997
 result.trial   # [1.0, 0.0], so nearly pure water wants to separate
 ```
 

@@ -45,6 +45,8 @@ temperature[-1]                         # 330.00 K at the end
 result.controls["tank.duty"][-1] / 1e3  # 15.86 kW
 ```
 
+A controller's gain has the units of its actuator over those of its measurement, so `kc` is in W/K here. `tau_i` is in seconds.
+
 At steady state, 15.06 kW heats the water, exactly as in a [heater](flowsheeting.md) with the same `model`, and 0.80 kW escapes to the surroundings. Without a `model`, the tank uses Peng-Robinson, as every other unit does.
 
 A dynamic unit stores material or energy, and that inventory changes with time. Units can be added in any order, and they can form a recycle. The loop needs at least one unit whose outlet flow doesn't depend on its inlet, such as a `LevelTank`. A loop of only `MixingTank` and `ThermalMass` units, which pass their inlet flow straight through, raises an error.
