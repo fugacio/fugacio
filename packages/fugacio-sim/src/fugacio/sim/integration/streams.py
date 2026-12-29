@@ -154,7 +154,8 @@ def heat_stream(
     The duty is the enthalpy change of the stream between its temperature and
     ``t_target`` at constant pressure, phase changes included. The constant ``CP`` is the
     duty divided by the temperature span, so latent heat is spread evenly over the
-    span. Differentiable in the stream state.
+    span. Differentiable in the stream state. A pure fluid that only condenses or boils
+    has no span, so give it a target one kelvin away.
 
     Args:
         stream: The process stream at its supply temperature.
@@ -174,6 +175,23 @@ def heat_stream(
     span = jnp.abs(t_supply - t_tgt)
     cp = duty / jnp.where(span > 1e-9, span, 1.0)
     return make_stream(t_supply, t_tgt, cp, h=h, name=name)
+
+
+def utility_range(
+    given: ArrayLike | tuple[ArrayLike, ArrayLike] | None, default: ArrayLike, *, hot: bool
+) -> tuple[Array, Array]:
+    """Inlet and outlet temperature (K) of a utility, from one temperature or a pair.
+
+    Raises:
+        ValueError: If a hot utility warms up or a cold one cools down.
+    """
+    pair = given if isinstance(given, tuple) else (given, given)
+    if given is None:
+        pair = (default, default)
+    t_in, t_out = (jnp.asarray(t, dtype=float) for t in pair)
+    label = "hot utility has to leave colder" if hot else "cold utility has to leave warmer"
+    require((t_in >= t_out) if hot else (t_in <= t_out), f"a {label} than it enters")
+    return t_in, t_out
 
 
 def stack(streams: list[HeatStream]) -> tuple[Array, Array, Array, Array]:

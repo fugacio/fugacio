@@ -32,7 +32,7 @@ from fugacio.thermo.diagnostics import (
     residual_report,
     with_status,
 )
-from fugacio.thermo.implicit import gate_derivative, implicit_solution, newton_system_with_info
+from fugacio.thermo.implicit import gate_tree, implicit_solution, newton_system_with_info
 from fugacio.thermo.reaction_system import ReactionSet, ReferenceRate
 from fugacio.thermo.reactions import Reaction
 
@@ -190,6 +190,7 @@ def _complete(
     energy_gap: Array,
     energy_scale: Array,
     integration_error: Array,
+    inputs: Any,
     *,
     known_phase: bool = True,
 ) -> ReactionResult:
@@ -238,12 +239,13 @@ def _complete(
             report.residual_norm, jnp.max(jnp.array([material, elements, energy, phase]))
         ),
     )
-    hot = finite & (jnp.max(ts) > temperature_range(feed.components)[1])
-    final = with_status(final, hot, SolveStatus.OUT_OF_DOMAIN)
-    ok &= ~hot
+    lowest, highest = temperature_range(feed.components)
+    beyond = finite & ((jnp.min(ts) < lowest) | (jnp.max(ts) > highest))
+    final = with_status(final, beyond, SolveStatus.OUT_OF_DOMAIN)
+    ok &= ~beyond
     final = jax.lax.stop_gradient(final)
-    n, t, p, extent, duty, coordinate, ns, ts, ps, rates = jax.tree_util.tree_map(
-        lambda v: gate_derivative(v, ok), (n, t, p, extent, duty, coordinate, ns, ts, ps, rates)
+    n, t, p, extent, duty, coordinate, ns, ts, ps, rates = gate_tree(
+        (n, t, p, extent, duty, coordinate, ns, ts, ps, rates), ok, (feed, package, system, inputs)
     )
     outlet = Stream(n, t, p, feed.components, n if system.phase == "vapor" else jnp.zeros_like(n))
     return ReactionResult(
@@ -518,6 +520,7 @@ def _reactor_impl(
         _enthalpy(n, t, p, package, system) - hin - heat,
         jnp.abs(hin) + jnp.abs(heat),
         integration_error,
+        (volume, t_out, duty, dp),
     )
 
 
@@ -769,6 +772,7 @@ def _batch_impl(
         energy(n, t, p) - start - heat if thermal else jnp.asarray(0.0),
         jnp.abs(start) + jnp.abs(heat),
         path.error,
+        (time, volume, t_out, duty),
         known_phase=not rigid,
     )
 

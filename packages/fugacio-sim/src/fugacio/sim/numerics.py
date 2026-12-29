@@ -13,6 +13,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
+from inspect import signature
 from threading import RLock
 from typing import Any
 
@@ -35,6 +36,12 @@ _FACTOR_CACHE: OrderedDict[Any, tuple[Any, int]] = OrderedDict()
 _FACTOR_LOCK = RLock()
 _FACTOR_BYTES = 64 * 1024 * 1024
 _FACTOR_COUNT = 8
+# Before JAX 0.4.35, a callback had no such argument, and was mapped this way by default.
+_ONE_AT_A_TIME: dict[str, Any] = (
+    {"vmap_method": "sequential"}
+    if "vmap_method" in signature(jax.pure_callback).parameters
+    else {}
+)
 
 
 def clear_factor_cache() -> None:
@@ -181,7 +188,7 @@ class SparseJacobian:
             jax.ShapeDtypeStruct(rhs.shape, rhs.dtype),
             self.values,
             rhs,
-            vmap_method="sequential",
+            **_ONE_AT_A_TIME,
         )
 
     def solve_with_info(self, rhs: Array) -> LinearResult:

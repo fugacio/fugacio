@@ -896,13 +896,15 @@ class EOFlowsheet:
         )
         if not _is_traced(x_star) and bool(solve_report.converged):
             plan.seed[:] = [jax.lax.stop_gradient(x_star)]
-        x_star = gate_derivative(x_star, solve_report.converged)
+        x_star = gate_derivative(x_star, solve_report.converged, theta)
         if check:
             context = "equation-oriented flowsheet"
             if not _is_traced(solve_report, streams) and not bool(solve_report.converged):
                 context += self._failed_block(streams, solved_params, ctx)
             require_converged(solve_report, context, self.equation_labels(plan.ctx))
+            # Mask before gating: a mask on top would discard the gate's derivative.
             x_star = jnp.where(solve_report.converged, x_star, jnp.nan)
+            x_star = gate_derivative(x_star, solve_report.converged, theta)
         u = plan.unravel(x_star)
         streams = self._assemble_streams(self.feeds, ctx, plan.internal, u)
         aux = {k: u["a"][k] * plan.aux_scales[k] for k in plan.aux_scales}

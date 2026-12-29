@@ -140,5 +140,5 @@ def test_column_hessian_matches_dense_and_finite_difference_of_gradient():
     dense = jax.jit(jax.hessian(lambda reflux: duty(reflux, "dense")))(2.5)
     finite_difference = (gradient(2.501) - gradient(2.499)) / 0.002
     assert jnp.isfinite(hessian)
-    assert hessian == pytest.approx(dense, rel=2e-7, abs=1e-9)
-    assert hessian == pytest.approx(finite_difference, rel=2e-4, abs=1e-8)
+    assert hessian == pytest.approx(float(dense), rel=2e-7, abs=1e-9)
+    assert hessian == pytest.approx(float(finite_difference), rel=2e-4, abs=1e-8)

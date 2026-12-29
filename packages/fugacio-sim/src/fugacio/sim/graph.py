@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from fugacio.sim.numerics import SparseJacobian, is_traced
@@ -299,6 +300,15 @@ class UnitFailure(NamedTuple):
     context: str
 
 
+def _known_nonfinite(value: Any) -> bool:
+    """Whether a value has a nonfinite entry, or false while a trace hides it."""
+    if not isinstance(value, jax.core.Tracer):
+        return not np.all(np.isfinite(np.asarray(value)))
+    # Some versions of JAX know the outcome of a comparison while they differentiate.
+    finite = jnp.all(jnp.isfinite(value))
+    return not isinstance(finite, jax.core.Tracer) and not bool(finite)
+
+
 def call_unit(
     unit: ProcessUnit, inputs: Sequence[Stream], theta: Any, *, trial: bool = False
 ) -> tuple[Any, UnitFailure | None]:
@@ -314,10 +324,7 @@ def call_unit(
         trial: Whether a solver chose the inlets. An operating limit that they violate,
             which is otherwise the caller's mistake, is then a failure as well.
     """
-    concrete = not is_traced(tuple(inputs))
-    if concrete and not all(
-        bool(jnp.all(jnp.isfinite(v))) for s in inputs for v in (s.n, s.t, s.p)
-    ):
+    if any(_known_nonfinite(v) for s in inputs for v in (s.n, s.t, s.p)):
         report = residual_report(jnp.full(1, jnp.nan))
         failure = UnitFailure(report, "calculation with an inlet that isn't finite")
     else:

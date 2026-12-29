@@ -217,6 +217,14 @@ def test_overshoot_and_settling_on_second_order() -> None:
     analytic = float(jnp.exp(-0.3 * jnp.pi / jnp.sqrt(1 - 0.3**2)))
     assert os == pytest.approx(analytic, rel=0.05)
     assert float(settling_time(t, y, 1.0, tol=0.02)) > 0.0
+    # A first-order lag enters the band after ln(50) time constants, between two samples.
+    grid = jnp.linspace(0.0, 50.0, 101)
+    lag = first_order_step(grid, 1.0, 5.0)
+    assert float(settling_time(grid, lag, 1.0)) == pytest.approx(
+        5.0 * float(jnp.log(50.0)), abs=0.02
+    )
+    assert jnp.isnan(settling_time(grid[:20], lag[:20], 1.0))  # the record ends too soon
+    assert float(settling_time(grid, -lag, -1.0)) == pytest.approx(19.56, abs=0.02)
     assert float(rise_time(t, y, 1.0)) > 0.0
 
 
