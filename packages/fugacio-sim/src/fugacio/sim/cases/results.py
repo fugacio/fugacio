@@ -209,6 +209,16 @@ def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> 
             for p, j in zip(p_in, stages, strict=True)
         ):
             issues.append(limits.FEED_BELOW_STAGE)
+        fed = sum(float(streams[k]["flow_mol_s"]) for k in definition.inlets)
+        for spec in definition.structure["specs"]:
+            rate = float(resolve_value(spec["value"], evaluation.parameters))
+            if (
+                spec["kind"] in ("distillate_rate", "bottoms_rate")
+                and "reactions" not in definition.structure
+                and rate >= fed
+            ):
+                name = spec["kind"].replace("_", " ")
+                issues.append(f"the {name}, {rate:g} mol/s, must be below the {fed:g} mol/s fed")
     if kind == "turbine" and not all(bool(limits.pressure_not_raised(p_in[0], p)) for p in p_out):
         issues.append(limits.EXPANSION_ONLY)
     inlet = streams[definition.inlets[0]]

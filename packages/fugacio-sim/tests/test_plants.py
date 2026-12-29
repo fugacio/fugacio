@@ -206,7 +206,7 @@ def test_hda_lite_plant_closes_and_meets_specs() -> None:
 # 2. Depropanizer with a feed/bottoms economiser loop
 # --------------------------------------------------------------------------- #
 C3 = ("propane", "n-butane", "n-pentane")
-_C3_SPECS = [recovery(0, "distillate", 0.98), purity("distillate", 0, 0.95)]
+_C3_SPECS = [recovery(0, "distillate", 0.98), purity(0, "distillate", 0.95)]
 
 
 def _c3_column(feed: Stream) -> tuple[Stream, Stream]:
@@ -329,12 +329,14 @@ def test_ethanol_water_train_recovers_bottoms_heat() -> None:
     col0 = column(feed)
     assert float(col0.residual_norm) < 1e-8
     assert jnp.allclose(col0.distillate.n + col0.bottoms.n, feed.n, atol=1e-6)
-    # Distillate below the azeotrope (~0.89), bottoms nearly pure water, the
-    # NRTL temperature profile monotone between the two boiling points.
+    # Distillate below the azeotrope (~0.88 for this model), which leaves only
+    # 11.5 - 10/0.88 = 0.1 mol/s of slack, so the bottoms keep about 1% ethanol
+    # and boil near 370 K (measured: 368.65 K at 1.9%, 373.15 K for water). The
+    # temperature profile is monotone between the two boiling points.
     assert 0.75 < float(col0.distillate.z[0]) < 0.9
-    assert float(col0.bottoms.z[0]) < 0.01
+    assert float(col0.bottoms.z[0]) < 0.015
     assert 351.0 < float(col0.t[0]) < 355.0
-    assert 371.0 < float(col0.t[-1]) < 375.0
+    assert 369.0 < float(col0.t[-1]) < 372.0
 
     # Heat recovery: cool the bottoms to 10 K above the feed and give that duty
     # to the feed (NRTL enthalpies with heat of mixing on both sides).

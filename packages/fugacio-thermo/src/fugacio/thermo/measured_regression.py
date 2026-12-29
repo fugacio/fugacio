@@ -1,7 +1,7 @@
 """Multi-temperature, multi-property NRTL regression with held-out validation.
 
-The fitted convention is ``tau_ij = a_ij + b_ij/T`` with fixed alpha. Saturation
-pressures use the same Peng-Robinson reference as GammaPhiPackage. Ideal vapor,
+The fitted convention is ``tau_ij = a_ij + b_ij/T`` with fixed alpha. Vapor
+pressures come from the same measured correlations as GammaPhiPackage's. Ideal vapor,
 no Poynting correction, and no saturation fugacity correction are explicit model
 assumptions. Excess enthalpy is the Gibbs-Helmholtz derivative of that same NRTL
 model. Optimization runs on the host; residuals and Jacobians use JAX.
@@ -20,10 +20,9 @@ import numpy as np
 
 from fugacio.thermo.activity.models import NRTL
 from fugacio.thermo.components import component_arrays
-from fugacio.thermo.eos import PR
 from fugacio.thermo.experimental import Observation
 from fugacio.thermo.package import excess_enthalpy
-from fugacio.thermo.reference import saturation_pressures
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 
 @dataclass(frozen=True)
@@ -197,13 +196,7 @@ def _arrays(observations: tuple[Observation, ...], weights: FitWeights) -> dict[
     t = jnp.array([o.temperature for o in vle])
     if vle and bool(jnp.any(t[:, None] >= arr["tc"])):
         raise ValueError("gamma-phi saturation reference requires subcritical components")
-    psat = (
-        jax.jit(
-            jax.vmap(lambda ti: saturation_pressures(PR, ti, arr["tc"], arr["pc"], arr["omega"]))
-        )(t)
-        if vle
-        else jnp.empty((0, 2))
-    )
+    psat = jax.vmap(vapor_pressures_for(components).pressure)(t) if vle else jnp.empty((0, 2))
     if not np.all(np.isfinite(psat)) or np.any(np.asarray(psat) <= 0):
         raise ValueError("nonfinite or nonpositive saturation reference")
 

@@ -90,7 +90,7 @@ def test_column_with_a_pressure_profile_and_a_specified_side_draw():
         p_top=8e5,
         p_bottom=8.2e5,
         efficiency=jnp.array(EFFICIENCY),
-        specs=[reflux_ratio(3.0), purity("draw:0", 1, 0.45)],
+        specs=[reflux_ratio(3.0), purity("n-butane", "draw:0", 0.45)],
         side_draws=[SideDraw(7, "liquid", 0.2)],
         model=package,
     )
@@ -113,7 +113,6 @@ def test_draw_ratio_above_one_and_a_feed_below_its_stage_pressure():
     }
     run = solve(case(LIGHT, unit, t=320, p=7e5, z=[0.4, 0.35, 0.25]))
     limits = run["checks"]["unit_operating_limits"]
-    assert run["checks"]["numerical"]["accepted"]
     assert not run["accepted"] and not limits["accepted"]
     assert "pressure of its stage" in limits["units"]["unit"]["issues"][0]
 

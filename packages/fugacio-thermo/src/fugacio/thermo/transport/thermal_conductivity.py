@@ -31,7 +31,7 @@ from fugacio.thermo.correlations import (
     only_below,
     per_component,
 )
-from fugacio.thermo.ideal import cp_ig
+from fugacio.thermo.ideal import cp_ig, ideal_gas_coeffs
 from fugacio.thermo.transport.viscosity import gas_viscosities
 
 ArrayLike = Array | float
@@ -134,8 +134,7 @@ def _chung_pure(comp: Component, t: ArrayLike, mu: Array) -> Array:
         raise ValueError(
             f"component {comp.name!r} lacks ideal-gas Cp needed for the Chung estimate"
         )
-    cp = comp.cp_ig
-    cp_id = cp_ig(t, cp.a, cp.b, cp.c, cp.d, cp.e)
+    cp_id = cp_ig(t, *ideal_gas_coeffs([comp]))[0]
     return chung_thermal_conductivity_gas(t, comp.tc, comp.omega, comp.mw, mu, cp_id)
 
 

@@ -56,7 +56,7 @@ solve are nonfinite.
   equilibrium routines `flash_pt_saft`, `bubble_pressure_saft`,
   `dew_pressure_saft`, and `psat_saft` (each with a `_with_info` form), and
   differentiable parameter regression (`fit_saft_pure`, `fit_saft_kij`).
-- **Reference state**: pure-liquid reference fugacity (`liquid_reference_fugacity`),
+- **Reference state**: pure-liquid reference fugacity (`ln_liquid_reference_fugacity`),
   the `poynting_factor`, saturation fugacity coefficient, and `henry_constant`.
 - **EOS phase equilibrium**: `rachford_rice`, `flash_pt`, `psat_eos`,
   `bubble_pressure_eos`, and `dew_pressure_eos`, each with a `_with_info` form.

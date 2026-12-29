@@ -40,7 +40,7 @@ from fugacio.sim.graph import SpecifiedGraph
 from fugacio.sim.numerics import newton_iterations
 from fugacio.sim.stream import Stream
 from fugacio.thermo.acceptance import DEFAULT_POLICY, AcceptancePolicy
-from fugacio.thermo.diagnostics import SolveReport, residual_report
+from fugacio.thermo.diagnostics import SolveReport, SolveStatus, residual_report
 from fugacio.thermo.implicit import gate_tree
 
 
@@ -149,6 +149,24 @@ def _plant_totals(transfers: dict[str, Any]) -> dict[str, Any]:
         "electricity": jnp.sum(jnp.maximum(transfers["work"], 0)),
         "recovered_power": jnp.sum(jnp.maximum(-transfers["work"], 0)),
     }
+
+
+def _rejected(kernel: Any, args: tuple[Any, ...]) -> Any:
+    """Give a unit that refuses its concrete input the result that a compiled one reports.
+
+    Columns and exchangers aren't compiled as a whole, so an impossible value, such as a
+    distillate rate above the feed, raises an error in them. A run has to report it.
+    """
+    shapes = jax.eval_shape(kernel, *args)
+    nothing = jax.tree_util.tree_map(
+        lambda s: jnp.full(
+            s.shape, jnp.nan if jnp.issubdtype(s.dtype, jnp.floating) else 0, s.dtype
+        ),
+        shapes,
+    )
+    refused = residual_report(jnp.full(1, jnp.nan), failure=SolveStatus.INVALID_INPUT)
+    report = refused._replace(status=jnp.asarray(int(SolveStatus.INVALID_INPUT)))
+    return nothing._replace(report=report)
 
 
 def _typed_arrays(tree: Any) -> Any:
@@ -290,9 +308,16 @@ class CaseRunner:
                             **(guess or {}),
                             "_use_profile": jnp.asarray(guess is not None),
                         }
-                    return compiled(
-                        _typed_arrays(inputs), _typed_arrays(local), package, _typed_arrays(guess)
+                    args = (
+                        _typed_arrays(inputs),
+                        _typed_arrays(local),
+                        package,
+                        _typed_arrays(guess),
                     )
+                    try:
+                        return compiled(*args)
+                    except ValueError:
+                        return _rejected(compiled, args)
 
                 self._unit_kernels[d.name] = kernel
 

@@ -12,4 +12,6 @@ Guide: [Components](../../components.md)
 
 ::: fugacio.thermo.data
 
+::: fugacio.thermo.vapor_pressure
+
 ::: fugacio.thermo.constants

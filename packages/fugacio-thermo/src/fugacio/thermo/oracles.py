@@ -25,18 +25,20 @@ import math
 import re
 from collections.abc import Sequence
 from importlib.util import find_spec
+from itertools import pairwise
 from typing import Any
 
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
-from fugacio.thermo.components import Component, component_arrays, get
+from fugacio.thermo.components import Component, get
 from fugacio.thermo.constants import P_REF, T_REF, R
-from fugacio.thermo.eos import PR, CubicEOS
 from fugacio.thermo.groupcontrib._dortmund_data import DO_COMPONENT_GROUPS
 from fugacio.thermo.groupcontrib.unifac import COMPONENT_GROUPS
+from fugacio.thermo.ideal import cp_ig, ideal_gas_coeffs
 from fugacio.thermo.reactions import Reaction
-from fugacio.thermo.reference import saturation_pressures
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 ArrayLike = Array | float
 
@@ -238,18 +240,15 @@ def modified_raoult_bubble_pressure(
     x: Sequence[float],
     t: float,
     gamma: Sequence[float],
-    *,
-    eos: CubicEOS = PR,
 ) -> float:
     """Independent modified-Raoult bubble pressure ``P = sum_i x_i gamma_i Psat_i`` (Pa).
 
     Combines a *reference* set of activity coefficients ``gamma`` (e.g., from
-    `thermo_nrtl_gamma`) with Fugacio's own EOS saturation pressures, giving
+    `thermo_nrtl_gamma`) with Fugacio's own vapor pressures, giving
     a check on the gamma-phi bubble-point assembly that is independent of Fugacio's
     activity kernel.
     """
-    arr = component_arrays(list(components))
-    psat = saturation_pressures(eos, t, arr["tc"], arr["pc"], arr["omega"])
+    psat = vapor_pressures_for(components).pressure(t)
     x_arr = jnp.asarray([float(v) for v in x])
     gamma_arr = jnp.asarray([float(g) for g in gamma])
     return float(jnp.sum(x_arr * gamma_arr * psat))
@@ -460,21 +459,45 @@ def _element_composition(formula: str) -> dict[str, int]:
     return counts
 
 
-def _nasa9_data(comp: Component) -> list[float]:
-    """Single-region NASA-9 coefficients ``[a0..a6, b0, b1]`` for a component."""
+#: Region boundaries (K) of the Cantera species.
+_NASA9_REGIONS = (250.0, 400.0, 600.0, 900.0, 1500.0)
+
+
+def _nasa9_integrals(a: Sequence[float], t: float) -> tuple[float, float]:
+    """Indefinite integrals of a NASA-9 ``Cp/R`` and ``Cp/(R T)`` at ``t`` (K)."""
+    h = -a[0] / t + a[1] * math.log(t) + sum(a[k + 1] * t**k / k for k in range(1, 6))
+    s = -a[0] / (2 * t**2) - a[1] / t + a[2] * math.log(t)
+    return h, s + sum(a[k + 2] * t**k / k for k in range(1, 5))
+
+
+def _nasa9_data(comp: Component) -> list[list[float]]:
+    """NASA-9 coefficients ``[a0..a6, b0, b1]`` for a component in every region.
+
+    The seven heat-capacity terms, ``T**-2`` to ``T**4``, match any correlation in the
+    database closely over a narrow range. The integrals are independent of Fugacio's.
+    """
     if comp.hform_ig is None or comp.gform_ig is None or comp.cp_ig is None:
         raise RuntimeError(
             f"component {comp.name!r} lacks formation/Cp data needed for the cantera oracle"
         )
-    cp = comp.cp_ig
-    a0, a2, a3, a4, a5 = cp.d, cp.a, cp.b, cp.c, cp.e  # T^-2, 1, T, T^2, T^3
+    coefficients = [c[0] for c in ideal_gas_coeffs([comp])]
+    powers = np.arange(-2, 5)
+    # Each region continues the enthalpy and entropy from where the last one ended.
     t0 = T_REF
-    s_form = (comp.hform_ig - comp.gform_ig) / t0
-    b0 = comp.hform_ig / R - (-a0 / t0 + a2 * t0 + a3 * t0**2 / 2 + a4 * t0**3 / 3 + a5 * t0**4 / 4)
-    b1 = s_form / R - (
-        -a0 / (2 * t0**2) + a2 * math.log(t0) + a3 * t0 + a4 * t0**2 / 2 + a5 * t0**3 / 3
-    )
-    return [a0, 0.0, a2, a3, a4, a5, 0.0, b0, b1]
+    h0, s0 = comp.hform_ig / R, (comp.hform_ig - comp.gform_ig) / t0 / R
+    regions = []
+    for low, high in pairwise(_NASA9_REGIONS):
+        t = np.linspace(low, high, 400)
+        cp = np.asarray(cp_ig(jnp.asarray(t), *coefficients)) / R
+        fit = np.linalg.lstsq((t[:, None] / high) ** powers / cp[:, None], np.ones_like(t))[0]
+        a = [float(v) for v in fit / high ** powers.astype(float)]
+        h, s = _nasa9_integrals(a, t0)
+        b = [h0 - h, s0 - s]
+        regions.append([*a, *b])
+        t0 = high
+        h, s = _nasa9_integrals(a, t0)
+        h0, s0 = h + b[0], s + b[1]
+    return regions
 
 
 def _cantera_ideal_gas(components: Sequence[str]) -> Any:
@@ -488,16 +511,18 @@ def _cantera_ideal_gas(components: Sequence[str]) -> Any:
         species = f"s{i}"
         names.append(species)
         elements = ", ".join(f"{el}: {n}" for el, n in _element_composition(comp.formula).items())
-        data = ", ".join(repr(float(x)) for x in _nasa9_data(comp))
+        data = "".join(
+            f"    - [{', '.join(repr(x) for x in region)}]\n" for region in _nasa9_data(comp)
+        )
         blocks.append(
             f"- name: {species}\n"
             f"  composition: {{{elements}}}\n"
             f"  thermo:\n"
             f"    model: NASA9\n"
             f"    reference-pressure: {P_REF!r}\n"
-            f"    temperature-ranges: [100.0, 6000.0]\n"
+            f"    temperature-ranges: {list(_NASA9_REGIONS)}\n"
             f"    data:\n"
-            f"    - [{data}]\n"
+            f"{data}"
         )
     yaml = (
         "phases:\n"

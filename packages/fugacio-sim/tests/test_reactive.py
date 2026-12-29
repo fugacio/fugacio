@@ -18,7 +18,7 @@ from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.ideal import ideal_gas_coeffs
 from fugacio.thermo.package import GammaPhiPackage, gamma_phi_package
 from fugacio.thermo.reactions import Reaction, delta_g_rxn, reaction_arrays
-from fugacio.thermo.reference import liquid_reference_fugacity
+from fugacio.thermo.reference import ln_liquid_reference_fugacity
 
 COMPS = ("acetic acid", "ethanol", "ethyl acetate", "water")
 RX = Reaction.of(COMPS, {"acetic acid": 1, "ethanol": 1}, {"ethyl acetate": 1, "water": 1})
@@ -38,23 +38,22 @@ def _feed() -> Stream:
 
 
 def _ln_k(t: float) -> float:
-    hf, gf, (a, b, c, d, e) = reaction_arrays(list(COMPS))
-    return -float(delta_g_rxn(RX.nu, t, hf, gf, a, b, c, d, e)) / (R * t)
+    hf, gf, cp = reaction_arrays(list(COMPS))
+    return -float(delta_g_rxn(RX.nu, t, hf, gf, *cp)) / (R * t)
 
 
 def _ln_quotient(model: object, t: float, x: jnp.ndarray) -> float:
     """Liquid-activity reaction quotient ``sum_i nu_i ln(x_i gamma_i f_i^0/P_ref)``."""
-    f_ref, _ = liquid_reference_fugacity(
-        model.eos,
+    ln_f_ref = ln_liquid_reference_fugacity(
+        model.vapor_pressure,
         t,
         P,
-        model.tc,
-        model.pc,
         model.omega,
+        eos=model.eos,
         poynting=model.poynting,
         phi_saturation=model.phi_saturation,
     )
-    ln_a = jnp.log(x) + model.activity.ln_gamma(x, t) + jnp.log(f_ref) - jnp.log(P_REF)
+    ln_a = jnp.log(x) + model.activity.ln_gamma(x, t) + ln_f_ref - jnp.log(P_REF)
     return float(RX.nu @ ln_a)
 
 
