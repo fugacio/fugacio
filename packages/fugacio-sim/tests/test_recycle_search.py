@@ -47,3 +47,15 @@ def test_broyden_exhausted_search_and_initially_converged_point_have_honest_repo
         max_iter=0,
     )
     assert exact.report.converged and exact.report.iterations == 0
+
+
+def test_broyden_keeps_what_it_learned_close_to_the_solution():
+    # A step of 1e-8 is small, but it still says how the loop responds.
+    rates = jnp.linspace(0.5, 0.98, 6)
+
+    def loop(x, theta):
+        return rates * x + (1 - rates) * theta
+
+    result = tear_solve_with_info(loop, jnp.zeros(6), jnp.ones(6), tol=1e-12, atol=1e-14)
+    assert result.report.converged
+    assert int(result.report.iterations) < 25  # It took 37 without the memory.

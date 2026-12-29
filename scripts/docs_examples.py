@@ -6,7 +6,9 @@
 The Python blocks on a page run in order, in one namespace and in a temporary
 directory, with each page in its own process. When an expression ends with a
 comment that starts with a value, such as ``flash.beta  # 0.747 mol/mol``, the
-value is compared with the real one to the precision shown.
+value is compared with the real one to the precision shown. When a block prints
+something and a ``text`` block comes next, the two are compared in the same way,
+word by word.
 
 Lines of code that would scroll sideways on a wide screen also fail, in every
 language.
@@ -36,6 +38,7 @@ import tokenize
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +52,7 @@ _BLOCK = re.compile(
     r"```python[^\n]*\n(?P<code>.*?)^(?P=indent)```",
     re.S | re.M,
 )
+_FENCE = re.compile(r"^[ ]*```(?P<language>[^\n]*)\n(?P<body>.*?)^[ ]*```", re.S | re.M)
 _HIDDEN = re.compile(r"^<!-- docs-test: only\n(?P<code>.*?)^-->", re.S | re.M)
 _NUMBER = r"-?\d[\d,]*(?:\.\d+)?(?:e[+-]?\d+)?"
 _VALUE = re.compile(
@@ -132,6 +136,31 @@ def mismatch(comment: str, actual: Any) -> str | None:
     return None if good else f"the page shows {shown}, but the result is {actual!r}"
 
 
+def printed_blocks(text: str) -> dict[int, tuple[int, str]]:
+    """Map the line of a Python block to the ``text`` block that follows it, if one does."""
+    fences = [(text.count("\n", 0, m.start("body")) + 1, m) for m in _FENCE.finditer(text)]
+    return {
+        line: (after, shown["body"])
+        for (line, code), (after, shown) in pairwise(fences)
+        if code["language"].startswith("python") and shown["language"].strip() == "text"
+    }
+
+
+def printed_mismatch(shown: str, printed: str) -> str | None:
+    """Explain how a ``text`` block disagrees with what the code printed, if it does."""
+    expected, actual = shown.split(), printed.split()
+    if len(expected) != len(actual):
+        return f"the page shows {len(expected)} words, but the code printed {len(actual)}"
+    for word, real in zip(expected, actual, strict=True):
+        numbers = re.findall(_NUMBER, word), re.findall(_NUMBER, real)
+        same_text = re.sub(_NUMBER, "#", word) == re.sub(_NUMBER, "#", real)
+        if not same_text or not all(
+            _matches(a, float(b.replace(",", ""))) for a, b in zip(*numbers, strict=True)
+        ):
+            return f"the page shows {word}, but the code printed {real}"
+    return None
+
+
 def _comments(code: str) -> dict[int, str]:
     """Map line numbers to their trailing comments."""
     tokens = tokenize.generate_tokens(io.StringIO(code).readline)
@@ -144,14 +173,15 @@ def run_page(path: Path, *, verbose: bool = False) -> int:
     name = path.relative_to(ROOT)
     namespace: dict[str, Any] = {"__name__": "__main__"}
     failures = 0
-    # What the examples print is noise unless someone asks for it.
-    output = contextlib.nullcontext() if verbose else contextlib.redirect_stdout(io.StringIO())
+    shown_after = printed_blocks(text)
     for block in blocks(text):
         if block.mark.startswith("skip"):
             continue
         expected = block.mark.removeprefix("raises ") if block.mark.startswith("raises") else ""
         start = time.perf_counter()
         problem = ""
+        printed = io.StringIO()
+        output = contextlib.redirect_stdout(printed)
         try:
             tree = ast.parse(block.code)
             comments = _comments(block.code)
@@ -181,6 +211,14 @@ def run_page(path: Path, *, verbose: bool = False) -> int:
         else:
             if expected:
                 problem = f"expected {expected}, but nothing was raised"
+        line, shown = shown_after.get(block.line, (0, ""))
+        if shown and printed.getvalue():
+            wrong = printed_mismatch(shown, printed.getvalue())
+            if wrong:
+                failures += 1
+                print(f"{name}:{line}: {wrong}")
+        if verbose:
+            print(printed.getvalue(), end="")
         if problem:
             failures += 1
             print(f"{name}:{block.line}: {problem.splitlines()[0][:500]}")

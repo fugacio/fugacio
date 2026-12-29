@@ -151,10 +151,12 @@ def _tear_iterations(
             bdf = inverse @ df
             denominator = ds @ bdf
             update = jnp.outer(ds - bdf, ds @ inverse) / jnp.where(
-                jnp.abs(denominator) > 1e-30, denominator, 1.0
+                denominator != 0.0, denominator, 1.0
             )
+            # Relative to the step, which is tiny close to the solution.
+            smallest = 1e-10 * jnp.linalg.norm(ds) * jnp.linalg.norm(bdf)
             inverse = jnp.where(
-                (jnp.abs(denominator) > 1e-14) & jnp.all(jnp.isfinite(update)),
+                (jnp.abs(denominator) > smallest) & jnp.all(jnp.isfinite(update)),
                 inverse + update,
                 -jnp.eye(n),
             )

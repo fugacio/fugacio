@@ -32,6 +32,9 @@ from fugacio.thermo.implicit import gate_derivative
 from fugacio.thermo.package import PropertyPackage
 from fugacio.thermo.provenance import PackageEvidence
 
+#: Molar share of a stream below which a second phase is roundoff.
+_TRACE_PHASE = 1e-9
+
 
 def _audit_impl(
     stream: Stream, pkg: PropertyPackage, *, policy: AcceptancePolicy
@@ -49,6 +52,8 @@ def _audited_split(
         vapor_n = jnp.asarray(stream.vapor_n)
         beta = jnp.sum(vapor_n) / jnp.maximum(stream.total, 1e-300)
         x, y = _composition(stream.n - vapor_n), _composition(vapor_n)
+        # What roundoff leaves of a phase has no composition to check.
+        beta = jnp.where(beta < _TRACE_PHASE, 0.0, jnp.where(1 - beta < _TRACE_PHASE, 1.0, beta))
         state = FlashResult(beta, x, y, y / jnp.maximum(x, 1e-300))
         return state, residual_report(jnp.zeros(1))
 

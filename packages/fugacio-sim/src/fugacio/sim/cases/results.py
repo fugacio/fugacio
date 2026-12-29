@@ -291,6 +291,8 @@ def build_run(
         reports=reports,
     )
     numerical = {k: r.to_dict() for k, r in reports.items()}
+    for name, reason in runner.refusals.items():
+        numerical[f"unit:{name}"]["issues"] = [reason]
     numerical_ok = all(bool(r.converged) for r in evaluation.reports.values())
     streams, states, enthalpies, flows = {}, {}, {}, {}
     for name, stream in evaluation.streams.items():

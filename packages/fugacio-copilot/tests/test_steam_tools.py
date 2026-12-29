@@ -76,7 +76,7 @@ def test_steam_turbine_tool_extracts_power() -> None:
         "inlet_temperature_k": 723.15,
         "outlet_pressure_pa": 1e5,
     }
-    real = call_tool("steam_turbine", {**base, "isentropic_efficiency": 0.75})
+    real = call_tool("steam_turbine", {**base, "efficiency": 0.75})
     assert real["power_w"] == pytest.approx(10.0 * 0.75 * 812.7e3, rel=2e-2)
     # At 75 % efficiency the residual enthalpy superheats the exhaust
     # (h_out ~ 2721 kJ/kg > h_g(1 bar) ~ 2675 kJ/kg): single-phase outlet.
@@ -84,7 +84,7 @@ def test_steam_turbine_tool_extracts_power() -> None:
     assert real["outlet_quality"] is None
     assert real["outlet_enthalpy_kj_kg"] > real["isentropic_outlet_enthalpy_kj_kg"]
 
-    ideal = call_tool("steam_turbine", {**base, "isentropic_efficiency": 1.0})
+    ideal = call_tool("steam_turbine", {**base, "efficiency": 1.0})
     assert ideal["outlet_two_phase"] is True
     assert ideal["outlet_quality"] == pytest.approx(0.930, abs=0.01)
     assert ideal["power_w"] > real["power_w"]
