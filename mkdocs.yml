@@ -88,6 +88,7 @@ nav:
     - Quickstart: quickstart.md
     - Core concepts: concepts.md
     - Units and conventions: conventions.md
+    - Coming from Aspen Plus: coming-from-aspen.md
   - Guides:
     - guides.md
     - Thermodynamics:

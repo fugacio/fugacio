@@ -34,13 +34,9 @@ from fugacio.sim import enable_compilation_cache
 enable_compilation_cache(".jax_cache")  # returns the resolved path
 ```
 
-The [command line](cli.md) does the same with `--jax-cache DIR`, or with an environment variable that covers every command:
+The [command line](cli.md) does this on its own, in your user cache directory. Move its cache with `--jax-cache DIR`, or with the environment variable `FUGACIO_JAX_CACHE`, which covers every command. Either one can also be `off`.
 
-```bash
-export FUGACIO_JAX_CACHE="$PWD/.jax_cache"
-```
-
-The cache is keyed by the JAX version, the backend, and the exact program, so it can't return a stale result. It stores every program and grows over time, which is why it's off by default. Pass `min_compile_time_s` to store only the slow ones. A warm cache saves time, but each compilation that still happens needs as much memory as before.
+The cache is keyed by the JAX version, the backend, and the exact program, so it can't return a stale result. It stores every program and grows over time, and you can delete it whenever you like. XLA may log a long message about machine features for each program that it reads back. The message is harmless on the machine that wrote the cache, and setting `TF_CPP_MIN_LOG_LEVEL=3` before you start Python hides it. Pass `min_compile_time_s` to store only the slow ones. A warm cache saves time, but each compilation that still happens needs as much memory as before.
 
 ### Habits that avoid recompiling
 
