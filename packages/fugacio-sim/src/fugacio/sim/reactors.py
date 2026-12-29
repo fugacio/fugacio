@@ -35,6 +35,7 @@ from jax import Array
 
 from fugacio.sim import unit_limits as limits
 from fugacio.sim._reaction_equilibrium import temperature_range
+from fugacio.sim.numerics import clamp, smallest
 from fugacio.sim.properties import Model, enthalpy_flow, resolve_package
 from fugacio.sim.reaction_units import (
     ReactionResult,
@@ -295,7 +296,7 @@ def _stoichiometric_impl(
     valid = jnp.all(jnp.isfinite(amount)) & (dp >= 0.0)
     if by_conversion:
         valid &= jnp.all((amount >= 0.0) & (amount <= 1.0))
-        extent = amount * jnp.min(jnp.where(keys, feed.n / jnp.where(keys, -nu, 1.0), jnp.inf), 1)
+        extent = amount * smallest(jnp.where(keys, feed.n / jnp.where(keys, -nu, 1.0), jnp.inf), 1)
     else:
         extent = amount
     generation = extent @ nu
@@ -303,7 +304,7 @@ def _stoichiometric_impl(
     slack = 1e-12 * jnp.maximum(feed.total, 1.0)
     lowest, highest = temperature_range(feed.components)
     valid &= jnp.all(n_out >= -slack)
-    n_out = jnp.maximum(n_out, 0.0)
+    n_out = clamp(n_out, 0.0)
     total = jnp.sum(n_out)
     p = feed.p - dp
     h_in = enthalpy_flow(feed, model=pkg) + feed.n @ hf

@@ -45,7 +45,9 @@ from typing import NamedTuple
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim.numerics import clamp, only_if
 from fugacio.thermo.constants import R
+from fugacio.thermo.implicit import gate_tree
 
 ArrayLike = Array | float
 
@@ -173,19 +175,6 @@ _TURTON: dict[str, _Turton] = {
 }
 
 
-def only_if(valid: ArrayLike, value: Array) -> Array:
-    """``value`` where ``valid`` is true, and NaN with a NaN derivative elsewhere.
-
-    Args:
-        valid: Where the value may be used.
-        value: The value.
-
-    Returns:
-        The value, or NaN.
-    """
-    return value * jnp.where(valid, 1.0, jnp.nan)
-
-
 class EquipmentCost(NamedTuple):
     """Costed equipment item.
 
@@ -213,7 +202,8 @@ def lmtd(dt1: ArrayLike, dt2: ArrayLike) -> Array:
 
     Smooth everywhere for positive approaches: near ``dt1 = dt2``, a series replaces the
     logarithm, so the first two derivatives stay right. The result is zero if one
-    approach is, and NaN if one is negative, because the temperatures cross.
+    approach is, with NaN derivatives, because the slope is infinite there. It's NaN if
+    one is negative, because the temperatures cross.
 
     Args:
         dt1: Temperature difference at one end (K).
@@ -231,7 +221,9 @@ def lmtd(dt1: ArrayLike, dt2: ArrayLike) -> Array:
     near = jnp.abs(x) < 1e-3
     logarithm = jnp.log(jnp.where(near, 2.0, a / b))
     value = jnp.where(near, mean * (1.0 - x**2 / 3.0 - 4.0 * x**4 / 45.0), (a - b) / logarithm)
-    return only_if((d1 >= 0.0) & (d2 >= 0.0), jnp.where(apart, value, 0.0 * (d1 + d2)))
+    crossed = (d1 < 0.0) | (d2 < 0.0) | jnp.isnan(d1 + d2)
+    value = jnp.where(apart, value, jnp.where(crossed, jnp.nan, 0.0))
+    return gate_tree(value, apart, (d1, d2))
 
 
 def heat_exchanger_area(
@@ -298,7 +290,7 @@ def column_diameter(
     mass_flow = jnp.asarray(vapor_molar_flow) * jnp.asarray(molar_mass)  # kg/s
     volumetric = mass_flow / rho_v  # m^3/s
     area = volumetric / u_design
-    return only_if(separates, jnp.sqrt(4.0 * area / jnp.pi))
+    return only_if(separates, jnp.sqrt(4.0 * area / jnp.pi), vapor_molar_flow, rho_v, rho_l, k_drum)
 
 
 def column_height(
@@ -370,10 +362,9 @@ def purchased_cost(kind: str, size: ArrayLike) -> Array:
     """
     c = _coeffs(kind)
     a = jnp.asarray(size, dtype=float)
-    log_a = jnp.log10(jnp.clip(a, c.size_min, c.size_max))
+    log_a = jnp.log10(clamp(a, c.size_min, c.size_max))
     cost = 10.0 ** (c.k1 + c.k2 * log_a + c.k3 * log_a**2)
-    # The clip blocks derivatives, so an impossible size needs its own path to a NaN one.
-    return cost * only_if(a > 0.0, a) / a
+    return only_if(a > 0.0, cost, a)
 
 
 def _vessel_pressure_factor(pressure_barg: Array, diameter: Array) -> Array:
@@ -384,7 +375,7 @@ def _vessel_pressure_factor(pressure_barg: Array, diameter: Array) -> Array:
     """
     p = pressure_barg + 1.0
     wall = p * diameter / (2.0 * (850.0 - 0.6 * p)) + 0.00315
-    return jnp.where(pressure_barg < -0.5, 1.25, jnp.maximum(wall / 0.0063, 1.0))
+    return jnp.where(pressure_barg < -0.5, 1.25, clamp(wall / 0.0063, 1.0))
 
 
 def pressure_factor(
@@ -416,7 +407,7 @@ def pressure_factor(
     applies = p > c.p_min
     log_p = jnp.log10(jnp.where(applies, p, 1.0))
     fp = 10.0 ** (c.c1 + c.c2 * log_p + c.c3 * log_p**2)
-    return jnp.where(applies, jnp.maximum(fp, 1.0), 1.0)
+    return jnp.where(applies, clamp(fp, 1.0), 1.0)
 
 
 def tray_quantity_factor(n_trays: ArrayLike) -> Array:
@@ -431,8 +422,8 @@ def tray_quantity_factor(n_trays: ArrayLike) -> Array:
     Returns:
         The factor.
     """
-    log_n = jnp.log10(jnp.clip(jnp.asarray(n_trays, dtype=float), 1.0, 20.0))
-    return jnp.maximum(10.0 ** (0.4771 + 0.08516 * log_n - 0.3473 * log_n**2), 1.0)
+    log_n = jnp.log10(clamp(jnp.asarray(n_trays, dtype=float), 1.0, 20.0))
+    return clamp(10.0 ** (0.4771 + 0.08516 * log_n - 0.3473 * log_n**2), 1.0)
 
 
 def bare_module_cost(
@@ -485,7 +476,9 @@ def bare_module_cost(
         kind=kind,
         size=a,
         purchased=purchased,
-        bare_module=purchased * (c.b1 + c.b2 * c.materials[material] * fp),
+        bare_module=only_if(
+            a > 0.0, purchased * (c.b1 + c.b2 * c.materials[material] * fp), a, p, diameter, cepci
+        ),
         in_range=(a >= c.size_min) & (a <= c.size_max) & (p <= c.p_max),
     )
 
@@ -649,11 +642,10 @@ def discounted_payback(capex: ArrayLike, annual_cash: ArrayLike, *, rate: ArrayL
     simple = c / a
     small = jnp.abs(i) < _SMALL_RATE
     pays_back = (a > 0.0) & (simple * i < 1.0)
-    left = jnp.where(pays_back & ~small, 1.0 - simple * i, 0.5)
-    years = -jnp.log(left) / jnp.log1p(jnp.where(small, 0.1, i))
+    paid = jnp.where(pays_back & ~small, simple * i, 0.5)
+    years = -jnp.log1p(-paid) / jnp.log1p(jnp.where(small, 0.1, i))
     years = jnp.where(small, simple * (1.0 + 0.5 * i * (simple + 1.0)), years)
-    # The branches above block derivatives, so a loss needs its own path to a NaN one.
-    return years * only_if(pays_back, a) / a
+    return only_if(pays_back, years, c, a, i)
 
 
 def installed_capital(items: list[EquipmentCost], *, lang_factor: ArrayLike = 1.0) -> Array:

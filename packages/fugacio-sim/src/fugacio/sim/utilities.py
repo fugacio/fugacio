@@ -27,7 +27,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from fugacio.sim.economics import only_if
+from fugacio.sim.numerics import only_if
 from fugacio.thermo.helmholtz import (
     HelmholtzFluid,
     reference_fluid,
@@ -116,28 +116,21 @@ def steam_heating(
     t_steam = sat.t + jnp.asarray(superheat, dtype=float)
     t_condensate = sat.t - jnp.asarray(condensate_subcooling, dtype=float)
 
-    h_in = jnp.where(
-        jnp.asarray(superheat, dtype=float) > 0.0,
-        state_tp(water, t_steam, p, phase="vapor").h,
-        sat.h_vapor,
-    )
-    h_out = jnp.where(
-        jnp.asarray(condensate_subcooling, dtype=float) > 0.0,
-        state_tp(water, t_condensate, p, phase="liquid").h,
-        sat.h_liquid,
-    )
+    # Naming the phase also works at saturation, and gives the heat capacity its due there.
+    h_in = state_tp(water, t_steam, p, phase="vapor").h
+    h_out = state_tp(water, t_condensate, p, phase="liquid").h
     valid = (
         _can_boil(water, p)
         & (jnp.asarray(superheat) >= 0.0)
         & (jnp.asarray(condensate_subcooling) >= 0.0)
     )
-    dh_molar = only_if(valid, h_in - h_out)  # J/mol released
+    dh_molar = only_if(valid, h_in - h_out, p, superheat, condensate_subcooling)  # J/mol released
     molar_flow = duty / dh_molar
     return SteamHeatingResult(
         mass_flow=molar_flow * water.molar_mass,
         molar_flow=molar_flow,
-        t_steam=only_if(valid, t_steam),
-        t_condensate=only_if(valid, t_condensate),
+        t_steam=only_if(valid, t_steam, p, superheat),
+        t_condensate=only_if(valid, t_condensate, p, condensate_subcooling),
         p=p,
         duty=duty,
         dh_specific=dh_molar / water.molar_mass,
@@ -202,7 +195,7 @@ def cooling_water(
         - state_tp(water, t_supply, p, phase="liquid").h
     )
     boils = _can_boil(water, p) & (t_return >= saturation_state(water, p=p).t)
-    molar_flow = duty / only_if((t_return > t_supply) & ~boils, dh)
+    molar_flow = duty / only_if((t_return > t_supply) & ~boils, dh, t_supply, t_return, p)
     return CoolingWaterResult(
         mass_flow=molar_flow * water.molar_mass,
         molar_flow=molar_flow,
@@ -292,13 +285,14 @@ def steam_turbine(
         jnp.asarray(t_in) > saturation_state(water, p=p_inlet).t
     )
     valid = superheated & (jnp.asarray(p_out) < p_inlet)
-    h_out = only_if(valid, h_out)
+    inputs = (p_in, t_in, p_out, isentropic_efficiency)
+    h_out = only_if(valid, h_out, *inputs)
     molar_flow = mass_flow / water.molar_mass
     return SteamTurbineResult(
         power=molar_flow * (inlet.h - h_out),
         mass_flow=mass_flow,
-        t_out=only_if(valid, outlet.t),
-        q_out=only_if(valid, outlet.q),
+        t_out=only_if(valid, outlet.t, *inputs),
+        q_out=only_if(valid, outlet.q, *inputs),
         h_in=inlet.h,
         h_out=h_out,
         h_out_isentropic=ideal.h,
@@ -321,7 +315,7 @@ def saturated_steam_temperature(pressure: ArrayLike) -> Array:
     """
     water = reference_fluid("water")
     p = jnp.asarray(pressure, dtype=float)
-    return only_if(_can_boil(water, p), saturation_state(water, p=p).t)
+    return only_if(_can_boil(water, p), saturation_state(water, p=p).t, p)
 
 
 def steam_quality_after_letdown(

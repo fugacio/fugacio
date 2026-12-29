@@ -34,6 +34,8 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim.numerics import clamp
+
 ArrayLike = Array | float
 
 
@@ -162,7 +164,7 @@ class PID:
     def output(self, state: PIDState, setpoint: ArrayLike, pv: ArrayLike) -> Array:
         """Saturated controller output for the current state, setpoint, and measurement."""
         u = self._unsaturated(state, setpoint, pv)
-        return jnp.clip(u, jnp.asarray(self.u_min), jnp.asarray(self.u_max))
+        return clamp(u, self.u_min, self.u_max)
 
     def derivative(self, state: PIDState, setpoint: ArrayLike, pv: ArrayLike) -> PIDState:
         """Time derivative of the controller state (for embedding in a flowsheet ODE).
