@@ -20,6 +20,7 @@ from jax import Array
 from fugacio.sim import unit_limits as limits
 from fugacio.sim._reaction_equilibrium import chemical_equilibrium, temperature_range
 from fugacio.sim._reaction_path import reaction_path
+from fugacio.sim.numerics import clamp
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.stream import Stream
 from fugacio.thermo._iteration import primal_call
@@ -109,6 +110,24 @@ def require_reaction(report: SolveReport, context: str, components: tuple[str, .
             "capacities hold)"
         )
     require_converged(report, context)
+
+
+#: Amount of an absent component that a rate law sees (mol/s or mol).
+_TRACE = 1e-30
+
+
+def _without_trace(n: Array) -> Array:
+    """``n``, or zero with the same derivative where a reaction used up only a trace."""
+    trace = (n < 0.0) & (n > -100.0 * _TRACE)
+    return n - jnp.where(trace, jax.lax.stop_gradient(n), 0.0)
+
+
+def _above_zero(n: Array) -> Array:
+    """``n`` where it's positive, and a trace where it isn't, which rate laws can handle.
+
+    An absent component keeps its derivative, because adding some of it starts reactions.
+    """
+    return clamp(_without_trace(n), 0.0) + _TRACE
 
 
 def as_reaction_set(
@@ -297,7 +316,9 @@ def _within_inventory(extent: Array, feed: Array, nu: Array, margin: Array) -> A
     balanced. A larger overdraft is left for the domain check to reject.
     """
     for i in range(feed.size):
-        short = jnp.maximum(-(feed[i] + extent @ nu[:, i]), 0.0)
+        left = feed[i] + extent @ nu[:, i]
+        # An absent component isn't short, and keeps its derivative.
+        short = jnp.where(left < -100.0 * _TRACE, -left, 0.0)
         size = jnp.maximum(nu[:, i] @ nu[:, i], 1e-300)
         extent = extent + jnp.where(short <= margin, short, 0.0) * nu[:, i] / size
     return extent
@@ -412,7 +433,7 @@ def _reactor_impl(
             t = y[-1] * 100.0 if thermal else th["temperature"]
             inventory = th["feed"] + xi @ s.nu
             valid = jnp.all(inventory >= -1e-12 * th["scale"]) & (t > 0)
-            n, t = jnp.maximum(inventory, 0.0), jnp.maximum(t, 1.0)
+            n, t = _above_zero(inventory), jnp.maximum(t, 1.0)
             made = th["volume"] * s.rates(pkg, t, th["p"], n / jnp.sum(n))
             terms = [(made - xi) / th["scale"]]
             if thermal:
@@ -427,7 +448,7 @@ def _reactor_impl(
         solved = _start_up(balance, start, theta, thermal=thermal, tol=tol, max_iter=max_iter)
         extent = solved.value[:r] * scale
         t = solved.value[-1] * 100 if thermal else target_t
-        n = feed.n + extent @ system.nu
+        n = _without_trace(feed.n + extent @ system.nu)
         report = solved.report
     elif kind == "equilibrium":
 
@@ -460,7 +481,7 @@ def _reactor_impl(
             n = th["feed"] + xi @ s.nu
             # A stage may overdraw a component that runs out. Keep the constitutive
             # evaluations finite; the inventory of the solution is checked later.
-            safe = jnp.maximum(n, 1e-30)
+            safe = _above_zero(n)
             pressure = th["p_in"] + q * (th["p"] - th["p_in"])
             rates = s.rates(pkg, t, pressure, safe / jnp.sum(safe))
             dn = th["volume"] * (rates @ s.nu)
@@ -485,7 +506,7 @@ def _reactor_impl(
             path.states[:, :-1] * scale
         )
         coordinate = path.coordinate * volume
-        ns = feed.n + extents @ system.nu
+        ns = _without_trace(feed.n + extents @ system.nu)
         ts = path.states[:, -1] * 100
         ps = feed.p + path.coordinate * (p - feed.p)
         if thermal:
@@ -496,7 +517,7 @@ def _reactor_impl(
                 drift = (value - hin - q * heat) / slope
                 return ti - jnp.where(jnp.abs(drift) <= margin * jnp.maximum(ti, 100.0), drift, 0.0)
 
-            ts = jax.vmap(on_first_law)(jnp.maximum(ns, 0.0), ts, ps, path.coordinate)
+            ts = jax.vmap(on_first_law)(clamp(ns, 0.0), ts, ps, path.coordinate)
         extent, n, t = extents[-1], ns[-1], ts[-1]
         heat = heat if thermal else _enthalpy(n, t, p, package, system) - hin
         rates = jax.vmap(lambda ni, ti, pi: system.rates(package, ti, pi, ni / jnp.sum(ni)))(
@@ -697,7 +718,7 @@ def _batch_impl(
     def rhs(q: Array, state: Array, th: Any) -> Array:
         del q
         s, pkg = th["system"], th["package"]
-        n = jnp.maximum(th["charge"] + state[:r] * th["scale"] @ s.nu, 1e-30)
+        n = _above_zero(th["charge"] + state[:r] * th["scale"] @ s.nu)
         t, p = state[r] * 100, state[r + 1] * th["p"]
         size = th["volume"] if rigid else _volume(n, t, p, pkg, s)
         rates = s.rates(pkg, t, p, n / jnp.sum(n))
@@ -731,7 +752,7 @@ def _batch_impl(
     extents = jax.vmap(lambda xi: _within_inventory(xi, charge.n, system.nu, margin * scale))(
         path.states[:, :r] * scale
     )
-    ns = charge.n + extents @ system.nu
+    ns = _without_trace(charge.n + extents @ system.nu)
     ts, ps = path.states[:, r] * 100, path.states[:, r + 1] * p0
 
     def energy(n: Array, t: Array, p: Array) -> Array:
@@ -754,7 +775,7 @@ def _batch_impl(
         u = u - jnp.where(small, change, 0.0)
         return u[0] * 100, u[1] * p0
 
-    ts, ps = jax.vmap(restore)(jnp.maximum(ns, 0.0), ts, ps, path.coordinate)
+    ts, ps = jax.vmap(restore)(clamp(ns, 0.0), ts, ps, path.coordinate)
     extent, n, t, p = extents[-1], ns[-1], ts[-1], ps[-1]
     if thermal:
         heat = time * power
