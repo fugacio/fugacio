@@ -1,4 +1,4 @@
-"""Compilation settings: a persistent cache, and kernels that a large solver shares.
+"""Compilation settings: a persistent cache, shared kernels, and room for new ones.
 
 Every Fugacio kernel compiles once per process (see `fugacio.sim.units`), but a
 fresh process compiles again. `enable_compilation_cache` points JAX's
@@ -18,7 +18,7 @@ import hashlib
 import os
 import platform
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -98,4 +98,44 @@ def share_kernels(function: Callable[..., Any]) -> Callable[..., Any]:
     return traced
 
 
-__all__ = ["default_cache_directory", "enable_compilation_cache", "share_kernels"]
+#: Share of the memory maps a process may have at which old kernels are released.
+_CROWDED = 0.6
+_seen: set[Hashable] = set()
+
+
+def _memory_maps() -> tuple[int, int] | None:
+    """Memory maps of this process and the most it may have, where Linux tells."""
+    try:
+        with open("/proc/self/maps", "rb") as maps:
+            count = sum(1 for _ in maps)
+        return count, int(Path("/proc/sys/vm/max_map_count").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def make_room(program: Hashable) -> bool:
+    """Release JAX's compiled kernels if a new program might not fit beside them.
+
+    JAX keeps every kernel for the life of the process, and each takes a few memory maps.
+    Linux allows a process 65,530 of them by default, which some 15 columns of different
+    structure use up. XLA then aborts the process. Call this before compiling a large
+    program. It does nothing for a program that it has seen before.
+
+    Args:
+        program: What decides whether the program compiles again, such as its structure.
+
+    Returns:
+        Whether it released the kernels. Those still in use compile again when needed.
+    """
+    if program in _seen:
+        return False
+    maps = _memory_maps()
+    crowded = maps is not None and maps[0] > _CROWDED * maps[1]
+    if crowded:
+        jax.clear_caches()
+        _seen.clear()
+    _seen.add(program)
+    return crowded
+
+
+__all__ = ["default_cache_directory", "enable_compilation_cache", "make_room", "share_kernels"]
