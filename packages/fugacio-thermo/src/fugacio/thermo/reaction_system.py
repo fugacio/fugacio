@@ -8,8 +8,6 @@ Kinetics may consume concentrations or dimensionless fugacity activities.
 
 from __future__ import annotations
 
-import re
-from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -19,47 +17,17 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from fugacio.thermo.components import get
 from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.kinetics import _pow, arrhenius_ref
 from fugacio.thermo.package import HelmholtzPackage, PropertyPackage
-from fugacio.thermo.reactions import CpCoeffs, Reaction, delta_g_rxn, reaction_arrays
-
-
-def element_matrix(components: Sequence[str]) -> tuple[tuple[str, ...], list[list[float]]]:
-    """Return elemental incidence, rejecting incomplete or ambiguous formulas."""
-    compositions = []
-    for name in components:
-        formula = get(name).formula
-        tokens = re.findall(r"[A-Z][a-z]?|\d+|[()]", formula)
-        if not tokens or "".join(tokens) != formula:
-            raise ValueError(f"unsupported component formula {formula!r}")
-        stack: list[dict[str, float]] = [defaultdict(float)]
-        i = 0
-        while i < len(tokens):
-            token = tokens[i]
-            if token == "(":
-                stack.append(defaultdict(float))
-                i += 1
-                continue
-            if token == ")" and len(stack) > 1:
-                group = stack.pop()
-            elif token[0].isalpha():
-                group = {token: 1.0}
-            else:
-                raise ValueError(f"unsupported component formula {formula!r}")
-            multiplier = 1
-            if i + 1 < len(tokens) and tokens[i + 1].isdigit():
-                multiplier = int(tokens[i + 1])
-                i += 1
-            for element, count in group.items():
-                stack[-1][element] += multiplier * count
-            i += 1
-        if len(stack) != 1:
-            raise ValueError(f"unbalanced component formula {formula!r}")
-        compositions.append(stack[0])
-    elements = tuple(sorted({key for item in compositions for key in item}))
-    return elements, [[item.get(key, 0.0) for item in compositions] for key in elements]
+from fugacio.thermo.reactions import (
+    CpCoeffs,
+    Reaction,
+    check_elements,
+    delta_g_rxn,
+    element_matrix,
+    reaction_arrays,
+)
 
 
 @dataclass(frozen=True)
@@ -184,8 +152,8 @@ class ReactionSet:
                 or np.any(np.min(values, axis=1) >= 0)
             ):
                 raise ValueError("reactions need finite reactant and product coefficients")
-            if np.max(np.abs(np.asarray(atom_rows) @ values.T)) > 1e-9:
-                raise ValueError("reactions must conserve every element")
+            for row in values:
+                check_elements(components, row)
             if np.linalg.matrix_rank(values) < len(rxns):
                 raise ValueError("reaction stoichiometries must be independent")
         for i, law in enumerate(laws):

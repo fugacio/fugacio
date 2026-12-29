@@ -238,19 +238,14 @@ def test_gas_thermal_conductivity_vs_coolprop(name: str) -> None:
 
 
 @needs_coolprop
-@pytest.mark.parametrize("name", NONPOLAR)
+@pytest.mark.parametrize("name", FLUIDS)
 def test_liquid_heat_capacity_vs_coolprop(name: str) -> None:
-    """Rowlinson-Bondi liquid Cp tracks the reference for normal fluids."""
+    """The fitted liquid Cp tracks the reference, at cryogenic temperatures too."""
     _skip_unless_coolprop(name)
     t = _sat_temperature(name)
-    if t < 200.0:
-        # Rowlinson-Bondi builds on the ideal-gas Cp polynomial, which is
-        # fitted above ~200 K; extrapolating it into the cryogenic range
-        # tests the polynomial's tail, not the correlation.
-        pytest.skip(f"{name}: cp_ig polynomial not fitted below 200 K")
     ref = oracles.coolprop_saturation(name, t)["cp_liquid"]
     got = float(liquid_heat_capacity([name], t)[0])
-    assert got == pytest.approx(ref, rel=0.15)
+    assert got == pytest.approx(ref, rel=0.10)
 
 
 @needs_coolprop

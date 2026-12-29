@@ -68,7 +68,7 @@ from fugacio.thermo.diagnostics import (
     with_status,
 )
 from fugacio.thermo.energy import EnergyFlashResult, _implicit_temperature
-from fugacio.thermo.eos import PR, CubicEOS, ln_phi_mixture, molar_volume
+from fugacio.thermo.eos import PR, CubicEOS, is_vapor, ln_phi_mixture, molar_volume
 from fugacio.thermo.equilibrium import (
     FlashResult,
     FlashSolveResult,
@@ -165,6 +165,20 @@ def _strip_weak_type(value: Any) -> Any:
     return jnp.asarray(value, dtype=jnp.asarray(value).dtype)
 
 
+def _check_composition(pkg: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+    """Explain a composition of the wrong length before the calculation trips over it."""
+    composition = next((kwargs[name] for name in ("z", "x", "y") if name in kwargs), None)
+    if composition is None and args:
+        composition = args[-1]  # every compiled method takes it last
+    n = pkg.n_components
+    if composition is not None and jnp.shape(composition) != (n,):
+        names = f" ({', '.join(pkg.component_names)})" if pkg.component_names else ""
+        raise ValueError(
+            f"the package has {n} component{'s' if n != 1 else ''}{names}, but the composition "
+            f"has shape {jnp.shape(composition)}"
+        )
+
+
 def _compiled(method: Callable[..., Any]) -> Callable[..., Any]:
     """Evaluate a package method through a compiled kernel cached per method and options.
 
@@ -178,6 +192,7 @@ def _compiled(method: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(method)
     def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+        _check_composition(self, args, kwargs)
         if not _is_pytree(self):
             return method(self, *args, **kwargs)
         dynamic = {
@@ -1263,7 +1278,7 @@ class GammaPhiPackage(_PackageBase):
     def ln_phi(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Effective ``ln phi``: ``ln gamma + ln f^{0,L} - ln P`` (liquid) or the vapor model."""
         x = jnp.asarray(x)
-        if phase == "liquid":
+        if not is_vapor(phase):
             return self.activity.ln_gamma(x, t) + self._liquid_reference(t, p)
         if self.vapor == "ideal":
             return jnp.zeros_like(x)
@@ -1274,7 +1289,7 @@ class GammaPhiPackage(_PackageBase):
 
     def ln_phi_function(self, t: ArrayLike, p: ArrayLike, *, phase: str) -> LnPhiFn:
         """Liquid trials reuse one reference fugacity; only ``ln gamma`` varies."""
-        if phase != "liquid":
+        if is_vapor(phase):
             return super().ln_phi_function(t, p, phase=phase)
         reference = self._liquid_reference(t, p)
         return lambda w: self.activity.ln_gamma(w, t) + reference
@@ -1284,7 +1299,7 @@ class GammaPhiPackage(_PackageBase):
         a, b, c, d, e = self.cp
         t_arr = jnp.asarray(t, dtype=float)
         x = jnp.asarray(x)
-        if phase == "vapor":
+        if is_vapor(phase):
             h = enthalpy_ig_mixture(t_arr, x, a, b, c, d, e)
             if self.vapor == "eos":
                 h = (
@@ -1315,7 +1330,7 @@ class GammaPhiPackage(_PackageBase):
         a, b, c, d, e = self.cp
         t_arr = jnp.asarray(t, dtype=float)
         x = jnp.asarray(x)
-        if phase == "vapor":
+        if is_vapor(phase):
             s = entropy_ig_mixture(t_arr, p, x, a, b, c, d, e)
             if self.vapor == "eos":
                 s = (
@@ -1345,7 +1360,7 @@ class GammaPhiPackage(_PackageBase):
         """Liquid: mole-fraction sum of pure saturated-liquid volumes; vapor: ideal gas or EOS."""
         x = jnp.asarray(x)
         t_arr = jnp.asarray(t, dtype=float)
-        if phase == "liquid":
+        if not is_vapor(phase):
             psat = self._psat(t_arr)
             v_l = pure_liquid_volumes(self.eos, t_arr, psat, self.tc, self.pc, self.omega)
             return jnp.sum(x * v_l)
@@ -1572,7 +1587,7 @@ class HelmholtzPackage(_PackageBase):
         return ("HelmholtzPackage", self.fluid.name, self.component_names)
 
     def _branch(self, phase: str) -> str:
-        return "liquid" if phase == "liquid" else "vapor"
+        return "vapor" if is_vapor(phase) else "liquid"
 
     def ln_phi(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Pure-fluid ``ln phi`` on the requested density branch, as a length-1 vector."""
@@ -1617,7 +1632,7 @@ class HelmholtzPackage(_PackageBase):
         one = jnp.ones(1)
         report = residual_report(jnp.zeros(1))
         report = with_status(report, ~supercritical & ~psat_report.converged, psat_report.status)
-        report = with_status(report, ~input_report(t, p, one), SolveStatus.INVALID_INPUT)
+        report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
         report = with_status(report, ~self.in_domain(t, p, one), SolveStatus.OUT_OF_DOMAIN)
         k = jnp.reshape(psat / p_arr, (1,))
         value = FlashResult(beta=beta, x=one, y=one, k=k)
@@ -1709,6 +1724,7 @@ class HelmholtzPackage(_PackageBase):
             t_arr < T_SAT_MAX_FRACTION * self.fluid.t_critical
         )
         report = with_status(solved.report, ~domain, SolveStatus.OUT_OF_DOMAIN)
+        report = with_status(report, ~input_report(t_arr, 1.0, x), SolveStatus.INVALID_INPUT)
         value = SaturationResult(solved.value, jnp.ones(1))
         return SaturationSolveResult(gate_tree(value, report.converged, (self, t, x)), report)
 
@@ -1729,6 +1745,7 @@ class HelmholtzPackage(_PackageBase):
         solved = saturation_temperature_with_info(self.fluid, p_arr)
         domain = (p_arr >= self.fluid.p_triple) & (p_arr < self.fluid.p_critical)
         report = with_status(solved.report, ~domain, SolveStatus.OUT_OF_DOMAIN)
+        report = with_status(report, ~input_report(p_arr, 1.0, x), SolveStatus.INVALID_INPUT)
         value = SaturationResult(solved.value, jnp.ones(1))
         return SaturationSolveResult(gate_tree(value, report.converged, (self, p, x)), report)
 

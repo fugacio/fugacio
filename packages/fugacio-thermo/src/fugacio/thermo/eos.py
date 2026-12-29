@@ -253,6 +253,17 @@ def _ab_mixture(
     return big_a, big_b, a_ij, a_mix, b_mix, b_i
 
 
+def is_vapor(phase: str) -> bool:
+    """Whether a phase label means the vapor branch.
+
+    Raises:
+        ValueError: If ``phase`` isn't ``"liquid"`` or ``"vapor"``.
+    """
+    if phase not in ("liquid", "vapor"):
+        raise ValueError(f"unknown phase {phase!r}; use 'liquid' or 'vapor'")
+    return phase == "vapor"
+
+
 def compressibility(
     eos: CubicEOS,
     t: ArrayLike,
@@ -267,7 +278,7 @@ def compressibility(
 ) -> Array:
     """Mixture compressibility factor ``Z`` for the requested ``phase``."""
     big_a, big_b, *_ = _ab_mixture(eos, t, p, x, tc, pc, omega, kij)
-    return compress_factor(big_a, big_b, eos.u, eos.w, phase == "vapor")
+    return compress_factor(big_a, big_b, eos.u, eos.w, is_vapor(phase))
 
 
 def ln_phi_mixture(
@@ -292,7 +303,7 @@ def ln_phi_mixture(
     """
     x = jnp.asarray(x)
     big_a, big_b, a_ij, _, b_mix, b_i = _ab_mixture(eos, t, p, x, tc, pc, omega, kij)
-    z = compress_factor(big_a, big_b, eos.u, eos.w, phase == "vapor")
+    z = compress_factor(big_a, big_b, eos.u, eos.w, is_vapor(phase))
     g = _departure_g(z, big_b, eos)
     sum_term = a_ij @ x
     b_ratio = b_i / b_mix
