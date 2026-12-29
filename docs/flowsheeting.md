@@ -55,7 +55,7 @@ streams["recycle"].total  # 16.363 mol/s
 ```python
 result = plant.solve_with_info({"p_low": 5e5})
 result.converged                        # True
-result.units["compressor"].work / 1000  # 72.6 kW
+result.units["compressor"].work / 1000  # 72.7 kW
 ```
 
 [Reliability](reliability.md#accept-a-flowsheet-calculation) explains the reports, and the physical audit that you get with `Flowsheet(model=pkg)`.
@@ -126,8 +126,8 @@ exchanger = heat_exchanger(
     steam, cold, t_cold_out=370.0, zones=6,
     model_hot=package_for(("water",), "iapws"),
 )
-exchanger.duty / 1e3        # 400.1 kW
-exchanger.ua / 1e3          # 7.127 kW/K
+exchanger.duty / 1e3        # 398.7 kW
+exchanger.ua / 1e3          # 7.110 kW/K
 exchanger.min_approach      # 40.9 K
 exchanger.hot_out.t         # 406.67 K, where the steam condenses
 ```
@@ -178,15 +178,15 @@ train.unit(
 )
 
 streams = train.solve({"approach": 15.0})
-streams["preheated"].t         # 353.0 K
+streams["preheated"].t         # 353.1 K
 streams["distillate"].z[0]     # 0.95 propane
 ```
 
 The economizer cuts the reboiler duty from 2.93 MW to 2.49 MW, a saving of 15%:
 
 ```python
-depropanizer(raw, None).reboiler_duty / 1e6                   # 2.930 MW
-depropanizer(streams["preheated"], None).reboiler_duty / 1e6  # 2.490 MW
+depropanizer(raw, None).reboiler_duty / 1e6                   # 2.926 MW
+depropanizer(streams["preheated"], None).reboiler_duty / 1e6  # 2.488 MW
 ```
 
 The whole loop is differentiable, so you can ask how the duty responds to the approach temperature or to the purity. That gradient passes through the exchanger, the column, and the closed recycle.

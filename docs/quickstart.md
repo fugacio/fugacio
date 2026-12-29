@@ -95,12 +95,12 @@ for method in ("nrtl", "unifac", "pr"):
 ```
 
 ```text
-nrtl    360.4 K, 46% ethanol in the vapor
-unifac  359.7 K, 47% ethanol in the vapor
+nrtl    359.7 K, 44% ethanol in the vapor
+unifac  358.9 K, 45% ethanol in the vapor
 pr      326.4 K, 87% ethanol in the vapor
 ```
 
-NRTL uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson without a fitted interaction parameter is wrong by 34 K. Any unit operation that needs properties takes a package through its `model` argument:
+NRTL uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson without a fitted interaction parameter is wrong by 33 K. Any unit operation that needs properties takes a package through its `model` argument:
 
 ```python
 from fugacio.sim import heater
@@ -109,7 +109,7 @@ nrtl = package_for(("ethanol", "water"), "nrtl")
 beer = Stream.from_fractions(
     ("ethanol", "water"), x, flow=100.0, t=300.0, p=101325.0
 )
-heater(beer, t_out=350.0, model=nrtl).duty  # 445,600 W
+heater(beer, t_out=350.0, model=nrtl).duty  # 385,500 W
 ```
 
 [Property packages](property-packages.md) helps you choose one.
@@ -148,7 +148,7 @@ result = plant.solve_with_info({"p_low": 5e5})
 result.converged                        # True
 result.streams["product"].total         # 28.483 mol/s
 result.streams["recycle"].total         # 16.363 mol/s
-result.units["compressor"].work / 1000  # 72.6 kW
+result.units["compressor"].work / 1000  # 72.7 kW
 ```
 
 Each `lambda` is a small function. Its last argument, `th`, is the dictionary of parameters.

@@ -46,11 +46,11 @@ nrtl = package_for(("ethanol", "water"), "nrtl")
 feed = Stream.from_fractions(
     ("ethanol", "water"), jnp.array([0.1, 0.9]), flow=100.0, t=300.0, p=1.5e5,
 )
-heater(feed, t_out=350.0, model=nrtl).duty / 1e3  # 441.3 kW
+heater(feed, t_out=350.0, model=nrtl).duty / 1e3  # 385.5 kW
 heater(feed, t_out=350.0).duty / 1e3              # 780.0 kW
 ```
 
-NRTL keeps the feed liquid, as it should. Peng-Robinson with no fitted interaction boils part of it, so its duty is 77% too high.
+NRTL keeps the feed liquid, as it should. Peng-Robinson with no fitted interaction boils part of it, which doubles the duty.
 
 ### Options and missing data
 
@@ -99,8 +99,8 @@ h = nrtl.enthalpy(350.0, 1.013e5, x, phase="liquid")  # J/mol
 
 # Add 20 kJ/mol to that liquid at constant pressure.
 result = nrtl.flash_ph(1.013e5, h + 20_000.0, x, t_min=300.0, t_max=450.0)
-result.t     # 355.92 K
-result.beta  # 0.483 vapor
+result.t     # 355.19 K
+result.beta  # 0.484 vapor
 ```
 
 Every flash and saturation method except `flash_tv` also has a checked form that ends in `_with_info`, which returns a report with the value. If a solve fails, the plain form returns NaN. The [failure contract](reliability.md#the-failure-contract) covers both.
@@ -140,7 +140,9 @@ A package's fugacities and enthalpies describe the same Gibbs energy, so one can
 - `gibbs_helmholtz_residual` compares the enthalpy of one phase with the temperature derivative of its Gibbs energy.
 - `fugacity_enthalpy_residual` compares the enthalpy difference between the phases with the temperature derivative of the fugacity coefficients.
 
-Cubic, PC-SAFT, and reference packages satisfy both to about 1 part in 10¹⁰. An activity-coefficient package passes the first check, but by default it's off by about 1% in the second, because its fugacity and enthalpy use slightly different liquid references. Three options close the gap together, and they're worth adding when the energy balance matters:
+Every built-in package satisfies both to about 1 part in 10¹⁰. An activity-coefficient package does so with any combination of its options, because the enthalpy and entropy of its liquid are derivatives of the same reference fugacity.
+
+Consistent isn't the same as accurate. With an ideal vapor, the heat of vaporization is 1.5% to 6% too high at 1 atm for water, methanol, ethanol, acetone, benzene, and toluene. It's about 60% too high for acetic acid, whose vapor forms dimers that no option here describes. For the others, three options add the vapor's nonideality and bring the error down to between 0.5% and 4%. They also help the liquid's heat capacity: from 300 K to 350 K, the enthalpy of liquid ethanol rises 9% too little with the defaults, and 1% too much with the options:
 
 ```python
 from fugacio.thermo.consistency import fugacity_enthalpy_residual
@@ -149,8 +151,7 @@ corrected = package_for(
     ("ethanol", "water"), "nrtl",
     vapor="eos", poynting=True, phi_saturation=True,
 )
-fugacity_enthalpy_residual(nrtl, 350.0, 1.013e5, x)       # 0.0099
-fugacity_enthalpy_residual(corrected, 350.0, 1.013e5, x)  # 7.0e-06
+float(fugacity_enthalpy_residual(corrected, 350.0, 1.013e5, x)) < 1e-9  # True
 ```
 
 Don't use `phi_saturation` without `vapor="eos"`. The correction would then apply to the liquid but not to the vapor, and the phase split would get worse instead of better.

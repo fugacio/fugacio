@@ -19,9 +19,11 @@ from fugacio.sim import azeotrope_temperature, package_for
 
 pkg = package_for(("ethanol", "water"), "nrtl")
 azeotrope = azeotrope_temperature(pkg, 101325.0)
-azeotrope.x1  # 0.9648 mole fraction of ethanol
-azeotrope.t   # 350.84 K
+azeotrope.x1  # 0.881 mole fraction of ethanol
+azeotrope.t   # 351.22 K
 ```
+
+The measured azeotrope has 0.894 ethanol and boils at 351.3 K.
 
 --8<-- "figures/txy.html"
 
@@ -35,9 +37,21 @@ At equilibrium, each component has the same fugacity in both phases. The gamma-p
 x_i\,\gamma_i(T, x)\,f_i^{\,\mathrm{L}}(T, P) = y_i\,\phi_i(T, P, y)\,P
 \]
 
-The activity coefficient \(\gamma_i\) carries the liquid's nonideality. The reference fugacity \(f_i^{\,\mathrm{L}}\) is that of the pure liquid: its saturation pressure, corrected for vapor nonideality and for pressure. The fugacity coefficient \(\phi_i\) describes the vapor.
+The activity coefficient \(\gamma_i\) carries the liquid's nonideality. The reference fugacity \(f_i^{\,\mathrm{L}}\) is that of the pure liquid: its vapor pressure, corrected for vapor nonideality and for pressure. The fugacity coefficient \(\phi_i\) describes the vapor.
 
-By default, the vapor is an ideal gas and both corrections are off, which gives the familiar modified Raoult's law. Turn them on together with `vapor="eos"`, `phi_saturation=True`, and `poynting=True` when the pressure is more than a few bar. The saturation pressure comes from Peng-Robinson, not from a measured curve, so water boils at 374.6 K at 1 atm instead of 373.1 K.
+By default, the vapor is an ideal gas and both corrections are off, which gives the familiar modified Raoult's law. Turn them on together with `vapor="eos"`, `phi_saturation=True`, and `poynting=True` when the pressure is more than a few bar.
+
+The vapor pressure comes from published measurements, because an activity model only adds the effect of mixing to it. `vapor_pressures_for` returns the curves, with the source and the temperature range of each one:
+
+```python
+from fugacio.thermo import vapor_pressures_for
+
+curves = vapor_pressures_for(["ethanol", "water"])
+curves.pressure(351.44)  # [101332, 44185] Pa
+curves.sources[1]  # "Perry DIPPR 101, 273.16 to 647.1 K"
+```
+
+Each curve is a Wagner equation that ends at the critical point. Below its range it continues as a straight line in \(\ln P\) against \(1/T\). A component without fitted data gets the Ambrose-Walton estimate, scaled through its normal boiling point if that's known, and `sources` says so.
 
 `GammaPhiPackage` holds all three parts behind the same interface as every other [property package](property-packages.md), so a flash drum or a column accepts it unchanged.
 
@@ -56,13 +70,16 @@ By default, the vapor is an ideal gas and both corrections are off, which gives 
 
 Prefer NRTL or UNIQUAC when the parameters were fitted to data for your pair. If a pair has no curated parameters, `package_for` raises an error instead of assuming an ideal mixture. UNIFAC needs no fitted pairs, so it's the one to use for screening. It raises an error if its tables have no interaction parameters for two of the groups in the mixture. The curated parameters come from the open ChemSep database, without the rows that contradict both UNIFAC models. `has_nrtl` and `has_uniquac` tell you whether it covers your components, and `nrtl_from_database` and `uniquac_from_database` return the parameters themselves.
 
-You can also bring your own parameters. The lower-level functions take an activity model and the pure-component constants:
+You can also bring your own parameters. The lower-level functions take an activity model, the pure-component constants, and the vapor pressures:
 
 ```python
 import jax.numpy as jnp
-from fugacio.thermo import bubble_pressure_gamma, component_arrays, nrtl
+from fugacio.thermo import (
+    bubble_pressure_gamma, component_arrays, nrtl, vapor_pressures_for,
+)
 
 constants = component_arrays(["ethanol", "water"])
+curves = vapor_pressures_for(["ethanol", "water"])
 model = nrtl(  # b in K, so the interaction energies are b / T
     a=jnp.zeros((2, 2)),
     b=jnp.array([[0.0, 670.0], [310.0, 0.0]]),
@@ -71,10 +88,13 @@ model = nrtl(  # b in K, so the interaction energies are b / T
 bubble = bubble_pressure_gamma(
     model, 350.0, jnp.array([0.3, 0.7]),
     constants["tc"], constants["pc"], constants["omega"],
+    vapor_pressure=curves,
 )
-bubble.value        # 116698 Pa
-bubble.composition  # [0.7296, 0.2704]
+bubble.value        # 117398 Pa
+bubble.composition  # [0.7087, 0.2913]
 ```
+
+Without `vapor_pressure`, these functions estimate the curves from the critical constants. The estimate can be 10% off for an alcohol, so pass the measured ones when you know the components.
 
 To use the model in a unit or a column, wrap it in a package:
 
@@ -84,9 +104,9 @@ from fugacio.thermo import gamma_phi_package, get, ideal_gas_coeffs
 heat_capacity = ideal_gas_coeffs([get("ethanol"), get("water")])
 own = gamma_phi_package(
     model, constants["tc"], constants["pc"], constants["omega"],
-    heat_capacity,
+    heat_capacity, vapor_pressure=curves,
 )
-own.bubble_pressure(350.0, jnp.array([0.3, 0.7])).value  # 116698 Pa
+own.bubble_pressure(350.0, jnp.array([0.3, 0.7])).value  # 117398 Pa
 ```
 
 Margules, van Laar, and Wilson models are available this way too.
