@@ -333,7 +333,9 @@ def _stoichiometric_impl(
     report = with_status(report, report.converged & ~sound, SolveStatus.NONFINITE)
     report = with_status(report, ~valid, SolveStatus.INVALID_INPUT)
     return gate_tree(
-        StoichiometricResult(outlet, heat, extent, generation, report), report.converged
+        StoichiometricResult(outlet, heat, extent, generation, report),
+        report.converged,
+        (feed, amount, energy, dp, nu, hf, pkg),
     )
 
 

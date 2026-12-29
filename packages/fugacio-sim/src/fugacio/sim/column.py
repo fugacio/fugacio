@@ -171,8 +171,9 @@ def _underwood(
     needed, thetas, converged = jax.vmap(reflux)(alpha, present)
     worst = jnp.argmax(needed)
     ok = jnp.all(converged) & present[lk] & present[hk]
-    found = gate_tree((needed[worst], thetas[worst]), ok)
-    r_min, theta = jax.tree_util.tree_map(lambda v: jnp.where(ok, v, jnp.nan), found)
+    # Mask before gating: a mask on top would discard the gate's derivative.
+    r_min, theta = (jnp.where(ok, v[worst], jnp.nan) for v in (needed, thetas))
+    r_min, theta = gate_tree((r_min, theta), ok, (z, x_d, alpha, quality))
     return r_min, theta
 
 
