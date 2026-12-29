@@ -45,6 +45,7 @@ from fugacio.sim.mpc import (
     solve_qp,
     tune_mpc,
 )
+from fugacio.thermo.diagnostics import ConvergenceError
 
 
 def _scalar(v: jnp.ndarray) -> float:
@@ -187,7 +188,7 @@ def test_unconstrained_mpc_reproduces_lqr() -> None:
     c = jnp.eye(2)
     k, _ = dlqr(a, b, jnp.diag(jnp.array([5.0, 1.0])), jnp.array([[0.5]]))
     mpc = linear_mpc(
-        StateSpace(a=a, b=b, c=c, d=jnp.zeros((2, 2))),
+        StateSpace(a=a, b=b, c=c, d=jnp.zeros((2, 1))),
         q=jnp.array([5.0, 1.0]),
         r=0.5,
         horizon=50,
@@ -280,6 +281,115 @@ def test_mpc_enforces_a_rate_limit_on_some_inputs_only() -> None:
     moves = jnp.stack(moves)
     assert float(jnp.max(moves[:, 0])) <= 0.2 + 1e-3
     assert float(jnp.max(moves[:, 1])) > 0.2  # the unlimited input moves freely
+
+
+def _double_integrator() -> StateSpace:
+    dt = 0.1
+    return StateSpace(
+        a=jnp.array([[1.0, dt], [0.0, 1.0]]),
+        b=jnp.array([[0.5 * dt**2], [dt]]),
+        c=jnp.array([[1.0, 0.0]]),
+        d=jnp.zeros((1, 1)),
+    )
+
+
+def test_mpc_is_offset_free_on_an_integrating_plant() -> None:
+    plant = _double_integrator()
+    mpc = linear_mpc(plant, q=10.0, r=0.1, horizon=20, u_min=-1.0, u_max=1.0, du_max=0.3)
+
+    @jax.jit
+    def final(load: jax.Array) -> jax.Array:
+        controller, memory = linear_feedback(mpc, jnp.zeros(2))
+        loop = simulate_closed_loop(
+            lambda x, u: plant.a @ x + plant.b @ (u + load),
+            controller,
+            jnp.zeros(2),
+            memory,
+            constant_setpoint(1.0, 300),
+            measure=lambda x: plant.c @ x,
+        )
+        return loop.outputs[-1, 0]
+
+    for load in (0.0, 0.3):
+        assert float(final(jnp.asarray(load))) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_mpc_rejects_a_disturbance_that_the_outputs_cannot_reveal() -> None:
+    plant = _double_integrator()
+    with pytest.raises(ValueError, match="disturbance='input'"):
+        linear_mpc(plant, q=1.0, r=0.1, horizon=5, disturbance="output")
+    hidden = plant._replace(c=jnp.array([[0.0, 1.0]]))  # the position is never measured
+    with pytest.raises(ValueError, match="don't reveal every state"):
+        linear_mpc(hidden, q=1.0, r=0.1, horizon=5, disturbance="none")
+
+    @jax.jit
+    def first_move(a: jax.Array) -> jax.Array:
+        mpc = linear_mpc(plant._replace(a=a), q=1.0, r=0.1, horizon=5, disturbance="output")
+        return mpc.step(mpc.init_state(0.0), jnp.zeros(1), jnp.ones(1))[0]
+
+    assert bool(jnp.all(jnp.isnan(first_move(plant.a))))
+
+
+def test_mpc_rejects_feedthrough() -> None:
+    plant = _double_integrator()
+    with pytest.raises(ValueError, match="feedthrough"):
+        linear_mpc(plant._replace(d=jnp.ones((1, 1))), q=1.0, r=0.1, horizon=5)
+
+    @jax.jit
+    def converged(d: jax.Array) -> jax.Array:
+        mpc = linear_mpc(plant._replace(d=d), q=1.0, r=0.1, horizon=5)
+        return mpc.solve(jnp.zeros(2), 1.0, 0.0).converged
+
+    assert bool(converged(jnp.zeros((1, 1))))
+    assert not bool(converged(jnp.ones((1, 1))))
+
+
+def test_mpc_reports_contradictory_limits() -> None:
+    # The last input is 0, but the next one must be at least 1 and can move by only 0.3.
+    mpc = linear_mpc(_double_integrator(), q=1.0, r=0.1, horizon=5, u_min=1.0, du_max=0.3)
+    state = mpc.init_state(0.0)
+    assert not bool(mpc.solve(jnp.zeros(2), 1.0, 0.0).converged)
+    with pytest.raises(ConvergenceError, match="infeasible"):
+        mpc.step(state, jnp.zeros(1), jnp.ones(1))
+    u, _ = jax.jit(mpc.step)(state, jnp.zeros(1), jnp.ones(1))
+    assert bool(jnp.isnan(u[0]))
+
+
+def test_mpc_target_is_a_steady_state_when_outputs_outnumber_inputs() -> None:
+    # Position 1 at speed 0.5 isn't a steady state, so the target gives up the speed.
+    plant = _double_integrator()._replace(c=jnp.eye(2), d=jnp.zeros((2, 1)))
+    mpc = linear_mpc(plant, q=1.0, r=0.1, horizon=5)
+    x_ss, u_ss = mpc.target(jnp.array([1.0, 0.5]), jnp.zeros(mpc.n_dist))
+    assert np.allclose(x_ss, [1.0, 0.0], atol=1e-9)
+    assert np.allclose(u_ss, 0.0, atol=1e-9)
+
+
+def test_mpc_softens_output_limits() -> None:
+    plant = _double_integrator()
+    mpc = linear_mpc(plant, q=10.0, r=0.1, horizon=20, u_min=-1.0, u_max=1.0, y_max=0.8)
+    controller, memory = linear_feedback(mpc, jnp.zeros(2))
+    loop = simulate_closed_loop(
+        lambda x, u: plant.a @ x + plant.b @ u,
+        controller,
+        jnp.zeros(2),
+        memory,
+        constant_setpoint(1.0, 60),
+        measure=lambda x: plant.c @ x,
+    )
+    assert float(jnp.max(loop.outputs)) <= 0.8 + 1e-6
+    assert float(loop.outputs[-1, 0]) == pytest.approx(0.8, abs=1e-6)
+    # A state that already breaks the limit still has a solution.
+    assert bool(mpc.solve(jnp.array([2.0, 0.0]), 1.0, 0.0).converged)
+
+
+def test_riccati_solvers_return_nan_without_a_stabilizing_solution() -> None:
+    eye = jnp.eye(1)
+    b = jnp.array([[0.0], [1.0]])
+    assert bool(jnp.all(jnp.isnan(dare(jnp.diag(jnp.array([1.2, 0.5])), b, jnp.eye(2), eye))))
+    assert bool(jnp.all(jnp.isnan(care(jnp.diag(jnp.array([1.0, -1.0])), b, jnp.eye(2), eye))))
+    # An integrator that the cost can't see never settles.
+    assert bool(jnp.isnan(dare(eye, eye, 0.0 * eye, eye)[0, 0]))
+    assert bool(jnp.isnan(jax.grad(lambda a: dare(a * eye, 0.0 * eye, eye, eye)[0, 0])(1.1)))
 
 
 # --------------------------------------------------------------------------- #
@@ -456,8 +566,6 @@ def test_nonlinear_mpc_reports_the_solvers_own_diagnostics() -> None:
     assert int(solved.result.n_iter) < 100
     assert bool(jnp.isfinite(solved.result.grad_norm))
     # A solve that can't converge in its iteration budget says so eagerly.
-    from fugacio.thermo.diagnostics import ConvergenceError
-
     starved = nonlinear_mpc(transition, stage_cost=stage, horizon=8, n_input=1, max_iter=1)
     with pytest.raises(ConvergenceError):
         starved.solve(jnp.zeros(1))
