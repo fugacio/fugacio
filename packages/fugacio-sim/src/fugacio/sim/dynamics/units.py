@@ -21,9 +21,9 @@ composition). Controllers can read only the ones that `DynamicUnit.measured` ret
 which follow from the state alone. Manipulated variables (valve openings, duties,
 jacket temperatures, product draws) are supplied per call through a ``controls``
 mapping, defaulting to each unit's configured value, or to 0 (closed) for a valve
-opening. The whole thing is
-`jax.numpy`, so a dynamic flowsheet assembled from these units integrates and
-differentiates as one system.
+opening. A unit lists the names it understands in `DynamicUnit.manipulated` and rejects
+any other. The whole thing is `jax.numpy`, so a dynamic flowsheet assembled from these
+units integrates and differentiates as one system.
 """
 
 from __future__ import annotations
@@ -31,16 +31,23 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple
+from typing import Any, ClassVar, NamedTuple
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
-from fugacio.sim.properties import Model, _resolve, resolve_package
+from fugacio.sim.properties import (
+    Model,
+    _composition,
+    _resolve,
+    enthalpy_flow,
+    resolve_package,
+)
 from fugacio.sim.stream import Stream
 from fugacio.thermo import liquid_density
 from fugacio.thermo.constants import R
-from fugacio.thermo.ideal import cp_ig, enthalpy_ig
+from fugacio.thermo.ideal import cp_ig
 from fugacio.thermo.reactions import Reaction, delta_h_rxn, reaction_arrays
 
 ArrayLike = Array | float
@@ -81,17 +88,66 @@ def _control(controls: Controls | None, key: str, default: ArrayLike) -> Array:
     return jnp.asarray(default)
 
 
-def _sum_inlets(inlets: Sequence[Stream], n_components: int) -> Array:
+def _sum_inlets(inlets: Sequence[Stream], components: tuple[str, ...]) -> Array:
     """Total component molar inflow (mol/s) over the inlet streams."""
-    if not inlets:
-        return jnp.zeros((n_components,))
-    return jnp.sum(jnp.stack([s.n for s in inlets]), axis=0)
+    for s in inlets:
+        if tuple(s.components) != tuple(components):
+            raise ValueError(
+                f"an inlet has components {tuple(s.components)}, but the unit has "
+                f"{tuple(components)}; use Stream.reordered if only the order differs"
+            )
+    return sum((s.n for s in inlets), jnp.zeros((len(components),)))
+
+
+def _initial(value: ArrayLike | None, components: tuple[str, ...], default: ArrayLike) -> Array:
+    """An initial state vector with one entry per component."""
+    size = len(components)
+    if value is None:
+        return jnp.broadcast_to(jnp.asarray(default, dtype=float), (size,))
+    v = jnp.asarray(value, dtype=float)
+    if v.shape != (size,):
+        raise ValueError(f"the initial state must have shape ({size},), got shape {v.shape}")
+    return v
+
+
+def _root(x: Array) -> Array:
+    """``sqrt(max(x, 0))``, with a zero derivative where ``x`` isn't positive."""
+    return jnp.where(x > 0.0, jnp.sqrt(jnp.where(x > 0.0, x, 1.0)), 0.0)
+
+
+def _one_of(name: str, value: str, choices: tuple[str, ...]) -> None:
+    if value not in choices:
+        raise ValueError(f"{name} must be one of {choices}, got {value!r}")
 
 
 class DynamicUnit(ABC):
-    """Abstract base class for a dynamic unit operation."""
+    """Abstract base class for a dynamic unit operation.
+
+    Attributes:
+        name: The unit's name in a flowsheet.
+        feedthrough: Whether the outlets depend on the inlets at the same instant. A
+            unit whose outlets follow from its state and its manipulated variables alone
+            sets this to ``False``, and can then close a recycle. Its `evaluate` must
+            accept an empty tuple of inlets, and give the same outlets as with them.
+    """
 
     name: str
+    feedthrough: ClassVar[bool] = True
+
+    @property
+    def manipulated(self) -> tuple[str, ...]:
+        """Names of the manipulated variables that ``controls`` can hold."""
+        return ()
+
+    def check_controls(self, controls: Mapping[str, Any] | None) -> None:
+        """Raise a `ValueError` if ``controls`` holds a name that the unit doesn't know."""
+        unknown = sorted(set(controls or ()) - set(self.manipulated))
+        if unknown:
+            valid = ", ".join(map(repr, self.manipulated)) or "none"
+            raise ValueError(
+                f"unit {self.name!r} has no manipulated variable {unknown[0]!r}; "
+                f"valid names: {valid}"
+            )
 
     @abstractmethod
     def initial_state(self) -> Any:
@@ -132,6 +188,10 @@ class LevelTank(DynamicUnit):
     inferred from the holdup volume and the tank cross-sectional ``area`` using the
     real liquid density.
 
+    An empty tank has no level, and nothing leaves it until more flows in. The integration
+    step in which a pump runs it dry can overdraw it by up to that step's flow, which
+    leaves a slightly negative state. The material balance still closes.
+
     Manipulated variables: ``"flow"`` (mol/s, pump mode), which defaults to
     ``flow_setpoint``, or ``"opening"`` (0 to 1, valve mode), which defaults to 0, so a
     valve that nothing drives stays shut. Measurements: ``level`` (m), ``volume`` (m^3),
@@ -147,19 +207,24 @@ class LevelTank(DynamicUnit):
     valve_cv: ArrayLike = 1.0
     flow_setpoint: ArrayLike = 0.0
     n0: Array | None = field(default=None)
+    feedthrough: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        _one_of("outlet", self.outlet, ("pump", "valve"))
         _warm_components(self.components)
 
+    @property
+    def manipulated(self) -> tuple[str, ...]:
+        """``"flow"`` in pump mode, or ``"opening"`` in valve mode."""
+        return ("flow",) if self.outlet == "pump" else ("opening",)
+
     def initial_state(self) -> Array:
-        """Return the default initial state."""
-        if self.n0 is not None:
-            return jnp.asarray(self.n0, dtype=float)
-        return jnp.ones((len(self.components),))
+        """Return ``n0``, or 1 mol of each component."""
+        return _initial(self.n0, self.components, 1.0)
 
     def _molar_volume(self, n: Array) -> Array:
         _, _, _, mw, _ = _resolve(self.components)
-        z = n / jnp.sum(n)
+        z = _composition(n)
         rho_mass = liquid_density(list(self.components), jnp.asarray(self.t), z)
         molar_mass = jnp.sum(z * mw) * 1e-3
         return molar_mass / rho_mass
@@ -167,7 +232,7 @@ class LevelTank(DynamicUnit):
     def measured(self, state: Array) -> dict[str, Array]:
         """Return the measurements that controllers can read."""
         n = jnp.clip(state, 0.0, None)
-        total = jnp.sum(n) + 1e-12
+        total = jnp.sum(n)
         volume = total * self._molar_volume(n)
         return {"level": volume / jnp.asarray(self.area), "volume": volume, "holdup": total}
 
@@ -179,9 +244,9 @@ class LevelTank(DynamicUnit):
         theta: Any = None,
     ) -> UnitStep:
         """Return the state derivative, outlet streams, and all measurements."""
+        self.check_controls(controls)
         n = jnp.clip(state, 0.0, None)
-        total = jnp.sum(n) + 1e-12
-        z = n / total
+        total = jnp.sum(n)
         v_molar = self._molar_volume(n)
         volume = total * v_molar
         level = volume / jnp.asarray(self.area)
@@ -190,14 +255,17 @@ class LevelTank(DynamicUnit):
             f_out = _control(controls, "flow", self.flow_setpoint)
         else:
             opening = jnp.clip(_control(controls, "opening", 0.0), 0.0, 1.0)
-            vol_out = jnp.asarray(self.valve_cv) * opening * jnp.sqrt(jnp.clip(level, 0.0, None))
-            f_out = vol_out / v_molar
-        f_out = jnp.clip(f_out, 0.0, None)
+            f_out = jnp.asarray(self.valve_cv) * opening * _root(level) / v_molar
+        f_out = jnp.where(total > 0.0, jnp.clip(f_out, 0.0, None), 0.0)
 
-        inflow = _sum_inlets(inlets, len(self.components))
-        dn = inflow - f_out * z
+        out = f_out * _composition(n)
+        dn = _sum_inlets(inlets, self.components) - out
         liquid = Stream(
-            n=f_out * z, t=jnp.asarray(self.t), p=jnp.asarray(self.p), components=self.components
+            n=out,
+            t=jnp.asarray(self.t),
+            p=jnp.asarray(self.p),
+            components=self.components,
+            vapor_n=jnp.zeros_like(out),
         )
         meas = {
             "level": level,
@@ -218,7 +286,8 @@ class MixingTank(DynamicUnit):
     With a fixed molar holdup ``holdup`` and equal in/out flow, the outlet
     composition relaxes toward the (instantaneous) inlet composition with a time
     constant equal to the residence time ``holdup / inlet_flow``. State is the
-    mole-fraction vector ``x``.
+    mole-fraction vector ``x``. The tank is isothermal at ``t``, whatever its inlets'
+    temperatures.
 
     Measurements: ``frac`` (the mole-fraction vector), and ``residence_time`` and
     ``inlet_flow`` (both reported only). To control one component's fraction, use
@@ -233,10 +302,8 @@ class MixingTank(DynamicUnit):
     x0: Array | None = field(default=None)
 
     def initial_state(self) -> Array:
-        """Return the default initial state."""
-        if self.x0 is not None:
-            return jnp.asarray(self.x0, dtype=float)
-        return jnp.full((len(self.components),), 1.0 / len(self.components))
+        """Return ``x0``, or equal mole fractions."""
+        return _initial(self.x0, self.components, 1.0 / len(self.components))
 
     def measured(self, state: Array) -> dict[str, Array]:
         """Return the measurements that controllers can read."""
@@ -250,11 +317,11 @@ class MixingTank(DynamicUnit):
         theta: Any = None,
     ) -> UnitStep:
         """Return the state derivative, outlet streams, and all measurements."""
+        self.check_controls(controls)
         x = state
-        inflow = _sum_inlets(inlets, len(self.components))
-        f_in = jnp.sum(inflow) + 1e-12
-        z_in = inflow / f_in
-        dx = (f_in / jnp.asarray(self.holdup)) * (z_in - x)
+        inflow = _sum_inlets(inlets, self.components)
+        f_in = jnp.sum(inflow)
+        dx = (inflow - f_in * x) / jnp.asarray(self.holdup)
         outlet = Stream(
             n=f_in * x, t=jnp.asarray(self.t), p=jnp.asarray(self.p), components=self.components
         )
@@ -273,11 +340,15 @@ class MixingTank(DynamicUnit):
 class ThermalMass(DynamicUnit):
     """A heated/cooled, well-mixed stirred tank: lumped temperature dynamics.
 
-    A fixed molar ``holdup`` is heated by a duty ``Q`` (manipulated
-    variable ``"duty"``, W), exchanges sensible heat with the inlet flow, and loses
-    heat to ambient through ``ua`` (W/K). State is the bulk temperature ``T``;
-    the outlet carries the inlet flows at ``T``. Heat capacities come from the
-    ideal-gas correlations of `fugacio.thermo`, which are too low for most liquids.
+    A fixed molar ``holdup`` is heated by a duty ``Q`` (manipulated variable ``"duty"``,
+    W), exchanges enthalpy with the inlet flow, and loses heat to ambient through ``ua``
+    (W/K). State is the bulk temperature ``T``; the outlet carries the inlet flows at
+    ``T``.
+
+    Enthalpies come from ``model``, a property package (Peng-Robinson by default). The
+    contents stay in one ``phase``, ``"liquid"`` or ``"vapor"``, so the tank never boils
+    or condenses, whatever its temperature. An inlet can be in any phase. The contents
+    have the composition of the total inflow, or equal mole fractions when nothing flows.
 
     Manipulated variable: ``"duty"`` (W). Measurements: ``temperature`` and ``duty``
     (reported only).
@@ -291,12 +362,20 @@ class ThermalMass(DynamicUnit):
     p: ArrayLike = 101325.0
     duty_setpoint: ArrayLike = 0.0
     t0: ArrayLike = 298.15
+    model: Model = None
+    phase: str = "liquid"
 
     def __post_init__(self) -> None:
+        _one_of("phase", self.phase, ("liquid", "vapor"))
         _warm_components(self.components)
 
+    @property
+    def manipulated(self) -> tuple[str, ...]:
+        """``"duty"``."""
+        return ("duty",)
+
     def initial_state(self) -> Array:
-        """Return the default initial state."""
+        """Return ``t0``."""
         return jnp.asarray(self.t0, dtype=float)
 
     def measured(self, state: Array) -> dict[str, Array]:
@@ -311,26 +390,25 @@ class ThermalMass(DynamicUnit):
         theta: Any = None,
     ) -> UnitStep:
         """Return the state derivative, outlet streams, and all measurements."""
-        temp = state
-        _, _, _, _, cp = _resolve(self.components)
-        a, b, c, d, e = cp
-        inflow = _sum_inlets(inlets, len(self.components))
-        total_in = jnp.sum(inflow) + 1e-12
-        z = jnp.where(
-            jnp.sum(inflow) > 0,
-            inflow / total_in,
-            jnp.full((len(self.components),), 1.0 / len(self.components)),
+        self.check_controls(controls)
+        temp, p = state, jnp.asarray(self.p, dtype=float)
+        pkg = resolve_package(self.components, self.model)
+        inflow = _sum_inlets(inlets, self.components)
+        z = _composition(inflow)
+        h, cp = jax.jvp(
+            lambda t: pkg.enthalpy(t, p, z, phase=self.phase), (temp,), (jnp.ones_like(temp),)
         )
-        # Sensible enthalpy carried in by each inlet relative to the bulk temperature.
-        h_in = jnp.asarray(0.0)
-        for s in inlets:
-            dh = enthalpy_ig(s.t, a, b, c, d, e) - enthalpy_ig(temp, a, b, c, d, e)
-            h_in = h_in + jnp.sum(s.n * dh)
+        h_in = sum((enthalpy_flow(s, model=pkg) for s in inlets), jnp.asarray(0.0))
         q = _control(controls, "duty", self.duty_setpoint)
-        c_th = jnp.asarray(self.holdup) * jnp.sum(z * cp_ig(temp, a, b, c, d, e))
         loss = jnp.asarray(self.ua) * (temp - jnp.asarray(self.t_ambient))
-        dt = (h_in + q - loss) / c_th
-        outlet = Stream(n=inflow, t=temp, p=jnp.asarray(self.p), components=self.components)
+        dt = (h_in - jnp.sum(inflow) * h + q - loss) / (jnp.asarray(self.holdup) * cp)
+        outlet = Stream(
+            n=inflow,
+            t=temp,
+            p=p,
+            components=self.components,
+            vapor_n=inflow if self.phase == "vapor" else jnp.zeros_like(inflow),
+        )
         return UnitStep(dstate=dt, outlets=(outlet,), measurements={"temperature": temp, "duty": q})
 
 
@@ -357,8 +435,8 @@ class DynamicCSTR(DynamicUnit):
     reproduces the classic ignition/extinction and limit-cycle behavior, which is
     why this is *the* reactor-control benchmark.
 
-    With several inlets, only the first one's temperature enters the energy balance, so
-    mix them first.
+    Several inlets enter at their mixed temperature, which is their mean weighted by
+    molar flow times ideal-gas heat capacity.
 
     Manipulated variables: ``"jacket_t"`` (K) and ``"q"`` (m^3/s). Measurements:
     ``temperature``, ``concentration``, and ``heat_release`` (reported only).
@@ -376,6 +454,12 @@ class DynamicCSTR(DynamicUnit):
     p: ArrayLike = 101325.0
     c0: Array | None = field(default=None)
     t0: ArrayLike = 298.15
+    feedthrough: ClassVar[bool] = False
+
+    @property
+    def manipulated(self) -> tuple[str, ...]:
+        """``"jacket_t"`` and ``"q"``."""
+        return ("jacket_t", "q")
 
     def _reactions(self) -> list[Reaction]:
         rxns = self.reactions
@@ -385,12 +469,8 @@ class DynamicCSTR(DynamicUnit):
         return jnp.stack([jnp.asarray(r.nu) for r in self._reactions()])
 
     def initial_state(self) -> CSTRState:
-        """Return the default initial state."""
-        c0 = (
-            jnp.zeros((len(self.components),))
-            if self.c0 is None
-            else jnp.asarray(self.c0, dtype=float)
-        )
+        """Return ``c0`` (or an empty mixture) and ``t0``."""
+        c0 = _initial(self.c0, self.components, 0.0)
         return CSTRState(c=c0, t=jnp.asarray(self.t0, dtype=float))
 
     def measured(self, state: CSTRState) -> dict[str, Array]:
@@ -405,6 +485,7 @@ class DynamicCSTR(DynamicUnit):
         theta: Any = None,
     ) -> UnitStep:
         """Return the state derivative, outlet streams, and all measurements."""
+        self.check_controls(controls)
         nu = self._nu()
         laws = (
             list(self.rate_laws) if isinstance(self.rate_laws, (list, tuple)) else [self.rate_laws]
@@ -415,14 +496,18 @@ class DynamicCSTR(DynamicUnit):
         jacket_t = _control(controls, "jacket_t", self.jacket_t)
         v = jnp.asarray(self.volume)
 
-        inflow = _sum_inlets(inlets, len(self.components))
-        c_in = inflow / q
-        t_in = inlets[0].t if inlets else state.t
+        inflow = _sum_inlets(inlets, self.components)
+        # Mix the inlets relative to the reactor's temperature, which a missing or empty
+        # inlet then leaves unchanged.
+        cp = cp_ig(state.t, a, b, cc, d, e)
+        flow = jnp.sum(inflow * cp)
+        excess = sum((jnp.sum(s.n * cp) * (s.t - state.t) for s in inlets), jnp.asarray(0.0))
+        rise = excess / jnp.where(flow > 0.0, flow, 1.0)
 
         conc = jnp.clip(state.c, 0.0, None)
         rates = jnp.stack([law.rate(state.t, conc) for law in laws])
         gen = rates @ nu
-        dc = (q / v) * (c_in - state.c) + gen
+        dc = (inflow - q * state.c) / v + gen
 
         dh = jnp.stack(
             [delta_h_rxn(nu[j], state.t, hf, a, b, cc, d, e) for j in range(nu.shape[0])]
@@ -430,9 +515,16 @@ class DynamicCSTR(DynamicUnit):
         heat_release = -v * jnp.sum(rates * dh)
         jacket = jnp.asarray(self.ua) * (jacket_t - state.t)
         c_th = jnp.asarray(self.rho_cp) * v
-        dtemp = (q / v) * (t_in - state.t) + (heat_release + jacket) / c_th
+        dtemp = (q / v) * rise + (heat_release + jacket) / c_th
 
-        outlet = Stream(n=state.c * q, t=state.t, p=jnp.asarray(self.p), components=self.components)
+        out = state.c * q
+        outlet = Stream(
+            n=out,
+            t=state.t,
+            p=jnp.asarray(self.p),
+            components=self.components,
+            vapor_n=jnp.zeros_like(out),
+        )
         meas = {
             "temperature": state.t,
             "concentration": state.c,
@@ -467,19 +559,24 @@ class GasReceiver(DynamicUnit):
     p_down: ArrayLike = 101325.0
     flow_setpoint: ArrayLike = 0.0
     n0: Array | None = field(default=None)
+    feedthrough: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _one_of("outlet", self.outlet, ("valve", "flow"))
+
+    @property
+    def manipulated(self) -> tuple[str, ...]:
+        """``"flow"`` in flow mode, or ``"opening"`` in valve mode."""
+        return ("flow",) if self.outlet == "flow" else ("opening",)
 
     def initial_state(self) -> Array:
-        """Return the default initial state."""
-        if self.n0 is not None:
-            return jnp.asarray(self.n0, dtype=float)
-        # Default: a small inventory at roughly atmospheric pressure.
-        n_total = 101325.0 * float(self.volume) / (float(R) * float(self.t))
-        return jnp.full((len(self.components),), n_total / len(self.components))
+        """Return ``n0``, or an equimolar gas at 101,325 Pa."""
+        n_total = 101325.0 * jnp.asarray(self.volume) / (R * jnp.asarray(self.t))
+        return _initial(self.n0, self.components, n_total / len(self.components))
 
     def measured(self, state: Array) -> dict[str, Array]:
         """Return the measurements that controllers can read."""
-        n = jnp.clip(state, 0.0, None)
-        total = jnp.sum(n) + 1e-12
+        total = jnp.sum(jnp.clip(state, 0.0, None))
         return {
             "pressure": total * R * jnp.asarray(self.t) / jnp.asarray(self.volume),
             "holdup": total,
@@ -493,22 +590,27 @@ class GasReceiver(DynamicUnit):
         theta: Any = None,
     ) -> UnitStep:
         """Return the state derivative, outlet streams, and all measurements."""
+        self.check_controls(controls)
         n = jnp.clip(state, 0.0, None)
-        total = jnp.sum(n) + 1e-12
-        y = n / total
+        total = jnp.sum(n)
         pressure = total * R * jnp.asarray(self.t) / jnp.asarray(self.volume)
 
         if self.outlet == "flow":
             f_out = _control(controls, "flow", self.flow_setpoint)
         else:
             opening = jnp.clip(_control(controls, "opening", 0.0), 0.0, 1.0)
-            dp = jnp.clip(pressure - jnp.asarray(self.p_down), 0.0, None)
-            f_out = jnp.asarray(self.valve_cv) * opening * jnp.sqrt(dp)
-        f_out = jnp.clip(f_out, 0.0, None)
+            f_out = jnp.asarray(self.valve_cv) * opening * _root(pressure - self.p_down)
+        f_out = jnp.where(total > 0.0, jnp.clip(f_out, 0.0, None), 0.0)
 
-        inflow = _sum_inlets(inlets, len(self.components))
-        dn = inflow - f_out * y
-        outlet = Stream(n=f_out * y, t=jnp.asarray(self.t), p=pressure, components=self.components)
+        out = f_out * _composition(n)
+        dn = _sum_inlets(inlets, self.components) - out
+        outlet = Stream(
+            n=out,
+            t=jnp.asarray(self.t),
+            p=pressure,
+            components=self.components,
+            vapor_n=out,
+        )
         meas = {"pressure": pressure, "holdup": total, "outlet_flow": f_out}
         return UnitStep(dstate=dn, outlets=(outlet,), measurements=meas)
 
@@ -522,12 +624,13 @@ class DynamicFlash(DynamicUnit):
 
     State is the per-component liquid holdup ``M`` (mol). The vapor drawn off is in
     instantaneous phase equilibrium with the well-mixed holdup (its composition is
-    the equilibrium vapor of the package's PT flash on the holdup at ``(T, P)``)
+    the equilibrium vapor of the package's PT flash on the holdup at ``(T, P)``, or the
+    first vapor that it would release if it's below its bubble point)
     and leaves at a commanded rate; the liquid product leaves at the holdup
-    composition. This captures the composition response of a separator to feed
-    and draw disturbances while reusing the rigorous equilibrium. ``model`` is the
-    property package (Peng-Robinson by default); a failed flash makes the vapor
-    composition NaN.
+    composition. Nothing leaves an empty drum. This captures the composition response of
+    a separator to feed and draw disturbances while reusing the rigorous equilibrium.
+    ``model`` is the property package (Peng-Robinson by default); a failed flash makes the
+    vapor composition NaN.
 
     The outlets are the vapor and then the liquid.
 
@@ -544,21 +647,24 @@ class DynamicFlash(DynamicUnit):
     vapor_draw: ArrayLike = 0.0
     liquid_draw: ArrayLike = 0.0
     m0: Array | None = field(default=None)
+    feedthrough: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
         _warm_components(self.components)
 
+    @property
+    def manipulated(self) -> tuple[str, ...]:
+        """``"vapor_draw"`` and ``"liquid_draw"``."""
+        return ("vapor_draw", "liquid_draw")
+
     def initial_state(self) -> Array:
-        """Return the default initial state."""
-        if self.m0 is not None:
-            return jnp.asarray(self.m0, dtype=float)
-        return jnp.ones((len(self.components),))
+        """Return ``m0``, or 1 mol of each component."""
+        return _initial(self.m0, self.components, 1.0)
 
     def measured(self, state: Array) -> dict[str, Array]:
         """Return the measurements that controllers can read."""
         m = jnp.clip(state, 0.0, None)
-        total = jnp.sum(m) + 1e-12
-        return {"holdup": total, "x": m / total}
+        return {"holdup": jnp.sum(m), "x": _composition(m)}
 
     def evaluate(
         self,
@@ -568,26 +674,24 @@ class DynamicFlash(DynamicUnit):
         theta: Any = None,
     ) -> UnitStep:
         """Return the state derivative, outlet streams, and all measurements."""
+        self.check_controls(controls)
         m = jnp.clip(state, 0.0, None)
-        total = jnp.sum(m) + 1e-12
-        x = m / total
+        total = jnp.sum(m)
+        x = _composition(m)
         pkg = resolve_package(self.components, self.model)
-        result = pkg.flash_pt(jnp.asarray(self.t), jnp.asarray(self.p), x)
-        # Equilibrium vapor composition in contact with the holdup, or the holdup
-        # composition in the single-phase limit (beta -> 0). A failed flash is NaN
-        # (it isn't replaced by the holdup composition).
-        y = jnp.where(result.beta > 1e-6, result.y, x)
-        y = jnp.where(jnp.isfinite(result.beta), y, jnp.nan)
+        # Below the bubble point, this is the incipient vapor, so it's continuous where the
+        # drum settles.
+        y = pkg.flash_pt(jnp.asarray(self.t), jnp.asarray(self.p), x).y
         v_draw = jnp.clip(_control(controls, "vapor_draw", self.vapor_draw), 0.0, None)
         l_draw = jnp.clip(_control(controls, "liquid_draw", self.liquid_draw), 0.0, None)
-        inflow = _sum_inlets(inlets, len(self.components))
-        dm = inflow - v_draw * y - l_draw * x
-        vapor = Stream(
-            n=v_draw * y, t=jnp.asarray(self.t), p=jnp.asarray(self.p), components=self.components
-        )
-        liquid = Stream(
-            n=l_draw * x, t=jnp.asarray(self.t), p=jnp.asarray(self.p), components=self.components
-        )
+        holds = jnp.where(total > 0.0, 1.0, 0.0)  # nothing leaves an empty drum
+        v_draw, l_draw = holds * v_draw, holds * l_draw
+        # A vapor that isn't drawn can't affect the balance, even if it doesn't exist.
+        boiled = jnp.where(v_draw > 0.0, v_draw * y, 0.0)
+        dm = _sum_inlets(inlets, self.components) - boiled - l_draw * x
+        t, p = jnp.asarray(self.t), jnp.asarray(self.p)
+        vapor = Stream(boiled, t, p, self.components, vapor_n=boiled)
+        liquid = Stream(l_draw * x, t, p, self.components, vapor_n=jnp.zeros_like(x))
         meas = {"holdup": total, "x": x, "y": y}
         return UnitStep(dstate=dm, outlets=(vapor, liquid), measurements=meas)
 
