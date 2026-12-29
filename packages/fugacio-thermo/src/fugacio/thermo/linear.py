@@ -284,10 +284,8 @@ class BorderedBlockJacobian(NamedTuple):
             edge = jnp.empty((0, core.shape[2]), dtype=rhs.dtype)
         return jnp.concatenate((q.reshape(n * b, -1), edge)).reshape(rhs.shape)
 
-    def _checked_solve(
-        self, rhs: Array, factors: tuple[_ChainFactor, Array, tuple[Array, Array] | None]
-    ) -> tuple[Array, LinearReport]:
-        candidate = self._block_solve(rhs, factors)
+    def _checked_solve(self, rhs: Array, solver: _ScaledSolver) -> tuple[Array, LinearReport]:
+        candidate = solver.solve(rhs)
         tol = _tolerance(rhs.dtype)
         magnitude = jax.tree_util.tree_map(jnp.abs, self)
         initial_error, initial_residual = _residual_errors(
@@ -296,9 +294,7 @@ class BorderedBlockJacobian(NamedTuple):
         fallback = (
             ~jnp.all(jnp.isfinite(candidate)) | ~(initial_error <= tol) | ~(initial_residual <= tol)
         )
-        value = jax.lax.cond(
-            fallback, lambda _: jnp.linalg.solve(self.to_dense(), rhs), lambda _: candidate, None
-        )
+        value = jax.lax.cond(fallback, lambda _: solver.solve_dense(rhs), lambda _: candidate, None)
         error, residual = _residual_errors(self.matvec, magnitude.matvec, value, rhs)
         accepted = jnp.all(jnp.isfinite(value)) & (error <= tol) & (residual <= tol)
         return jnp.where(accepted, value, jnp.nan), LinearReport(
@@ -308,6 +304,9 @@ class BorderedBlockJacobian(NamedTuple):
     def solve_with_info(self, rhs: Array) -> LinearResult:
         """Solve with implicit gradients and independently checked linear residuals.
 
+        The factorization works on equations that are divided by the sum of their
+        coefficients' magnitudes, so equations in very different units don't disturb the
+        choice of pivots. The residual check uses the original ones.
         The transposed solve has its own factorization and residual check.
         Neither the block pivot choices nor dense fallback choices are
         differentiated. Singular or unresolved equations return NaNs.
@@ -321,14 +320,21 @@ class BorderedBlockJacobian(NamedTuple):
         # and factor derivatives outside that primitive. matvec below keeps
         # the original matrix, including its higher-order dependence.
         numerical = jax.lax.stop_gradient(self)
-        factors = numerical._factor()
         transposed = numerical.transpose()
-        transpose_factors = transposed._factor()
+        size = self.shape[0]
+        ones = jnp.ones(size, dtype=self.diagonal.dtype)
+        sums = jax.tree_util.tree_map(jnp.abs, numerical).matvec(ones)
+        usable = (sums > 0.0) & jnp.isfinite(sums)
+        weights = jnp.where(usable, 1.0 / jnp.where(usable, sums, 1.0), 1.0)
+        balanced = numerical.scaled(weights, ones)
+        forward = _ScaledSolver(balanced, balanced._factor(), weights, ones)
+        flipped = balanced.transpose()
+        backward = _ScaledSolver(flipped, flipped._factor(), ones, weights)
         value, report = jax.lax.custom_linear_solve(
             self.matvec,
             rhs,
-            solve=lambda _, b: numerical._checked_solve(b, factors),
-            transpose_solve=lambda _, b: transposed._checked_solve(b, transpose_factors),
+            solve=lambda _, b: numerical._checked_solve(b, forward),
+            transpose_solve=lambda _, b: transposed._checked_solve(b, backward),
             has_aux=True,
         )
         return LinearResult(value, jax.lax.stop_gradient(report))
@@ -336,6 +342,24 @@ class BorderedBlockJacobian(NamedTuple):
     def solve(self, rhs: Array) -> Array:
         """Return the checked, differentiable linear solution."""
         return self.solve_with_info(rhs).value
+
+
+class _ScaledSolver(NamedTuple):
+    """Factors of a scaled matrix, with the scales of its equations and its solution."""
+
+    matrix: BorderedBlockJacobian
+    factors: tuple[_ChainFactor, Array, tuple[Array, Array] | None]
+    rows: Array
+    columns: Array
+
+    def solve(self, rhs: Array) -> Array:
+        return self._unscaled(self.matrix._block_solve((rhs.T * self.rows).T, self.factors))
+
+    def solve_dense(self, rhs: Array) -> Array:
+        return self._unscaled(jnp.linalg.solve(self.matrix.to_dense(), (rhs.T * self.rows).T))
+
+    def _unscaled(self, solution: Array) -> Array:
+        return (solution.T * self.columns).T
 
 
 @dataclass(frozen=True)
@@ -373,9 +397,17 @@ class BlockLayout:
         return min(self.blocks, 3) * self.block_size + self.border_size
 
     def linearize(
-        self, residual: Callable[..., Array], x: Array, theta: Any
+        self,
+        residual: Callable[..., Array],
+        x: Array,
+        theta: Any,
+        border: Callable[..., Array] | None = None,
     ) -> BorderedBlockJacobian:
-        """Assemble the exact block Jacobian using colored JVPs and border VJPs."""
+        """Assemble the exact block Jacobian using colored JVPs and border VJPs.
+
+        ``border(x, theta)`` can return the border equations on their own. If they're much
+        simpler than the rest, that saves the reverse pass through all of the equations.
+        """
         if x.ndim != 1 or x.size != self.size:
             raise ValueError("unknown shape doesn't match the declared block layout")
         n, b, k = self.blocks, self.block_size, self.border_size
@@ -396,8 +428,12 @@ class BlockLayout:
             return jnp.where(((neighbor >= 0) & (neighbor < n))[:, None, None], values, 0.0)
 
         if k:
-            pull = jax.linear_transpose(push, x)
-            border_seeds = jnp.pad(jnp.eye(k, dtype=x.dtype), ((0, 0), (n * b, 0)))
+            if border is None:
+                pull = jax.linear_transpose(push, x)
+                border_seeds = jnp.pad(jnp.eye(k, dtype=x.dtype), ((0, 0), (n * b, 0)))
+            else:
+                _, pull = jax.vjp(lambda u: border(u, theta), x)
+                border_seeds = jnp.eye(k, dtype=x.dtype)
             rows = jax.vmap(lambda v: pull(v)[0])(border_seeds)[:, : n * b].reshape(k, n, b)
         else:
             rows = jnp.empty((0, n, b), dtype=x.dtype)

@@ -123,6 +123,7 @@ def _cubic_coeffs(
     return p2, p1, p0
 
 
+@partial(jax.jit, static_argnums=(2, 3, 4))
 def _real_root(big_a: Array, big_b: Array, u: float, w: float, largest: bool) -> Array:
     """Analytically select a real root of the compressibility cubic.
 
