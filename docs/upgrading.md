@@ -56,6 +56,7 @@ Some results change too:
 - `splitter` and `component_separator` raise `ConvergenceError` for an invalid feed, as the other units do.
 - The efficiency of an `eo.Turbine` is 0.85 by default, as in `turbine`. It was 0.75.
 - `gilliland_stages` uses Molokanov's correlation, so stage counts shift by a few percent. Below the minimum reflux ratio it returns NaN, and at the minimum, infinity.
+- `rigorous_column` raises `ValueError` if the pressure falls from one stage to the next below, or if you give `p` together with `p_top` or `p_bottom`, which it used to ignore. A saved case whose column pressure falls doesn't pass its operating limits.
 - `shortcut_column` raises `ValueError` if the light key isn't the more volatile one, or if the products don't add up to the feed.
 - Binary diagrams run from 0 to 1 by default. Azeotrope searches find heterogeneous azeotropes too, and mark them with `heterogeneous`.
 - `heater` takes any `vapor_fraction` for a mixture, not only 0 and 1.
