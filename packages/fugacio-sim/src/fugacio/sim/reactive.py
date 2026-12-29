@@ -36,7 +36,13 @@ from jax import Array
 
 from fugacio.sim import unit_limits as limits
 from fugacio.sim._reaction_equilibrium import T_RANGE, chemical_equilibrium
-from fugacio.sim.properties import Model, _composition, enthalpy_flow, resolve_package
+from fugacio.sim.properties import (
+    Model,
+    _composition,
+    _phase_enthalpy_flow,
+    enthalpy_flow,
+    resolve_package,
+)
 from fugacio.sim.reaction_units import (
     as_reaction_set,
     reaction_parameter_validity,
@@ -138,18 +144,9 @@ def _reactive_flash_impl(
     liquid = Stream(nl, t, p, feed.components, jnp.zeros_like(nl))
     generation = extent @ system.nu
 
-    def carried(product: Stream, x: Array, phase: str) -> Array:
-        """Enthalpy flow of a product (W), without evaluating a phase that's absent."""
-        return jax.lax.cond(
-            product.total > 0.0,
-            lambda _: product.total * pkg.enthalpy(t, p, x, phase=phase),
-            lambda _: jnp.asarray(0.0),
-            None,
-        )
-
     duty = (
-        carried(vapor, phases.y, "vapor")
-        + carried(liquid, phases.x, "liquid")
+        _phase_enthalpy_flow(vapor, "vapor", pkg)
+        + _phase_enthalpy_flow(liquid, "liquid", pkg)
         - enthalpy_flow(feed, model=pkg)
         + generation @ system.formation_enthalpy
     )

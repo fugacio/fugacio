@@ -210,6 +210,16 @@ def enthalpy_flow(stream: Stream, *, model: Model = None) -> Array:
     return stream.total * molar_enthalpy(stream, model=model)
 
 
+def _phase_enthalpy_flow(product: Stream, phase: str, pkg: PropertyPackage) -> Array:
+    """Enthalpy flow (W) of a product that's known to be one phase, which may be absent."""
+    return jax.lax.cond(
+        product.total > 0.0,
+        lambda s: s.total * pkg.enthalpy(s.t, s.p, _composition(s.n), phase=phase),
+        lambda s: jnp.asarray(0.0),
+        product,
+    )
+
+
 def entropy_flow(stream: Stream, *, model: Model = None) -> Array:
     """Total entropy flow of the stream (W/K)."""
     return stream.total * molar_entropy(stream, model=model)
