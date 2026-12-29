@@ -17,17 +17,18 @@ def is_traced(tree: Any) -> bool:
 def while_loop(condition: Callable[..., Any], body: Callable[..., Any], state: Any) -> Any:
     """Use the same iteration eagerly and under an enclosing JAX trace.
 
-    Test the predicate too: a condition may close over traced parameters even
-    when its initial state is concrete. Implicit solvers detach their primal
-    inputs before entering this loop, so derivatives never unroll iterations.
+    The body or the condition can close over a traced value while the initial state is
+    concrete, so the state is tested after every pass. The first traced one continues
+    in a compiled loop. Implicit solvers detach their primal inputs before entering
+    this loop, so derivatives never unroll iterations.
     """
-    predicate = condition(state)
-    if is_traced((state, predicate)):
-        return jax.lax.while_loop(condition, body, state)
-    while bool(predicate):
+    while True:
+        proceed = condition(state)
+        if is_traced((state, proceed)):
+            return jax.lax.while_loop(condition, body, state)
+        if not bool(proceed):
+            return state
         state = body(state)
-        predicate = condition(state)
-    return state
 
 
 @partial(jax.custom_jvp, nondiff_argnums=(0,))

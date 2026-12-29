@@ -29,7 +29,7 @@ def test_scalar_root_pytree_directions_and_hessian(kind):
         return jnp.sqrt(values[0] / values[1])
 
     x = jnp.array([8.0, 2.0])
-    assert solve(x) == pytest.approx(exact(x), abs=1e-10)
+    assert solve(x) == pytest.approx(float(exact(x)), abs=1e-10)
     assert jnp.allclose(jax.jacfwd(solve)(x), jax.jacfwd(exact)(x), atol=1e-10)
     assert jnp.allclose(jax.jacrev(solve)(x), jax.jacrev(exact)(x), atol=1e-10)
     assert jnp.allclose(jax.jit(jax.hessian(solve))(x), jax.hessian(exact)(x), atol=1e-10)
@@ -127,3 +127,22 @@ def test_checked_bracket_rejects_invalid_brackets_and_discontinuities():
     jump = bracketed_root_with_info(lambda x, _: jnp.where(x < 0.2, -1.0, 1.0), None, 0.0, 1.0)
     assert not jump.report.converged
     assert jump.report.residual_norm == 1.0
+
+
+def test_a_solver_that_captures_a_batched_value_runs_eagerly():
+    # The bracket is concrete, so only the first evaluation shows that the target varies.
+    from fugacio.thermo.implicit import bracketed_root_with_info
+
+    def root(target):
+        return bracketed_root_with_info(lambda x, _: x**2 - target, None, 0.0, 5.0)
+
+    targets = jnp.array([1.0, 4.0, 9.0])
+    expected = jnp.array([1.0, 2.0, 3.0])
+    for solve in (jax.vmap(root), jax.jit(jax.vmap(root))):
+        solved = solve(targets)
+        assert bool(jnp.all(solved.report.converged))
+        assert jnp.allclose(solved.value, expected, atol=1e-10)
+    # It's differentiated as well, like a declared parameter.
+    slope = jax.grad(lambda target: root(target).value)
+    assert jnp.allclose(jax.vmap(slope)(targets), 0.5 / expected, rtol=1e-8)
+    assert float(jax.jit(slope)(4.0)) == pytest.approx(0.25)
