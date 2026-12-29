@@ -170,3 +170,23 @@ def test_reactive_flash_warns_about_a_liquid_that_splits() -> None:
     with pytest.warns(PhysicalAcceptanceWarning, match="unstable"):
         result = reactive_flash(feed, reaction, 353.2, 21.97e5, model=model)
     assert bool(result.report.converged)
+
+
+def test_reactive_flash_solves_every_state_where_a_liquid_may_split() -> None:
+    # The log activities fall along part of the extent, so Newton's method loses its way.
+    names = ("methanol", "dimethyl ether", "water")
+    system = ReactionSet.from_reactions(
+        [Reaction.parse("2 methanol = dimethyl ether + water", names)]
+    )
+    pkg = package_for(names, "pr")
+    rng, size = np.random.default_rng(0), 100
+    z, t = rng.dirichlet(np.ones(3), size), rng.uniform(300.0, 480.0, size)
+    p = 10.0 ** rng.uniform(5.0, 6.8, size)
+
+    @jax.jit
+    @jax.vmap
+    def solve(z: jax.Array, t: jax.Array, p: jax.Array) -> jax.Array:
+        feed = Stream(z, t, p, names)
+        return reactive_flash(feed, system, t, p, model=pkg, check=False).report.converged
+
+    assert bool(jnp.all(solve(z, t, p)))

@@ -113,7 +113,8 @@ def test_bracketed_root_interpolates_but_never_takes_longer_than_bisection(resid
     else:
         assert float(solved.value) == pytest.approx(root, abs=2e-12)
     compiled = jax.jit(lambda lo: bracketed_root_with_info(residual, None, lo, 1.0, 1e-12))(0.0)
-    assert int(compiled.report.iterations) == int(solved.report.iterations)
+    # Rounding differs between compiled and separate operations, so the count may as well.
+    assert int(compiled.report.iterations) <= most
 
 
 def test_checked_bracket_rejects_invalid_brackets_and_discontinuities():

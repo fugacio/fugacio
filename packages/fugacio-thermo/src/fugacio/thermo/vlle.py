@@ -57,7 +57,7 @@ from fugacio.thermo.implicit import (
     implicit_solution,
     scanned_root_with_info,
 )
-from fugacio.thermo.lle import flash_lle_with_info
+from fugacio.thermo.lle import flash_lle_with_info, unstable_composition
 from fugacio.thermo.vapor_pressure import VaporPressure, ambrose_walton
 
 ArrayLike = Array | float
@@ -299,7 +299,7 @@ def heterogeneous_azeotrope(
     omega: Array,
     *,
     vapor_pressure: VaporPressure | None = None,
-    feed: ArrayLike = 0.5,
+    feed: ArrayLike | None = None,
     t_min: float = 250.0,
     t_max: float = 500.0,
     tol: float = 1e-9,
@@ -323,7 +323,8 @@ def heterogeneous_azeotrope(
         omega: Acentric factors.
         vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
             critical constants.
-        feed: Mole fraction of component 1, which must lie inside the miscibility gap.
+        feed: Mole fraction of component 1 in a feed inside the miscibility gap. ``None`` finds one
+            at every temperature.
         t_min: Lower end of the search (K).
         t_max: Upper end of the search (K).
         tol: Convergence tolerance.
@@ -332,13 +333,12 @@ def heterogeneous_azeotrope(
     Returns:
         A `HeterogeneousAzeotrope` (the temperature, both liquid
         compositions, and the common vapor), or NaN when no two-liquid boiling
-        point exists on ``[t_min, t_max]``. Use a ``feed`` mole fraction (of
-        component 1) that lies inside the miscibility gap.
+        point exists on ``[t_min, t_max]``.
     """
-    z0 = jnp.asarray([feed, 1.0 - feed])
 
     def activities(t: Array, model_: ActivityModel) -> tuple[Array, Array, Array]:
-        split = flash_lle_with_info(model_, t, z0)
+        x1 = unstable_composition(model_, t) if feed is None else feed
+        split = flash_lle_with_info(model_, t, jnp.asarray([x1, 1.0 - x1]))
         # Only a genuine two-liquid split defines a heterogeneous azeotrope.
         ok = split.report.converged & (split.value.psi > 0) & (split.value.psi < 1)
         a = split.value.x_i * jnp.exp(model_.ln_gamma(split.value.x_i, t))
@@ -348,7 +348,7 @@ def heterogeneous_azeotrope(
         p_, model_, source_ = params
         a, _, _ = activities(t, model_)
         psat = source_.pressure(t)
-        valid = reference_domain(t, z0, source_)
+        valid = reference_domain(t, jnp.full(2, 0.5), source_)
         return jnp.where(valid, jnp.log(jnp.sum(a * psat) / p_), jnp.nan)
 
     source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure

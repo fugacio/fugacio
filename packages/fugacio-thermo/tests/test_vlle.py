@@ -7,6 +7,7 @@ import pytest
 
 from fugacio.thermo import components as comp
 from fugacio.thermo.activity.models import margules, nrtl
+from fugacio.thermo.data import nrtl_from_database
 from fugacio.thermo.vapor_pressure import vapor_pressures_for
 from fugacio.thermo.vlle import _two_phase_rr, flash_vlle, heterogeneous_azeotrope
 
@@ -76,3 +77,18 @@ def test_heterogeneous_azeotrope_differentiates_in_the_model_parameters() -> Non
     fd = (float(boiling(a + h)) - float(boiling(a - h))) / (2.0 * h)
     assert float(jax.grad(boiling)(a)) == pytest.approx(fd, rel=1e-4)
     assert abs(fd) > 0.1
+
+
+def test_butanol_and_water_boil_at_their_measured_heterogeneous_azeotrope() -> None:
+    names = ["1-butanol", "water"]
+    c = comp.component_arrays(names)
+    az = heterogeneous_azeotrope(
+        nrtl_from_database(names),
+        101325.0,
+        c["tc"],
+        c["pc"],
+        c["omega"],
+        vapor_pressure=vapor_pressures_for(names),
+    )
+    assert float(az.t) == pytest.approx(365.9, abs=0.5)
+    assert float(az.y[0]) == pytest.approx(0.245, abs=0.015)
