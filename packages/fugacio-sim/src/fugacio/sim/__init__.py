@@ -158,7 +158,6 @@ from fugacio.sim.dynamics import (
     odeint,
     odeint_final,
     optimal_control,
-    simulate,
     tune_pid,
 )
 from fugacio.sim.economics import (
@@ -621,7 +620,6 @@ __all__ = [
     "second_order_step",
     "settling_time",
     "shortcut_column",
-    "simulate",
     "simulate_closed_loop",
     "solve_design",
     "solve_qp",

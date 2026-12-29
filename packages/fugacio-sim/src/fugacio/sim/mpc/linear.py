@@ -46,7 +46,7 @@ from jax.scipy.linalg import expm
 
 from fugacio.sim.control.linearize import StateSpace
 from fugacio.sim.mpc.qp import solve_qp_canonical
-from fugacio.sim.mpc.riccati import dare, kalman_gain
+from fugacio.sim.mpc.riccati import _vector, _weight, dare, kalman_gain
 from fugacio.thermo.diagnostics import SolveReport, nan_unless_converged, require_converged
 
 ArrayLike = Array | float
@@ -391,24 +391,6 @@ class LinearMPC:
         u = nan_unless_converged(res.u, res.report)
         x_next = self.a @ corrected.x_hat + self.b @ u + self.b_dist @ corrected.d_hat
         return u, MPCState(x_hat=x_next, d_hat=corrected.d_hat, u_prev=u)
-
-
-def _vector(value: ArrayLike, size: int, name: str) -> Array:
-    """A float vector of ``size`` entries; a scalar broadcasts."""
-    v = jnp.asarray(value, dtype=float)
-    if v.shape not in ((), (1,), (size,)):
-        raise ValueError(f"{name} must be a scalar or have shape ({size},), got shape {v.shape}")
-    return jnp.broadcast_to(v, (size,))
-
-
-def _weight(value: ArrayLike, size: int, name: str) -> Array:
-    """A ``(size, size)`` weight from a scalar, a diagonal, or a full matrix."""
-    w = jnp.asarray(value, dtype=float)
-    if w.ndim < 2:
-        return jnp.diag(_vector(w, size, name))
-    if w.shape != (size, size):
-        raise ValueError(f"{name} must have shape ({size}, {size}), got shape {w.shape}")
-    return w
 
 
 def _is_concrete(*values: Any) -> bool:

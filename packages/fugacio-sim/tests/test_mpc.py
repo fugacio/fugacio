@@ -570,6 +570,32 @@ def test_mhe_reports_failure() -> None:
         moving_horizon_estimate(f, lambda x: x, window[0], window[1].ravel(), window[2], **weights)
 
 
+def test_ukf_does_not_depend_on_the_units_of_the_state() -> None:
+    # A concentration near 1e-9 mol/m^3. For a linear model, the UKF is the Kalman filter.
+    a, c = jnp.array([[0.9]]), jnp.eye(1)
+    noise = {"q": 1e-20, "r": 1e-18}
+    start = GaussianState(mean=jnp.array([1e-9]), cov=jnp.array([[1e-18]]))
+    exact = KalmanFilter(a=a, b=jnp.zeros((1, 1)), c=c, **noise).step(start, 0.0, 2e-9)
+    got = UnscentedKalmanFilter(f=lambda x, u: a @ x, h=lambda x: x, **noise).step(start, 0.0, 2e-9)
+    assert np.allclose(got.mean, exact.mean, rtol=1e-6, atol=0.0)
+    assert np.allclose(got.cov, exact.cov, rtol=1e-6, atol=0.0)
+    # A state that's known exactly stays known.
+    known = GaussianState(mean=jnp.ones(1), cov=jnp.zeros((1, 1)))
+    still = UnscentedKalmanFilter(f=lambda x, u: x, h=lambda x: x, q=0.0, r=1.0)
+    assert float(still.step(known, 0.0, 5.0).mean[0]) == pytest.approx(1.0)
+
+
+def test_scalar_weights_scale_the_identity() -> None:
+    a = jnp.array([[1.0, 0.1], [0.0, 0.9]])
+    b = jnp.array([[0.0], [1.0]])
+    assert np.allclose(dare(a, b, 2.0, 0.5), dare(a, b, 2.0 * jnp.eye(2), 0.5 * jnp.eye(1)))
+    assert np.allclose(care(a, b, 2.0, 0.5), care(a, b, 2.0 * jnp.eye(2), 0.5 * jnp.eye(1)))
+    gain, _ = kalman_gain(a, jnp.eye(2), 0.1, 0.2)
+    assert np.allclose(gain, kalman_gain(a, jnp.eye(2), 0.1 * jnp.eye(2), 0.2 * jnp.eye(2))[0])
+    with pytest.raises(ValueError, match=r"q must have shape \(2, 2\)"):
+        dlqr(a, b, jnp.eye(3), 1.0)
+
+
 # --------------------------------------------------------------------------- #
 # Nonlinear MPC
 # --------------------------------------------------------------------------- #
@@ -670,6 +696,8 @@ def test_nmpc_needs_the_last_input_to_limit_the_rate() -> None:
     )
     with pytest.raises(ValueError, match="u_prev"):
         mpc.solve(jnp.zeros(1), {"r": jnp.ones(1)})
+    with pytest.raises(ValueError, match="setpoint has shape"):
+        mpc.solve(jnp.zeros(1), {"r": jnp.ones(2)}, u_prev=jnp.zeros(1))
 
 
 # --------------------------------------------------------------------------- #
@@ -747,3 +775,22 @@ def test_nonlinear_feedback_closed_loop() -> None:
     step, c0 = nonlinear_feedback(mpc)
     loop = simulate_closed_loop(plant, step, jnp.array([0.0]), c0, constant_setpoint(1.0, 25))
     assert _scalar(loop.outputs[-1]) == pytest.approx(1.0, abs=0.1)
+
+
+def test_closed_loop_accepts_a_scalar_measurement_and_checks_setpoints() -> None:
+    def run(setpoints: jax.Array) -> ClosedLoop:
+        return simulate_closed_loop(
+            lambda x, u: 0.5 * x + u,
+            lambda state, y, r: (0.5 * r[:1], state),
+            jnp.zeros(2),
+            None,
+            setpoints,
+            measure=lambda x: x[0],
+        )
+
+    loop = run(jnp.ones(40))
+    assert loop.outputs.shape == (41, 1)
+    assert float(loop.outputs[-1, 0]) == pytest.approx(1.0)
+    assert float(closed_loop_cost(loop)) > 0.0
+    with pytest.raises(ValueError, match="setpoints have shape"):
+        closed_loop_cost(run(jnp.ones((40, 2))))

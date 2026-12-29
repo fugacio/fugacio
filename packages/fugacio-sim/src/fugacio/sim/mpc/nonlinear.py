@@ -103,7 +103,8 @@ def quadratic_tracking(
     The returned costs read the setpoint and reference input from ``theta`` (a dict
     with keys ``"r"`` and optional ``"u_ss"``); the stage cost is
     ``||y - r||^2_Q + ||u - u_ss||^2_R`` (with ``y = output(x)``, default ``y = x``)
-    and the terminal cost is ``||y_N - r||^2_Q``. Pair with `NonlinearMPC`.
+    and the terminal cost is ``||y_N - r||^2_Q``. They raise a `ValueError` unless there's
+    one setpoint per output. Pair with `NonlinearMPC`.
     """
     q_arr = jnp.asarray(q, dtype=float)
     r_arr = jnp.asarray(r, dtype=float)
@@ -116,16 +117,20 @@ def quadratic_tracking(
             return jnp.vdot(v, mat * v)
         return v @ mat @ v
 
-    def stage(x: Array, u: Array, theta: Any) -> Array:
+    def error(x: Array, theta: Any) -> Array:
         r_sp = jnp.atleast_1d(jnp.asarray(theta["r"], dtype=float))
+        y = jnp.atleast_1d(out(x))
+        if y.shape != r_sp.shape:
+            raise ValueError(f"the setpoint has shape {r_sp.shape}, but the output has {y.shape}")
+        return y - r_sp
+
+    def stage(x: Array, u: Array, theta: Any) -> Array:
         u_ss = jnp.asarray(theta.get("u_ss", 0.0), dtype=float)
-        e = jnp.atleast_1d(out(x)) - r_sp
+        e = error(x, theta)
         return _w(q_arr, e) + _w(r_arr, u - u_ss)
 
     def terminal(x: Array, theta: Any) -> Array:
-        r_sp = jnp.atleast_1d(jnp.asarray(theta["r"], dtype=float))
-        e = jnp.atleast_1d(out(x)) - r_sp
-        return _w(q_arr, e)
+        return _w(q_arr, error(x, theta))
 
     return stage, terminal
 
