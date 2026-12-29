@@ -153,11 +153,12 @@ def cstr(
     model: Model = None,
     t_out: ArrayLike | None = None,
     duty: ArrayLike | None = None,
+    t_init: ArrayLike | None = None,
     dp: ArrayLike = 0.0,
     phase: str = "vapor",
     rate_basis: str = "concentration",
     tol: float = 1e-10,
-    max_iter: int = 100,
+    max_iter: int = 500,
     check: bool = True,
 ) -> ReactionResult:
     """Continuous stirred-tank reactor (perfectly mixed) at steady state.
@@ -165,6 +166,11 @@ def cstr(
     Solves ``F_out = F_in + V (r . Nu)`` with outlet-condition rates on the
     package's phase concentrations, jointly with the energy balance when a
     ``duty`` is specified.
+
+    A tank with an exothermic reaction can have several steady states. The solver
+    starts the tank up, full of feed at ``t_init``, and follows it until it
+    settles, so it returns the stable state that such a start reaches. Raise
+    ``t_init`` to look for an ignited state.
 
     Args:
         feed: Inlet stream (``feed.n`` are molar flows, mol/s).
@@ -174,14 +180,16 @@ def cstr(
         model: Property package; defaults to Peng-Robinson over the feed.
         t_out: Isothermal temperature (K); the default is the feed's.
         duty: Heat added (W) instead of ``t_out``; zero is adiabatic.
+        t_init: Starting temperature (K) for a specified ``duty``; the default is the
+            feed's.
         dp: Non-negative pressure drop (Pa).
         phase: Reacting phase, ``"vapor"`` or ``"liquid"``, for a newly constructed
             reaction set.
         rate_basis: What the rate law receives: ``"concentration"`` (mol/m^3),
             ``"normalized_concentration"`` (``c / c_ref``), or ``"activity"`` (fugacity
             over 1 bar). A `ReferenceRate` needs one of the last two.
-        tol: Scaled nonlinear residual tolerance.
-        max_iter: Newton iteration cap.
+        tol: Tolerance on the relative correction to the extents and to T / 100.
+        max_iter: Cap on the start-up steps.
         check: Raise on a rejected concrete result.
 
     Returns:
@@ -196,6 +204,7 @@ def cstr(
             volume=volume,
             t_out=t_out,
             duty=duty,
+            t_init=t_init,
             dp=dp,
             tol=tol,
             max_iter=max_iter,
@@ -218,8 +227,6 @@ def pfr(
     phase: str = "vapor",
     rate_basis: str = "concentration",
     steps: int = 64,
-    tol: float = 1e-10,
-    max_iter: int = 100,
     check: bool = True,
 ) -> ReactionResult:
     """Plug-flow reactor integrated along its volume with step-doubling error control.
@@ -239,8 +246,6 @@ def pfr(
         rate_basis: What the rate law receives, as in `cstr`.
         steps: Mesh size of the explicit march; a mesh twice as fine estimates the
             integration error. Raise it when a fast reaction fails.
-        tol: Unused; the march has nothing to iterate.
-        max_iter: Unused, like ``tol``.
         check: Raise on a rejected concrete result.
 
     Returns:
@@ -257,8 +262,6 @@ def pfr(
             duty=duty,
             dp=dp,
             steps=steps,
-            tol=tol,
-            max_iter=max_iter,
             check=check,
         ),
         check,

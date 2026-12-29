@@ -114,9 +114,13 @@ def resolve(spec: Spec, params: Mapping[str, Any]) -> Array:
         The resolved value as a float array.
 
     Raises:
-        KeyError: if ``spec`` is a string with no entry in ``params``.
+        ValueError: if ``spec`` is a string with no entry in ``params``.
     """
     if isinstance(spec, str):
+        if spec not in params:
+            raise ValueError(
+                f"no value for parameter {spec!r}; the solve was given {sorted(params) or 'none'}"
+            )
         return jnp.asarray(params[spec], dtype=float)
     return jnp.asarray(spec, dtype=float)
 
