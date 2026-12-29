@@ -7,15 +7,14 @@ import pytest
 
 from fugacio.thermo import components as comp
 from fugacio.thermo.activity.models import margules, nrtl
-from fugacio.thermo.eos import PR
-from fugacio.thermo.reference import saturation_pressures
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 from fugacio.thermo.vlle import _two_phase_rr, flash_vlle, heterogeneous_azeotrope
 
 BW = comp.component_arrays(["benzene", "water"])
 TERN = comp.component_arrays(["water", "benzene", "ethanol"])
 
 # A synthetic but realistic ternary: water/benzene strongly immiscible, ethanol
-# the partially-distributing entrainer, a genuine V-L-L former near 340 K, 1 atm.
+# the partially-distributing entrainer, a genuine V-L-L former near 341 K, 1 atm.
 _TERN_B = jnp.array([[0.0, 1500.0, 350.0], [1500.0, 0.0, 500.0], [200.0, 130.0, 0.0]])
 _TERN_ALPHA = jnp.array([[0.0, 0.2, 0.3], [0.2, 0.0, 0.3], [0.3, 0.3, 0.0]])
 
@@ -44,7 +43,7 @@ def test_two_phase_rr_recovers_known_interior_split() -> None:
 
 def test_flash_vlle_three_phase_split_and_balance() -> None:
     z = jnp.array([0.47, 0.47, 0.06])
-    res = flash_vlle(_ternary(), 340.0, 101325.0, z, TERN["tc"], TERN["pc"], TERN["omega"])
+    res = flash_vlle(_ternary(), 341.0, 101325.0, z, TERN["tc"], TERN["pc"], TERN["omega"])
     assert bool(res.three_phase)
     # Two genuinely distinct liquids (water-rich vs benzene-rich).
     assert float(jnp.max(jnp.abs(res.x_i - res.x_ii))) > 0.5
@@ -60,13 +59,13 @@ def test_flash_vlle_three_phase_split_and_balance() -> None:
 def test_heterogeneous_azeotrope_satisfies_defining_condition() -> None:
     model = margules(2.6, 2.6)
     p = 101325.0
-    az = heterogeneous_azeotrope(model, p, BW["tc"], BW["pc"], BW["omega"])
+    measured = vapor_pressures_for(["benzene", "water"])
+    az = heterogeneous_azeotrope(model, p, BW["tc"], BW["pc"], BW["omega"], vapor_pressure=measured)
     assert float(jnp.max(jnp.abs(az.x_i - az.x_ii))) > 0.1
     assert float(jnp.sum(az.y)) == pytest.approx(1.0, abs=1e-6)
     # Defining condition: sum_i a_i Psat_i = P at the azeotrope temperature.
     a = az.x_i * jnp.exp(model.ln_gamma(az.x_i, az.t))
-    psat = saturation_pressures(PR, az.t, BW["tc"], BW["pc"], BW["omega"])
-    assert float(jnp.sum(a * psat)) == pytest.approx(p, rel=1e-4)
+    assert float(jnp.sum(a * measured.pressure(az.t))) == pytest.approx(p, rel=1e-4)
 
 
 def test_heterogeneous_azeotrope_differentiates_in_the_model_parameters() -> None:

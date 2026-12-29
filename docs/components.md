@@ -18,7 +18,9 @@ propane.tc, propane.pc, propane.omega  # K, Pa, and dimensionless
 propane.cp_ig                          # ideal-gas heat capacity, or None
 ```
 
-Names aren't case sensitive. Not every record is complete. Heat capacities, vapor-pressure coefficients, and formation properties are missing for some components, and a calculation that needs a missing value raises an error instead of guessing. To estimate missing values from the groups in a molecule, use [`joback_estimate`](api/thermo/activity.md).
+Names aren't case sensitive. Not every record is complete. Heat capacities, Antoine coefficients, and formation properties are missing for some components, and a calculation that needs a missing value raises an error instead of guessing. To estimate missing values from the groups in a molecule, use [`joback_estimate`](api/thermo/activity.md).
+
+`vapor_pressures_for` returns vapor-pressure curves for a list of components. Most are fitted to published correlations, and the rest are estimated from the critical constants and the boiling point. [Phase equilibrium](phase-equilibrium.md#how-the-gamma-phi-method-works) explains how activity models use them.
 
 ## Component database
 

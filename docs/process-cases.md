@@ -40,7 +40,7 @@ baseline = runner.run(check=True)
 
 metrics = baseline.to_dict()["metrics"]
 metrics["separator_temperature"]["value"]  # 262.66 K
-metrics["butane_recovery"]["value"]        # 51.94 %
+metrics["butane_recovery"]["value"]        # 51.92 %
 ```
 
 `run(check=True)` raises `CaseAcceptanceError` if any check fails, and the error carries the complete run. Without `check=True`, a failed run is returned for you to look at.

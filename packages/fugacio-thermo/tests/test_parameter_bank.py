@@ -18,6 +18,7 @@ from fugacio.thermo import (
     fit_vle_dataset,
     load_sample,
 )
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 #: Generating parameters of the bundled synthetic samples (see
 #: scripts/gen_thermoml_samples.py); the fitted bank must reproduce them.
@@ -83,6 +84,7 @@ class TestBundledBank:
         ds = data.datasets[0]
         model = bank.nrtl("acetone", "chloroform")
         arr = component_arrays(["acetone", "chloroform"])
+        reference = vapor_pressures_for(["acetone", "chloroform"])
         for t, x1, p_exp in zip(
             ds.temperature(),
             ds.mole_fraction(1),
@@ -90,7 +92,9 @@ class TestBundledBank:
             strict=True,
         ):
             x = jnp.array([x1, 1.0 - x1])
-            p, _ = bubble_pressure_gamma(model, t, x, arr["tc"], arr["pc"], arr["omega"])
+            p, _ = bubble_pressure_gamma(
+                model, t, x, arr["tc"], arr["pc"], arr["omega"], vapor_pressure=reference
+            )
             assert float(p) == pytest.approx(p_exp, rel=1e-3)
 
 

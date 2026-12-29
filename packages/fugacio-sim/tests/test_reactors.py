@@ -252,7 +252,7 @@ def test_cstr_start_temperature_selects_the_steady_state() -> None:
 def test_pfr_follows_a_fast_reaction_to_completion(volume: float) -> None:
     feed = _synthesis_gas()
     res = pfr(feed, SYNTHESIS, volume, FAST, duty=0.0)
-    assert float(res.outlet.t) > 1590.0
+    assert float(res.outlet.t) > 1580.0
     assert jnp.all(res.component_profile >= 0.0)
     energies = [
         _energy(Stream(n, t, feed.p, AMMONIA))
