@@ -29,11 +29,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim.optimize import minimize
 from fugacio.sim.stream import Stream
+from fugacio.thermo._iteration import lift_captures
 from fugacio.thermo.diagnostics import nan_unless_converged
 from fugacio.thermo.implicit import bracketed_root_with_info, newton_system_with_info
 
@@ -54,7 +56,8 @@ class DesignSpec:
             of freedom). Its current value seeds the search.
         measure: Reads the controlled variable from the solved streams, e.g.,
             ``lambda s: s["distillate"].z[0]`` for a top mole fraction.
-        target: Desired value of the controlled variable.
+        target: Desired value of the controlled variable. The solution is
+            differentiable with respect to it.
         lo: Lower bound on the manipulated variable (used by the bracketing
             solver and to keep the search physical).
         hi: Upper bound on the manipulated variable.
@@ -63,7 +66,7 @@ class DesignSpec:
 
     manipulated: str
     measure: Measure
-    target: float
+    target: ArrayLike
     lo: float
     hi: float
     name: str = ""
@@ -105,7 +108,8 @@ def meet_spec(
     The low-level, single-variable spec solver. When a bracket ``[lo, hi]`` is
     given it uses the robust bisection root finder (safe across the kinks an EOS
     flash produces); otherwise a damped Newton iteration. The returned ``u`` is
-    differentiable with respect to ``theta`` by implicit differentiation.
+    differentiable by implicit differentiation with respect to ``target``,
+    ``theta``, and any value that ``measure`` closes over.
 
     Args:
         measure: Controlled variable ``measure(u, theta) -> ()``.
@@ -118,18 +122,22 @@ def meet_spec(
         max_iter: Iteration cap.
 
     Returns:
-        The manipulated value meeting the spec, differentiable in ``theta``; NaN
-        when the search fails (no sign change on ``[lo, hi]``, or no convergence).
+        The manipulated value meeting the spec, differentiable in ``target`` and
+        ``theta``; NaN when the search fails (no sign change on ``[lo, hi]``, or
+        no convergence).
     """
-    tgt = jnp.asarray(target)
+    start = jnp.asarray(u0, dtype=float)
+    lifted, params = lift_captures(measure, start, theta)
+    joint = (params, jnp.asarray(target, dtype=float))
 
-    def residual(u: Array, th: Any) -> Array:
-        return measure(u, th) - tgt
+    def residual(u: Array, given: tuple[Any, Array]) -> Array:
+        parameters, goal = given
+        return lifted(u, parameters) - goal
 
     if lo is not None and hi is not None:
         bracketed = bracketed_root_with_info(
             residual,
-            theta,
+            joint,
             jnp.asarray(lo, dtype=float),
             jnp.asarray(hi, dtype=float),
             tol,
@@ -139,8 +147,8 @@ def meet_spec(
     # Newton on a 1-vector keeps the same implicit-diff machinery as multi-spec.
     solved = newton_system_with_info(
         lambda u, th: jnp.atleast_1d(residual(u[0], th)),
-        jnp.atleast_1d(jnp.asarray(u0, dtype=float)),
-        theta,
+        jnp.atleast_1d(start),
+        joint,
         tol,
         max_iter,
     )
@@ -161,7 +169,8 @@ def solve_design(
     controlled variable equals its target" with one Newton solve over all
     the specs together, re-running ``simulate`` (recycles and all) at each step.
     The converged manipulated values (and the streams computed from them)
-    are differentiable with respect to the unmanipulated entries of ``theta``.
+    are differentiable with respect to the unmanipulated entries of ``theta``, the
+    targets, and any value that ``simulate`` or a measure closes over.
 
     Args:
         simulate: Runs the flowsheet for a parameter mapping and returns the named
@@ -174,19 +183,28 @@ def solve_design(
         max_iter: Newton iteration cap.
 
     Returns:
-        A `SpecResult`.
+        A `SpecResult`. A failure doesn't raise, so check ``converged``.
+
+    Raises:
+        ValueError: If a spec has crossed bounds, or names a variable that
+            ``theta`` doesn't have or that another spec already manipulates.
     """
     if not specs:
         streams = simulate(theta)
         return SpecResult(dict(theta), streams, jnp.zeros((0,)), jnp.zeros((0,)), jnp.asarray(True))
 
     keys = [s.manipulated for s in specs]
+    if unknown := sorted(set(keys) - set(theta)):
+        raise ValueError(f"design specs manipulate {unknown}, but theta only has {sorted(theta)}")
+    if len(set(keys)) < len(keys):
+        raise ValueError(f"each design spec needs its own manipulated variable; got {keys}")
+    if any(s.lo > s.hi for s in specs):
+        raise ValueError("each design spec needs lo <= hi")
     lower = jnp.array([s.lo for s in specs], dtype=float)
     upper = jnp.array([s.hi for s in specs], dtype=float)
-    if bool(jnp.any(lower > upper)):
-        raise ValueError("each design spec needs lo <= hi")
-    u0 = jnp.clip(jnp.array([float(jnp.asarray(theta[k])) for k in keys]), lower, upper)
-    targets = jnp.array([s.target for s in specs])
+    seeds = jnp.stack([jnp.asarray(theta[k], dtype=float).reshape(()) for k in keys])
+    u0 = jnp.clip(jax.lax.stop_gradient(seeds), lower, upper)
+    targets = jnp.stack([jnp.asarray(s.target, dtype=float).reshape(()) for s in specs])
     measures = tuple(s.measure for s in specs)
 
     def _inject(th: Mapping[str, Any], u: Array) -> dict[str, Any]:
@@ -195,12 +213,21 @@ def solve_design(
             merged[k] = u[i]
         return merged
 
-    def residual(u: Array, th: Mapping[str, Any]) -> Array:
+    def measured(u: Array, th: Mapping[str, Any]) -> Array:
         streams = simulate(_inject(th, u))
-        measured = jnp.array([m(streams) for m in measures])
-        return measured - targets
+        return jnp.array([m(streams) for m in measures])
 
-    solved = newton_system_with_info(residual, u0, theta, tol, max_iter, lower=lower, upper=upper)
+    # The manipulated entries of theta only seed the search.
+    held = {k: v for k, v in theta.items() if k not in keys}
+    lifted, params = lift_captures(measured, u0, held)
+
+    def residual(u: Array, given: tuple[Any, Array]) -> Array:
+        parameters, goals = given
+        return lifted(u, parameters) - goals
+
+    solved = newton_system_with_info(
+        residual, u0, (params, targets), tol, max_iter, lower=lower, upper=upper
+    )
     u_star = solved.value
     theta_star = _inject(theta, u_star)
     streams = simulate(theta_star)
@@ -214,7 +241,7 @@ def controller(
     *,
     manipulated: str,
     controlled: Measure,
-    set_point: float,
+    set_point: ArrayLike,
     lo: float,
     hi: float,
     name: str = "",

@@ -52,9 +52,18 @@ def temperature_needed(pressure):
 jax.grad(temperature_needed)(8e5) * 1e5  # 5.37 K for each bar
 ```
 
-!!! warning "Pass what you differentiate through `theta`"
+The target is an ordinary input of the solve too, so you can ask what a tighter specification costs. How much hotter does the drum have to be for one more mole per second of vapor?
 
-    A specification's `target` is treated as a constant, and the gradient with respect to it is wrongly zero. That applies to `meet_spec` too, and [issue 29](https://github.com/fugacio/fugacio/issues/29) tracks it. To vary a target, put it in `theta`, make the measurement `value - theta["target"]`, and set the target to 0.
+```python
+from dataclasses import replace
+
+def temperature_for(target):
+    theta = {"T": 330.0, "P": 8e5}
+    moved = replace(spec, target=target)
+    return solve_design(simulate, theta, [moved]).theta["T"]
+
+jax.grad(temperature_for)(40.0)  # 0.280 K for each mol/s
+```
 
 For a single equation without a flowsheet, `meet_spec` does the same job.
 
