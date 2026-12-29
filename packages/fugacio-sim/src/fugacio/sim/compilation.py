@@ -52,14 +52,17 @@ def default_cache_directory() -> Path:
     return root / "fugacio" / f"jax-{platform.machine() or 'cpu'}-{kind}"
 
 
-def enable_compilation_cache(directory: str | Path, *, min_compile_time_s: float = 0.0) -> Path:
-    """Persist compiled JAX programs in ``directory`` for reuse across processes.
+def enable_compilation_cache(
+    directory: str | Path | None = None, *, min_compile_time_s: float = 0.0
+) -> Path:
+    """Keep compiled programs on disk, so that the next process doesn't compile them again.
 
     Call it before the first computation when possible. Calling it later also
     works: the cache is re-initialized so the next compilation uses it.
 
     Args:
-        directory: Cache directory. It's created if missing.
+        directory: Cache directory. It's created if missing. ``None`` means
+            `default_cache_directory`, which the command line uses too.
         min_compile_time_s: Only programs that took at least this long to
             compile are stored. The default, zero, stores every program, since
             process kernels are small individually but numerous.
@@ -67,7 +70,7 @@ def enable_compilation_cache(directory: str | Path, *, min_compile_time_s: float
     Returns:
         The resolved cache directory.
     """
-    path = Path(directory).expanduser().resolve()
+    path = Path(directory or default_cache_directory()).expanduser().resolve()
     path.mkdir(parents=True, exist_ok=True)
     jax.config.update("jax_compilation_cache_dir", str(path))
     jax.config.update("jax_persistent_cache_min_compile_time_secs", float(min_compile_time_s))

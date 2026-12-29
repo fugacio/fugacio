@@ -345,6 +345,8 @@ def test_a_large_side_draw_leaves_a_column_to_start_from(
         p=8e5,
         specs=[reflux_ratio(reflux), boilup_ratio(boilup)],
         side_draws=[SideDraw(6, "liquid", ratio=draw)],
+        # The flows come from an earlier solver, without interaction parameters.
+        model=package_for(names, use_database_kij=False),
     )
     taken = column.side_draws[0].total
     total = column.distillate.total + column.bottoms.total + taken
@@ -352,6 +354,14 @@ def test_a_large_side_draw_leaves_a_column_to_start_from(
     if distillate is not None:
         assert float(column.distillate.total) == pytest.approx(distillate, rel=1e-5)
         assert float(column.bottoms.total) == pytest.approx(bottoms, rel=1e-5)
+
+
+def test_a_total_condenser_names_the_gas_that_it_cannot_condense() -> None:
+    names = ("hydrogen", "benzene", "toluene")
+    feed = Stream.from_fractions(names, jnp.array([0.3, 0.4, 0.3]), 10.0, 320.0, 9e5)
+    specs = [reflux_ratio(2.0), purity("benzene", "distillate", 0.5)]
+    with pytest.raises(ConvergenceError, match="can't condense hydrogen; use condenser='partial'"):
+        rigorous_column([ColumnFeed(feed, 5)], 10, p=8e5, specs=specs)
 
 
 def test_a_side_draw_with_a_set_rate_matches_its_ratio() -> None:

@@ -7,7 +7,8 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.sim import Stream, heater, mix, splitter
-from fugacio.sim.flowsheet import tear_solve, tear_solve_with_info
+from fugacio.sim.eo import EOFlowsheet, Heater
+from fugacio.sim.flowsheet import Flowsheet, tear_solve, tear_solve_with_info
 from fugacio.sim.models import package_for
 from fugacio.sim.optimize import argmin, minimize
 from fugacio.sim.properties import enthalpy_flow, molar_enthalpy, resolve_package, vapor_fraction
@@ -194,6 +195,48 @@ def test_continuation_never_labels_a_partial_path_as_success():
     assert not result.report.converged
     with pytest.raises(ConvergenceError):
         result.check()
+
+
+@pytest.mark.parametrize("engine", ["sequential", "simultaneous"])
+def test_a_flowsheet_path_ends_at_the_same_state_as_a_direct_solve(engine):
+    components = ("propane", "n-butane")
+    feed = Stream.from_fractions(components, jnp.array([0.6, 0.4]), 100.0, 300.0, 15e5)
+    if engine == "sequential":
+        flowsheet = Flowsheet().feed("feed", feed)
+        flowsheet.unit(
+            "heat", lambda s, p: heater(s, t_out=p["T"]).outlet, inputs="feed", outputs="hot"
+        )
+    else:
+        flowsheet = EOFlowsheet().feed("feed", feed)
+        flowsheet.add(Heater(inlets=("feed",), outlets=("hot",), t_out="T"))
+    path = flowsheet.solve_path({"T": 310.0}, {"T": 330.0}, initial_step=0.5)
+    assert path.progress == 1.0
+    assert [step.accepted for step in path.steps] == [True] * len(path.steps)
+    assert len(path.steps) >= 3
+    direct = flowsheet.solve({"T": 330.0})
+    direct = direct if engine == "sequential" else direct.streams
+    assert float(path.value.streams["hot"].t) == pytest.approx(330.0)
+    assert float(path.value.streams["hot"].vapor_n.sum()) == pytest.approx(
+        float(direct["hot"].vapor_n.sum()), rel=1e-8
+    )
+
+
+def test_an_equation_oriented_block_rejects_a_function_as_a_specification():
+    with pytest.raises(TypeError, match="t_out must be a number or the name of a parameter"):
+        Heater("feed", "hot", t_out=lambda params: params["T"])
+
+
+def test_a_stream_from_entropy_has_the_entropy_that_was_asked_for():
+    components = ("propane", "n-butane")
+    z = jnp.array([0.6, 0.4])
+    pkg = package_for(components)
+    wet = Stream.from_fractions(components, z, 10.0, 325.0, 12e5)
+    target = pkg.mixture_entropy(325.0, 12e5, z)
+    stream = Stream.from_ps(components, z, 10.0, 12e5, target)
+    assert float(stream.t) == pytest.approx(325.0, rel=1e-8)
+    assert float(vapor_fraction(stream)) == pytest.approx(float(vapor_fraction(wet)), rel=1e-7)
+    # Expanding at constant entropy cools the stream.
+    assert float(Stream.from_ps(components, z, 10.0, 6e5, target).t) < 325.0
 
 
 def test_energy_flash_reports_reject_an_unreachable_specification():
