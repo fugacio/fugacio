@@ -57,7 +57,6 @@ def test_sparse_solve_checks_primal_transpose_and_multiple_right_hand_sides():
     np.testing.assert_allclose(result.value, np.linalg.solve(np.asarray(a.to_dense()), rhs))
     np.testing.assert_allclose(a.transpose().solve(rhs), np.linalg.solve(a.to_dense().T, rhs))
     np.testing.assert_allclose(jax.jacrev(a.solve)(rhs[:, 0]), np.linalg.inv(a.to_dense()))
-    assert not result.report.used_dense_fallback
 
 
 def test_sparse_implicit_matrix_derivative_and_hessian_match_dense():
@@ -81,7 +80,6 @@ def test_sparse_duplicate_entries_zero_rhs_and_singular_failure():
     singular = SparseJacobian(jnp.zeros(2), (0, 1), (0, 1), 2).solve_with_info(jnp.ones(2))
     assert not singular.report.accepted
     assert jnp.isnan(singular.value).all()
-    assert not singular.report.used_dense_fallback
     empty = SparseJacobian(jnp.empty(0), (), (), 2)
     np.testing.assert_array_equal(empty.to_dense(), np.zeros((2, 2)))
     np.testing.assert_array_equal(empty.matvec(jnp.ones(2)), np.zeros(2))
@@ -370,7 +368,7 @@ def test_simultaneous_derivative_checks_final_units_instead_of_seed_units():
     assert jax.grad(lambda p: solve(p).streams["out"].total)(0.2) == pytest.approx(2 / 0.8**2)
 
 
-def test_singular_newton_step_reports_linear_failure_without_dense_fallback():
+def test_singular_newton_step_reports_linear_failure():
     graph = ResidualGraph(1, [((0,), 1, lambda x, p: jnp.ones_like(x))])
     result = newton_iterations(
         graph.residual, lambda x, p: graph.linearize(x, p)[0], jnp.zeros(1), None

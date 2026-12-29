@@ -11,25 +11,29 @@ be embedded in a gradient-based optimization alongside the rest of a flowsheet.
 
 Component ordering convention: relative volatilities ``alpha`` are given relative
 to a common reference (any component); the *light key* ``lk`` is more volatile
-than the *heavy key* ``hk`` (``alpha[lk] > alpha[hk]``).
+than the *heavy key* ``hk`` (``alpha[lk] > alpha[hk]``). Components can have a
+volatility between the keys and distribute to both products.
 """
 
 from __future__ import annotations
 
+from functools import partial
 from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim import unit_limits as limits
+from fugacio.sim.stream import component_index
 from fugacio.thermo import PropertyPackage
-from fugacio.thermo.diagnostics import nan_unless_converged
-from fugacio.thermo.implicit import bracketed_root_with_info
+from fugacio.thermo.implicit import bracketed_root_with_info, gate_tree
 
 ArrayLike = Array | float
 
 
 def relative_volatility(
-    model: PropertyPackage, t: ArrayLike, p: ArrayLike, z: Array, *, ref: int
+    model: PropertyPackage, t: ArrayLike, p: ArrayLike, z: Array, *, ref: str | int
 ) -> Array:
     """Relative volatilities ``alpha_i = K_i / K_ref`` at ``(T, P, z)``.
 
@@ -42,15 +46,23 @@ def relative_volatility(
         model: Property package.
         t: Temperature (K).
         p: Pressure (Pa).
-        z: Mole fractions, shape ``(n,)``.
-        ref: Position of the reference component.
+        z: Mole fractions.
+        ref: Reference component, by name or index.
 
     Returns:
         The volatilities, shape ``(n,)``.
     """
     z = jnp.asarray(z)
     k = model.k_values(t, p, z, z)
-    return k / k[ref]
+    names = getattr(model, "component_names", ()) or tuple(map(str, range(z.size)))
+    return k / k[component_index(names, ref)]
+
+
+def _require_keys(alpha: Array, lk: int, hk: int) -> None:
+    limits.require(
+        alpha[lk] > alpha[hk],
+        "the light key must be more volatile than the heavy key (alpha[lk] > alpha[hk])",
+    )
 
 
 def fenske_min_stages(d: Array, b: Array, lk: int, hk: int, alpha: Array) -> Array:
@@ -58,18 +70,24 @@ def fenske_min_stages(d: Array, b: Array, lk: int, hk: int, alpha: Array) -> Arr
 
     ``N_min = ln[(d_LK/d_HK)(b_HK/b_LK)] / ln(alpha_LK/alpha_HK)`` where ``d`` and
     ``b`` are the distillate and bottoms component molar flows. Includes the
-    reboiler as a stage (the classic Fenske count).
+    reboiler as a stage (the classic Fenske count). The count is infinite if a product
+    has none of a key.
 
     Args:
-        d: Component flows in the distillate (mol/s), shape ``(n,)``.
-        b: Component flows in the bottoms (mol/s), shape ``(n,)``.
-        lk: Position of the light key.
-        hk: Position of the heavy key.
-        alpha: Relative volatilities, shape ``(n,)``.
+        d: Component flows of the distillate (mol/s).
+        b: Component flows of the bottoms (mol/s).
+        lk: Index of the light key component.
+        hk: Index of the heavy key component.
+        alpha: Relative volatility of each component.
 
     Returns:
         Minimum number of stages.
+
+    Raises:
+        ValueError: If the light key isn't the more volatile one.
     """
+    alpha, d, b = jnp.asarray(alpha), jnp.asarray(d), jnp.asarray(b)
+    _require_keys(alpha, lk, hk)
     alpha_lk_hk = alpha[lk] / alpha[hk]
     separation = (d[lk] / d[hk]) * (b[hk] / b[lk])
     return jnp.log(separation) / jnp.log(alpha_lk_hk)
@@ -88,68 +106,116 @@ def underwood_min_reflux(
 ) -> tuple[Array, Array]:
     """Underwood minimum reflux ratio ``R_min`` (constant relative volatility).
 
-    Solves the first Underwood equation ``sum_i alpha_i z_i / (alpha_i - theta) =
-    1 - q`` for the common root ``theta`` between ``alpha_HK`` and ``alpha_LK``,
-    then evaluates ``R_min + 1 = sum_i alpha_i x_{i,D} / (alpha_i - theta)``.
-
-    Returns ``(R_min, theta)``; both are differentiable in ``(z, x_d, alpha, q)``
-    and NaN when no root lies between the key volatilities.
+    The first Underwood equation, ``sum_i alpha_i z_i / (alpha_i - theta) = 1 - q``, has
+    one root ``theta`` between each two neighboring volatilities. The second,
+    ``R_min + 1 = sum_i alpha_i x_{i,D} / (alpha_i - theta)``, gives the reflux that each
+    root needs. A component between the keys adds a root, and the split needs the largest
+    of these refluxes.
 
     Args:
-        z: Mole fractions of the feed, shape ``(n,)``.
-        x_d: Mole fractions of the distillate, shape ``(n,)``.
-        alpha: Relative volatilities, shape ``(n,)``.
-        q: Feed quality: heat to vaporize a mole of feed over its latent heat, 1 for a
-            saturated liquid.
-        lk: Position of the light key.
-        hk: Position of the heavy key.
-        tol: Convergence tolerance.
-        max_iter: Largest number of iterations.
+        z: Feed mole fractions.
+        x_d: Distillate mole fractions.
+        alpha: Relative volatilities.
+        q: Feed thermal quality (1 = saturated liquid, 0 = saturated vapor).
+        lk: Light-key component index.
+        hk: Heavy-key component index.
+        tol: Tolerance on ``theta``, relative to the volatility gap around it.
+        max_iter: Iteration cap.
 
     Returns:
-        ``(R_min, theta)``: the minimum reflux ratio and the common root.
+        ``(R_min, theta)``, with the root that sets ``R_min``. Both are differentiable in
+        ``(z, x_d, alpha, q)``, and NaN if the feed holds none of a key. A negative
+        ``R_min`` means that the split needs no reflux.
+
+    Raises:
+        ValueError: If the light key isn't the more volatile one.
     """
-    z = jnp.asarray(z)
-    x_d = jnp.asarray(x_d)
-    alpha = jnp.asarray(alpha)
+    z = jnp.asarray(z, dtype=float)
+    x_d = jnp.asarray(x_d, dtype=float)
+    alpha = jnp.asarray(alpha, dtype=float)
+    _require_keys(alpha, lk, hk)
+    quality = jnp.asarray(q, dtype=float)
+    return _underwood(z, x_d, alpha, quality, lk, hk, float(tol), int(max_iter))
 
-    def equation(theta: Array, params: tuple[Array, Array, Array]) -> Array:
-        z_, alpha_, q_ = params
-        return jnp.sum(alpha_ * z_ / (alpha_ - theta)) - (1.0 - q_)
 
-    lo = alpha[hk]
-    hi = alpha[lk]
-    gap = hi - lo
-    solved = bracketed_root_with_info(
-        equation,
-        (z, alpha, jnp.asarray(q, dtype=float)),
-        lo + 1e-6 * gap,
-        hi - 1e-6 * gap,
-        tol,
-        max_iter,
-    )
-    theta = nan_unless_converged(solved.value, solved.report)
-    r_min = jnp.sum(alpha * x_d / (alpha - theta)) - 1.0
+@partial(jax.jit, static_argnames=("lk", "hk", "tol", "max_iter"))
+def _underwood(
+    z: Array, x_d: Array, alpha: Array, quality: Array, lk: int, hk: int, tol: float, max_iter: int
+) -> tuple[Array, Array]:
+    def equation(s: Array, params: tuple[Array, ...]) -> Array:
+        """The first equation at ``lo + s * gap``, multiplied by its two poles.
+
+        The product is finite on the closed interval, negative at 0, and positive at 1.
+        """
+        z_, alpha_, q_, lo, hi = params
+        left, right = s, 1.0 - s
+        inside = (z_ > 0.0) & (alpha_ != lo) & (alpha_ != hi)
+        distance = jnp.where(inside, alpha_ - lo - s * (hi - lo), 1.0)
+        factor = jnp.where(
+            alpha_ == lo,
+            -right,
+            jnp.where(alpha_ == hi, left, (hi - lo) * left * right / distance),
+        )
+        return jnp.sum(alpha_ * z_ * factor) - (1.0 - q_) * (hi - lo) * left * right
+
+    present = z > 0.0
+    low, high = alpha[hk], alpha[lk]
+
+    def reflux(lo: Array, fed: Array) -> tuple[Array, Array, Array]:
+        """The root between ``lo`` and the next volatility, and the reflux it needs."""
+        hi = jnp.min(jnp.where(present & (alpha > lo), alpha, jnp.inf))
+        used = fed & (lo >= low) & (lo < high) & (hi <= high)
+        # An interval that isn't used solves the one above the heavy key instead.
+        lo = jnp.where(used, lo, low)
+        hi = jnp.where(used, hi, jnp.min(jnp.where(present & (alpha > low), alpha, jnp.inf)))
+        solved = bracketed_root_with_info(
+            equation,
+            (z, alpha, quality, lo, hi),
+            jnp.asarray(0.0),
+            jnp.asarray(1.0),
+            tol,
+            max_iter,
+        )
+        theta = lo + solved.value * (hi - lo)
+        away = jnp.where(x_d > 0.0, alpha - theta, 1.0)
+        needed = jnp.sum(alpha * x_d / away) - 1.0
+        return jnp.where(used, needed, -jnp.inf), theta, solved.report.converged | ~used
+
+    needed, thetas, converged = jax.vmap(reflux)(alpha, present)
+    worst = jnp.argmax(needed)
+    ok = jnp.all(converged) & present[lk] & present[hk]
+    found = gate_tree((needed[worst], thetas[worst]), ok)
+    r_min, theta = jax.tree_util.tree_map(lambda v: jnp.where(ok, v, jnp.nan), found)
     return r_min, theta
 
 
 def gilliland_stages(n_min: ArrayLike, r_min: ArrayLike, r: ArrayLike) -> Array:
-    """Actual equilibrium-stage count from the Gilliland (Eduljee) correlation.
+    """Actual equilibrium-stage count from Molokanov's fit of the Gilliland correlation.
 
-    With ``X = (R - R_min)/(R + 1)`` and ``Y = 0.75 (1 - X^0.5668)``, the stage
-    count follows from ``(N - N_min)/(N + 1) = Y``, i.e., ``N = (N_min + Y)/(1 - Y)``.
+    With ``X = (R - R_min)/(R + 1)``,
+
+    ``Y = (N - N_min)/(N + 1) = 1 - exp[(1 + 54.4 X)/(11 + 117.2 X) (X - 1)/X^0.5]``
+
+    and ``N = (N_min + Y)/(1 - Y)``. The count grows without limit as ``R`` approaches
+    ``R_min``, and approaches ``N_min`` at total reflux.
 
     Args:
-        n_min: Minimum number of stages.
-        r_min: Minimum reflux ratio.
-        r: Actual reflux ratio.
+        n_min: Minimum stages (Fenske).
+        r_min: Minimum reflux ratio (Underwood).
+        r: Reflux ratio.
 
     Returns:
-        Number of equilibrium stages.
+        The number of equilibrium stages: infinite at ``R_min``, and NaN below it or for a
+        negative reflux, where the split can't be made.
     """
-    x = (jnp.asarray(r) - jnp.asarray(r_min)) / (jnp.asarray(r) + 1.0)
-    y = 0.75 * (1.0 - x**0.5668)
-    return (jnp.asarray(n_min) + y) / (1.0 - y)
+    r, r_min, n_min = jnp.asarray(r), jnp.asarray(r_min), jnp.asarray(n_min)
+    excess = r - r_min
+    inside = (excess > 0.0) & (r >= 0.0)
+    x = jnp.where(inside, excess, 1.0) / (r + 1.0)
+    # 1 - Y, which vanishes at the minimum reflux.
+    rest = jnp.exp((1.0 + 54.4 * x) / (11.0 + 117.2 * x) * (x - 1.0) / jnp.sqrt(x))
+    stages = (n_min + 1.0) / rest - 1.0
+    return jnp.where(inside, stages, jnp.where((excess == 0.0) & (r >= 0.0), jnp.inf, jnp.nan))
 
 
 def kirkbride_feed_stage(
@@ -169,13 +235,13 @@ def kirkbride_feed_stage(
 
     Args:
         n: Total number of stages.
-        z: Mole fractions of the feed, shape ``(n,)``.
-        x_d: Mole fractions of the distillate, shape ``(n,)``.
-        x_b: Mole fractions of the bottoms, shape ``(n,)``.
+        z: Mole fractions of the feed.
+        x_d: Mole fractions of the distillate.
+        x_b: Mole fractions of the bottoms.
         d_total: Distillate flow (mol/s).
         b_total: Bottoms flow (mol/s).
-        lk: Position of the light key.
-        hk: Position of the heavy key.
+        lk: Index of the light key component.
+        hk: Index of the heavy key component.
 
     Returns:
         Number of stages above the feed.
@@ -233,12 +299,23 @@ def shortcut_column(
         reflux_factor: Multiplier on ``R_min`` when ``reflux`` isn't given.
 
     Returns:
-        A `ShortcutResult`; every field is differentiable in the inputs.
+        A `ShortcutResult`; every field is differentiable in the inputs. The stage counts
+        are infinite at the minimum reflux and NaN below it.
+
+    Raises:
+        ValueError: If ``d`` and ``b`` don't add up to a feed of composition ``z``, or if
+            the light key isn't the more volatile one.
     """
-    d = jnp.asarray(d)
-    b = jnp.asarray(b)
+    z = jnp.asarray(z, dtype=float)
+    d = jnp.asarray(d, dtype=float)
+    b = jnp.asarray(b, dtype=float)
     d_total = jnp.sum(d)
     b_total = jnp.sum(b)
+    made = (d + b) / (d_total + b_total)
+    limits.require(
+        jnp.all((d >= 0.0) & (b >= 0.0)) & jnp.all(jnp.abs(made - z) <= 1e-3),
+        "the distillate and bottoms flows must be positive and add up to a feed of composition z",
+    )
     x_d = d / d_total
     x_b = b / b_total
     n_min = fenske_min_stages(d, b, lk, hk, alpha)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 from typing import Any
 
 from fugacio.copilot.registry import ToolSpec, choice, parameters
@@ -11,7 +10,7 @@ from fugacio.sim.cases.examples import EXAMPLES, example_case
 from fugacio.sim.cases.profiling import profile
 from fugacio.sim.cases.quantities import UNITS
 from fugacio.sim.cases.registry import registry_schema
-from fugacio.sim.cases.studies import optimize, sensitivities, sweep
+from fugacio.sim.cases.studies import optimize, sensitivities, study_request, sweep
 
 _STUDIES: dict[str, Any] = {
     "sweep": sweep,
@@ -263,21 +262,10 @@ class DesignSession:
     ) -> dict[str, Any]:
         """Run a bounded sweep, optimization, or independently checked sensitivity study."""
         study = _STUDIES[kind]
-        accepted = [
-            name
-            for name in inspect.signature(study).parameters
-            if name not in ("runner", "workspace", "recorder")
-        ]
-        unknown = sorted(request.keys() - set(accepted))
-        if unknown:
-            raise ValueError(
-                f"a {kind} study doesn't take {', '.join(unknown)} in request; "
-                f"accepted: {', '.join(accepted)}"
-            )
         result = study(
             self._runner(case_id, backend, column_solver, plant_solver),
             workspace=self.workspace,
-            **request,
+            **study_request(study, request),
         )
         self.trusted_runs.update(run.run_id for run in result.runs)
         self.pending = None

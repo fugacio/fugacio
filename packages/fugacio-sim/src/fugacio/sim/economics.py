@@ -310,7 +310,7 @@ def column_height(
     Args:
         n_stages: Number of trays.
         tray_spacing: Distance between trays (m).
-        extra: Height above and below the trays (m).
+        extra: Added height (m).
 
     Returns:
         Height (m).
@@ -327,8 +327,8 @@ def vessel_volume(
 
     Args:
         volumetric_flow: Liquid flow (m^3/s).
-        residence_time: Residence time of the liquid (s).
-        fill: Fraction of the vessel that holds liquid.
+        residence_time: Time that the liquid spends in the vessel (s).
+        fill: Fraction of the vessel that's liquid.
 
     Returns:
         Volume (m^3).
@@ -340,8 +340,8 @@ def cylinder_volume(diameter: ArrayLike, height: ArrayLike) -> Array:
     """Volume of a vertical cylinder (m^3), a column shell from its size.
 
     Args:
-        diameter: Diameter (m).
-        height: Height (m).
+        diameter: Inside diameter (m).
+        height: Height of the straight side (m).
 
     Returns:
         Volume (m^3).
@@ -559,8 +559,8 @@ def capital_recovery_factor(rate: ArrayLike, years: ArrayLike) -> Array:
     Without interest, it's ``1 / n``.
 
     Args:
-        rate: Interest or discount rate per year, as a fraction.
-        years: Lifetime (years).
+        rate: Interest rate per year, as a fraction.
+        years: Life of the plant (years).
 
     Returns:
         The factor (1/yr).
@@ -578,9 +578,9 @@ def annualized_capital(
     """Annualized capital charge ``CRF * CAPEX`` ($/yr).
 
     Args:
-        capex: Capital cost ($).
-        rate: Interest or discount rate per year, as a fraction.
-        years: Lifetime (years).
+        capex: Installed capital ($).
+        rate: Interest rate per year, as a fraction.
+        years: Life of the plant (years).
 
     Returns:
         Cost ($/yr).
@@ -594,10 +594,10 @@ def total_annual_cost(
     """Total annual cost ``TAC = CRF * CAPEX + OPEX`` ($/yr), the screening objective.
 
     Args:
-        capex: Capital cost ($).
+        capex: Installed capital ($).
         opex: Operating cost ($/yr).
-        rate: Interest or discount rate per year, as a fraction.
-        years: Lifetime (years).
+        rate: Interest rate per year, as a fraction.
+        years: Life of the plant (years).
 
     Returns:
         Cost ($/yr).
@@ -609,8 +609,8 @@ def npv(cash_flows: Array, *, rate: ArrayLike = 0.1) -> Array:
     """Net present value of a cash-flow stream (index 0 is now), discounted at ``rate``.
 
     Args:
-        cash_flows: Cash flow of each year ($), shape ``(n,)``.
-        rate: Interest or discount rate per year, as a fraction.
+        cash_flows: Net cash flow of each year ($), starting now.
+        rate: Discount rate per year, as a fraction.
 
     Returns:
         Net present value ($).
@@ -653,8 +653,8 @@ def installed_capital(items: list[EquipmentCost], *, lang_factor: ArrayLike = 1.
     """Total installed capital from a list of costed items (optionally Lang-scaled).
 
     Args:
-        items: Costed items.
-        lang_factor: Factor for costs that the items leave out.
+        items: Costed equipment, from `bare_module_cost`.
+        lang_factor: Multiplier on the total.
 
     Returns:
         Cost ($).

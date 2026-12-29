@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -18,6 +18,12 @@ from jax import Array
 
 from fugacio.sim.numerics import SparseJacobian, is_traced
 from fugacio.sim.stream import Stream
+from fugacio.thermo.diagnostics import (
+    ConvergenceError,
+    SolveReport,
+    SolveStatus,
+    residual_report,
+)
 from fugacio.thermo.linear import DenseJacobian
 from fugacio.thermo.sparsity import SparsityPattern
 
@@ -316,6 +322,57 @@ def unit_outlets(result: Any) -> tuple[Stream, ...]:
     return tuple(result) if isinstance(result, tuple | list) else (result,)
 
 
+class UnitFailure(NamedTuple):
+    """Why an eager unit has no result: its report, and what it was calculating."""
+
+    report: SolveReport
+    context: str
+
+
+def call_unit(
+    unit: ProcessUnit, inputs: Sequence[Stream], theta: Any, *, trial: bool = False
+) -> tuple[Any, UnitFailure | None]:
+    """Run a unit, turning an eager numerical failure into the NaN result of a traced one.
+
+    A solver can then back away from a point where a unit fails, and a flowsheet can
+    report which unit failed. A unit whose inlets aren't finite isn't run at all.
+
+    Args:
+        unit: The unit to run.
+        inputs: Its inlet streams.
+        theta: The flowsheet's parameters.
+        trial: Whether a solver chose the inlets. An operating limit that they violate,
+            which is otherwise the caller's mistake, is then a failure as well.
+
+    Returns:
+        The unit's result, and its failure or ``None``.
+    """
+    concrete = not is_traced(tuple(inputs))
+    if concrete and not all(
+        bool(jnp.all(jnp.isfinite(v))) for s in inputs for v in (s.n, s.t, s.p)
+    ):
+        report = residual_report(jnp.full(1, jnp.nan))
+        failure = UnitFailure(report, "calculation with an inlet that isn't finite")
+    else:
+        try:
+            return unit.fn(*inputs, theta), None
+        except ConvergenceError as exc:
+            failure = UnitFailure(exc.report, exc.context)
+        except ValueError:
+            if not trial:
+                raise
+            report = residual_report(jnp.ones(1), failure=SolveStatus.INVALID_INPUT)
+            failure = UnitFailure(report, "calculation")
+    # Tracing gives the structure of the result without solving for it.
+    shape = jax.eval_shape(lambda streams, th: unit.fn(*streams, th), tuple(inputs), theta)
+
+    def missing(leaf: Any) -> Array:
+        inexact = jnp.issubdtype(leaf.dtype, jnp.inexact)
+        return jnp.full(leaf.shape, jnp.nan if inexact else 0, leaf.dtype)
+
+    return jax.tree_util.tree_map(missing, shape), failure
+
+
 class CompiledGraph:
     """Fixed process layout with local residual and derivative assembly.
 
@@ -391,7 +448,8 @@ class CompiledGraph:
             inputs[name] = vector_stream(local[start : start + width], self.components[name])
             start += width
         unit = self.graph.units[index]
-        outputs = unit_outlets(unit.fn(*(inputs[name] for name in unit.inputs), theta))
+        result, _ = call_unit(unit, [inputs[name] for name in unit.inputs], theta, trial=True)
+        outputs = unit_outlets(result)
         if len(outputs) != len(unit.outputs):
             raise ValueError(f"unit {unit.name!r} returned an incorrect outlet count")
         return jnp.concatenate([stream_vector(stream) for stream in outputs])

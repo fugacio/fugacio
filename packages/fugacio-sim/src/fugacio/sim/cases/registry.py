@@ -8,7 +8,7 @@ energy transfers, equipment quantities, stage profiles, and reaction sources.
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
@@ -24,12 +24,16 @@ from fugacio.sim.cases.quantities import (
     POWER,
     PRESSURE,
     TEMPERATURE,
+    UNITS,
     VOLUME,
     CaseValidationError,
     Dimension,
+    Unit,
+    choice,
     integer,
     number,
     object_fields,
+    shown,
 )
 from fugacio.sim.cases.schema import (
     FeedDefinition,
@@ -40,7 +44,6 @@ from fugacio.sim.cases.schema import (
     value_spec,
 )
 from fugacio.sim.stream import Stream
-from fugacio.thermo.components import get
 from fugacio.thermo.diagnostics import SolveReport, residual_report
 
 
@@ -64,7 +67,11 @@ _EFFICIENCY = ScalarSetting(default=0.75, positive=True, upper=1.0)
 
 @dataclass(frozen=True)
 class UnitType:
-    """A registered physical unit's ports and scalar setting vocabulary."""
+    """A registered physical unit's ports and scalar setting vocabulary.
+
+    A unit takes exactly one of the settings in ``exactly_one``, and all the settings of
+    exactly one group in ``alternatives``.
+    """
 
     name: str
     inputs: tuple[int, int]
@@ -72,11 +79,34 @@ class UnitType:
     scalars: dict[str, ScalarSetting]
     required: tuple[str, ...] = ()
     exactly_one: tuple[str, ...] = ()
+    alternatives: tuple[tuple[str, ...], ...] = ()
     structural: tuple[str, ...] = ()
     description: str = ""
     backends: tuple[str, ...] = ("sequential", "eo")
     structural_required: tuple[str, ...] = ()
 
+
+#: What to write for each structural setting, which isn't a single number.
+STRUCTURAL_SETTINGS = {
+    "condenser": '`"total"` (the default), `"partial"`, or `null` for none',
+    "extents": "A list with the extent of each reaction in the set, as a molar flow",
+    "feed_stages": "A list with a stage number for each inlet; stage 1 is the top",
+    "flow": '`"counter"` (the default) or `"parallel"`',
+    "fractions": "A list with a fraction for each outlet",
+    "key": "The name of the reactant that `conversion` refers to",
+    "n_stages": "A whole number from 2 to 500, counting the condenser and the reboiler",
+    "nu": "A list with a stoichiometric coefficient for each component",
+    "reaction_set": "The name of a set under `reaction_sets`",
+    "reaction_volumes": "A list with a volume for each stage, or one volume for every "
+    "stage but the top and the bottom",
+    "reboiler": '`"kettle"` (the default) or `null` for none',
+    "side_draws": "A list of side draws, each with `stage`, `phase`, and `fraction`",
+    "specs": "A list of column specifications, each with `kind` and `value`",
+    "split_to_top": "A list with the fraction of each component that goes to the first outlet",
+    "stage_duties": "A list of stage duties, each with `stage` and `duty`",
+    "steps": "A whole number from 1 to 4,096; 64 by default",
+    "zones": "A whole number from 1 to 100; 1 by default",
+}
 
 UNIT_TYPES: dict[str, UnitType] = {
     "mixer": UnitType(
@@ -196,10 +226,12 @@ UNIT_TYPES: dict[str, UnitType] = {
         (2, 100),
         {
             "p": _PRESSURE,
+            "p_top": _PRESSURE,
+            "p_bottom": _PRESSURE,
             "efficiency": ScalarSetting(default=1.0, positive=True, upper=1.0),
             "reflux_temperature": _TEMPERATURE,
         },
-        required=("p",),
+        alternatives=(("p",), ("p_top", "p_bottom")),
         structural=(
             "n_stages",
             "feed_stages",
@@ -212,7 +244,12 @@ UNIT_TYPES: dict[str, UnitType] = {
             "reaction_volumes",
         ),
         structural_required=("n_stages", "feed_stages", "specs"),
-        description="Rigorous MESH column with complete products and stage profiles.",
+        description=(
+            "Rigorous MESH column with complete products and stage profiles. Give p for a "
+            "uniform pressure, or p_top and p_bottom for a linear profile. The efficiency is "
+            "one number or a list with one per stage. A side draw's fraction is its flow "
+            "divided by the flow of that phase to the next stage."
+        ),
     ),
     "stoichiometric_reactor": UnitType(
         "stoichiometric_reactor",
@@ -224,12 +261,13 @@ UNIT_TYPES: dict[str, UnitType] = {
             "duty": ScalarSetting(POWER),
             "dp": _DROP,
         },
-        required=("conversion",),
         exactly_one=("t_out", "duty"),
-        structural=("nu", "key"),
-        structural_required=("nu", "key"),
+        alternatives=(("nu", "key", "conversion"), ("reaction_set", "extents")),
+        structural=("nu", "key", "reaction_set", "extents"),
         description=(
-            "One reaction with specified key-reactant conversion and formation-consistent energy."
+            "Specified reaction and formation-consistent energy. Give nu, key, and conversion "
+            "for one reaction with a conversion of its key reactant, or reaction_set and "
+            "extents, a list of molar flows with one per reaction."
         ),
     ),
 }
@@ -312,13 +350,9 @@ def component_index(name: Any, components: tuple[str, ...], path: str) -> int:
     Returns:
         Position of the component.
     """
-    try:
-        canonical = get(name).name if isinstance(name, str) else ""
-    except KeyError as exc:
-        raise CaseValidationError(path, str(exc)) from exc
-    if canonical not in components:
-        raise CaseValidationError(path, f"component {name!r} is not in the case basis")
-    return components.index(canonical)
+    if not isinstance(name, str) or name.strip().lower() not in components:
+        name = choice(name, components, path, "component of this case")
+    return components.index(name.strip().lower())
 
 
 def element_matrix(components: tuple[str, ...]) -> tuple[tuple[str, ...], list[list[float]]]:
@@ -344,8 +378,14 @@ def _column_structure(
     params: dict[str, Parameter],
     path: str,
     n_in: int,
-    n_out: int,
+    outlets: tuple[str, ...],
 ) -> dict[str, Any]:
+    # A specification names a side draw by its outlet stream.
+    products = {
+        **{name: f"draw:{k}" for k, name in enumerate(outlets[2:])},
+        "distillate": "distillate",
+        "bottoms": "bottoms",
+    }
     n = integer(raw.get("n_stages"), path + ".n_stages", 2, 500)
     stages = [
         integer(v, path + ".feed_stages", 1, n)
@@ -353,13 +393,22 @@ def _column_structure(
     ]
     condenser = raw.get("condenser", "total")
     reboiler = raw.get("reboiler", "kettle")
-    if condenser not in (None, "total", "partial") or reboiler not in (None, "kettle"):
-        raise CaseValidationError(path, "unknown condenser or reboiler type")
+    for value, key, options in (
+        (condenser, "condenser", ("total", "partial")),
+        (reboiler, "reboiler", ("kettle",)),
+    ):
+        if value is not None:
+            choice(value, options, f"{path}.{key}", f"{key} type (use null for none)")
     specs = []
     count = int(condenser is not None) + int(reboiler is not None)
-    for i, spec in enumerate(
-        sequence(raw.get("specs", []), path + ".specs", minimum=count, maximum=count)
-    ):
+    declared = sequence(raw.get("specs", []), path + ".specs")
+    if len(declared) != count:
+        raise CaseValidationError(
+            path + ".specs",
+            "a column needs one specification for its condenser and one for its reboiler; "
+            f"this one needs {count}, not {len(declared)}",
+        )
+    for i, spec in enumerate(declared):
         sp = f"{path}.specs[{i}]"
         d = object_fields(
             spec,
@@ -367,24 +416,24 @@ def _column_structure(
             allowed={"kind", "value", "component", "product", "stage"},
             required={"kind", "value"},
         )
-        kind = d["kind"]
-        if kind not in _COLUMN_SPEC_DIMS:
-            raise CaseValidationError(sp, f"unknown column specification {kind!r}")
+        kind = choice(d["kind"], _COLUMN_SPEC_DIMS, sp + ".kind", "column specification")
         compiled: dict[str, Any] = {
             "kind": kind,
             "value": value_spec(d["value"], _COLUMN_SPEC_DIMS[kind], params, sp + ".value"),
         }
         if kind in ("mole_fraction", "recovery", "component_flow"):
-            compiled["component"] = component_index(
-                d.get("component"), components, sp + ".component"
-            )
-            if d.get("product") not in ("distillate", "bottoms"):
-                raise CaseValidationError(sp + ".product", "choose distillate or bottoms")
-            compiled["product"] = d["product"]
+            for key in ("component", "product"):
+                if key not in d:
+                    raise CaseValidationError(sp, f"a {kind} specification needs a {key}")
+            compiled["component"] = component_index(d["component"], components, sp + ".component")
+            compiled["product"] = products[
+                choice(d["product"], products, sp + ".product", "column product")
+            ]
         elif "component" in d or "product" in d:
             raise CaseValidationError(
                 sp,
-                "component/product applies only to composition, recovery, or component-flow specs",
+                "component and product apply only to mole_fraction, recovery, and "
+                "component_flow specifications",
             )
         if kind == "stage_temperature":
             compiled["stage"] = integer(d.get("stage"), sp + ".stage", 1, n)
@@ -403,8 +452,7 @@ def _column_structure(
             allowed={"stage", "phase", "fraction"},
             required={"stage", "phase", "fraction"},
         )
-        if d["phase"] not in ("vapor", "liquid"):
-            raise CaseValidationError(dp, "draw phase must be liquid or vapor")
+        choice(d["phase"], ("liquid", "vapor"), dp + ".phase", "phase")
         draws.append(
             {
                 "stage": integer(d["stage"], dp + ".stage", 1, n),
@@ -412,9 +460,11 @@ def _column_structure(
                 "fraction": value_spec(d["fraction"], DIMENSIONLESS, params, dp + ".fraction"),
             }
         )
-    if n_out != 2 + len(draws):
+    if len(outlets) != 2 + len(draws):
         raise CaseValidationError(
-            path, "column outlets must be distillate, bottoms, then one per side draw"
+            path,
+            "a column's outlets are its distillate, its bottoms, and one stream per side draw; "
+            f"with {len(draws)} side draws, it needs {2 + len(draws)} outlets, not {len(outlets)}",
         )
     duties = []
     for i, duty in enumerate(sequence(raw.get("stage_duties", []), path + ".stage_duties")):
@@ -437,6 +487,54 @@ def _column_structure(
     }
 
 
+def _per_stage(
+    raw: Any,
+    dimension: Dimension,
+    structure: dict[str, Any],
+    parameters: dict[str, Parameter],
+    path: str,
+) -> list[float | str]:
+    """Read one value per column stage, from the top."""
+    n = structure["n_stages"]
+    return [
+        value_spec(v, dimension, parameters, f"{path}[{i}]")
+        for i, v in enumerate(sequence(raw, path, minimum=n, maximum=n))
+    ]
+
+
+def _single_reaction(
+    source: dict[str, Any], components: tuple[str, ...], sp: str
+) -> dict[str, Any]:
+    """Read a reaction's coefficients and its key reactant."""
+    n = len(components)
+    nu = [
+        number(v, f"{sp}.nu[{i}]")
+        for i, v in enumerate(sequence(source["nu"], sp + ".nu", minimum=n, maximum=n))
+    ]
+    key_index = component_index(source["key"], components, sp + ".key")
+    if not any(v > 0 for v in nu):
+        raise CaseValidationError(
+            sp + ".nu", "a reaction needs products, which have positive coefficients"
+        )
+    if nu[key_index] >= 0:
+        raise CaseValidationError(
+            sp + ".key",
+            f"{components[key_index]} isn't a reactant; reactants have negative coefficients in nu",
+        )
+    elements, matrix = element_matrix(components)
+    created = [
+        f"{sum(a * b for a, b in zip(row, nu, strict=True)):+g} {element}"
+        for element, row in zip(elements, matrix, strict=True)
+        if abs(sum(a * b for a, b in zip(row, nu, strict=True))) > 1e-8
+    ]
+    if created:
+        raise CaseValidationError(
+            sp + ".nu",
+            f"the reaction must conserve every element, but it creates {', '.join(created)}",
+        )
+    return {"nu": nu, "key": key_index}
+
+
 def parse_units(
     raw: Any,
     components: tuple[str, ...],
@@ -454,7 +552,7 @@ def parse_units(
     Returns:
         The compiled units.
     """
-    from fugacio.sim.cases.reactions import REACTOR_KINDS, parse_reaction_sets
+    from fugacio.sim.cases.reactions import parse_reaction_sets
 
     sets = parse_reaction_sets(
         {} if reaction_sets is None else reaction_sets, components, parameters
@@ -469,9 +567,8 @@ def parse_units(
             required={"name", "kind", "inlets", "outlets"},
         )
         name = identifier(d["name"], path + ".name")
-        kind = d["kind"]
-        if not isinstance(kind, str) or kind not in UNIT_TYPES:
-            raise CaseValidationError(path + ".kind", f"choose from {sorted(UNIT_TYPES)}")
+        path = "units." + name
+        kind = choice(d["kind"], UNIT_TYPES, path + ".kind", "unit kind")
         entry = UNIT_TYPES[kind]
         ins = tuple(
             identifier(v, path + ".inlets")
@@ -493,9 +590,20 @@ def parse_units(
             required=set(entry.required),
         )
         if entry.exactly_one and sum(key in source for key in entry.exactly_one) != 1:
-            raise CaseValidationError(sp, f"specify exactly one of {entry.exactly_one}")
+            given = [key for key in entry.exactly_one if key in source]
+            raise CaseValidationError(
+                sp,
+                f"specify exactly one of {', '.join(entry.exactly_one)}, "
+                f"but this unit gives {' and '.join(given) or 'none'}",
+            )
+        groups = [set(group) for group in entry.alternatives]
+        if groups and source.keys() & set().union(*groups) not in groups:
+            ways = " or ".join(" with ".join(group) for group in entry.alternatives)
+            raise CaseValidationError(sp, f"give either {ways}")
         settings: dict[str, Any] = {}
         for key, rule in entry.scalars.items():
+            if kind == "column" and key == "efficiency" and isinstance(source.get(key), list):
+                continue  # One per stage, read once the number of stages is known.
             if key in source:
                 settings[key] = value_spec(
                     source[key],
@@ -517,62 +625,60 @@ def parse_units(
                 )
             ]
         elif kind == "heat_exchanger":
-            flow = source.get("flow", "counter")
-            if flow not in ("counter", "co"):
-                raise CaseValidationError(sp + ".flow", "choose counter or co")
             structure = {
-                "flow": "parallel" if flow == "co" else flow,
+                "flow": choice(
+                    source.get("flow", "counter"),
+                    ("counter", "parallel"),
+                    sp + ".flow",
+                    "flow arrangement",
+                ),
                 "zones": integer(source.get("zones", 1), sp + ".zones", 1, 100),
             }
             if "area" in settings and "u" not in settings:
-                raise CaseValidationError(sp, "area requires u")
+                raise CaseValidationError(sp, "area requires the heat-transfer coefficient u")
         elif kind == "column":
-            structure = _column_structure(source, components, parameters, sp, len(ins), len(outs))
+            structure = _column_structure(source, components, parameters, sp, len(ins), outs)
             if "reflux_temperature" in settings and structure["condenser"] != "total":
-                raise CaseValidationError(sp, "reflux_temperature requires a total condenser")
+                raise CaseValidationError(sp + ".reflux_temperature", "requires a total condenser")
+            if "efficiency" not in settings:
+                settings["efficiency"] = _per_stage(
+                    source["efficiency"], DIMENSIONLESS, structure, parameters, sp + ".efficiency"
+                )
         elif kind == "stoichiometric_reactor":
-            nu = [
-                number(v, sp + ".nu")
-                for v in sequence(
-                    source.get("nu"), sp + ".nu", minimum=len(components), maximum=len(components)
-                )
-            ]
-            key_index = component_index(source.get("key"), components, sp + ".key")
-            if nu[key_index] >= 0 or not any(v > 0 for v in nu):
-                raise CaseValidationError(
-                    sp, "key must be a reactant and the reaction needs products"
-                )
-            _, matrix = element_matrix(components)
-            if any(abs(sum(a * b for a, b in zip(row, nu, strict=True))) > 1e-8 for row in matrix):
-                raise CaseValidationError(sp + ".nu", "reaction must conserve every element")
-            structure = {"nu": nu, "key": key_index}
+            if "nu" in source:
+                structure = _single_reaction(source, components, sp)
         if "reaction_set" in source:
-            selected = source["reaction_set"]
-            if not isinstance(selected, str) or selected not in sets:
-                raise CaseValidationError(sp + ".reaction_set", "reference a declared reaction set")
+            selected = choice(source["reaction_set"], sets, sp + ".reaction_set", "reaction set")
             structure["reactions"] = sets[selected]
             structure["components"] = components
             if kind in ("column", "cstr", "pfr") and any(
                 "rate" not in r for r in sets[selected]["reactions"]
             ):
                 raise CaseValidationError(
-                    sp, "kinetic equipment requires a rate for every reaction"
+                    sp + ".reaction_set",
+                    f"a {kind} needs a rate for every reaction of {shown(selected)}",
                 )
-            if kind == "column":
-                n = structure["n_stages"]
-                settings["reaction_volumes"] = [
-                    value_spec(v, VOLUME, parameters, sp + ".reaction_volumes")
-                    for v in sequence(
-                        source.get("reaction_volumes"),
-                        sp + ".reaction_volumes",
-                        minimum=n,
-                        maximum=n,
+            if kind == "stoichiometric_reactor":
+                n = len(sets[selected]["reactions"])
+                settings["extents"] = [
+                    value_spec(v, FLOW, parameters, f"{sp}.extents[{j}]")
+                    for j, v in enumerate(
+                        sequence(source["extents"], sp + ".extents", minimum=n, maximum=n)
                     )
                 ]
+            if kind == "column":
+                if "reaction_volumes" not in source:
+                    raise CaseValidationError(sp, "a reactive column needs reaction_volumes")
+                volumes = source["reaction_volumes"]
+                settings["reaction_volumes"] = (
+                    _per_stage(volumes, VOLUME, structure, parameters, sp + ".reaction_volumes")
+                    if isinstance(volumes, list)
+                    else value_spec(volumes, VOLUME, parameters, sp + ".reaction_volumes")
+                )
             if kind == "pfr":
                 structure["steps"] = integer(source.get("steps", 64), sp + ".steps", 1, 4096)
-        elif kind in REACTOR_KINDS or "reaction_volumes" in source:
-            raise CaseValidationError(sp, "reactive equipment requires a reaction_set")
+        elif "reaction_volumes" in source:
+            raise CaseValidationError(sp, "reaction_volumes requires a reaction_set")
         result.append(UnitDefinition(name, kind, ins, outs, settings, structure))
     if len({u.name for u in result}) != len(result):
         raise CaseValidationError("units", "unit names must be unique")
@@ -593,6 +699,10 @@ def validate_topology(feeds: tuple[FeedDefinition, ...], units: tuple[UnitDefini
     from fugacio.sim.graph import connection_edges
 
     feed_names = {f.name for f in feeds}
+    producers = feed_names | {name for unit in units for name in unit.outlets}
+    for unit in units:
+        for name in unit.inlets:
+            choice(name, sorted(producers), f"units.{unit.name}.inlets", "stream")
     try:
         connection_edges(
             tuple(f.name for f in feeds),
@@ -600,17 +710,21 @@ def validate_topology(feeds: tuple[FeedDefinition, ...], units: tuple[UnitDefini
         )
     except ValueError as exc:
         raise CaseValidationError("connections", str(exc)) from exc
-    producers = feed_names | {name for unit in units for name in unit.outlets}
     consumers = Counter(name for unit in units for name in unit.inlets)
     for name, count in consumers.items():
         if count > 1:
             raise CaseValidationError(
                 "connections", f"stream {name!r} is consumed more than once; add a splitter"
             )
-    if any(name not in consumers for name in feed_names):
-        raise CaseValidationError("feeds", "every feed must be connected to a unit")
-    if not set(producers) - set(consumers):
-        raise CaseValidationError("connections", "case needs an external product")
+    unused = sorted(feed_names - consumers.keys())
+    if unused:
+        raise CaseValidationError(
+            "feeds", f"every feed must enter a unit, but {', '.join(unused)} doesn't"
+        )
+    if not producers - consumers.keys():
+        raise CaseValidationError(
+            "connections", "every stream enters a unit, so the case has no product"
+        )
     reachable = set(feed_names)
     for _ in units:
         for unit in units:
@@ -618,7 +732,23 @@ def validate_topology(feeds: tuple[FeedDefinition, ...], units: tuple[UnitDefini
                 reachable.update(unit.outlets)
     disconnected = [u.name for u in units if not reachable.intersection(u.inlets)]
     if disconnected:
-        raise CaseValidationError("connections", f"units have no path from a feed: {disconnected}")
+        raise CaseValidationError(
+            "connections", f"units have no path from a feed: {', '.join(disconnected)}"
+        )
+
+
+def _limit_message(rule: ScalarSetting, value: float) -> str:
+    """State the limits of a setting in SI units, next to the value that breaks them."""
+    limits = [
+        *(["above 0"] if rule.positive else []),
+        *([f"at least {rule.lower:g}"] if rule.lower is not None else []),
+        *([f"at most {rule.upper:g}"] if rule.upper is not None else []),
+    ]
+    symbol = next(
+        k for k, u in UNITS.items() if u == Unit(rule.dimension) and not k.startswith("delta_")
+    )
+    unit = "" if symbol == "1" else " " + symbol
+    return f"must be {' and '.join(limits)}{unit}, not {value:g}{unit}"
 
 
 def validate_unit_values(units: tuple[UnitDefinition, ...], parameters: dict[str, float]) -> None:
@@ -637,15 +767,15 @@ def validate_unit_values(units: tuple[UnitDefinition, ...], parameters: dict[str
         for key, rule in unit.unit_type.scalars.items():
             if key not in unit.settings:
                 continue
-            value = r(unit.settings[key])
-            if (
-                (rule.positive and value <= 0)
-                or (rule.lower is not None and value < rule.lower)
-                or (rule.upper is not None and value > rule.upper)
-            ):
-                raise CaseValidationError(
-                    path + "." + key, "value is outside the physical setting limits"
-                )
+            given = unit.settings[key]
+            for value in map(r, given if isinstance(given, list) else [given]):
+                if (
+                    (not rule.positive or value > 0)
+                    and (rule.lower is None or value >= rule.lower)
+                    and (rule.upper is None or value <= rule.upper)
+                ):
+                    continue
+                raise CaseValidationError(path + "." + key, _limit_message(rule, value))
         for key, check, message in (
             ("fractions", limits.split_fractions_valid, limits.SPLIT_FRACTIONS),
             ("split_to_top", limits.recoveries_valid, limits.RECOVERIES),
@@ -664,35 +794,37 @@ def validate_unit_values(units: tuple[UnitDefinition, ...], parameters: dict[str
                 path + ".reaction_set",
             )
         if "reaction_volumes" in unit.settings:
-            volumes = [r(v) for v in unit.settings["reaction_volumes"]]
+            given = unit.settings["reaction_volumes"]
+            # One volume applies to the interior stages, as in rigorous_column.
+            volumes = [r(v) for v in given] if isinstance(given, list) else [0.0, r(given)]
             if any(v < 0 for v in volumes):
-                raise CaseValidationError(path, "reaction volumes must be nonnegative")
+                raise CaseValidationError(path + ".reaction_volumes", "volumes can't be negative")
             if (
                 unit.structure["condenser"] == "total"
                 and unit.structure["reactions"]["phase"] == "vapor"
                 and volumes[0] > 0
             ):
-                raise CaseValidationError(path, "total condensers have no reacting vapor volume")
+                raise CaseValidationError(
+                    path + ".reaction_volumes",
+                    "a total condenser holds no vapor, so its volume (the first) must be 0",
+                )
         if unit.kind == "column":
-            for spec in unit.structure["specs"]:
+            for i, spec in enumerate(unit.structure["specs"]):
                 value = r(spec["value"])
                 kind = spec["kind"]
-                if (kind in ("mole_fraction", "recovery") and not 0 < value < 1) or (
-                    kind != "condenser_duty" and value <= 0
-                ):
-                    raise CaseValidationError(path + ".specs", f"invalid value for {kind}")
-            groups: dict[tuple[int, str], float] = defaultdict(float)
-            for draw in unit.structure["side_draws"]:
-                value = r(draw["fraction"])
-                if not 0 <= value < 1:
+                fraction = kind in ("mole_fraction", "recovery")
+                if (fraction and not 0 < value < 1) or (kind != "condenser_duty" and value <= 0):
+                    limits_text = "between 0 and 1" if fraction else "above 0"
                     raise CaseValidationError(
-                        path + ".side_draws", "draw fractions must be in [0, 1)"
+                        f"{path}.specs[{i}].value",
+                        f"{kind} must be {limits_text}, not {value:g} (in SI)",
                     )
-                groups[draw["stage"], draw["phase"]] += value
-            if any(v >= 1 for v in groups.values()):
-                raise CaseValidationError(
-                    path + ".side_draws", "draw fractions at a stage must sum to less than one"
-                )
+            for i, draw in enumerate(unit.structure["side_draws"]):
+                value = r(draw["fraction"])
+                if value < 0:
+                    raise CaseValidationError(
+                        f"{path}.side_draws[{i}].fraction", f"can't be negative, unlike {value:g}"
+                    )
 
 
 class UnitEvaluation(NamedTuple):
@@ -913,14 +1045,20 @@ def evaluate_unit(
         from fugacio.sim.reactors import stoichiometric_reactor
         from fugacio.thermo.reactions import Reaction
 
-        nu = definition.structure["nu"]
-        key = definition.structure["key"]
-        # The key component is the limiting reactant: the specified conversion
-        # applies to it (not to whichever reactant runs out first).
-        extent = kw["conversion"] * inputs[0].n[key] / -nu[key]
+        if system is not None:
+            stoichiometry = [r["nu"] for r in definition.structure["reactions"]["reactions"]]
+            extent = kw["extents"]
+        else:
+            stoichiometry = [definition.structure["nu"]]
+            key = definition.structure["key"]
+            # The conversion is the key reactant's, whichever reactant runs out first.
+            extent = kw["conversion"] * inputs[0].n[key] / -stoichiometry[0][key]
         result = stoichiometric_reactor(
             inputs[0],
-            Reaction(tuple(inputs[0].components), jnp.asarray(nu, dtype=float)),
+            [
+                Reaction(tuple(inputs[0].components), jnp.asarray(nu, dtype=float))
+                for nu in stoichiometry
+            ],
             extent=extent,
             t_out=kw.get("t_out"),
             duty=kw.get("duty"),
@@ -933,7 +1071,8 @@ def evaluate_unit(
             result.generation,
             result.report,
         )
-        quantities["extent"] = result.extent[0]
+        quantities["extent"] = result.extent if system is not None else result.extent[0]
+        quantities["generation"] = result.generation
     else:
         raise ValueError(f"unregistered unit {kind!r}")
     quantities.update(heat=heat, work=work)
@@ -966,6 +1105,8 @@ def registry_schema() -> list[dict[str, Any]]:
             "settings": list(entry.scalars) + list(entry.structural),
             "required": list(entry.required) + list(entry.structural_required),
             "exactly_one": list(entry.exactly_one),
+            "alternatives": [list(group) for group in entry.alternatives],
+            "structural_settings": {name: STRUCTURAL_SETTINGS[name] for name in entry.structural},
             "scalar_settings": {
                 name: {
                     "si_dimension": list(rule.dimension),

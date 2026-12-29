@@ -13,6 +13,8 @@ from fugacio.sim.cases.quantities import (
     REACTION_RATE,
     TEMPERATURE,
     CaseValidationError,
+    boolean,
+    choice,
     number,
     object_fields,
 )
@@ -44,7 +46,7 @@ def parse_reaction_sets(
         The compiled sets, by name.
     """
     if not isinstance(raw, dict) or len(raw) > 100:
-        raise CaseValidationError("reaction_sets", "expected at most 100 named sets")
+        raise CaseValidationError("reaction_sets", "expected an object with at most 100 named sets")
     result = {}
     for name, source in raw.items():
         path = "reaction_sets." + identifier(name, "reaction_sets")
@@ -55,12 +57,8 @@ def parse_reaction_sets(
             required={"phase", "reactions"},
         )
         phase, basis = d["phase"], d.get("rate_basis", "activity")
-        if phase not in ("liquid", "vapor"):
-            raise CaseValidationError(path + ".phase", "choose liquid or vapor")
-        if basis not in ("activity", "normalized_concentration"):
-            raise CaseValidationError(
-                path + ".rate_basis", "choose activity or normalized_concentration"
-            )
+        choice(phase, ("liquid", "vapor"), path + ".phase", "phase")
+        choice(basis, ("activity", "normalized_concentration"), path + ".rate_basis", "rate basis")
         reference = value_spec(
             d.get("reference_concentration", {"value": 1, "unit": "mol/m3"}),
             CONCENTRATION,
@@ -106,12 +104,14 @@ def parse_reaction_sets(
                             maximum=len(components),
                         )
                     ]
-                detailed = law.get("detailed_balance", False)
-                if not isinstance(detailed, bool):
-                    raise CaseValidationError(rp, "detailed_balance must be a boolean")
+                detailed = boolean(
+                    law.get("detailed_balance", False), rp + ".rate.detailed_balance"
+                )
                 if detailed and ("k_reverse" in law or "ea_reverse" in law):
                     raise CaseValidationError(
-                        rp, "detailed balance determines reverse coefficients"
+                        rp + ".rate",
+                        "detailed_balance determines the reverse rate; remove k_reverse and "
+                        "ea_reverse",
                     )
                 compiled["detailed_balance"] = detailed
                 item["rate"] = compiled

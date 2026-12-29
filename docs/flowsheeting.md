@@ -58,6 +58,8 @@ result.converged                        # True
 result.units["compressor"].work / 1000  # 72.7 kW
 ```
 
+`solve_with_info` doesn't raise an error when a unit fails. `result.converged` is then false, the report `unit:` with the unit's name says what went wrong, and the units after it aren't run.
+
 [Reliability](reliability.md#accept-a-flowsheet-calculation) explains the reports, and the physical audit that you get with `Flowsheet(model=pkg)`.
 
 !!! warning "Give each unit its package"

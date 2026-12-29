@@ -165,7 +165,7 @@ result.stop_reason  # "submitted"
 print(result.answer)
 ```
 
-This prints the full engineering report for the run, including a duty of 2.47 kW and an annual cost of about $570.
+This prints the full engineering report for the run, including a duty of 2.46 kW and an annual cost of about $567.
 
 ## Provider details
 

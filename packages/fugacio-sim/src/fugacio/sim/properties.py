@@ -103,8 +103,15 @@ def default_package(
 
     Returns:
         The package.
+
+    Raises:
+        ValueError: If ``kij`` doesn't have a row and a column for each component.
     """
     from fugacio.thermo.provenance import database_evidence
+
+    count = len(components)
+    if kij is not None and jnp.shape(kij) != (count, count):
+        raise ValueError(f"kij must have shape ({count}, {count}), got {jnp.shape(kij)}")
 
     tc, pc, omega, _, cp = _resolve(tuple(components))
     return replace(
@@ -165,29 +172,32 @@ def _composition(n: Array) -> Array:
     return jnp.where(total > 0.0, n / jnp.where(total > 0, total, 1.0), jnp.ones_like(n) / n.size)
 
 
+def _split_property(stream: Stream, vapor_n: Array, pkg: PropertyPackage, prop: str) -> Array:
+    """Evaluate a molar property of a stream whose vapor holds ``vapor_n`` (mol/s)."""
+    nl = stream.n - vapor_n
+    beta = jnp.sum(vapor_n) / jnp.maximum(stream.total, 1e-300)
+    fn = getattr(pkg, prop)
+
+    def liquid(_: None) -> Array:
+        return fn(stream.t, stream.p, _composition(nl), phase="liquid")
+
+    def vapor(_: None) -> Array:
+        return fn(stream.t, stream.p, _composition(vapor_n), phase="vapor")
+
+    def both(_: None) -> Array:
+        return (1.0 - beta) * liquid(None) + beta * vapor(None)
+
+    index = jnp.where(beta <= 0.0, 0, jnp.where(beta >= 1.0, 2, 1)).astype(jnp.int32)
+    return jax.lax.switch(index, [liquid, both, vapor], None)
+
+
 @partial(jax.jit, static_argnames=("prop",))
 def _stream_property(stream: Stream, pkg: PropertyPackage, prop: str) -> Array:
     """Evaluate a preserved phase split or resolve an unspecified PT state."""
     z = _composition(stream.n)
 
     def resolved(_: None) -> Array:
-        nv = jnp.asarray(stream.vapor_n)
-        nl = stream.n - nv
-        nt = jnp.maximum(stream.total, 1e-300)
-        beta = jnp.sum(nv) / nt
-        fn = getattr(pkg, prop)
-
-        def liquid(_: None) -> Array:
-            return fn(stream.t, stream.p, _composition(nl), phase="liquid")
-
-        def vapor(_: None) -> Array:
-            return fn(stream.t, stream.p, _composition(nv), phase="vapor")
-
-        def both(_: None) -> Array:
-            return (1.0 - beta) * liquid(None) + beta * vapor(None)
-
-        index = jnp.where(beta <= 0.0, 0, jnp.where(beta >= 1.0, 2, 1)).astype(jnp.int32)
-        return jax.lax.switch(index, [liquid, both, vapor], None)
+        return _split_property(stream, jnp.asarray(stream.vapor_n), pkg, prop)
 
     def unspecified(_: None) -> Array:
         return getattr(pkg, "mixture_" + prop)(stream.t, stream.p, z)
@@ -234,6 +244,16 @@ def molar_volume(stream: Stream, *, model: Model = None) -> Array:
     return _stream_property(stream, resolve_package(stream.components, model), "volume")
 
 
+@jax.jit
+def _vapor_fraction(stream: Stream, pkg: PropertyPackage) -> Array:
+    return jax.lax.cond(
+        stream.phase_known,
+        lambda _: jnp.sum(jnp.asarray(stream.vapor_n)) / jnp.maximum(stream.total, 1e-300),
+        lambda _: pkg.flash_pt(stream.t, stream.p, _composition(stream.n)).beta,
+        None,
+    )
+
+
 def vapor_fraction(stream: Stream, *, model: Model = None) -> Array:
     """Molar vapor fraction: the retained inventory, else the equilibrium at ``(T, P)``.
 
@@ -244,13 +264,7 @@ def vapor_fraction(stream: Stream, *, model: Model = None) -> Array:
     Returns:
         Vapor fraction, from 0 to 1.
     """
-    pkg = resolve_package(stream.components, model)
-    return jax.lax.cond(
-        stream.phase_known,
-        lambda _: jnp.sum(jnp.asarray(stream.vapor_n)) / jnp.maximum(stream.total, 1e-300),
-        lambda _: pkg.flash_pt(stream.t, stream.p, _composition(stream.n)).beta,
-        None,
-    )
+    return _vapor_fraction(stream, resolve_package(stream.components, model))
 
 
 def enthalpy_flow(stream: Stream, *, model: Model = None) -> Array:
@@ -264,6 +278,16 @@ def enthalpy_flow(stream: Stream, *, model: Model = None) -> Array:
         Enthalpy flow (W).
     """
     return stream.total * molar_enthalpy(stream, model=model)
+
+
+def _phase_enthalpy_flow(product: Stream, phase: str, pkg: PropertyPackage) -> Array:
+    """Enthalpy flow (W) of a product that's known to be one phase, which may be absent."""
+    return jax.lax.cond(
+        product.total > 0.0,
+        lambda s: s.total * pkg.enthalpy(s.t, s.p, _composition(s.n), phase=phase),
+        lambda s: jnp.asarray(0.0),
+        product,
+    )
 
 
 def entropy_flow(stream: Stream, *, model: Model = None) -> Array:
@@ -459,11 +483,11 @@ def column_diameter_for(
     sensible drum approximation).
 
     Args:
-        vapor: Vapor stream at the most loaded stage.
-        liquid: Liquid stream there. ``None`` estimates its density from the vapor.
-        k_drum: Souders-Brown coefficient (m/s).
-        flooding: Fraction of the flooding velocity to design for.
-        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+        vapor: Vapor stream.
+        liquid: Liquid stream, if there is one.
+        k_drum: Souders-Brown capacity factor (m/s).
+        flooding: Design velocity as a fraction of the flooding velocity.
+        model: Property package for the vapor density.
 
     Returns:
         Diameter (m).

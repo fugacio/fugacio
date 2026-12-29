@@ -252,13 +252,13 @@ def controller(
     ``manipulated`` within ``[lo, hi]``. Combine several with `solve_design`.
 
     Args:
-        simulate: The simulation, which `solve_design` takes as well.
-        manipulated: Name of the parameter to move.
-        controlled: Function that reads the controlled value from the simulation.
-        set_point: Value to reach.
+        simulate: Function that maps the parameters to the solved streams.
+        manipulated: Name of the parameter to adjust.
+        controlled: Function that reads the measurement from the streams.
+        set_point: Target for the measurement, in its own units.
         lo: Lowest value of the parameter.
         hi: Highest value of the parameter.
-        name: Name of the specification.
+        name: Label for reports.
 
     Returns:
         The specification.

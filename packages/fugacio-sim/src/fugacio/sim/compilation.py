@@ -6,18 +6,48 @@ persistent compilation cache at a directory so a second process (a CLI run, a
 worker in a sweep, a notebook restart) loads the compiled executables instead.
 
 The cache is keyed by the JAX version, the backend, and the exact program, so
-a stale entry is never reused for a different computation. It's opt-in because
-the directory grows with every distinct program compiled.
+a stale entry is never reused for a different computation. The directory grows with
+every distinct program compiled, and it's safe to delete. The command line keeps its
+cache in `default_cache_directory`, and a Python program has no cache until you enable
+one.
 """
 
 from __future__ import annotations
 
+import hashlib
+import os
+import platform
+import sys
 from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
 from typing import Any
 
 import jax
+
+
+def default_cache_directory() -> Path:
+    """The user's cache directory for programs compiled for this kind of processor.
+
+    Compiled programs use the instructions of the processor that they were compiled on,
+    so machines that share a home directory get a directory for each kind.
+
+    Returns:
+        The directory, which may not exist yet.
+    """
+    if sys.platform == "win32":
+        root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        root = Path.home() / "Library" / "Caches"
+    else:
+        root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    processor = [platform.machine(), platform.processor()]
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.exists():
+        lines = cpuinfo.read_text(encoding="utf-8", errors="replace").splitlines()
+        processor += sorted({v for v in lines if v.startswith(("flags", "Features"))})
+    kind = hashlib.sha256("\n".join(processor).encode()).hexdigest()[:8]
+    return root / "fugacio" / f"jax-{platform.machine() or 'cpu'}-{kind}"
 
 
 def enable_compilation_cache(directory: str | Path, *, min_compile_time_s: float = 0.0) -> Path:
@@ -77,4 +107,4 @@ def share_kernels(function: Callable[..., Any]) -> Callable[..., Any]:
     return traced
 
 
-__all__ = ["enable_compilation_cache", "share_kernels"]
+__all__ = ["default_cache_directory", "enable_compilation_cache", "share_kernels"]
