@@ -42,8 +42,8 @@ plant.add(Compressor(
 ))
 
 solution = plant.solve({"p_low": 5e5})
-solution["product"].total  # 28.483 mol/s
-solution["recycle"].total  # 16.363 mol/s
+solution["product"].total  # 26.607 mol/s
+solution["recycle"].total  # 16.901 mol/s
 ```
 
 Those are the same flows that the sequential solver finds, because both use the same unit models.
@@ -158,7 +158,7 @@ preheat.spec("duty", lambda s: s["hot"].t, target=360.0, init=1e5)
 
 solution = preheat.solve({})
 solution["hot"].t               # 360.0 K
-solution.specs["duty"] / 1e3    # 744.6 kW
+solution.specs["duty"] / 1e3    # 713.5 kW
 ```
 
 Several specifications converge together with the plant, without a loop around it.
@@ -195,7 +195,7 @@ def cost(s):
 
 best = optimize_flowsheet_eo(drum, cost, {"t": (310.0, 260.0, 340.0)})
 best.converged      # True
-best.decision["t"]  # 300.1 K
+best.decision["t"]  # 295.6 K
 ```
 
 It offers two methods that reach the same optimum:

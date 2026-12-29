@@ -148,8 +148,8 @@ column = rigorous_column(
     specs=[reflux_ratio(3.0), bottoms_rate(50.0)],
     model=package_for(components, "srk"),
 )
-column.distillate.z[0]       # 0.9771 propane
-column.side_draws[0].z[1]    # 0.5854 n-butane
+column.distillate.z[0]       # 0.9766 propane
+column.side_draws[0].z[1]    # 0.5772 n-butane
 ```
 
 - The pressure changes linearly from `p_top` to `p_bottom`.
@@ -175,8 +175,8 @@ oil = Stream.from_fractions(
 )
 result = absorber(gas, oil, n_stages=6, p=20e5)
 
-result.distillate.n  # [82.65, 0.756, 0.0247] mol/s of treated gas
-result.bottoms.n     # [7.35, 9.24, 59.98] mol/s of rich oil
+result.distillate.n  # [83.59, 0.760, 0.0238] mol/s of treated gas
+result.bottoms.n     # [6.41, 9.24, 59.98] mol/s of rich oil
 ```
 
 The oil takes up 92% of the propane, and 8% of the methane comes with it. `stripper` works the same way in reverse.

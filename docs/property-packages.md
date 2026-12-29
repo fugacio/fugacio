@@ -57,16 +57,23 @@ To use a method with its default options, you can also pass its name. `heater(fe
 
 ### Options and missing data
 
-Fugacio has Peng-Robinson interaction parameters for 161 pairs, but a cubic package doesn't use them unless you ask. Without them, every \(k_{ij}\) is zero:
+Fugacio has interaction parameters for 161 pairs. Peng-Robinson and SRK use them unless you turn them off, and every other \(k_{ij}\) is zero:
 
 ```python
 pair = ("carbon dioxide", "propane")
 half = jnp.array([0.5, 0.5])
-with_kij = package_for(pair, use_database_kij=True)
+with_kij = package_for(pair)
+without = package_for(pair, use_database_kij=False)
 
-with_kij.bubble_pressure(260.0, half).value / 1e5           # 17.9 bar
-package_for(pair).bubble_pressure(260.0, half).value / 1e5  # 12.6 bar
+with_kij.bubble_pressure(260.0, half).value / 1e5  # 17.9 bar
+without.bubble_pressure(260.0, half).value / 1e5   # 12.6 bar
 ```
+
+They were fitted with Peng-Robinson, but they suit SRK almost as well: [the comparison with measurements](qualification.md#the-interaction-parameters-of-the-cubic-equations) covers both.
+
+!!! warning "Gases dissolved in water"
+
+    A cubic equation with one \(k_{ij}\) can't describe both a water-rich liquid and the phase beside it. The database's value for CO2 and water suits the gas: the calculated water content of the gas is within about 13% of measurements. The calculated solubility of CO2 in the water is about 16 times too low, and with a \(k_{ij}\) of zero, it's still 5 times too low. To calculate the solubility, pass a \(k_{ij}\) near -0.12 for Peng-Robinson or -0.13 for SRK. The gas then holds about 1.5 times too much water.
 
 To use your own values, pass `kij`. Each method has options like these, such as `poynting=True` for an activity model. [`package_for`](api/sim/models.md) lists them all. An option the method doesn't accept raises an error.
 
