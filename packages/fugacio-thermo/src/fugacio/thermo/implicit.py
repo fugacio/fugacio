@@ -26,6 +26,9 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._gating import gate_derivative as gate_derivative
+from fugacio.thermo._gating import gate_tree as gate_tree
+from fugacio.thermo._gating import gated_tangents
 from fugacio.thermo._iteration import primal_call, while_loop
 from fugacio.thermo.diagnostics import SolveResult, SolveStatus, residual_report
 from fugacio.thermo.linear import DenseJacobian, Jacobian, JacobianFn
@@ -154,37 +157,6 @@ def _newton_root_jvp(
     return x_star, -r_dot / r_x
 
 
-@jax.custom_jvp
-def gate_derivative(value: Array, valid: Array) -> Array:
-    """Return ``value`` unchanged, with nonfinite derivatives unless ``valid``.
-
-    Use this when a solve's acceptance depends on checks made after its
-    iteration (a trivial solution, a domain limit, a physical audit). The primal
-    is retained for diagnosis; downstream optimizers can't consume its
-    sensitivity.
-    """
-    return value
-
-
-@gate_derivative.defjvp
-def _gate_derivative_jvp(primals: tuple[Array, Array], tangents: tuple[Any, Any]) -> tuple:
-    value, valid = primals
-    tangent, _ = tangents
-    return value, tangent * jnp.where(valid, 1.0, jnp.nan)
-
-
-def gate_tree(tree: Any, valid: Array) -> Any:
-    """Apply `gate_derivative` to every floating leaf of a pytree."""
-
-    def gate(leaf: Any) -> Any:
-        leaf = jnp.asarray(leaf)
-        if not jnp.issubdtype(leaf.dtype, jnp.inexact):
-            return leaf
-        return gate_derivative(leaf, valid)
-
-    return jax.tree_util.tree_map(gate, tree)
-
-
 @partial(jax.custom_jvp, nondiff_argnums=(0, 4))
 def implicit_solution(
     residual: ResidualFn,
@@ -222,7 +194,7 @@ def _implicit_solution_jvp(
         if jacobian != "sequential":
             raise ValueError("the dense implicit Jacobian strategy must be sequential")
         tangent = _joint_dense_tangent(residual, root, theta, theta_dot)
-        return root, tangent * jnp.where(valid, 1.0, jnp.nan)
+        return root, _gated_root_tangent(tangent, valid, theta_dot)
     # The root system is square. Forward assembly avoids a reverse trace of
     # nested unit solvers; reverse callers still transpose the linear solve.
     matrix: Jacobian
@@ -234,9 +206,17 @@ def _implicit_solution_jvp(
         matrix = jacobian(root, theta)
         rhs = _parameter_direction(residual, root, theta, theta_dot)
     tangent = matrix.solve(-jnp.ravel(rhs)).reshape(root.shape)
-    # The gate depends only on primals, so this remains linear in tangents and
-    # JAX can transpose it to obtain the independently solved adjoint.
-    return root, tangent * jnp.where(valid, 1.0, jnp.nan)
+    return root, _gated_root_tangent(tangent, valid, theta_dot)
+
+
+def _gated_root_tangent(tangent: Array, valid: Array, theta_dot: Any) -> Array:
+    """Poison a failed root's parameters too: its residual may ignore some of them."""
+    dots = [
+        dot
+        for dot in jax.tree_util.tree_leaves(theta_dot)
+        if not isinstance(dot, jax.custom_derivatives.SymbolicZero)
+    ]
+    return gated_tangents([tangent], valid, dots)[0]
 
 
 def _joint_dense_tangent(residual: ResidualFn, root: Array, theta: Any, theta_dot: Any) -> Array:
@@ -408,6 +388,10 @@ def newton_system_with_info(
     return SolveResult(value, report)
 
 
+#: Substitutions between two extrapolations of `fixed_point_with_info`.
+_EXTRAPOLATION_PERIOD = 6
+
+
 def fixed_point_with_info(
     g: Callable[[Array, Any], Array],
     x0: Array,
@@ -417,6 +401,12 @@ def fixed_point_with_info(
 ) -> SolveResult:
     """Converge a contraction and solve its derivative as a linear system.
 
+    Plain substitution slows down where one mode of ``g`` contracts slowly, as in
+    a flash close to a critical point. Every few steps, the iteration therefore
+    estimates that mode's ratio from the last two residuals and sums the rest of
+    its geometric series at once (the dominant eigenvalue method). It returns to
+    plain substitution if the residual doesn't shrink.
+
     The derivative doesn't repeat the forward fixed-point iteration, so a
     slowly converging adjoint cannot silently exhaust a separate iteration cap.
     """
@@ -425,17 +415,31 @@ def fixed_point_with_info(
     params = jax.lax.stop_gradient(theta)
     start = jax.lax.stop_gradient(jnp.asarray(x0, dtype=float))
 
-    def cond(carry: tuple[Array, Array, Array, Array]) -> Array:
-        _, r, i, _ = carry
-        return (jnp.max(jnp.abs(r)) > tol) & jnp.all(jnp.isfinite(r)) & (i < max_iter)
+    def norm(r: Array) -> Array:
+        return jnp.max(jnp.abs(r))
 
-    def body(carry: tuple[Array, Array, Array, Array]) -> tuple:
-        x, r, i, _ = carry
-        x_new = x + r
-        return x_new, g(x_new, params) - x_new, i + 1, jnp.max(jnp.abs(r))
+    def cond(carry: tuple[Array, Array, Array, Array, Array]) -> Array:
+        _, r, _, i, _ = carry
+        return (norm(r) > tol) & jnp.all(jnp.isfinite(r)) & (i < max_iter)
 
-    x, r, iterations, step = jax.lax.while_loop(
-        cond, body, (start, g(start, params) - start, jnp.asarray(0), jnp.asarray(0.0))
+    def body(carry: tuple[Array, Array, Array, Array, Array]) -> tuple:
+        x, r, previous, i, _ = carry
+        ratio = jnp.vdot(r, previous) / jnp.maximum(jnp.vdot(previous, previous), 1e-300)
+        extrapolate = (i % _EXTRAPOLATION_PERIOD == _EXTRAPOLATION_PERIOD - 1) & (
+            (ratio > 0.5) & (ratio < 1.0)
+        )
+        step = jnp.where(extrapolate, r / jnp.where(extrapolate, 1.0 - ratio, 1.0), r)
+        x_new = x + step
+        r_new = g(x_new, params) - x_new
+        # A nonfinite residual ends an ordinary step, but only undoes a long one.
+        undo = extrapolate & ~(norm(r_new) < norm(r))
+        x_new, r_new = jnp.where(undo, x, x_new), jnp.where(undo, r, r_new)
+        return x_new, r_new, r, i + 1, norm(step)
+
+    x, r, _, iterations, step = jax.lax.while_loop(
+        cond,
+        body,
+        (start, g(start, params) - start, jnp.zeros_like(start), jnp.asarray(0), jnp.asarray(0.0)),
     )
     report = residual_report(r, tol, iterations=iterations, step_norm=step)
     value = implicit_solution(
@@ -647,7 +651,7 @@ def scanned_root_with_info(
     report = solved.report._replace(
         status=jnp.where(found, solved.report.status, SolveStatus.INVALID_INPUT)
     )
-    return SolveResult(gate_derivative(solved.value, report.converged), report)
+    return SolveResult(gate_derivative(solved.value, report.converged, params), report)
 
 
 def bracketed_root(

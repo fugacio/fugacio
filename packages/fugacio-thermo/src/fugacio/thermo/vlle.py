@@ -219,7 +219,7 @@ def flash_vlle_with_info(
     value = VLLEResult(
         beta_v=bv, beta_l1=b1, beta_l2=b2, y=y, x_i=x_i, x_ii=x_ii, three_phase=three_phase
     )
-    return VLLESolveResult(gate_tree(value, report.converged), report)
+    return VLLESolveResult(gate_tree(value, report.converged, theta), report)
 
 
 def flash_vlle(
@@ -269,30 +269,26 @@ def heterogeneous_azeotrope(
     """
     z0 = jnp.asarray([feed, 1.0 - feed])
 
-    def activities(t: Array) -> tuple[Array, Array, Array]:
-        split = flash_lle_with_info(model, t, z0)
+    def activities(t: Array, model_: ActivityModel) -> tuple[Array, Array, Array]:
+        split = flash_lle_with_info(model_, t, z0)
         # Only a genuine two-liquid split defines a heterogeneous azeotrope.
         ok = split.report.converged & (split.value.psi > 0) & (split.value.psi < 1)
-        a = split.value.x_i * jnp.exp(model.ln_gamma(split.value.x_i, t))
+        a = split.value.x_i * jnp.exp(model_.ln_gamma(split.value.x_i, t))
         return jnp.where(ok, a, jnp.nan), split.value.x_i, split.value.x_ii
 
     def residual(t: Array, params: Any) -> Array:
-        (p_,) = params
-        a, _, _ = activities(t)
-        psat, _ = saturation_pressures_with_info(eos, t, tc, pc, omega)
-        valid = reference_domain(t, z0, tc, eos, pc, omega)
+        p_, model_, tc_, pc_, omega_ = params
+        a, _, _ = activities(t, model_)
+        psat, _ = saturation_pressures_with_info(eos, t, tc_, pc_, omega_)
+        valid = reference_domain(t, z0, tc_, eos, pc_, omega_)
         return jnp.where(valid, jnp.log(jnp.sum(a * psat) / p_), jnp.nan)
 
+    params = (jnp.asarray(p, dtype=float), model, tc, pc, omega)
     solved = scanned_root_with_info(
-        residual,
-        (jnp.asarray(p, dtype=float),),
-        jnp.asarray(t_min),
-        jnp.asarray(t_max),
-        tol,
-        max_iter,
+        residual, params, jnp.asarray(t_min), jnp.asarray(t_max), tol, max_iter
     )
     t_star = solved.value
-    a, x_i, x_ii = activities(t_star)
+    a, x_i, x_ii = activities(t_star, model)
     psat, _ = saturation_pressures_with_info(eos, t_star, tc, pc, omega)
     y = a * psat / jnp.asarray(p)
     y = y / jnp.sum(y)

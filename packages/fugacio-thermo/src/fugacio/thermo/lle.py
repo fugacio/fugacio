@@ -46,7 +46,7 @@ from fugacio.thermo.diagnostics import (
     with_status,
 )
 from fugacio.thermo.equilibrium import input_report, rachford_rice
-from fugacio.thermo.implicit import fixed_point_with_info
+from fugacio.thermo.implicit import fixed_point_with_info, gate_tree
 from fugacio.thermo.stability import liquid_stability
 
 ArrayLike = Array | float
@@ -148,7 +148,7 @@ def flash_lle_with_info(
     # would otherwise contribute a NaN derivative).
     result = jax.lax.cond(jax.lax.stop_gradient(single), one_liquid, two_liquids, None)
     report = with_status(result.report, ~input_report(t, 1.0, z), SolveStatus.INVALID_INPUT)
-    return LLESolveResult(result.value, report)
+    return LLESolveResult(gate_tree(result.value, report.converged, theta), report)
 
 
 def flash_lle(
@@ -183,9 +183,9 @@ def binary_binodal(
     z = jnp.asarray([feed, 1.0 - feed])
     solved = flash_lle_with_info(model, t, z, tol=tol, max_iter=max_iter)
     split = solved.report.converged & (solved.value.psi > 0) & (solved.value.psi < 1)
-    x1 = jnp.where(split, solved.value.x_i[0], jnp.nan)
-    x2 = jnp.where(split, solved.value.x_ii[0], jnp.nan)
-    return x1, x2
+    ends = (solved.value.x_i[0], solved.value.x_ii[0])
+    report = with_status(solved.report, ~split, SolveStatus.INFEASIBLE)
+    return nan_unless_converged(gate_tree(ends, split, (model, t)), report)
 
 
 def tie_line(
