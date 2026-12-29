@@ -45,8 +45,8 @@ from jax import Array
 from jax.scipy.linalg import expm
 
 from fugacio.sim.control.linearize import StateSpace
-from fugacio.sim.mpc.qp import solve_qp_canonical
-from fugacio.sim.mpc.riccati import _vector, _weight, dare, kalman_gain
+from fugacio.sim.mpc.riccati import _weight, dare, kalman_gain
+from fugacio.sim.qp import _vector, solve_qp_canonical
 from fugacio.thermo.diagnostics import SolveReport, nan_unless_converged, require_converged
 
 ArrayLike = Array | float

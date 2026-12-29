@@ -6,7 +6,7 @@ about one operating point is only locally valid. Nonlinear MPC (NMPC) optimizes
 over the *true* nonlinear model each step. Fugacio's differentiable integrator and
 optimizer make this almost free: the prediction is a roll-out of the (discrete)
 dynamics, the cost is a sum over that roll-out, and the open-loop optimal control
-problem is handed to `fugacio.sim.argmin`, which differentiates *through the
+problem is handed to `fugacio.sim.minimize`, which differentiates *through the
 optimum*, so the receding-horizon law has exact sensitivities and the solve is
 warm-started from the previous step.
 
@@ -36,7 +36,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim.dynamics.integrate import odeint_final
-from fugacio.sim.optimize import OptimizeResult, argmin_with_info
+from fugacio.sim.optimize import OptimizeResult, minimize
 from fugacio.thermo.diagnostics import nan_unless_converged
 
 ArrayLike = Array | float
@@ -174,6 +174,7 @@ class NonlinearMPC:
     has_bounds: bool
     has_rate_limit: bool
     max_iter: int
+    method: str = "newton"
 
     def _expand(self, u_seq: Array) -> Array:
         """Expand ``Nc`` moves to ``Np`` inputs by holding the last move."""
@@ -237,13 +238,11 @@ class NonlinearMPC:
             else jnp.asarray(u_init, dtype=float).reshape(nc, m)
         )
 
-        def cost(u_seq: Array) -> Array:
-            return self._cost(u_seq, (x0, theta))
+        parameters: dict[str, Any] = {"x0": x0, "theta": theta, "u_prev": None}
 
-        # The optimizer differentiates only with respect to its explicit parameters, so
-        # hoist every traced value that the model, the costs, and the limits close over.
-        cost_fn, cost_values = jax.closure_convert(cost, u0)
-        parameters: dict[str, Any] = {"cost": cost_values, "u_prev": None}
+        def cost(u_seq: Array, th: Any) -> Array:
+            return self._cost(u_seq, (th["x0"], th["theta"]))
+
         ineq = None
         if self.has_rate_limit:
             if u_prev is None:
@@ -262,20 +261,23 @@ class NonlinearMPC:
                 jnp.broadcast_to(self.u_min, (nc, m)),
                 jnp.broadcast_to(self.u_max, (nc, m)),
             )
-        u_star, primal = argmin_with_info(
-            lambda u, th: cost_fn(u, *th["cost"]),
+        result = minimize(
+            cost,
             u0,
             parameters,
             bounds=bounds,
             ineq_constraints=ineq,
+            method=self.method,
             max_iter=self.max_iter,
         )
-        primal.check()
-        # Recompute the trajectory and cost at the optimum; the diagnostics are the solver's.
-        traj = self.rollout(x0, u_star, theta)
-        best = cost(u_star)
-        res = primal._replace(x=u_star, fun=best)
-        return NMPCResult(u=u_star[0], u_sequence=u_star, trajectory=traj, cost=best, result=res)
+        result.check()
+        return NMPCResult(
+            u=result.x[0],
+            u_sequence=result.x,
+            trajectory=self.rollout(x0, result.x, theta),
+            cost=result.fun,
+            result=result,
+        )
 
     def step(
         self,
@@ -309,6 +311,7 @@ def nonlinear_mpc(
     u_max: ArrayLike = jnp.inf,
     du_max: ArrayLike = jnp.inf,
     max_iter: int = 100,
+    method: str = "newton",
 ) -> NonlinearMPC:
     """Assemble a `NonlinearMPC`.
 
@@ -324,6 +327,9 @@ def nonlinear_mpc(
         u_max: Upper input-magnitude limit.
         du_max: Per-step input-rate limit.
         max_iter: Optimizer iteration cap.
+        method: Source of the optimizer's Hessian. ``"newton"`` computes it, which takes
+            a few iterations per move. ``"bfgs"`` builds it from gradients, for a model
+            that can't be differentiated twice.
 
     Raises:
         ValueError: If a horizon is out of range.
@@ -352,6 +358,7 @@ def nonlinear_mpc(
         has_bounds=_any_finite(u_min) or _any_finite(u_max),
         has_rate_limit=_any_finite(du_max),
         max_iter=int(max_iter),
+        method=method,
     )
 
 

@@ -9,10 +9,8 @@ they regulate. The subpackage is layered bottom-up:
 * `riccati`: differentiable Riccati solvers (DARE/CARE), the infinite-horizon LQR gain
   (`dlqr`, `lqr`), and the steady-state Kalman gain (`kalman_gain`), by structured
   doubling and the matrix sign function.
-* `qp`: a small dense convex QP solver (`solve_qp`), an equilibrated primal-dual
-  interior-point method whose solutions are checked against the full optimality
-  conditions and differentiated implicitly. It's the core of linear MPC.
-* `linear`: condensed-QP linear MPC (`linear_mpc`) with an LQR terminal cost, a
+* `linear`: linear MPC (`linear_mpc`), a condensed quadratic program that
+  `fugacio.sim.qp` solves, with an LQR terminal cost, a
   disturbance observer that removes the steady-state offset, and hard input and soft
   output constraints.
 * `estimation`: the Kalman filter, the extended and
@@ -20,7 +18,7 @@ they regulate. The subpackage is layered bottom-up:
   (`moving_horizon_estimate`), all differentiable.
 * `nonlinear`: nonlinear and economic MPC
   (`nonlinear_mpc`) by direct single-shooting over the true nonlinear model,
-  optimized with `fugacio.sim.argmin` (differentiating through the optimum).
+  optimized with `fugacio.sim.minimize` (differentiating through the optimum).
 * `simulate`: a one-``scan`` closed-loop harness
   (`simulate_closed_loop`) and gradient-based weight tuning
   (`tune_mpc`).
@@ -51,11 +49,6 @@ from fugacio.sim.mpc.nonlinear import (
     nonlinear_mpc,
     quadratic_tracking,
 )
-from fugacio.sim.mpc.qp import (
-    QPSolution,
-    solve_qp,
-    solve_qp_canonical,
-)
 from fugacio.sim.mpc.riccati import (
     care,
     dare,
@@ -73,6 +66,11 @@ from fugacio.sim.mpc.simulate import (
     nonlinear_feedback,
     simulate_closed_loop,
     tune_mpc,
+)
+from fugacio.sim.qp import (
+    QPSolution,
+    solve_qp,
+    solve_qp_canonical,
 )
 
 __all__ = [

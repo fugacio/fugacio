@@ -297,9 +297,9 @@ from fugacio.sim.mpc import (
     tune_mpc,
 )
 from fugacio.sim.optimize import (
+    Multipliers,
     OptimizeResult,
     argmin,
-    argmin_with_info,
     least_squares,
     minimize,
 )
@@ -438,6 +438,7 @@ __all__ = [
     "MPCState",
     "Mixer",
     "MixingTank",
+    "Multipliers",
     "NMPCResult",
     "NonlinearMPC",
     "ODEResult",
@@ -495,7 +496,6 @@ __all__ = [
     "antoine_psat",
     "area_target",
     "argmin",
-    "argmin_with_info",
     "azeotrope_pressure",
     "azeotrope_temperature",
     "bare_module_cost",
