@@ -136,11 +136,12 @@ def mulero_cachadina(
 
     The three-term REFPROP fit of Mulero, Cachadina, and Parra (J. Phys. Chem. Ref.
     Data, 2012). With a single term it reduces to the van der Waals-Guggenheim
-    form ``sigma0 * (1-Tr)^1.26``. Clipped at ``Tr = 1`` so the tension is zero
-    (not NaN) above the critical point.
+    form ``sigma0 * (1-Tr)^1.26``. The tension is zero (not NaN) above the critical
+    point, and also just below it for the few fits that would turn negative there.
     """
     tau = jnp.clip(1.0 - jnp.asarray(t) / tc, 0.0, 1.0)
-    return s0 * tau ** jnp.asarray(n0) + s1 * tau ** jnp.asarray(n1) + s2 * tau ** jnp.asarray(n2)
+    total = s0 * tau ** jnp.asarray(n0) + s1 * tau ** jnp.asarray(n1) + s2 * tau ** jnp.asarray(n2)
+    return jnp.maximum(total, 0.0)
 
 
 # --- Corresponding-states estimators --------------------------------------------

@@ -13,7 +13,8 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from fugacio.thermo.components import get
+from fugacio.thermo._property_data import SIGMA_MULERO_CACHADINA
+from fugacio.thermo.components import DATABASE, get
 from fugacio.thermo.transport.diffusivity import (
     diffusion_volume,
     fuller_diffusivity,
@@ -282,3 +283,42 @@ class TestDifferentiability:
         g = float(jax.grad(lambda t: gas_diffusivity("nitrogen", "oxygen", t, 1.0e5))(300.0))
         assert math.isfinite(g)
         assert g > 0.0  # D ~ T^1.75
+
+
+class TestCuratedTables:
+    """The generated tables, over the whole database and against measured values."""
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        # At 298.15 K, in mPa*s: CRC Handbook. These rows used to be 1000 times too large.
+        [("aniline", 3.85), ("pyridine", 0.88), ("isobutanol", 3.5), ("nitrobenzene", 1.86)],
+    )
+    def test_liquid_viscosity_units(self, name: str, expected: float) -> None:
+        mu = float(liquid_viscosities([name], 298.15)[0])
+        assert mu * 1e3 == pytest.approx(expected, rel=0.06)
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        # At 298.15 K, in mN/m: CRC Handbook. A generator bug made these far too low.
+        [
+            ("ethyl acetate", 23.4),
+            ("1-propanol", 23.3),
+            ("1-butanol", 24.9),
+            ("cyclohexene", 26.2),
+            ("1-octanol", 27.1),
+            ("acetic acid", 27.1),
+        ],
+    )
+    def test_surface_tension_reference_values(self, name: str, expected: float) -> None:
+        sigma = float(surface_tensions([name], 298.15)[0])
+        assert sigma * 1e3 == pytest.approx(expected, rel=0.05)
+
+    def test_every_liquid_viscosity_has_a_plausible_size(self) -> None:
+        for name, comp in DATABASE.items():
+            mu = float(liquid_viscosities([name], 0.6 * comp.tc)[0])
+            assert 2e-6 < mu < 0.03, name
+
+    def test_no_surface_tension_is_negative(self) -> None:
+        for name in SIGMA_MULERO_CACHADINA:
+            ts = jnp.linspace(0.5, 1.1, 25) * get(name).tc
+            assert float(jnp.min(jax.vmap(lambda t, n=name: surface_tensions([n], t))(ts))) >= 0.0
