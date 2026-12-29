@@ -80,6 +80,11 @@ def call_tool(
 ) -> JsonDict:
     """Dispatch a tool call by name with a JSON argument dict.
 
+    Args:
+        name: Name of the tool.
+        arguments: Arguments of the call.
+        registry: Tools to choose from; the default is `default_registry`.
+
     Raises:
         KeyError: If ``name`` isn't a registered tool.
         ValueError: If the arguments don't match the tool's schema, or the result has a

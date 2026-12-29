@@ -78,6 +78,10 @@ def summarize_optimization(result: Any, *, title: str = "Optimization") -> str:
 
     Reads the common fields by duck typing, so it accepts either the raw optimizer
     result (``fun``) or a flowsheet optimization result (``objective``).
+
+    Args:
+        result: The optimization result.
+        title: Heading of the summary.
     """
     objective = getattr(result, "objective", None)
     if objective is None:

@@ -70,6 +70,13 @@ def fenske_min_stages(d: Array, b: Array, lk: int, hk: int, alpha: Array) -> Arr
     reboiler as a stage (the classic Fenske count). The count is infinite if a product
     has none of a key.
 
+    Args:
+        d: Component flows of the distillate (mol/s).
+        b: Component flows of the bottoms (mol/s).
+        lk: Index of the light key component.
+        hk: Index of the heavy key component.
+        alpha: Relative volatility of each component.
+
     Raises:
         ValueError: If the light key isn't the more volatile one.
     """
@@ -219,6 +226,16 @@ def kirkbride_feed_stage(
 
     ``log10(N_R/N_S) = 0.206 log10[(z_HK/z_LK)(x_{LK,B}/x_{HK,D})^2 (B/D)]``;
     returns ``N_R`` given the total stage count ``N = N_R + N_S``.
+
+    Args:
+        n: Total number of stages.
+        z: Mole fractions of the feed.
+        x_d: Mole fractions of the distillate.
+        x_b: Mole fractions of the bottoms.
+        d_total: Distillate flow (mol/s).
+        b_total: Bottoms flow (mol/s).
+        lk: Index of the light key component.
+        hk: Index of the heavy key component.
     """
     flow_ratio = jnp.asarray(b_total) / jnp.asarray(d_total)
     ratio = (z[hk] / z[lk]) * (x_b[lk] / x_d[hk]) ** 2 * flow_ratio
