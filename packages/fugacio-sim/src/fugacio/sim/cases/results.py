@@ -225,7 +225,7 @@ def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> 
     ):
         issues.append(limits.NO_PRESSURE_RISE)
     if kind == "column":
-        top, bottom = (given.get(k, given.get("p")) for k in ("p_top", "p_bottom"))
+        top, bottom = (given[k if k in given else "p"] for k in ("p_top", "p_bottom"))
         profile = jnp.linspace(top, bottom, definition.structure["n_stages"])
         stages = definition.structure["feed_stages"]
         if not all(
