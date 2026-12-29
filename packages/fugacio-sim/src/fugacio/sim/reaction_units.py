@@ -9,7 +9,7 @@ reaction and phase separation explicitly.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
 import jax
@@ -17,20 +17,24 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from fugacio.sim import unit_limits as limits
+from fugacio.sim._reaction_equilibrium import chemical_equilibrium, temperature_range
 from fugacio.sim._reaction_path import reaction_path
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.stream import Stream
 from fugacio.thermo._iteration import primal_call
-from fugacio.thermo.constants import R
+from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveResult,
     SolveStatus,
     require_converged,
     residual_report,
+    with_status,
 )
 from fugacio.thermo.implicit import gate_derivative, implicit_solution, newton_system_with_info
 from fugacio.thermo.reaction_system import ReactionSet, ReferenceRate
+from fugacio.thermo.reactions import Reaction
 
 
 class ReactionResult(NamedTuple):
@@ -82,7 +86,54 @@ class ReactionResult(NamedTuple):
 
     def check(self) -> None:
         """Raise with the retained report for a rejected concrete calculation."""
-        require_converged(self.report, "reactor")
+        require_reaction(self.report, "reactor", self.outlet.components)
+
+
+def require_reaction(report: SolveReport, context: str, components: tuple[str, ...]) -> None:
+    """Raise for a concrete failed report, and explain a temperature out of range.
+
+    Raises:
+        ConvergenceError: If a concrete report indicates failure.
+    """
+    if not isinstance(report.status, jax.core.Tracer) and int(report.status) == int(
+        SolveStatus.OUT_OF_DOMAIN
+    ):
+        low, high = temperature_range(components)
+        context += (
+            f" (it needs a temperature outside {low:g} to {high:g} K, where the heat "
+            "capacities hold)"
+        )
+    require_converged(report, context)
+
+
+def as_reaction_set(
+    reactions: Reaction | Sequence[Reaction] | ReactionSet,
+    components: tuple[str, ...],
+    rate_laws: Any = None,
+    *,
+    phase: str = "vapor",
+    rate_basis: str = "concentration",
+) -> ReactionSet:
+    """The reactions of a unit as a validated set over the feed's components.
+
+    Raises:
+        ValueError: If a `ReactionSet` comes with separate rate laws, or if the reactions
+            don't share the feed's components in the same order.
+    """
+    several = [reactions] if isinstance(reactions, Reaction | ReactionSet) else list(reactions)
+    for reaction in several:
+        if reaction.components != tuple(components):
+            raise ValueError(
+                f"the reactions are over {reaction.components}, but the feed has "
+                f"{tuple(components)}; both need the same components in the same order"
+            )
+    if isinstance(reactions, ReactionSet):
+        if rate_laws is not None:
+            raise ValueError("a ReactionSet already supplies its rate laws")
+        return reactions
+    return ReactionSet.from_reactions(
+        reactions, () if rate_laws is None else rate_laws, phase=phase, rate_basis=rate_basis
+    )
 
 
 def reaction_parameter_validity(system: ReactionSet) -> Array:
@@ -187,6 +238,9 @@ def _complete(
             report.residual_norm, jnp.max(jnp.array([material, elements, energy, phase]))
         ),
     )
+    hot = finite & (jnp.max(ts) > temperature_range(feed.components)[1])
+    final = with_status(final, hot, SolveStatus.OUT_OF_DOMAIN)
+    ok &= ~hot
     final = jax.lax.stop_gradient(final)
     n, t, p, extent, duty, coordinate, ns, ts, ps, rates = jax.tree_util.tree_map(
         lambda v: gate_derivative(v, ok), (n, t, p, extent, duty, coordinate, ns, ts, ps, rates)
@@ -324,7 +378,7 @@ def _reactor_impl(
         "hin": hin,
         "scale": scale,
     }
-    c, r = len(feed.components), system.nu.shape[0]
+    r = system.nu.shape[0]
 
     if kind == "cstr":
 
@@ -353,52 +407,27 @@ def _reactor_impl(
         report = solved.report
     elif kind == "equilibrium":
 
-        def residual(u: Array, th: Any) -> Array:
-            s, pkg = th["system"], th["package"]
-            n = jnp.exp(u[:c]) * th["scale"]
-            xi = u[c : c + r] * th["scale"]
-            t = u[-1] * 100.0 if thermal else th["temperature"]
-            z = n / jnp.sum(n)
-            terms = [
-                (n - th["feed"] - xi @ s.nu) / th["scale"],
-                s.nu @ s.log_activities(pkg, t, th["p"], z) - s.ln_equilibrium_constants(t),
-            ]
-            if thermal:
-                terms.append(
-                    jnp.atleast_1d(
-                        (_enthalpy(n, t, th["p"], pkg, s) - th["hin"] - th["heat"])
-                        / (th["scale"] * 1e4)
-                    )
-                )
-            return jnp.concatenate(terms)
+        def ln_excess(z: Array, t: Array, th: Any) -> Array:
+            return th["package"].ln_phi(t, th["p"], z, phase=th["system"].phase) + jnp.log(
+                th["p"] / P_REF
+            )
 
-        seed = jnp.concatenate(
-            [
-                jnp.log(jnp.maximum(feed.n / scale, 1e-3)),
-                jnp.zeros(r),
-                jnp.atleast_1d(target_t / 100) if thermal else jnp.zeros(0),
-            ]
+        solved_equilibrium = chemical_equilibrium(
+            ln_excess,
+            lambda t, th: th["system"].ln_equilibrium_constants(t),
+            (lambda n, t, th: _enthalpy(n, t, th["p"], th["package"], th["system"]))
+            if thermal
+            else None,
+            system.nu,
+            feed.n,
+            target_t,
+            (hin + heat) / scale if thermal else None,
+            {"package": package, "system": system, "p": p},
+            t_range=temperature_range(feed.components),
+            tol=tol,
+            max_iter=max_iter,
         )
-        lower = jnp.full_like(seed, -jnp.inf).at[:c].set(-70.0)
-        upper = jnp.full_like(seed, jnp.inf).at[:c].set(20.0)
-        if thermal:
-            lower = lower.at[-1].set(0.5)
-            upper = upper.at[-1].set(20.0)
-        solved = newton_system_with_info(
-            residual, jax.lax.stop_gradient(seed), theta, tol, max_iter, lower=lower, upper=upper
-        )
-        u = solved.value
-        extent = u[c : c + r] * scale
-        # Return the stoichiometric inventory exactly, rather than an independently
-        # solved log-flow copy whose small residual can amplify in atom balances.
-        n = feed.n + extent @ system.nu
-        returned_u = u.at[:c].set(jnp.log(jnp.maximum(n / scale, 1e-300)))
-        returned_report = residual_report(residual(returned_u, theta), tol)
-        t = u[-1] * 100 if thermal else target_t
-        report = solved.report._replace(
-            status=jnp.where(solved.report.converged, returned_report.status, solved.report.status),
-            residual_norm=jnp.maximum(solved.report.residual_norm, returned_report.residual_norm),
-        )
+        n, extent, t, report = solved_equilibrium
     else:
 
         def rhs(q: Array, state: Array, th: Any) -> Array:
@@ -556,11 +585,13 @@ def reaction_reactor(
         raise ValueError("specify t_out or duty, not both")
     if t_init is not None and (kind != "cstr" or duty is None):
         raise ValueError("t_init is the starting temperature of a cstr with a specified duty")
-    if system.components != feed.components:
-        raise ValueError("reaction and feed component order differs")
+    system = as_reaction_set(system, feed.components)
     if kind != "equilibrium" and not system.rate_laws:
         raise ValueError("kinetic reactors require rate laws")
     _check_mesh(steps, integration_rtol, integration_atol)
+    limits.require(jnp.asarray(dp) >= 0.0, "reactor: the pressure drop can't be negative")
+    if kind != "equilibrium":
+        limits.require(jnp.asarray(volume) > 0.0, "reactor: the volume must be positive")
     package = resolve_package(feed.components, model)
     system.check_package(package)
     result = _reactor_kernel(
@@ -770,8 +801,7 @@ def batch_reaction(
     """
     if t_out is not None and duty is not None:
         raise ValueError("specify t_out or duty, not both")
-    if system.components != charge.components:
-        raise ValueError("reaction and feed component order differs")
+    system = as_reaction_set(system, charge.components)
     if not system.rate_laws:
         raise ValueError("kinetic reactors require rate laws")
     if volume is not None and system.phase != "vapor":
@@ -792,5 +822,5 @@ def batch_reaction(
         integration_atol=float(integration_atol),
     )
     if check:
-        require_converged(result.report, "batch reactor")
+        require_reaction(result.report, "batch reactor", charge.components)
     return result

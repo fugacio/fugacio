@@ -10,117 +10,175 @@ non-ideal phase behavior an activity-coefficient (gamma-phi) package describes:
 
 Both follow the unit contract: an eager call raises on failure (with a hint
 naming the separator that does apply), and a traced call returns NaN products.
-Every product is a differentiable `Stream`; flows carry gradients with respect
-to the operating ``T``, ``P``, the feed, and the package's activity parameters.
+The ``*_with_info`` forms add the duty and the solve report. Every product is a
+differentiable `Stream`; flows carry gradients with respect to the operating
+``T``, ``P``, the feed, and the package's activity parameters.
 """
 
 from __future__ import annotations
+
+import warnings
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim import unit_limits as limits
+from fugacio.sim.properties import (
+    Model,
+    _composition,
+    _phase_enthalpy_flow,
+    enthalpy_flow,
+    resolve_package,
+)
 from fugacio.sim.stream import Stream
+from fugacio.sim.units import (
+    _STABILITY_TOLERANCE,
+    _checked,
+    _converged,
+    _f,
+    _outlet_stability_impl,
+    _outlet_stability_kernel,
+    _run,
+    _state_report,
+)
+from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 from fugacio.thermo.diagnostics import (
     ConvergenceError,
+    SolveReport,
     SolveStatus,
     nan_unless_converged,
     require_converged,
 )
+from fugacio.thermo.implicit import gate_tree
 from fugacio.thermo.lle import flash_lle_with_info
 from fugacio.thermo.package import GammaPhiPackage
 from fugacio.thermo.vlle import flash_vlle_with_info
 
 ArrayLike = Array | float
 
+_BOILING = (
+    "a decanter product is unstable at the feed pressure, so it would boil or split again. "
+    "Cool the feed, raise its pressure, or use three_phase_flash."
+)
 
-def _activity_package(model: object, unit: str) -> GammaPhiPackage:
-    if not isinstance(model, GammaPhiPackage):
+
+class DecanterResult(NamedTuple):
+    """Outcome of a liquid-liquid split.
+
+    Attributes:
+        liquid_i: Liquid product that's richer in the first component.
+        liquid_ii: The other liquid; empty if the feed is a single liquid.
+        duty: Heat added to hold the decanter at its temperature (W).
+        report: Report of the liquid-liquid solve.
+    """
+
+    liquid_i: Stream
+    liquid_ii: Stream
+    duty: Array
+    report: SolveReport
+
+    @property
+    def outlets(self) -> tuple[Stream, Stream]:
+        """``(liquid_i, liquid_ii)``, as a flowsheet output tuple."""
+        return self.liquid_i, self.liquid_ii
+
+    @property
+    def heat(self) -> Array:
+        """Heat into the fluid (W)."""
+        return self.duty
+
+
+class ThreePhaseFlashResult(NamedTuple):
+    """Outcome of a vapor-liquid-liquid split.
+
+    Attributes:
+        vapor: Vapor product.
+        liquid_i: Liquid product that's richer in the first component.
+        liquid_ii: The other liquid product.
+        duty: Heat added to hold the drum at its temperature (W).
+        report: Report of the three-phase solve.
+    """
+
+    vapor: Stream
+    liquid_i: Stream
+    liquid_ii: Stream
+    duty: Array
+    report: SolveReport
+
+    @property
+    def outlets(self) -> tuple[Stream, Stream, Stream]:
+        """``(vapor, liquid_i, liquid_ii)``, as a flowsheet output tuple."""
+        return self.vapor, self.liquid_i, self.liquid_ii
+
+    @property
+    def heat(self) -> Array:
+        """Heat into the fluid (W)."""
+        return self.duty
+
+
+def _activity_package(feed: Stream, model: Model, unit: str) -> GammaPhiPackage:
+    pkg = resolve_package(feed.components, model)
+    if not isinstance(pkg, GammaPhiPackage):
         raise TypeError(
-            f"{unit} needs an activity-coefficient (gamma-phi) package, for example "
-            "package_for(components, 'nrtl'); got " + type(model).__name__
+            f"the {unit} needs an activity-coefficient (gamma-phi) package, for example "
+            f"model=package_for(components, 'nrtl'); got {type(pkg).__name__}"
         )
-    return model
+    return pkg
 
 
-def decanter(
-    feed: Stream,
-    model: GammaPhiPackage,
-    *,
-    t: ArrayLike | None = None,
-    tol: float = 1e-12,
-    max_iter: int = 400,
-) -> tuple[Stream, Stream]:
-    """Liquid-liquid settler: split ``feed`` into two conjugate liquid products.
-
-    Solves the stability-first isoactivity LLE flash
-    (`fugacio.thermo.lle.flash_lle_with_info`) with the package's activity model
-    at temperature ``t`` (default: the feed temperature) and the feed pressure.
-    A feed outside any miscibility gap is one liquid: ``liquid_I`` carries it all
-    and ``liquid_II`` is empty.
-
-    Returns:
-        ``(liquid_I, liquid_II)`` product streams. The two isoactivity roots are
-        symmetric, so the order is made deterministic by returning the product
-        richest in the first component (index 0) as ``liquid_I``.
-
-    Raises:
-        TypeError: If ``model`` isn't a gamma-phi package.
-        ConvergenceError: If an eager split fails.
-    """
-    pkg = _activity_package(model, "decanter")
-    t_arr = feed.t if t is None else jnp.asarray(t)
-    solved = flash_lle_with_info(pkg.activity, t_arr, feed.z, tol=tol, max_iter=max_iter)
-    res = solved.value
-    total = feed.total
-    n_a = res.x_i * (1.0 - res.psi) * total
-    n_b = res.x_ii * res.psi * total
-    # Canonical phase order: the component-0-rich product is liquid_I. Swapping the
-    # whole stream (not just the composition) preserves the material balance.
-    i_first = (res.x_i[0] >= res.x_ii[0]) | (res.psi <= 0)
-    n_i = jnp.where(i_first, n_a, n_b)
-    n_ii = jnp.where(i_first, n_b, n_a)
-    liquid_i = Stream(
-        n=n_i, vapor_n=jnp.zeros_like(n_i), t=t_arr, p=feed.p, components=feed.components
+def _products(
+    feed: Stream, flows: tuple[Array, ...], t: Array, p: Array, *, vapor: bool
+) -> tuple[Stream, ...]:
+    """Streams that add up to the feed, with the first liquid richer in component 0."""
+    *gas, a, b = flows
+    total_a, total_b = jnp.sum(a), jnp.sum(b)
+    # Cross-multiplied, so that an empty liquid is never the first one.
+    keep = (a[0] * total_b >= b[0] * total_a) & (total_a > 0.0) | (total_b <= 0.0)
+    liquids = jnp.where(keep, a, b), jnp.where(keep, b, a)
+    return tuple(
+        Stream(n, t, p, feed.components, n if vapor and i == 0 else jnp.zeros_like(n))
+        for i, n in enumerate((*gas, *liquids))
     )
-    liquid_ii = Stream(
-        n=n_ii, vapor_n=jnp.zeros_like(n_ii), t=t_arr, p=feed.p, components=feed.components
-    )
-    require_converged(solved.report, "decanter liquid-liquid split")
-    return nan_unless_converged((liquid_i, liquid_ii), solved.report)
 
 
-def three_phase_flash(
-    feed: Stream,
-    t: ArrayLike,
-    p: ArrayLike,
-    model: GammaPhiPackage,
-    *,
-    tol: float = 1e-11,
-    max_iter: int = 300,
-) -> tuple[Stream, Stream, Stream]:
-    """Vapor-liquid-liquid (V-L-L) flash of ``feed`` at ``(T, P)``.
+def _duty(vapor: tuple[Stream, ...], liquids: tuple[Stream, ...], feed: Stream, pkg: Any) -> Array:
+    heat = -enthalpy_flow(feed, model=pkg)
+    for phase, products in (("vapor", vapor), ("liquid", liquids)):
+        for product in products:
+            heat = heat + _phase_enthalpy_flow(product, phase, pkg)
+    return heat
 
-    Drives the three-phase flash (`fugacio.thermo.vlle.flash_vlle_with_info`)
-    with the package's activity liquid and its EOS or ideal vapor. Use it where a
-    vapor coexists with two liquids (water/organic decantation, heteroazeotropic
-    distillation).
 
-    Returns:
-        ``(vapor, liquid_I, liquid_II)`` product streams.
+def _final_report(feed: Stream, products: tuple[Stream, ...], report: SolveReport) -> SolveReport:
+    """The solve's report with the validity of the streams; an empty feed needs no solve."""
+    empty = feed.total <= 0.0
+    report = jax.tree_util.tree_map(lambda a, b: jnp.where(empty, a, b), _converged(), report)
+    return _state_report((feed, *products), report)
 
-    Raises:
-        TypeError: If ``model`` isn't a gamma-phi package.
-        ConvergenceError: If an eager flash fails. A feed that isn't three-phase
-            at ``(T, P)`` is reported as infeasible, with a hint to use
-            `fugacio.sim.flash_drum` (vapor-liquid) or `decanter` (liquid-liquid).
-    """
-    pkg = _activity_package(model, "three-phase flash")
+
+def _decanter_impl(
+    feed: Stream, t: Array, pkg: GammaPhiPackage, *, duty: bool, tol: float, max_iter: int
+) -> DecanterResult:
+    solved = flash_lle_with_info(pkg.activity, t, _composition(feed.n), tol=tol, max_iter=max_iter)
+    split = solved.value
+    second = split.x_ii * split.psi * feed.total
+    products = _products(feed, (feed.n - second, second), t, feed.p, vapor=False)
+    liquid_i, liquid_ii = products
+    heat = _duty((), products, feed, pkg) if duty else jnp.asarray(0.0)
+    report = _final_report(feed, products, solved.report)
+    return gate_tree(DecanterResult(liquid_i, liquid_ii, heat, report), report.converged)
+
+
+def _three_phase_impl(
+    feed: Stream, t: Array, p: Array, pkg: GammaPhiPackage, *, duty: bool, tol: float, max_iter: int
+) -> ThreePhaseFlashResult:
     solved = flash_vlle_with_info(
         pkg.activity,
         t,
         p,
-        feed.z,
+        _composition(feed.n),
         pkg.tc,
         pkg.pc,
         pkg.omega,
@@ -133,41 +191,234 @@ def three_phase_flash(
         tol=tol,
         max_iter=max_iter,
     )
-    report = solved.report
-    traced = isinstance(report.status, jax.core.Tracer)
-    if not traced and int(report.status) == int(SolveStatus.INFEASIBLE):
+    split, total = solved.value, feed.total
+    flows = (
+        split.y * split.beta_v * total,
+        split.x_i * split.beta_l1 * total,
+        split.x_ii * split.beta_l2 * total,
+    )
+    products = _products(feed, flows, t, p, vapor=True)
+    vapor, liquid_i, liquid_ii = products
+    report = _checked(limits.pressure_not_raised(feed.p, p), solved.report)
+    heat = _duty((vapor,), (liquid_i, liquid_ii), feed, pkg) if duty else jnp.asarray(0.0)
+    report = _final_report(feed, products, report)
+    return gate_tree(
+        ThreePhaseFlashResult(vapor, liquid_i, liquid_ii, heat, report), report.converged
+    )
+
+
+_decanter_kernel = jax.jit(_decanter_impl, static_argnames=("duty", "tol", "max_iter"))
+_three_phase_kernel = jax.jit(_three_phase_impl, static_argnames=("duty", "tol", "max_iter"))
+
+
+def _split_liquids(
+    feed: Stream,
+    model: Model,
+    t: ArrayLike | None,
+    tol: float,
+    max_iter: int,
+    *,
+    duty: bool,
+    check: bool,
+) -> DecanterResult:
+    pkg = _activity_package(feed, model, "decanter")
+    temperature = feed.t if t is None else _f(t)
+    result: DecanterResult = _run(
+        _decanter_kernel,
+        _decanter_impl,
+        pkg,
+        feed,
+        temperature,
+        duty=duty,
+        tol=float(tol),
+        max_iter=int(max_iter),
+    )
+    if not check:
+        return result
+    require_converged(result.report, "decanter liquid-liquid split")
+    if not isinstance(result.report.status, jax.core.Tracer):
+        tpd = _run(_outlet_stability_kernel, _outlet_stability_impl, pkg, *result.outlets)
+        if float(tpd) < -_STABILITY_TOLERANCE:
+            warnings.warn(PhysicalAcceptanceWarning(_BOILING), stacklevel=3)
+    return nan_unless_converged(result, result.report)._replace(report=result.report)
+
+
+def decanter_with_info(
+    feed: Stream,
+    *,
+    model: Model = None,
+    t: ArrayLike | None = None,
+    tol: float = 1e-12,
+    max_iter: int = 400,
+    check: bool = True,
+) -> DecanterResult:
+    """Split a feed into two conjugate liquids, with the duty and the report.
+
+    Solves the stability-first isoactivity flash
+    (`fugacio.thermo.lle.flash_lle_with_info`) with the package's activity model at
+    the feed pressure. A feed outside any miscibility gap is one liquid:
+    ``liquid_i`` carries it all and ``liquid_ii`` is empty.
+
+    Args:
+        feed: Inlet `Stream`.
+        model: Activity-coefficient (gamma-phi) property package, for example
+            ``package_for(components, "nrtl")``. The Peng-Robinson default of the other
+            units has no activity model, so this unit has to be given one.
+        t: Decanter temperature (K); defaults to the feed's.
+        tol: Convergence tolerance on the logarithms of the distribution ratios.
+        max_iter: Iteration cap.
+        check: Raise for a failed concrete solve, and return NaN products for a traced
+            one. ``False`` returns the best attempt with its report.
+
+    Returns:
+        The products, richest in the first component first, the duty, and the report.
+
+    Raises:
+        TypeError: If ``model`` isn't a gamma-phi package.
+        ConvergenceError: If an eager split fails.
+
+    Warns:
+        PhysicalAcceptanceWarning: If an eager call's product would boil or split again
+            at the feed pressure.
+    """
+    return _split_liquids(feed, model, t, tol, max_iter, duty=True, check=check)
+
+
+def decanter(
+    feed: Stream,
+    *,
+    model: Model = None,
+    t: ArrayLike | None = None,
+    tol: float = 1e-12,
+    max_iter: int = 400,
+) -> tuple[Stream, Stream]:
+    """Liquid-liquid settler: split ``feed`` into two conjugate liquid products.
+
+    See `decanter_with_info` for the arguments, the duty, and the report.
+
+    Returns:
+        ``(liquid_i, liquid_ii)``. The product richer in the first component comes
+        first; the second is empty if the feed is a single liquid.
+
+    Raises:
+        TypeError: If ``model`` isn't a gamma-phi package.
+        ConvergenceError: If an eager split fails.
+    """
+    return _split_liquids(feed, model, t, tol, max_iter, duty=False, check=True).outlets
+
+
+def _split_three_phases(
+    feed: Stream,
+    t: ArrayLike,
+    p: ArrayLike,
+    model: Model,
+    tol: float,
+    max_iter: int,
+    *,
+    duty: bool,
+    check: bool,
+) -> ThreePhaseFlashResult:
+    pkg = _activity_package(feed, model, "three-phase flash")
+    limits.require(
+        limits.pressure_not_raised(feed.p, p), "three-phase flash: " + limits.NO_PRESSURE_RISE
+    )
+    result: ThreePhaseFlashResult = _run(
+        _three_phase_kernel,
+        _three_phase_impl,
+        pkg,
+        feed,
+        _f(t),
+        _f(p),
+        duty=duty,
+        tol=float(tol),
+        max_iter=int(max_iter),
+    )
+    if not check:
+        return result
+    status = result.report.status
+    if not isinstance(status, jax.core.Tracer) and int(status) == int(SolveStatus.INFEASIBLE):
         raise ConvergenceError(
-            report,
+            result.report,
             "three-phase flash: the feed isn't three-phase at these conditions; use "
             "flash_drum for a vapor-liquid split or decanter for a liquid-liquid split",
         )
-    require_converged(report, "three-phase flash")
-    res = solved.value
-    total = feed.total
-    t_arr = jnp.asarray(t, dtype=float)
-    p_arr = jnp.asarray(p, dtype=float)
-    vapor = Stream(
-        n=res.y * res.beta_v * total,
-        vapor_n=res.y * res.beta_v * total,
-        t=t_arr,
-        p=p_arr,
-        components=feed.components,
-    )
-    liquid_i = Stream(
-        n=res.x_i * res.beta_l1 * total,
-        vapor_n=jnp.zeros_like(feed.n),
-        t=t_arr,
-        p=p_arr,
-        components=feed.components,
-    )
-    liquid_ii = Stream(
-        n=res.x_ii * res.beta_l2 * total,
-        vapor_n=jnp.zeros_like(feed.n),
-        t=t_arr,
-        p=p_arr,
-        components=feed.components,
-    )
-    return nan_unless_converged((vapor, liquid_i, liquid_ii), report)
+    require_converged(result.report, "three-phase flash")
+    return nan_unless_converged(result, result.report)._replace(report=result.report)
 
 
-__all__ = ["decanter", "three_phase_flash"]
+def three_phase_flash_with_info(
+    feed: Stream,
+    t: ArrayLike,
+    p: ArrayLike,
+    *,
+    model: Model = None,
+    tol: float = 1e-11,
+    max_iter: int = 300,
+    check: bool = True,
+) -> ThreePhaseFlashResult:
+    """Split a feed into a vapor and two liquids, with the duty and the report.
+
+    Drives the three-phase flash (`fugacio.thermo.vlle.flash_vlle_with_info`)
+    with the package's activity liquid and its EOS or ideal vapor. Use it where a
+    vapor coexists with two liquids (water/organic decantation, heteroazeotropic
+    distillation).
+
+    Args:
+        feed: Inlet `Stream`.
+        t: Drum temperature (K).
+        p: Drum pressure (Pa), at most the feed's.
+        model: Activity-coefficient (gamma-phi) property package, for example
+            ``package_for(components, "nrtl")``. The Peng-Robinson default of the other
+            units has no activity model, so this unit has to be given one.
+        tol: Convergence tolerance on the logarithms of the K-values.
+        max_iter: Iteration cap.
+        check: Raise for a failed concrete solve, and return NaN products for a traced
+            one. ``False`` returns the best attempt with its report.
+
+    Returns:
+        The vapor, the two liquids (richest in the first component first), the duty, and
+        the report. A feed that isn't three-phase at ``(t, p)`` is ``INFEASIBLE``.
+
+    Raises:
+        TypeError: If ``model`` isn't a gamma-phi package.
+        ValueError: If ``p`` exceeds the feed pressure.
+        ConvergenceError: If an eager flash fails. For a feed that isn't three-phase, the
+            message points to `fugacio.sim.flash_drum` (vapor-liquid) and `decanter`
+            (liquid-liquid).
+    """
+    return _split_three_phases(feed, t, p, model, tol, max_iter, duty=True, check=check)
+
+
+def three_phase_flash(
+    feed: Stream,
+    t: ArrayLike,
+    p: ArrayLike,
+    *,
+    model: Model = None,
+    tol: float = 1e-11,
+    max_iter: int = 300,
+) -> tuple[Stream, Stream, Stream]:
+    """Vapor-liquid-liquid (V-L-L) flash of ``feed`` at temperature ``t`` and pressure ``p``.
+
+    See `three_phase_flash_with_info` for the arguments, the duty, and the report.
+
+    Returns:
+        ``(vapor, liquid_i, liquid_ii)``, with the liquid richer in the first component
+        first.
+
+    Raises:
+        TypeError: If ``model`` isn't a gamma-phi package.
+        ValueError: If ``p`` exceeds the feed pressure.
+        ConvergenceError: If an eager flash fails, or the feed isn't three-phase.
+    """
+    return _split_three_phases(feed, t, p, model, tol, max_iter, duty=False, check=True).outlets
+
+
+__all__ = [
+    "DecanterResult",
+    "ThreePhaseFlashResult",
+    "decanter",
+    "decanter_with_info",
+    "three_phase_flash",
+    "three_phase_flash_with_info",
+]

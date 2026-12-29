@@ -25,16 +25,25 @@ import jax.numpy as jnp
 from jax import Array
 from jax.flatten_util import ravel_pytree
 
-from fugacio.sim.graph import CompiledGraph, Partition, ProcessGraph, ProcessUnit
+from fugacio.sim.graph import (
+    CompiledGraph,
+    Partition,
+    ProcessGraph,
+    ProcessUnit,
+    UnitFailure,
+    call_unit,
+    unit_outlets,
+)
 from fugacio.sim.numerics import is_traced, newton_iterations, while_loop
 from fugacio.sim.stream import Stream
 from fugacio.thermo._iteration import captures_tracer, primal_call
 from fugacio.thermo.diagnostics import (
-    ConvergenceError,
     SolveReport,
     SolveResult,
+    SolveStatus,
     require_converged,
     residual_report,
+    with_status,
 )
 from fugacio.thermo.implicit import gate_tree, implicit_solution
 from fugacio.thermo.linear import dense_jacobian
@@ -282,17 +291,22 @@ def tear_solve(
 UnitFn = Callable[..., Any]
 
 
-def _unit_outputs(result: Any) -> tuple[tuple[Stream, ...], UnitRecord]:
-    """Streams a unit produced, and the energy/report evidence it returned."""
-    zero = jnp.asarray(0.0)
-    if hasattr(result, "outlets"):
-        return tuple(result.outlets), UnitRecord(
-            heat=jnp.asarray(getattr(result, "heat", zero)),
-            work=jnp.asarray(getattr(result, "work", zero)),
-            report=getattr(result, "report", residual_report(jnp.zeros(1))),
-        )
-    produced = tuple(result) if isinstance(result, list | tuple) else (result,)
-    return produced, UnitRecord(heat=zero, work=zero, report=residual_report(jnp.zeros(1)))
+def _record(result: Any, failure: UnitFailure | None) -> UnitRecord:
+    """The energy and report evidence a unit returned."""
+    zero, evidence = jnp.asarray(0.0), hasattr(result, "outlets")
+    report = residual_report(jnp.zeros(1))
+    if evidence:
+        report = getattr(result, "report", report)
+    # A traced unit that returns plain streams can only say that it failed with NaN.
+    finite = [jnp.isfinite(v) for s in unit_outlets(result) for v in (*s.n, s.t, s.p)]
+    failed = report.converged & ~jnp.all(jnp.asarray(finite))
+    report = with_status(report, failed, SolveStatus.NONFINITE)
+    return UnitRecord(
+        heat=jnp.asarray(getattr(result, "heat", zero)) if evidence else zero,
+        work=jnp.asarray(getattr(result, "work", zero)) if evidence else zero,
+        report=report if failure is None else failure.report,
+        failure="" if failure is None else failure.context,
+    )
 
 
 @dataclass(frozen=True)
@@ -304,11 +318,13 @@ class UnitRecord:
         work: Shaft work into the fluid (W); zero if the unit reports none.
         report: The unit's own solve report (a converged placeholder for units
             that return plain streams).
+        failure: What an eager unit was calculating when it failed, or an empty string.
     """
 
     heat: Array
     work: Array
     report: SolveReport
+    failure: str = ""
 
 
 @dataclass(frozen=True)
@@ -317,7 +333,8 @@ class FlowsheetResult:
 
     Attributes:
         streams: All feeds and computed streams.
-        reports: Solve reports keyed by ``recycle:``, ``unit:``, or ``stream:`` name.
+        reports: Solve reports keyed by ``unit:``, ``recycle:``, or ``stream:`` name. A
+            simultaneous solve has one ``process`` report instead of the recycles'.
         units: Heat, work, and report retained from each unit's result.
         audits: Physical acceptance of each stream (empty without a model).
         unit_results: Complete unit pytrees when ``retain_results=True``.
@@ -372,9 +389,12 @@ class FlowsheetResult:
         from fugacio.thermo.acceptance import require_accepted
 
         for name, report in self.reports.items():
-            require_converged(report, name)
+            kind, _, unit = name.partition(":")
+            failure = self.units[unit].failure if kind == "unit" else ""
+            require_converged(report, f"unit {unit}: {failure}" if failure else name)
         for name, audit in self.audits.items():
-            if float(self.streams[name].total) > 0:
+            total = self.streams[name].total
+            if not is_traced(total) and float(total) > 0:
                 require_accepted(audit, f"stream {name}")
 
 
@@ -497,16 +517,14 @@ class Flowsheet:
         streams: dict[str, Stream],
         theta: Any,
         records: dict[str, UnitRecord] | None = None,
+        *,
+        trial: bool = False,
     ) -> dict[str, Stream]:
         by_name = {u.name: u for u in self.units}
         for name in names:
             u = by_name[name]
-            args = [streams[s] for s in u.inputs]
-            try:
-                result = u.fn(*args, theta)
-            except ConvergenceError as exc:
-                raise ConvergenceError(exc.report, f"unit {u.name}: {exc.context}") from exc
-            produced, record = _unit_outputs(result)
+            result, failure = call_unit(u, [streams[s] for s in u.inputs], theta, trial=trial)
+            produced = unit_outlets(result)
             if len(produced) != len(u.outputs):
                 raise ValueError(
                     f"unit {u.name!r} produced {len(produced)} outputs, expected {len(u.outputs)}"
@@ -514,7 +532,7 @@ class Flowsheet:
             for out_name, out_stream in zip(u.outputs, produced, strict=True):
                 streams[out_name] = out_stream
             if records is not None:
-                records[u.name] = record
+                records[u.name] = _record(result, failure)
         return streams
 
     def _seed_tears(
@@ -531,19 +549,23 @@ class Flowsheet:
                 )
             template = next(iter(streams.values()))
             trial = dict(streams)
+            empty = Stream(
+                n=jnp.zeros_like(template.n),
+                t=template.t,
+                p=template.p,
+                components=template.components,
+            )
             for t in missing:
-                trial[t] = Stream(
-                    n=jnp.zeros_like(template.n),
-                    t=template.t,
-                    p=template.p,
-                    components=template.components,
-                )
+                trial[t] = empty
             for t in block.tears:
                 if t in self.tears:
                     trial[t] = self.tears[t]
             trial = self._run_units(block.units, trial, theta)
             for t in missing:
-                guesses[t] = trial[t]
+                # If a unit fails on the empty recycle, start there anyway: the solve then
+                # stops at the point that shows which unit it was.
+                failed = not is_traced(trial[t]) and not bool(trial[t].report.converged)
+                guesses[t] = empty if failed else trial[t]
         for t in block.tears:
             if t in self.tears:
                 guesses[t] = self.tears[t]
@@ -626,10 +648,11 @@ class Flowsheet:
     ) -> FlowsheetResult:
         """Solve every block and retain reports, unit evidence, and stream audits.
 
-        A recycle that doesn't converge keeps its best iterate for diagnosis, but a
-        unit that fails in an eager call still raises. Use ``result.check()`` at an
-        application boundary, or inspect ``result.converged`` and ``result.accepted``
-        inside JIT.
+        A numerical failure never raises. A recycle that doesn't converge keeps its best
+        iterate for diagnosis. A unit that fails has NaN outlets, its report is under
+        ``unit:`` and its name, and the units downstream of it aren't run. Use
+        ``result.check()`` at an application boundary, or inspect ``result.converged``
+        and ``result.accepted`` inside JIT.
 
         Args:
             theta: Differentiable parameters, passed to every unit.
@@ -653,7 +676,6 @@ class Flowsheet:
         Raises:
             ValueError: If an option is unknown, or if a unit closes over a value
                 that's being differentiated.
-            ConvergenceError: If a unit fails in an eager call.
         """
         if strategy not in ("sequential", "simultaneous"):
             raise ValueError("strategy must be sequential or simultaneous")
@@ -692,21 +714,26 @@ class Flowsheet:
             # each unit independently, never overwriting another unit's inputs.
             if is_traced(parameters) or strategy == "simultaneous" or retain_results:
                 for unit in self.units:
-                    result = unit.fn(*(streams[k] for k in unit.inputs), theta)
-                    _, record = _unit_outputs(result)
-                    records[unit.name] = record
+                    result, failure = call_unit(unit, [streams[k] for k in unit.inputs], theta)
+                    # A failure leaves no recycle to replay, so keep the record that names it.
+                    if failure is None or all(not r.failure for r in records.values()):
+                        records[unit.name] = _record(result, failure)
                     if retain_results:
                         unit_results[unit.name] = result
         else:
             # A feed-only graph has no implicit state to attach. Its supplied
             # streams still carry their ordinary input derivatives.
             streams = dict(self.feeds)
-        for name, record in records.items():
-            reports["unit:" + name] = record.report
+        # In order of calculation, so that the unit that failed comes before the recycle and
+        # the units that it stopped.
+        order = [name for block in self.partition() for name in block.units]
+        reports = {"unit:" + name: records[name].report for name in order} | reports
         for name, stream in streams.items():
             reports["stream:" + name] = stream.report
         valid = jnp.all(jnp.asarray([r.converged for r in reports.values()]))
-        streams, records, unit_results = gate_tree((streams, records, unit_results), valid)
+        streams, records, unit_results = gate_tree(
+            (streams, records, unit_results), valid, parameters
+        )
         audits: dict[str, Any] = {}
         if audit and self.model is not None:
             from fugacio.sim.acceptance import audit_stream
@@ -790,14 +817,16 @@ class Flowsheet:
             th, base = params
             local = dict(base)
             local.update(zip(block.tears, tear_tuple, strict=True))
-            self._run_units(block.units, local, th)
+            self._run_units(block.units, local, th, trial=True)
             return tuple(local[name] for name in block.tears)
 
         self._maps[block] = g
         return g
 
 
-jax.tree_util.register_dataclass(UnitRecord, data_fields=["heat", "work", "report"], meta_fields=[])
+jax.tree_util.register_dataclass(
+    UnitRecord, data_fields=["heat", "work", "report"], meta_fields=["failure"]
+)
 jax.tree_util.register_dataclass(
     FlowsheetResult,
     data_fields=["streams", "reports", "units", "audits", "unit_results"],

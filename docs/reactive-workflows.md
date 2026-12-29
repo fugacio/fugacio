@@ -93,7 +93,7 @@ The energy balance adds each component's heat of formation. [Reference fluids](r
 
 ## React and separate together
 
-`reactive_flash` solves chemical and phase equilibrium together in one drum.
+`reactive_flash` solves chemical and phase equilibrium together in one drum. It takes one reaction, several, or a `ReactionSet`, and its pressure can't be higher than the feed's.
 
 For a column, pass the reaction set and the reacting volumes to `rigorous_column`, or use its shortcut, `reactive_column`. A single volume applies to every stage except the two ends. To make a reboiler or a condenser react, give one volume per stage, from top to bottom. The [column solver](distillation.md) needs no assumption of constant flow, so reactions that change the number of moles are fine.
 

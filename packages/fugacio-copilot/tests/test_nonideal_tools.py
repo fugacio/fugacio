@@ -73,7 +73,7 @@ def test_vle_diagram_pxy_shapes_and_enrichment() -> None:
     )
     assert res["kind"] == "Pxy"
     assert len(res["x1"]) == len(res["y1"]) == len(res["pressure_pa"]) == 11
-    assert res["y1"][0] > res["x1"][0]
+    assert res["y1"][1] > res["x1"][1]
 
 
 def test_find_azeotrope_ethanol_water() -> None:
