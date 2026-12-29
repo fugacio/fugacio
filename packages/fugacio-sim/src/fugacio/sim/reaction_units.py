@@ -21,6 +21,7 @@ from fugacio.sim._reaction_path import reaction_path
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.stream import Stream
 from fugacio.thermo._iteration import primal_call
+from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveResult,
@@ -135,28 +136,23 @@ def _complete(
     ts: Array,
     ps: Array,
     rates: Array,
+    energy_gap: Array,
+    energy_scale: Array,
     integration_error: Array,
     *,
-    phase_check: bool = True,
+    known_phase: bool = True,
 ) -> ReactionResult:
     scale = jnp.maximum(feed.total, 1.0)
     generation = extent @ system.nu
     material = jnp.max(jnp.abs(n - feed.n - generation)) / scale
     elements = jnp.max(jnp.abs(system.atoms @ (n - feed.n))) / scale
-    hin = feed.total * molar_enthalpy(feed, model=package) + feed.n @ system.formation_enthalpy
-    energy = jnp.abs(_enthalpy(n, t, p, package, system) - hin - duty) / jnp.maximum(
-        jnp.abs(hin) + jnp.abs(duty), scale * 1e4
-    )
+    energy = jnp.abs(energy_gap) / jnp.maximum(energy_scale, scale * 1e4)
     # Detach audits before nested flashes so they never enlarge derivative graphs.
     detached = jax.lax.stop_gradient((ns, ts, ps, package, system))
-    phase = (
-        jnp.max(
-            jax.vmap(lambda ni, ti, pi: _phase_error(ni, ti, pi, detached[3], detached[4]))(
-                *detached[:3]
-            )
+    phase = jnp.max(
+        jax.vmap(lambda ni, ti, pi: _phase_error(ni, ti, pi, detached[3], detached[4]))(
+            *detached[:3]
         )
-        if phase_check
-        else jnp.asarray(0.0)
     )
     finite = jnp.all(jnp.isfinite(ns)) & jnp.all(jnp.isfinite(ts)) & jnp.all(jnp.isfinite(ps))
     domain = (
@@ -167,11 +163,12 @@ def _complete(
         & jnp.all(ps > 0)
     )
     domain &= feed.report.converged & reaction_parameter_validity(system)
-    vapor_n = jnp.asarray(feed.vapor_n)
-    expected_vapor = feed.n if system.phase == "vapor" else jnp.zeros_like(feed.n)
-    domain &= jnp.where(
-        feed.phase_known, jnp.max(jnp.abs(vapor_n - expected_vapor)) <= 1e-7 * scale, True
-    )
+    if known_phase:
+        vapor_n = jnp.asarray(feed.vapor_n)
+        expected_vapor = feed.n if system.phase == "vapor" else jnp.zeros_like(feed.n)
+        domain &= jnp.where(
+            feed.phase_known, jnp.max(jnp.abs(vapor_n - expected_vapor)) <= 1e-7 * scale, True
+        )
     acceptance = jnp.array(
         [
             material / 1e-7,
@@ -489,6 +486,8 @@ def _reactor_impl(
         ts,
         ps,
         rates,
+        _enthalpy(n, t, p, package, system) - hin - heat,
+        jnp.abs(hin) + jnp.abs(heat),
         integration_error,
     )
 
@@ -497,6 +496,13 @@ _reactor_kernel = jax.jit(
     _reactor_impl,
     static_argnames=("kind", "steps", "integration_rtol", "integration_atol", "tol", "max_iter"),
 )
+
+
+def _check_mesh(steps: int, rtol: float, atol: float) -> None:
+    if not isinstance(steps, int) or isinstance(steps, bool) or steps < 1 or steps > 4096:
+        raise ValueError("steps must be an integer in [1, 4096]")
+    if any(not math.isfinite(v) or v <= 0 for v in (rtol, atol)):
+        raise ValueError("integration tolerances must be finite and positive")
 
 
 def reaction_reactor(
@@ -554,10 +560,7 @@ def reaction_reactor(
         raise ValueError("reaction and feed component order differs")
     if kind != "equilibrium" and not system.rate_laws:
         raise ValueError("kinetic reactors require rate laws")
-    if not isinstance(steps, int) or isinstance(steps, bool) or steps < 1 or steps > 4096:
-        raise ValueError("steps must be an integer in [1, 4096]")
-    if any(not math.isfinite(v) or v <= 0 for v in (integration_rtol, integration_atol)):
-        raise ValueError("integration tolerances must be finite and positive")
+    _check_mesh(steps, integration_rtol, integration_atol)
     package = resolve_package(feed.components, model)
     system.check_package(package)
     result = _reactor_kernel(
@@ -578,4 +581,216 @@ def reaction_reactor(
     )
     if check:
         result.check()
+    return result
+
+
+def _volume(n: Array, t: Array, p: Array, package: Any, system: ReactionSet) -> Array:
+    total = jnp.sum(n)
+    return total * package.volume(t, p, n / total, phase=system.phase)
+
+
+def _fill_pressure(
+    n: Array, t: Array, volume: Array, package: Any, system: ReactionSet
+) -> SolveResult:
+    """Pressure at which the charge fills a rigid vessel as a vapor."""
+    theta = (n, t, volume, package, system)
+
+    def residual(u: Array, th: Any) -> Array:
+        n, t, volume, package, system = th
+        ideal = jnp.sum(n) * R * t / volume
+        filled = _volume(n, t, ideal * jnp.exp(u[0]), package, system)
+        return jnp.atleast_1d(jnp.log(filled / volume))
+
+    solved = newton_system_with_info(residual, jnp.zeros(1), theta, 1e-12, 60, stall_tol=1e-10)
+    return SolveResult(jnp.sum(n) * R * t / volume * jnp.exp(solved.value[0]), solved.report)
+
+
+def _batch_impl(
+    charge: Stream,
+    system: ReactionSet,
+    package: Any,
+    time: Array,
+    volume: Array | None,
+    t_out: Array | None,
+    duty: Array | None,
+    *,
+    steps: int,
+    integration_rtol: float,
+    integration_atol: float,
+) -> ReactionResult:
+    rigid, thermal = volume is not None, duty is not None
+    t0 = charge.t if t_out is None else t_out
+    power = jnp.asarray(0.0) if duty is None else duty
+    scale = jnp.where(charge.total > 0, charge.total, 1.0)
+    fill = None if volume is None else _fill_pressure(charge.n, t0, volume, package, system)
+    p0 = charge.p if fill is None else fill.value
+    space = jnp.asarray(0.0) if volume is None else volume
+    theta = {
+        "package": package,
+        "system": system,
+        "charge": charge.n,
+        "p": p0,
+        "time": time,
+        "volume": space,
+        "power": power,
+        "scale": scale,
+    }
+    r = system.nu.shape[0]
+
+    def rhs(q: Array, state: Array, th: Any) -> Array:
+        del q
+        s, pkg = th["system"], th["package"]
+        n = jnp.maximum(th["charge"] + state[:r] * th["scale"] @ s.nu, 1e-30)
+        t, p = state[r] * 100, state[r + 1] * th["p"]
+        size = th["volume"] if rigid else _volume(n, t, p, pkg, s)
+        rates = s.rates(pkg, t, p, n / jnp.sum(n))
+        dn = th["time"] * size * (rates @ s.nu)
+        heat = th["time"] * th["power"]
+        dt = dp = jnp.asarray(0.0)
+        if thermal:
+            hn, ht, hp = jax.grad(_enthalpy, argnums=(0, 1, 2))(n, t, p, pkg, s)
+        if rigid:
+            vn, vt, vp = jax.grad(_volume, argnums=(0, 1, 2))(n, t, p, pkg, s)
+            if thermal:
+                # dU = dH - V dP = dQ at a constant volume.
+                slope = ht - (hp - size) * vt / vp
+                dt = (heat - hn @ dn + (hp - size) * (vn @ dn) / vp) / slope
+            dp = -(vn @ dn + vt * dt) / vp
+        elif thermal:
+            dt = (heat - hn @ dn) / ht
+        return jnp.concatenate(
+            [th["time"] * size * rates / th["scale"], jnp.stack([dt / 100, dp / th["p"]])]
+        )
+
+    path = reaction_path(
+        rhs,
+        jnp.concatenate([jnp.zeros(r), jnp.stack([t0 / 100, jnp.asarray(1.0)])]),
+        theta,
+        steps=steps,
+        rtol=integration_rtol,
+        atol=integration_atol,
+    )
+    margin = integration_atol + integration_rtol
+    extents = jax.vmap(lambda xi: _within_inventory(xi, charge.n, system.nu, margin * scale))(
+        path.states[:, :r] * scale
+    )
+    ns = charge.n + extents @ system.nu
+    ts, ps = path.states[:, r] * 100, path.states[:, r + 1] * p0
+
+    def energy(n: Array, t: Array, p: Array) -> Array:
+        value = _enthalpy(n, t, p, package, system)
+        return value - p * space if rigid else value
+
+    start = energy(charge.n, t0, p0)
+
+    def restore(ni: Array, ti: Array, pi: Array, q: Array) -> tuple[Array, Array]:
+        # Restore the invariants that a step keeps only to its own accuracy.
+        def drift(u: Array) -> Array:
+            t, p = u[0] * 100, u[1] * p0
+            held = energy(ni, t, p) - start - q * time * power if thermal else t - ti
+            fit = _volume(ni, t, p, package, system) / space - 1 if rigid else p / p0 - 1
+            return jnp.stack([held, fit])
+
+        u = jnp.stack([ti / 100, pi / p0])
+        change = jnp.linalg.solve(jax.jacfwd(drift)(u), drift(u))
+        small = jnp.all(jnp.abs(change) <= margin * jnp.maximum(jnp.abs(u), 1.0))
+        u = u - jnp.where(small, change, 0.0)
+        return u[0] * 100, u[1] * p0
+
+    ts, ps = jax.vmap(restore)(jnp.maximum(ns, 0.0), ts, ps, path.coordinate)
+    extent, n, t, p = extents[-1], ns[-1], ts[-1], ps[-1]
+    if thermal:
+        heat = time * power
+    else:
+        # Heating the charge to the reaction temperature counts too.
+        cold = p0
+        if volume is not None and t_out is not None:
+            cold = _fill_pressure(charge.n, charge.t, volume, package, system).value
+        heat = energy(n, t, p) - energy(charge.n, charge.t, cold)
+    rates = jax.vmap(lambda ni, ti, pi: system.rates(package, ti, pi, ni / jnp.sum(ni)))(ns, ts, ps)
+    report = residual_report(
+        jnp.atleast_1d(jnp.where(path.error <= 1.0, 0.0, path.error)),
+        iterations=2 * steps,
+        failure=SolveStatus.MAX_ITERATIONS,
+    )
+    if fill is not None:
+        status = jnp.where(fill.report.converged, report.status, fill.report.status)
+        report = report._replace(status=status)
+    valid = jnp.isfinite(time) & (time >= 0)
+    if volume is not None:
+        valid &= jnp.isfinite(volume) & (volume > 0)
+    report = report._replace(status=jnp.where(valid, report.status, SolveStatus.INVALID_INPUT))
+    return _complete(
+        charge,
+        package,
+        system,
+        n,
+        t,
+        p,
+        extent,
+        heat,
+        report,
+        path.coordinate * time,
+        ns,
+        ts,
+        ps,
+        rates,
+        energy(n, t, p) - start - heat if thermal else jnp.asarray(0.0),
+        jnp.abs(start) + jnp.abs(heat),
+        path.error,
+        known_phase=not rigid,
+    )
+
+
+_batch_kernel = jax.jit(
+    _batch_impl, static_argnames=("steps", "integration_rtol", "integration_atol")
+)
+
+
+def batch_reaction(
+    charge: Stream,
+    system: ReactionSet,
+    time: float | Array,
+    *,
+    model: Model = None,
+    volume: float | Array | None = None,
+    t_out: float | Array | None = None,
+    duty: float | Array | None = None,
+    steps: int = 64,
+    integration_rtol: float = 1e-5,
+    integration_atol: float = 1e-8,
+    check: bool = True,
+) -> ReactionResult:
+    """Integrate a closed homogeneous batch over time.
+
+    The arguments are those of `fugacio.sim.reactors.batch_reactor`. The result
+    counts mol where a flow reactor counts mol/s: its ``outlet`` holds the final
+    contents, ``duty`` is the total heat added (J), and ``coordinate`` is the time
+    (s).
+    """
+    if t_out is not None and duty is not None:
+        raise ValueError("specify t_out or duty, not both")
+    if system.components != charge.components:
+        raise ValueError("reaction and feed component order differs")
+    if not system.rate_laws:
+        raise ValueError("kinetic reactors require rate laws")
+    if volume is not None and system.phase != "vapor":
+        raise ValueError("a rigid vessel holds a vapor; omit volume for a liquid batch")
+    _check_mesh(steps, integration_rtol, integration_atol)
+    package = resolve_package(charge.components, model)
+    system.check_package(package)
+    result = _batch_kernel(
+        charge,
+        system,
+        package,
+        jnp.asarray(time, dtype=float),
+        None if volume is None else jnp.asarray(volume, dtype=float),
+        None if t_out is None else jnp.asarray(t_out, dtype=float),
+        None if duty is None else jnp.asarray(duty, dtype=float),
+        steps=steps,
+        integration_rtol=float(integration_rtol),
+        integration_atol=float(integration_atol),
+    )
+    if check:
+        require_converged(result.report, "batch reactor")
     return result
