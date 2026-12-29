@@ -54,7 +54,7 @@ def _gas() -> Stream:
 
 def _liquid() -> Stream:
     """A heavy, liquid feed."""
-    return Stream.from_fractions(C, jnp.array([0.02, 0.20, 0.78]), 80.0, 300.0, 6e5)
+    return Stream.from_fractions(C, jnp.array([0.02, 0.20, 0.78]), 80.0, 300.0, 8e5)
 
 
 def _same_stream(a: Stream, b: Stream, *, n_atol: float = 1e-4, t_atol: float = 1e-2) -> None:
