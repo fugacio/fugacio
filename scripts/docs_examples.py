@@ -1,4 +1,4 @@
-"""Run the Python examples in the documentation and check the results they show.
+"""Run the Python examples in the documentation and the README, and check the results they show.
 
     uv run python scripts/docs_examples.py                  # every page
     uv run python scripts/docs_examples.py quickstart cli   # selected pages
@@ -189,13 +189,19 @@ def run_page(path: Path, *, verbose: bool = False) -> int:
     return failures
 
 
+def page_name(path: Path) -> str:
+    """Name a page by its place on the site, or as README.md."""
+    return str(path.relative_to(DOCS if path.is_relative_to(DOCS) else ROOT))
+
+
 def pages(names: list[str]) -> list[Path]:
     """Return the pages to run, in a stable order."""
     if names:
-        return [DOCS / f"{name.removeprefix('docs/').removesuffix('.md')}.md" for name in names]
+        stems = [name.removeprefix("docs/").removesuffix(".md") for name in names]
+        return [(ROOT if stem == "README" else DOCS) / f"{stem}.md" for stem in stems]
     return [
         path
-        for path in sorted(DOCS.rglob("*.md"))
+        for path in (ROOT / "README.md", *sorted(DOCS.rglob("*.md")))
         if "includes" not in path.parts and any(True for _ in blocks(path.read_text("utf-8")))
     ]
 
@@ -216,7 +222,7 @@ def main() -> int:
             return min(run_page(chosen[0], verbose=options.verbose), 100)
     failed = []
     for path in chosen:
-        name = str(path.relative_to(DOCS))
+        name = page_name(path)
         start = time.perf_counter()
         command = [sys.executable, __file__, "--one", name, *(["-v"] if options.verbose else [])]
         status = subprocess.run(command, check=False).returncode

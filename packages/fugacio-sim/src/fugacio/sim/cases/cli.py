@@ -134,12 +134,11 @@ def main(argv: list[str] | None = None) -> int:
         cmd.add_argument("--report", help="also write a report in Markdown to this file")
         if name == "run":
             cmd.add_argument("--overrides", help="a JSON file of parameter values for this run")
-    inspect = commands.add_parser("inspect", help="verify a saved artifact's hash and print it")
+    inspect = commands.add_parser(
+        "inspect", help="verify a saved artifact's hash and print its report"
+    )
     inspect.add_argument("artifact_id", help="the ID printed when the artifact was saved")
     inspect.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
-    inspect.add_argument(
-        "--report", action="store_true", help="print a Markdown report instead of JSON"
-    )
     compare = commands.add_parser("compare", help="compare two saved runs, metric by metric")
     compare.add_argument("baseline_id", help="the run to compare against")
     compare.add_argument("candidate_id", help="the run to compare")
@@ -148,7 +147,13 @@ def main(argv: list[str] | None = None) -> int:
     replay.add_argument("run_id", help="the run to repeat")
     replay.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
     replay.add_argument("--jax-cache", metavar="DIR", help=_CACHE_HELP)
+    for name in ("example", "validate", *_SOLVE_HELP, "inspect", "compare", "replay"):
+        commands.choices[name].add_argument(
+            "--json", action="store_true", help="print the complete result as JSON"
+        )
     args = parser.parse_args(argv)
+    # These two describe themselves only as data.
+    as_json = getattr(args, "json", args.command in ("registry", "diagnose"))
     try:
         if hasattr(args, "jax_cache"):
             _enable_cache(args.jax_cache or os.environ.get("FUGACIO_JAX_CACHE"))
@@ -167,9 +172,6 @@ def main(argv: list[str] | None = None) -> int:
             result = CaseRunner(ProcessCase.load(args.case)).diagnose_structure()
         elif args.command == "inspect":
             result = CaseWorkspace(args.workspace).load_artifact(args.artifact_id)
-            if args.report:
-                print(render_artifact(result), end="")
-                return 0
         elif args.command == "compare":
             workspace = CaseWorkspace(args.workspace)
             result = compare_runs(
@@ -201,10 +203,26 @@ def main(argv: list[str] | None = None) -> int:
                 write_json(args.output, result)
             if args.report:
                 Path(args.report).write_text(render_artifact(result), encoding="utf-8")
-        print(json.dumps(result, indent=2, allow_nan=False))
+        if as_json:
+            print(json.dumps(result, indent=2, allow_nan=False))
+        elif args.command == "example":
+            print(f"Wrote {result['path']}")
+        elif args.command == "validate":
+            print(f"{args.case} is a valid case, {result['name']}")
+        else:
+            print(render_artifact(result), end="")
         return 2 if isinstance(result, dict) and result.get("accepted") is False else 0
     except (ValueError, TypeError, KeyError, OSError, RuntimeError) as exc:
-        print(json.dumps({"error": str(exc), "error_type": type(exc).__name__}), file=sys.stderr)
+        reason: Any = exc
+        if isinstance(exc, KeyError) and exc.args:
+            reason = exc.args[0]
+        elif isinstance(exc, OSError) and exc.strerror and exc.filename:
+            reason = f"{exc.filename}: {exc.strerror[0].lower()}{exc.strerror[1:]}"
+        if as_json:
+            text = json.dumps({"error": str(reason), "error_type": type(exc).__name__})
+        else:
+            text = f"fugacio: error: {reason}"
+        print(text, file=sys.stderr)
         return 1
 
 

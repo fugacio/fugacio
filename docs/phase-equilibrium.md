@@ -75,6 +75,7 @@ Each curve is a Wagner equation that ends at the critical point. Below its range
 
 | Model | `package_for` name | Parameters come from |
 | --- | --- | --- |
+| Ideal solution | `"ideal"` | None. This is Raoult's law |
 | NRTL | `"nrtl"` | Curated binary pairs |
 | UNIQUAC | `"uniquac"` | Curated binary pairs |
 | UNIFAC | `"unifac"` | Molecular structure |

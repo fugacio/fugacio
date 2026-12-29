@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -20,6 +21,11 @@ def q(value: float, unit: str) -> dict[str, Any]:
 
 def feed(t: float, *, p: float = 1.0, z: list[float] = HALF) -> dict[str, Any]:
     return {"flow": q(10, "mol/s"), "z": z, "temperature": q(t, "K"), "pressure": q(p, "bar")}
+
+
+def rows(report: str) -> list[str]:
+    """The lines of a report, without the padding that aligns its tables."""
+    return [re.sub(r" +", " ", line) for line in report.splitlines()]
 
 
 REACTIONS = {
@@ -83,7 +89,7 @@ UNMET = "unit u can't meet its specification"
         ("pfr", {**COOLED, "volume": q(1, "m3")}, 0, "unit u "),
         (
             "reactive_flash",
-            {"reaction_set": "isomers", "t": q(10, "K"), "p": q(1, "bar")},
+            {"reaction_set": "isomers", "t": q(300, "K"), "p": q(2, "bar")},
             0,
             "is outside the range of the property model",
         ),
@@ -116,7 +122,7 @@ def test_a_failed_unit_is_reported_with_its_reason(kind, settings, feeds, reason
         **({"reaction_sets": REACTIONS} if reactive else {}),
     }
     run = CaseRunner(ProcessCase.from_dict(case)).run()
-    failures = [line for line in run.markdown().splitlines() if "| failed: " in line]
+    failures = [line for line in rows(run.markdown()) if "| failed: " in line]
     assert not run.accepted
     assert any(reason in line for line in failures), failures
 
@@ -137,9 +143,9 @@ def test_reports_and_comparisons_describe_a_failure():
     bad = CaseRunner(ProcessCase.from_dict(case))
     comparison = render_artifact(compare_runs(good.run(), bad.run()))
     assert "The candidate failed its checks." in comparison
-    assert "| duty | kW | 2.0363111 | unavailable | unavailable |" in comparison
+    assert "| duty | kW | 2.0363111 | unavailable | unavailable |" in rows(comparison)
     assert "duty has no finite value" in bad.run().markdown()
     study = sweep(good, {"temperature": [q(340, "K"), q(500, "K")]})
-    lines = study.markdown().splitlines()
+    lines = rows(study.markdown())
     assert "| failed | 500 K | unavailable | unavailable | unavailable |" in lines
     assert "- Point 2: parameters.temperature: 500 K is above its upper bound of 400 K" in lines

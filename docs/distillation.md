@@ -42,6 +42,19 @@ Stages count from the top. Stage 1 is the condenser, and the last stage is the r
 
 The result holds the profiles behind this figure: `column.t`, `column.liquid_flow`, `column.vapor_flow`, and the composition of each phase on each stage. The flows aren't constant, because every stage has its own energy balance.
 
+This feed is a liquid just below its boiling point. The column works out the state of a feed from its temperature and pressure. For a feed that's exactly at its boiling point, where a rounding error could change the phase, name the phase:
+
+```python
+from fugacio.sim import package_for
+
+boiling = package_for(feed.components).bubble_temperature(feed.p, feed.z)
+boiling.value  # 365.22 K
+saturated = Stream.from_fractions(
+    feed.components, feed.z, flow=100.0, t=boiling.value, p=feed.p,
+    phase="liquid",
+)
+```
+
 ## Estimate the number of stages
 
 `shortcut_column` gives a first estimate from the split you want, with the Fenske, Underwood, and Gilliland correlations. Suppose that 99% of each component should leave in its own product:
@@ -63,7 +76,9 @@ estimate.n_stages    # 22.1
 estimate.feed_stage  # 11.1 stages above the feed
 ```
 
-`lk` and `hk` are the positions of the light and heavy key components, the two that you want to separate. Other components can have a volatility between theirs. `q` is 1 for a feed of saturated liquid. The count includes the reboiler but not the condenser, so round it up and add one for `rigorous_column`.
+`lk` and `hk` are the positions of the light and heavy key components, the two that you want to separate. Other components can have a volatility between theirs. `q` is 1 for a feed of saturated liquid. The count includes the reboiler but not the condenser, so round it and add one for `rigorous_column`. To place the feed, round `feed_stage` and add two: one for the condenser, and one because the feed enters on the next stage down.
+
+`alpha` here is the volatility at the feed. In a column with a wide range of temperatures, the geometric mean of the values at the top and the bottom is more accurate.
 
 The number of stages is infinite at the minimum reflux, and NaN below it.
 

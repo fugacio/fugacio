@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import jax.numpy as jnp
 
 from fugacio.copilot.registry import (
     COMPONENT,
+    FEED,
     JsonDict,
     ToolSpec,
     choice,
@@ -21,13 +23,17 @@ from fugacio.copilot.registry import (
     numbers,
     package,
     parameters,
+    positive,
     pressure,
+    stream,
+    stream_dict,
     temperature,
     with_evidence,
 )
 from fugacio.sim import (
     azeotrope_pressure,
     azeotrope_temperature,
+    decanter_with_info,
     pxy_diagram,
     residue_curve_map,
     txy_diagram,
@@ -41,6 +47,7 @@ from fugacio.thermo import (
     liquid_stability,
     require_converged,
 )
+from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 
 _ACTIVITY_METHODS = ("nrtl", "uniquac", "unifac", "dortmund")
 
@@ -174,6 +181,7 @@ def _find_azeotrope(
         "method": method,
         "exists": exists,
         "x_azeotrope": [x1, 1.0 - x1] if exists else None,
+        "heterogeneous": bool(az.heterogeneous),
         "temperature_k": float(az.t) if exists else temperature,
         "pressure_pa": float(az.p) if exists else pressure,
     }
@@ -203,11 +211,43 @@ def _liquid_liquid_split(
     return with_evidence(result, model)
 
 
+def _decanter(
+    components: list[str],
+    z: list[float],
+    flow: float,
+    temperature: float,
+    pressure: float,
+    t_out: float | None = None,
+    method: str = "nrtl",
+) -> JsonDict:
+    """Liquid-liquid settler with product streams and its heat duty."""
+    feed = stream(components, z, flow, temperature, pressure)
+    model = package(components, method)
+    with warnings.catch_warnings():
+        # A product that would boil isn't an answer, so the model has to hear about it.
+        warnings.simplefilter("error", PhysicalAcceptanceWarning)
+        try:
+            res = decanter_with_info(feed, model=model, t=t_out)
+        except PhysicalAcceptanceWarning as exc:
+            raise ValueError(str(exc)) from None
+    two = float(res.liquid_ii.total) > 0.0
+    result = {
+        "components": list(feed.components),
+        "method": method,
+        "splits_into_two_liquids": two,
+        "liquid_I": stream_dict(res.liquid_i),
+        "liquid_II": stream_dict(res.liquid_ii) if two else None,
+        "duty_w": float(res.duty),
+    }
+    return with_evidence(result, model)
+
+
 def _three_phase_flash(
     components: list[str],
     z: list[float],
     temperature: float,
     pressure: float,
+    flow: float | None = None,
     method: str = "nrtl",
 ) -> JsonDict:
     names = distinct(components)
@@ -239,12 +279,16 @@ def _three_phase_flash(
         return with_evidence(result, model)
     require_converged(solved.report, "three-phase flash")
     res = solved.value
-    result |= {
-        "three_phase": bool(res.three_phase),
-        "vapor": {"fraction": float(res.beta_v), "composition": floats(res.y)},
-        "liquid_I": {"fraction": float(res.beta_l1), "composition": floats(res.x_i)},
-        "liquid_II": {"fraction": float(res.beta_l2), "composition": floats(res.x_ii)},
+    phases = {
+        "vapor": (res.beta_v, res.y),
+        "liquid_I": (res.beta_l1, res.x_i),
+        "liquid_II": (res.beta_l2, res.x_ii),
     }
+    result["three_phase"] = bool(res.three_phase)
+    for name, (share, composition) in phases.items():
+        result[name] = {"fraction": float(share), "composition": floats(composition)}
+        if flow is not None:
+            result[name]["flow_mol_s"] = flow * float(share)
     return with_evidence(result, model)
 
 
@@ -407,7 +451,7 @@ def phase_tool_specs() -> list[ToolSpec]:
             description=(
                 "Vapor-liquid diagram of a binary: P-x-y at a fixed temperature, or T-x-y at a "
                 "fixed pressure. Returns the liquid x1, the vapor y1, and the pressures or "
-                "temperatures. Two-liquid regions aren't detected."
+                "temperatures. Two liquids show as a flat part of the bubble curve."
             ),
             parameters=parameters(
                 {"components": binary},
@@ -426,7 +470,8 @@ def phase_tool_specs() -> list[ToolSpec]:
             name="find_azeotrope",
             description=(
                 "Find the azeotrope of a binary at a fixed temperature or pressure (exactly "
-                "one), or report that there is none."
+                "one), or report that there is none. If it's heterogeneous, the liquid is two "
+                "liquids, x_azeotrope is their overall composition, and a decanter can cross it."
             ),
             parameters=parameters(
                 {"components": binary},
@@ -443,7 +488,7 @@ def phase_tool_specs() -> list[ToolSpec]:
             name="liquid_liquid_split",
             description=(
                 "Test whether a liquid splits in two, and if so, return the fraction and "
-                "composition of both liquids (decanter design)."
+                "composition of both liquids. decanter gives streams and the duty."
             ),
             parameters=parameters(
                 {
@@ -454,6 +499,21 @@ def phase_tool_specs() -> list[ToolSpec]:
                 {"method": activity_method("unifac")},
             ),
             run=_liquid_liquid_split,
+        ),
+        ToolSpec(
+            name="decanter",
+            description=(
+                "Separate a stream into two liquids; returns both product streams and the heat "
+                "duty. liquid_I is richer in the first component. Fails if a product would boil."
+            ),
+            parameters=parameters(
+                {**FEED, "components": component_list(2)},
+                {
+                    "t_out": temperature("Decanter temperature; default, the feed's"),
+                    "method": activity_method("nrtl"),
+                },
+            ),
+            run=_decanter,
         ),
         ToolSpec(
             name="three_phase_flash",
@@ -468,7 +528,10 @@ def phase_tool_specs() -> list[ToolSpec]:
                     "temperature": temperature(),
                     "pressure": pressure(),
                 },
-                {"method": activity_method("nrtl")},
+                {
+                    "flow": positive("Feed flow (mol/s), to get the flow of each phase"),
+                    "method": activity_method("nrtl"),
+                },
             ),
             run=_three_phase_flash,
         ),
