@@ -19,6 +19,7 @@ from jax import Array
 from jax.flatten_util import ravel_pytree
 
 from fugacio.sim.compilation import make_room
+from fugacio.sim.continuation import ContinuationResult, continuation_solve
 from fugacio.sim.eo.blocks import Block, Context, Scales, Spec, resolve
 from fugacio.sim.graph import ProcessGraph, ProcessUnit, ResidualGraph, stream_vector, vector_stream
 from fugacio.sim.numerics import newton_iterations
@@ -786,9 +787,25 @@ class EOFlowsheet:
         *,
         solve_options: Mapping[str, Any] | None = None,
         **options: Any,
-    ) -> Any:
-        """Continue operating conditions, reusing only accepted stream guesses."""
-        from fugacio.sim.continuation import continuation_solve
+    ) -> ContinuationResult:
+        """Step from one set of parameters to another, starting each solve from the last.
+
+        Use this for conditions that don't converge from a cold start. A step that
+        fails is shortened. The result isn't differentiable; to get derivatives, solve
+        at ``target`` with ``guess=path.value.streams``.
+
+        Args:
+            start: Parameters that the flowsheet can solve from a cold start.
+            target: Parameters to reach, with the same names.
+            solve_options: Options for each solve, such as its tolerance.
+            **options: Options for `continuation_solve`, such as ``initial_step``.
+
+        Returns:
+            The result at ``target``, with its report and every step that was tried.
+
+        Raises:
+            ConvergenceError: If the path doesn't reach ``target``.
+        """
 
         def solve(params: Any, previous: Any) -> tuple[EOSolution, SolveReport]:
             settings = {**dict(solve_options or {}), "check": False, "warm_start": False}
