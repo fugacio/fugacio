@@ -239,9 +239,10 @@ def _complete(
             report.residual_norm, jnp.max(jnp.array([material, elements, energy, phase]))
         ),
     )
-    hot = finite & (jnp.max(ts) > temperature_range(feed.components)[1])
-    final = with_status(final, hot, SolveStatus.OUT_OF_DOMAIN)
-    ok &= ~hot
+    lowest, highest = temperature_range(feed.components)
+    beyond = finite & ((jnp.min(ts) < lowest) | (jnp.max(ts) > highest))
+    final = with_status(final, beyond, SolveStatus.OUT_OF_DOMAIN)
+    ok &= ~beyond
     final = jax.lax.stop_gradient(final)
     n, t, p, extent, duty, coordinate, ns, ts, ps, rates = gate_tree(
         (n, t, p, extent, duty, coordinate, ns, ts, ps, rates), ok, (feed, package, system, inputs)

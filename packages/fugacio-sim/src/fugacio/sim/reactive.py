@@ -157,9 +157,8 @@ def _reactive_flash_impl(
     )
     sound = vapor.report.converged & liquid.report.converged & jnp.isfinite(duty)
     report = with_status(report, report.converged & ~sound, SolveStatus.NONFINITE)
-    report = with_status(
-        report, t > temperature_range(feed.components)[1], SolveStatus.OUT_OF_DOMAIN
-    )
+    lowest, highest = temperature_range(feed.components)
+    report = with_status(report, (t < lowest) | (t > highest), SolveStatus.OUT_OF_DOMAIN)
     valid = (
         reaction_parameter_validity(system)
         & feed.report.converged

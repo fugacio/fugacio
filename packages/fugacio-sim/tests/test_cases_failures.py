@@ -85,7 +85,7 @@ UNMET = "unit u can't meet its specification"
             "reactive_flash",
             {"reaction_set": "isomers", "t": q(10, "K"), "p": q(1, "bar")},
             0,
-            "can't work with this input",
+            "is outside the range of the property model",
         ),
     ],
 )
