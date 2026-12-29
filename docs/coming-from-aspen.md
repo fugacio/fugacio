@@ -39,7 +39,7 @@ Flowsheeting tools have counterparts too:
 | Aspen Energy Analyzer | [`pinch_analysis`, `synthesize_network`](heat-integration.md) |
 | Equation-oriented mode | [`EOFlowsheet`](equation-oriented.md) |
 
-Fugacio has no electrolytes, solids, petroleum assays, or multistream exchangers.
+Fugacio has no electrolytes, solids, petroleum assays, or multistream exchangers. `three_phase_flash` and `decanter` need an activity model, and those don't cover light gases. So there's no three-phase flash for natural gas, condensate, and water.
 
 ## Property methods
 
@@ -58,11 +58,11 @@ The equations match in kind, not in every parameter, so expect small differences
 
 ## What works differently
 
-- **A cubic equation has fitted binary parameters for 161 pairs.** For any other pair, \(k_{ij}\) is zero. SRK uses the parameters that were fitted with Peng-Robinson.
+- **There's one set of cubic binary parameters.** Peng-Robinson and SRK share \(k_{ij}\) values that were fitted for Peng-Robinson, for 161 pairs. Any other pair gets zero, without an error. Pass `kij` to use your own.
 - **Every unit takes its own package.** There's no global property method. Pass each unit a method, as in `model="nrtl"`, or it uses Peng-Robinson.
 - **Units are SI, and flows are molar.** Pressure is absolute, in pascals. A [saved case](process-cases.md) accepts bar, °C, kmol/h, and [others](case-units.md#units).
 - **Enthalpy starts from the ideal gas, not the elements.** Duties agree, but stream enthalpies don't. Reactors add the heats of formation themselves.
-- **A side draw is a ratio.** `fraction=0.25` is the draw divided by the flow that goes on to the next stage, so it withdraws 20% of the liquid or vapor.
+- **A side draw is a rate or a ratio.** `SideDraw(8, rate=5.0)` withdraws 5 mol/s from stage 8. With `ratio=0.25`, the draw is a quarter of the flow that goes on to the next stage, so it withdraws 20% of the liquid or vapor.
 - **A failed block stops you.** Aspen Plus finishes with errors and leaves numbers in the results. Fugacio raises an error, or returns NaN.
 
 Some things are the same: stage 1 is the condenser, and heat added to the process is positive.

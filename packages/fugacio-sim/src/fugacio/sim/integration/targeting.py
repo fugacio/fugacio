@@ -35,7 +35,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import jax.numpy as jnp
-from jax import Array
+from jax import Array, lax
 
 from fugacio.sim.integration.streams import HeatStream, require, stack
 
@@ -43,6 +43,40 @@ ArrayLike = Array | float
 
 #: Fraction of the total stream duty below which a duty is treated as zero.
 _DUTY_TOL = 1e-9
+#: Distance that tells coincident interval boundaries apart (K).
+_NUDGE = 1e-8
+
+
+def _intervals(lo: Array, hi: Array, shift: Array | float = 0.0) -> tuple[Array, Array, Array]:
+    """Sort the ends of the streams into temperature intervals, with sound derivatives.
+
+    Where boundaries coincide, a stream belongs to the empty interval between them or it
+    doesn't, depending on which way they're about to move. That changes no duty, but it
+    does change the derivatives. So the order and the membership come from boundaries
+    that are nudged apart, as if ``dt_min`` and each temperature were a hair larger. The
+    derivatives are then those on one side of a kink, and exact where there's no kink.
+
+    Args:
+        lo: Lower temperature of each stream (K), shape ``(n,)``.
+        hi: Upper temperature of each stream (K), shape ``(n,)``.
+        shift: Direction in which ``dt_min`` moves each stream, shape ``(n,)``.
+
+    Returns:
+        ``(edges, nudged, present)``: the ``2 n`` boundaries, ascending (K), the same
+        nudged apart, and whether each stream is present in each of the ``2 n - 1``
+        intervals, shape ``(2 n - 1, n)``.
+    """
+    n = lo.shape[0]
+    apart = 0.1 * _NUDGE * jnp.arange(2 * n) / n
+    lo_nudged = lax.stop_gradient(lo) + _NUDGE * shift + apart[:n]
+    # The nudge mustn't turn an empty stream inside out.
+    hi_nudged = lax.stop_gradient(hi) + _NUDGE * shift + apart[n:]
+    ends = jnp.concatenate([lo_nudged, hi_nudged])
+    order = jnp.argsort(ends)
+    nudged = ends[order]
+    mid = 0.5 * (nudged[:-1] + nudged[1:])
+    present = (lo_nudged[None, :] < mid[:, None]) & (mid[:, None] < hi_nudged[None, :])
+    return jnp.concatenate([lo, hi])[order], nudged, present
 
 
 class HeatCascade(NamedTuple):
@@ -107,23 +141,21 @@ def heat_cascade(streams: list[HeatStream], dt_min: ArrayLike) -> HeatCascade:
     signed_cp = jnp.where(is_hot, cp, -cp)
 
     # Interval boundaries: every shifted supply/target temperature, descending.
-    edges = jnp.sort(jnp.concatenate([hi, lo]))[::-1]
-    top = edges[:-1]
-    bottom = edges[1:]
-    mid = 0.5 * (top + bottom)
-
-    # A stream is present in an interval when the interval midpoint lies within
-    # its shifted temperature span. (n_intervals, n_streams)
-    present = (lo[None, :] <= mid[:, None]) & (mid[:, None] <= hi[None, :])
+    edges, nudged, present = (a[::-1] for a in _intervals(lo, hi, jnp.where(is_hot, -1.0, 1.0)))
     interval_cp = jnp.sum(present * signed_cp[None, :], axis=1)
-    interval_dh = interval_cp * (top - bottom)
+    interval_dh = interval_cp * (edges[:-1] - edges[1:])
 
-    # Infeasible cascade (zero heat input at the top), then shift up to feasible.
-    infeasible = jnp.concatenate([jnp.zeros((1,)), jnp.cumsum(interval_dh)])
-    hot_utility = jnp.maximum(0.0, -jnp.min(infeasible))
+    # Infeasible cascade (zero heat input at the top), then shift up to feasible. Its
+    # lowest point is the pinch, or the top itself if the problem needs no heating.
+    def fall(boundaries: Array) -> Array:
+        steps = interval_cp * (boundaries[:-1] - boundaries[1:])
+        return jnp.concatenate([jnp.zeros((1,)), jnp.cumsum(steps)])
+
+    infeasible = fall(edges)
+    pinch_index = jnp.argmin(fall(nudged))
+    hot_utility = 0.0 - infeasible[pinch_index]
     cascade = infeasible + hot_utility
     cold_utility = cascade[-1]
-    pinch_index = jnp.argmin(infeasible)
     pinch_shifted = edges[pinch_index]
     zero_duty = _DUTY_TOL * jnp.sum(cp * jnp.abs(t_supply - t_target))
     has_pinch = (hot_utility > zero_duty) & (cold_utility > zero_duty)
@@ -251,11 +283,9 @@ def _side_segments(streams: list[HeatStream], *, hot: bool) -> CompositeSegments
     t_hi_s = jnp.where(member, t_hi_s, bottom)
     cp_s = jnp.where(member, cp_s, 0.0)
 
-    temps = jnp.sort(jnp.concatenate([t_lo_s, t_hi_s]))  # ascending
+    temps, _, present = _intervals(t_lo_s, t_hi_s)
     seg_lo = temps[:-1]
     seg_hi = temps[1:]
-    seg_mid = 0.5 * (seg_lo + seg_hi)
-    present = (t_lo_s[None, :] <= seg_mid[:, None]) & (seg_mid[:, None] <= t_hi_s[None, :])
     seg_cp = jnp.sum(present * cp_s[None, :], axis=1)
     seg_cp_over_h = jnp.sum(present * (cp_s / h_s)[None, :], axis=1)
     inv_h = seg_cp_over_h / jnp.where(seg_cp > 0.0, seg_cp, 1.0)

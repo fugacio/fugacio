@@ -60,7 +60,7 @@ The curves come closest at the *pinch*. It divides the problem in two: above it,
 - Don't cool with a utility above it.
 - Don't heat with a utility below it.
 
-`composite_curves` returns the two curves in the figure. `grand_composite_curve` returns the net heat flow at each temperature, which shows where a cheaper utility, such as low-pressure steam, would do. Some problems have no pinch, because they need only heating or only cooling. `has_pinch` tells you, and the pinch temperatures are then NaN.
+`composite_curves` returns the two curves in the figure. `grand_composite_curve` returns the net heat flow at each temperature, which shows where a cheaper utility, such as low-pressure steam, would do. Some problems have no pinch, because they need only heating or only cooling. `has_pinch` tells you, and the pinch temperatures are then NaN. The utilities of such a *threshold problem* don't depend on the approach until it's large enough for a pinch to appear. That's often the best approach to choose, because a smaller one takes more area and saves nothing.
 
 The targets are differentiable. How much more steam does each extra degree of approach cost?
 
@@ -68,7 +68,7 @@ The targets are differentiable. How much more steam does each extra degree of ap
 import jax
 from fugacio.sim import minimum_utilities
 
-jax.grad(lambda dt: minimum_utilities(streams, dt)[0])(10.0)  # 0.5 W/K
+jax.grad(lambda dt: minimum_utilities(streams, dt)[0])(10.0)  # 4.5 W/K
 ```
 
 ## Choose the approach temperature
@@ -138,6 +138,8 @@ heater   HU -> C1     20 W
 cooler   H2 -> CU     60 W
 ```
 
+This network needs six units, one fewer than the target of seven. Above the pinch, H1 has exactly the 240 W that C2 needs, so one match finishes both streams. The target can't foresee a coincidence like that.
+
 The method starts at the pinch, where temperatures are tightest, and works outward on each side. Each match runs until it finishes a stream or closes the approach to `dt_min`. Fugacio tries different orders of matches, keeps the one that needs the least extra utility, and then adds heaters and coolers for whatever is left.
 
 The result always respects the streams and the minimum approach, but it doesn't always reach the targets. The method doesn't split streams, and some problems need a split. In that case, `achieves_mer` is false and the network uses more utility than the target. Compare `network.hot_utility` with `targets.hot_utility` to see how much.
@@ -157,8 +159,6 @@ sketch = verify_network(HeatExchangerNetwork([unit], dt_min=10.0), streams)
 sketch.feasible     # False
 sketch.problems[0]  # "H1 ends at 93.3 instead of its target of 60"
 ```
-
-This network needs six units, one fewer than the target of seven. Above the pinch, H1 has exactly the 240 W that C2 needs, so one match finishes both streams. The target can't foresee a coincidence like that.
 
 ## From targets to a flowsheet
 

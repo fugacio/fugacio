@@ -215,15 +215,16 @@ def database_evidence(
         else:
             kind, source = "user_supplied", "Custom model; validation evidence unspecified"
         pairs.append(PairEvidence((a, b), kind, source))
-    if any(p.kind == "assumed_zero" for p in pairs):
-        assumptions.append("Some binary interactions are explicitly set to zero.")
+    zero = ["/".join(p.components) for p in pairs if p.kind == "assumed_zero"]
+    if zero:
+        assumptions.append(f"Binary interactions taken as zero: {', '.join(zero)}.")
     if method in ("nrtl", "uniquac") and allow_ideal:
         assumptions.append(
             "Missing activity-model interactions may be zero; "
             "UNIQUAC retains its combinatorial term."
         )
     if method in ("pr", "srk", "rk", "vdw"):
-        assumptions.append("Cubic one-fluid mixing rule; kij = 0 where no correction was selected.")
+        assumptions.append("Cubic one-fluid mixing rule.")
         if "water" in names and len(names) > 1:
             assumptions.append(
                 "One kij can't describe both a water-rich liquid and the phase beside it; "

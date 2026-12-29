@@ -58,7 +58,7 @@ liquid_density(liquid)              # 547.5 kg/m^3
 column_diameter_for(vapor, liquid)  # 0.664 m
 ```
 
-The GERG-2008 equation, a reference for natural gas, gives 539.8 kg/m³ for this liquid. Expect errors of 1% to 5% with a small amount of dissolved gas, and more as the mixture comes close to its own critical temperature. Above that temperature there's no liquid, and the results are NaN. The viscosity, conductivity, and surface tension of a gassy liquid follow the same rule, but treat them as rough estimates.
+The GERG-2008 equation, a reference for natural gas, gives 543.5 kg/m³ for this liquid. Expect errors of 1% to 5% with a small amount of dissolved gas, and more as the mixture comes close to its own critical temperature. Above that temperature there's no liquid, and the results are NaN. The viscosity, conductivity, and surface tension of a gassy liquid follow the same rule, but treat them as rough estimates.
 
 ## Properties by component name
 

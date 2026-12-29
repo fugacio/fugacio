@@ -76,7 +76,7 @@ estimate.n_stages    # 22.1
 estimate.feed_stage  # 11.1 stages above the feed
 ```
 
-`lk` and `hk` are the positions of the light and heavy key components, the two that you want to separate. Other components can have a volatility between theirs. `q` is 1 for a feed of saturated liquid. The count includes the reboiler but not the condenser, so round it and add one for `rigorous_column`. To place the feed, round `feed_stage` and add two: one for the condenser, and one because the feed enters on the next stage down.
+`relative_volatility` compares each component with the one at position `ref`, which is toluene here. `lk` and `hk` are the positions of the light and heavy key components, the two that you want to separate. Other components can have a volatility between theirs. `q` is 1 for a feed of saturated liquid. The count includes the reboiler but not the condenser, so round it and add one for `rigorous_column`. To place the feed, round `feed_stage` and add two: one for the condenser, and one because the feed enters on the next stage down.
 
 `alpha` here is the volatility at the feed. In a column with a wide range of temperatures, the geometric mean of the values at the top and the bottom is more accurate.
 
@@ -153,7 +153,7 @@ column.side_draws[0].z[1]    # 0.5772 n-butane
 ```
 
 - The pressure changes linearly from `p_top` to `p_bottom`.
-- A side draw has a set `rate` in mol/s. To let it follow the traffic in the column, give a `ratio` instead, which compares the draw with the flow that continues past the stage. Here, 151.6 mol/s of liquid leaves stage 8 and 137.6 continues, so `ratio=0.1018` gives the same draw. To draw off a share `f` of the liquid, pass `f / (1 - f)`.
+- A side draw has a set `rate` in mol/s. To let it follow the traffic in the column, give a `ratio` instead, which compares the draw with the flow that continues past the stage. Here, 151.5 mol/s of liquid leaves stage 8 and 137.5 continues, so `ratio=0.1018` gives the same draw. To draw off a share `f` of the liquid, pass `f / (1 - f)`.
 - A stage duty is in watts, and positive means heat added.
 - The efficiency is a Murphree vapor efficiency.
 
@@ -179,7 +179,7 @@ result.distillate.n  # [83.59, 0.760, 0.0238] mol/s of treated gas
 result.bottoms.n     # [6.41, 9.24, 59.98] mol/s of rich oil
 ```
 
-The oil takes up 92% of the propane, and 8% of the methane comes with it. `stripper` works the same way in reverse.
+The oil takes up 92% of the propane, and 7% of the methane comes with it. `stripper` works the same way in reverse.
 
 ## Use a column in a flowsheet
 

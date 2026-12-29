@@ -28,6 +28,7 @@ NO_PRESSURE_RISE = "a unit without shaft work can't raise pressure (outlet above
 NO_PRESSURE_DROP = "compression equipment requires an outlet pressure at least the inlet pressure"
 EXPANSION_ONLY = "an expander requires an outlet pressure at most the inlet pressure"
 FEED_BELOW_STAGE = "a column feed needs at least the pressure of its stage; pump or compress it"
+COLUMN_PRESSURE_FALLS = "the pressure of a column can't fall from one stage to the next below"
 PRESSURE_LEFT = "the pressure drop leaves no pressure at the outlet"
 SPLIT_FRACTIONS = "split fractions must each lie in [0, 1] and sum to one"
 RECOVERIES = "component recoveries must each lie in [0, 1]"

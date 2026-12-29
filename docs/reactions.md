@@ -66,6 +66,8 @@ real = equilibrium(
 real.extent  # [0.3409]
 ```
 
+This function takes arrays instead of component names, so it can't look up interaction parameters. Pass `kij` if you want them.
+
 The reactors in the next section always include this correction for a cubic package, which is their default.
 
 !!! note "Small errors in formation data matter"

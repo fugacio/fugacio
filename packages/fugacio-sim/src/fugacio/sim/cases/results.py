@@ -232,6 +232,8 @@ def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> 
             for p, j in zip(p_in, stages, strict=True)
         ):
             issues.append(limits.FEED_BELOW_STAGE)
+        if float(profile[-1]) < float(profile[0]):
+            issues.append(limits.COLUMN_PRESSURE_FALLS)
         fed = sum(float(streams[k]["flow_mol_s"]) for k in definition.inlets)
         for spec in definition.structure["specs"]:
             rate = float(resolve_value(spec["value"], evaluation.parameters))

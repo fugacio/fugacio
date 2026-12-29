@@ -9,6 +9,7 @@ gas almost completely; and the distillate purity must be differentiable in the
 reflux ratio with the implicit gradient matching a finite difference.
 """
 
+from dataclasses import replace
 from functools import partial
 
 import jax
@@ -34,7 +35,9 @@ from fugacio.sim import (
     rigorous_column,
     stage_temperature,
 )
+from fugacio.sim.properties import default_package
 from fugacio.thermo.diagnostics import ConvergenceError
+from fugacio.thermo.eos import PR
 
 BT = ("benzene", "toluene")
 ATM = 1.01325e5
@@ -337,6 +340,9 @@ def test_impossible_specifications_are_rejected_before_the_solve(specs, message)
 def test_a_large_side_draw_leaves_a_column_to_start_from(
     t_feed, reflux, boilup, draw, distillate, bottoms
 ) -> None:
+    # The expected flows come from an earlier solver, which had no interaction parameters and
+    # rounded the constants of the equation of state.
+    rounded = replace(PR, omega_a=0.45724, omega_b=0.07780)
     names = ("propane", "n-butane", "n-pentane")
     feed = Stream.from_fractions(names, jnp.array([0.4, 0.35, 0.25]), 10.0, t_feed, 7e5)
     column = rigorous_column(
@@ -345,8 +351,7 @@ def test_a_large_side_draw_leaves_a_column_to_start_from(
         p=8e5,
         specs=[reflux_ratio(reflux), boilup_ratio(boilup)],
         side_draws=[SideDraw(6, "liquid", ratio=draw)],
-        # The flows come from an earlier solver, without interaction parameters.
-        model=package_for(names, use_database_kij=False),
+        model=default_package(names, eos=rounded, use_database_kij=False),
     )
     taken = column.side_draws[0].total
     total = column.distillate.total + column.bottoms.total + taken

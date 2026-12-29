@@ -46,7 +46,7 @@ plant.unit(
 )
 
 streams = plant.solve({"p_low": 5e5})
-streams["product"].total  # 26.607 mol/s
+streams["product"].total  # 26.610 mol/s
 streams["recycle"].total  # 16.901 mol/s
 ```
 
@@ -129,7 +129,7 @@ exchanger = heat_exchanger(
     model_hot=package_for(("water",), "iapws"),
 )
 exchanger.duty / 1e3        # 424.4 kW
-exchanger.ua / 1e3          # 7.590 kW/K
+exchanger.ua / 1e3          # 7.589 kW/K
 exchanger.min_approach      # 41.1 K
 exchanger.hot_out.t         # 406.67 K, where the steam condenses
 ```
@@ -142,7 +142,7 @@ Give it exactly one of these:
 | `min_approach` | The most heat you can recover at a given approach |
 | `ua`, or `area` with `u` | What an existing exchanger delivers |
 
-Always set `zones` when a stream boils or condenses. The exchanger is divided into that many sections of equal duty, each with its own temperature difference. With a single section, the example above would report a \(UA\) of 4.92 kW/K, which is a third too small to do the job. Raise `zones` until the \(UA\) stops changing: here it levels off at 7.40 kW/K, with 20 zones or more.
+Always set `zones` when a stream boils or condenses. The exchanger is divided into that many sections of equal duty, each with its own temperature difference. With a single section, the example above would report a \(UA\) of 5.23 kW/K, which is a third too small to do the job. Raise `zones` until the \(UA\) stops changing: here it levels off at 7.90 kW/K, with 20 zones or more.
 
 A request that would break the second law, such as heating the cold stream above the hot inlet, raises an error. With `check=False`, you get the most heat that's feasible instead, and the result's `report` is marked infeasible.
 

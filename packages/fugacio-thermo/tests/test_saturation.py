@@ -1,4 +1,7 @@
-"""Bubble and dew points over the whole two-phase envelope of asymmetric mixtures."""
+"""Bubble and dew points over the whole two-phase envelope of asymmetric mixtures.
+
+The expected values come from the Peng-Robinson code of the ``thermo`` package.
+"""
 
 import jax
 import jax.numpy as jnp
@@ -39,14 +42,14 @@ def _imbalance(pkg, t, p, liquid, vapor):
 @pytest.mark.parametrize(
     ("x1", "expected"),
     # The first is an easy one. The solve used to collapse onto one phase for the rest.
-    [(0.30, 66.408), (0.33, 72.689), (0.50, 106.802), (0.60, 122.651), (0.68, 128.869)],
+    [(0.30, 66.40781), (0.33, 72.68885), (0.50, 106.80247), (0.60, 122.65070), (0.68, 128.86942)],
 )
 def test_bubble_pressures_up_to_the_critical_region(x1, expected):
     x = jnp.array([x1, 1.0 - x1])
     solved = METHANE_BUTANE.bubble_pressure_with_info(330.0, x)
     assert bool(solved.report.converged)
     p, y = solved.value
-    assert float(p) / 1e5 == pytest.approx(expected, abs=2e-3)
+    assert float(p) / 1e5 == pytest.approx(expected, abs=1e-5)
     assert _imbalance(METHANE_BUTANE, 330.0, p, x, y) < 1e-9
     # A flash finds the same edge: two phases just below it, and one above it.
     below = METHANE_BUTANE.flash_pt(330.0, 0.995 * p, x)
@@ -56,11 +59,11 @@ def test_bubble_pressures_up_to_the_critical_region(x1, expected):
 
 
 def test_dew_pressures_up_to_the_cricondentherm():
-    for y1, expected in ((0.3, 8.8997), (0.7, 25.6191), (0.8, 52.9666)):
+    for y1, expected in ((0.3, 8.89838), (0.7, 25.61908), (0.8, 52.96657)):
         y = jnp.array([y1, 1.0 - y1])
         solved = METHANE_BUTANE.dew_pressure_with_info(330.0, y)
         assert bool(solved.report.converged)
-        assert float(solved.value.value) / 1e5 == pytest.approx(expected, abs=2e-3)
+        assert float(solved.value.value) / 1e5 == pytest.approx(expected, abs=1e-5)
         assert _imbalance(METHANE_BUTANE, 330.0, *solved.value, y) < 1e-9
 
 
@@ -75,12 +78,14 @@ def test_bubble_temperatures_invert_the_pressure(p):
     assert float(jnp.max(jnp.abs(back.composition - y))) < 1e-7
 
 
-@pytest.mark.parametrize(("p", "expected"), [(1e5, 249.944), (50e5, 364.191), (100e5, 366.007)])
+@pytest.mark.parametrize(
+    ("p", "expected"), [(1e5, 249.94421), (50e5, 364.19068), (100e5, 366.00713)]
+)
 def test_dew_temperatures_through_the_retrograde_region(p, expected):
     y = jnp.array([0.6, 0.4])
     solved = METHANE_BUTANE.dew_temperature_with_info(p, y)
     assert bool(solved.report.converged)
-    assert float(solved.value.value) == pytest.approx(expected, abs=2e-3)
+    assert float(solved.value.value) == pytest.approx(expected, abs=1e-5)
     assert _imbalance(METHANE_BUTANE, solved.value.value, p, solved.value.composition, y) < 1e-9
 
 

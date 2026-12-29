@@ -9,7 +9,7 @@ api:
 
 <p class="fg-lede" markdown>Flowsheets, saved cases, the command line, and the copilot all run on the same engine. This page explains what it does, for readers who want to extend it or get the most speed out of it.</p>
 
-You don't need any of this to use Fugacio. Start with [Flowsheeting](flowsheeting.md).
+You don't need any of this to use Fugacio. Start with [Flowsheets and recycles](flowsheeting.md).
 
 ## A process is a graph
 
