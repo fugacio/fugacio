@@ -216,10 +216,6 @@ def in_published_range(
     return inside if p is None else inside & (jnp.asarray(p, dtype=float) <= fluid.p_max)
 
 
-def _array(values: object) -> Array:
-    return jnp.asarray(values, dtype=float).reshape(-1)
-
-
 def _columns(rows: tuple[tuple[float, ...], ...], width: int) -> tuple[Array, ...]:
     if not rows:
         return tuple(jnp.zeros((0,)) for _ in range(width))
