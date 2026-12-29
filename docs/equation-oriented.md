@@ -60,24 +60,58 @@ def product_flow(p_low):
 jax.grad(product_flow)(5e5) * 1e5  # 1.897 mol/s for each bar
 ```
 
-If it fails, `solve` raises an error that names the equation with the largest residual. Blocks have no names of their own, so the label is the block's first outlet, as in `flash_gas:equation[3]`. With `check=False`, you get the best attempt and its `report`.
+If it fails, `solve` raises an error that names the equation with the largest residual, and the block whose own calculation failed, if there is one. Blocks have no names of their own, so the label is the block's first outlet, as in `flash_gas:equation[3]`. With `check=False`, you get the best attempt and its `report`.
 
 ## Blocks
+
+Each block is one of the [sequential units](flowsheeting.md#available-units), with the same setting names, the same defaults, and the same results. `inlets` and `outlets` can each be one name or a tuple of names.
 
 | Block | Settings |
 | --- | --- |
 | `Mixer` | `t`, `p`; adiabatic and at the lowest inlet pressure by default |
 | `Splitter` | `fractions` |
-| `Heater` | `t_out` or `duty`, and `dp` |
+| `Heater` | One of `t_out`, `duty`, or `vapor_fraction`, and `dp` |
 | `Valve` | `p_out` |
 | `Pump`, `Compressor`, `Turbine` | `p_out`, `efficiency` |
 | `Flash` | `t`, `p`. The outlets are vapor, then liquid |
+| `AdiabaticFlash` | `p`, `duty`. The outlets are vapor, then liquid |
+| `Decanter` | `t`. The liquid that's richer in the first component comes first |
+| `ThreePhaseFlash` | `t`, `p`. The outlets are vapor, then the two liquids |
 | `ComponentSeparator` | `split_to_top`, and the outlet conditions. The outlets are top, then bottom |
-| `HeatExchanger` | One of `duty`, `t_hot_out`, `t_cold_out`, or `ua`. Hot comes before cold in both `inlets` and `outlets` |
-| `StoichiometricReactor` | `nu`, `key`, `conversion`, and `t_out` or `duty`; adiabatic by default |
+| `HeatExchanger` | One of `duty`, `t_hot_out`, `t_cold_out`, `min_approach`, or `ua`, and `zones`. Hot comes before cold in both `inlets` and `outlets` |
+| `StoichiometricReactor` | `reactions`, and `extent` or `conversion` |
+| `EquilibriumReactor` | `reactions` |
+| `CSTR`, `PFR` | `reactions`, `rate_laws`, and `volume` |
+| `ReactiveFlash` | `reactions`, `t`, `p`. The outlets are vapor, then liquid |
 | `Column` | `feed_stages`, `n_stages`, `p`, `specs`. The outlets are distillate, then bottoms |
 
-The `HeatExchanger` block treats the exchanger as a single section. When a stream boils or condenses, that overstates what a given `ua` can do, so use the sequential [`heat_exchanger`](flowsheeting.md#two-sided-heat-exchanger) with `zones` instead.
+The `HeatExchanger` block treats the exchanger as a single section by default. When a stream boils or condenses, that overstates what a given `ua` can do, so raise `zones`, as in the sequential [`heat_exchanger`](flowsheeting.md#two-sided-heat-exchanger).
+
+The reactors also take `t_out` or `duty`, and stay at the feed's temperature with neither. Their `reactions` can be the name of a parameter that holds a `ReactionSet`. You can then differentiate the plant with respect to a rate constant, or fit it:
+
+```python
+import jax
+from fugacio.sim import ReactionSet
+from fugacio.sim.eo import CSTR
+from fugacio.thermo import PowerLaw, Reaction
+
+names = ("n-butane", "isobutane")
+isomerization = Reaction.parse("n-butane = isobutane", names)
+
+reactor = EOFlowsheet()
+reactor.feed("feed", Stream.from_fractions(
+    names, jnp.array([1.0, 0.0]), flow=10.0, t=400.0, p=5e5,
+))
+reactor.add(CSTR("feed", "product", reactions="kinetics", volume=2.0))
+
+def isobutane(k):
+    law = PowerLaw(a=k, ea=jnp.asarray(0.0), orders=jnp.array([1.0, 0.0]))
+    kinetics = ReactionSet.from_reactions(isomerization, law)
+    return reactor.solve({"kinetics": kinetics})["product"].n[1]
+
+isobutane(jnp.asarray(0.05))  # 6.150 mol/s
+jax.grad(isobutane)(jnp.asarray(0.05))  # 47.29
+```
 
 `EOFlowsheet()` uses Peng-Robinson. For another method, pass a [property package](property-packages.md):
 
@@ -171,7 +205,7 @@ It offers two methods that reach the same optimum:
 
 ## What keeps the solve stable
 
-**Scaling.** Flows, temperatures, pressures, and enthalpies differ by orders of magnitude, so each unknown and equation is divided by a typical size. `Scales` holds those sizes, and you can supply your own.
+**Scaling.** Flows, temperatures, and pressures differ by orders of magnitude, so each unknown and equation is divided by a typical size. `Scales` holds those sizes, and you can supply your own.
 
 **Missing phases.** A subcooled liquid has no vapor, so the equations of an absent phase would be meaningless. Fugacio sets that phase's flow to zero and differentiates only the phases that exist.
 

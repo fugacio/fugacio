@@ -1,8 +1,12 @@
 """Shortcut (Fenske-Underwood-Gilliland) distillation against closed-form values."""
 
+from itertools import pairwise
+
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
+from scipy.optimize import brentq
 
 from fugacio.sim.column import (
     fenske_min_stages,
@@ -44,16 +48,58 @@ def test_underwood_residual_is_satisfied() -> None:
     assert float(alpha[1]) < float(theta) < float(alpha[0])  # root between the keys
 
 
-def test_gilliland_endpoints_and_monotonicity() -> None:
+def test_gilliland_agrees_with_another_fit_and_has_the_right_limits() -> None:
     n_min, r_min = 11.23, 1.24
-    # X = 0.5 at R = 3.48; Y = 0.75 (1 - 0.5^0.5668); N = (n_min + Y)/(1 - Y).
-    y = 0.75 * (1.0 - 0.5**0.5668)
-    expected = (n_min + y) / (1 - y)
-    assert float(gilliland_stages(n_min, r_min, 3.48)) == pytest.approx(expected, rel=1e-4)
-    # More reflux -> fewer stages, approaching N_min as R grows.
-    n_low = float(gilliland_stages(n_min, r_min, 1.5))
-    n_high = float(gilliland_stages(n_min, r_min, 10.0))
-    assert n_low > n_high > n_min
+    for x in (0.1, 0.3, 0.5, 0.7, 0.9):
+        r = (x + r_min) / (1.0 - x)
+        n = float(gilliland_stages(n_min, r_min, r))
+        # Eduljee's fit of the same chart; it misses the limit at the minimum reflux.
+        assert (n - n_min) / (n + 1.0) == pytest.approx(0.75 * (1.0 - x**0.5668), abs=0.02)
+    assert float(gilliland_stages(n_min, r_min, 1e8)) == pytest.approx(n_min, rel=1e-6)
+    assert float(gilliland_stages(n_min, r_min, r_min * 1.001)) > 100.0
+    assert float(gilliland_stages(n_min, r_min, r_min)) == float("inf")
+    assert jnp.isnan(gilliland_stages(n_min, r_min, 1.0))
+
+
+@pytest.mark.parametrize("q", [-0.3, 0.0, 0.5, 1.0, 1.4])
+def test_underwood_handles_components_between_the_keys(q: float) -> None:
+    alpha = np.array([5.0, 3.0, 2.0, 1.6, 1.0])
+    z = np.array([0.1, 0.3, 0.2, 0.1, 0.3])
+    d = np.array([1.0, 0.98, 0.7, 0.3, 0.02]) * z
+    x_d = d / d.sum()
+
+    def first(theta: float) -> float:
+        return float(np.sum(alpha * z / (alpha - theta))) - (1.0 - q)
+
+    # One root in each gap between the heavy key and the light key, by another solver.
+    edges = [1.0, 1.6, 2.0, 3.0]
+    roots = [brentq(first, a + 1e-9, b - 1e-9) for a, b in pairwise(edges)]
+    needed = [float(np.sum(alpha * x_d / (alpha - theta))) - 1.0 for theta in roots]
+    r_min, theta = underwood_min_reflux(z, x_d, alpha, q=q, lk=1, hk=4)
+    assert float(r_min) == pytest.approx(max(needed), rel=1e-7)
+    assert float(theta) == pytest.approx(roots[int(np.argmax(needed))], rel=1e-7)
+    # A component that the feed doesn't have adds no root.
+    padded = [np.insert(v, 2, x) for v, x in ((z, 0.0), (x_d, 0.0), (alpha, 2.5))]
+    again, _ = underwood_min_reflux(*padded, q=q, lk=1, hk=5)
+    assert float(again) == pytest.approx(float(r_min), rel=1e-9)
+
+    def reflux(scale: jax.Array) -> jax.Array:
+        return underwood_min_reflux(z, x_d, 1.0 + scale * (alpha - 1.0), q=q, lk=1, hk=4)[0]
+
+    slope = (float(reflux(jnp.asarray(1.0001))) - float(reflux(jnp.asarray(0.9999)))) / 2e-4
+    assert float(jax.grad(reflux)(jnp.asarray(1.0))) == pytest.approx(slope, rel=1e-5)
+
+
+def test_shortcut_rejects_an_impossible_request() -> None:
+    z, alpha = jnp.array([0.5, 0.5]), jnp.array([2.5, 1.0])
+    d, b = jnp.array([49.0, 1.0]), jnp.array([1.0, 49.0])
+    with pytest.raises(ValueError, match="more volatile"):
+        shortcut_column(z, d, b, alpha, q=1.0, lk=1, hk=0)
+    with pytest.raises(ValueError, match="add up to a feed"):
+        shortcut_column(z, d, 2.0 * b, alpha, q=1.0, lk=0, hk=1)
+    below = shortcut_column(z, d, b, alpha, q=1.0, lk=0, hk=1, reflux=0.5)
+    assert float(below.r_min) > 0.5
+    assert jnp.isnan(below.n_stages) and jnp.isnan(below.feed_stage)
 
 
 def test_gilliland_stage_count_decreases_with_reflux() -> None:
@@ -77,6 +123,7 @@ def test_relative_volatility_orders_by_volatility() -> None:
     alpha = relative_volatility(pkg, 300.0, 10e5, z, ref=2)
     assert float(alpha[2]) == pytest.approx(1.0)  # reference component
     assert float(alpha[0]) > float(alpha[1]) > float(alpha[2])  # methane > propane > pentane
+    assert jnp.allclose(relative_volatility(pkg, 300.0, 10e5, z, ref="n-pentane"), alpha)
 
 
 def test_shortcut_column_is_self_consistent_and_differentiable() -> None:

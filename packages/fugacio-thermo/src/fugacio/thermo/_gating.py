@@ -26,9 +26,14 @@ def _poison(x: Array) -> Array:
     it must stay zero. The rule isn't linear, so it's stated as the solution of
     an identity system, whose forward and transposed solves JAX lets us define.
     """
-    return lax.custom_linear_solve(
+    poisoned = lax.custom_linear_solve(
         lambda v: v, x, lambda _, b: jnp.where(b == 0.0, 0.0, jnp.nan), symmetric=True
     )
+    if jax.__version_info__ < (0, 7):
+        # These versions fail on the symbolic zero cotangent of an unused result. The
+        # transpose of a conditional turns it into an array.
+        return lax.cond(True, lambda v: 1.0 * v, lambda v: 1.0 * v, poisoned)
+    return poisoned
 
 
 def gated_tangents(value_dots: list[Any], valid: Array, param_dots: list[Any]) -> list[Array]:

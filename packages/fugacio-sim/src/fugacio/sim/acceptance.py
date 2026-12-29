@@ -17,6 +17,7 @@ from jax import Array, lax
 
 from fugacio.sim.properties import _composition, enthalpy_flow, resolve_package
 from fugacio.sim.stream import Stream
+from fugacio.sim.units import _run
 from fugacio.thermo.acceptance import (
     DEFAULT_POLICY,
     AcceptancePolicy,
@@ -32,15 +33,10 @@ from fugacio.thermo.package import PropertyPackage
 from fugacio.thermo.provenance import PackageEvidence
 
 
-def audit_stream(
-    stream: Stream, model: PropertyPackage, *, policy: AcceptancePolicy = DEFAULT_POLICY
+def _audit_impl(
+    stream: Stream, pkg: PropertyPackage, *, policy: AcceptancePolicy
 ) -> PhysicalReport:
-    """Verify a stream's preserved phase inventory, or resolve an unspecified PT state.
-
-    Empty streams have no meaningful equilibrium composition and are rejected by
-    this physical audit. Their structural Stream.report remains available.
-    """
-    return _audited_split(stream, resolve_package(stream.components, model), policy)[0]
+    return _audited_split(stream, pkg, policy)[0]
 
 
 def _audited_split(
@@ -77,6 +73,21 @@ def _audited_split(
     )
     vapor_n = jnp.where(known, jnp.asarray(stream.vapor_n), state.beta * stream.total * state.y)
     return lax.stop_gradient(report), vapor_n
+
+
+_audit_kernel = jax.jit(_audit_impl, static_argnames=("policy",))
+
+
+def audit_stream(
+    stream: Stream, model: PropertyPackage, *, policy: AcceptancePolicy = DEFAULT_POLICY
+) -> PhysicalReport:
+    """Verify a stream's preserved phase inventory, or resolve an unspecified PT state.
+
+    Empty streams have no meaningful equilibrium composition and are rejected by
+    this physical audit. Their structural Stream.report remains available.
+    """
+    pkg = resolve_package(stream.components, model)
+    return _run(_audit_kernel, _audit_impl, pkg, stream, policy=policy)
 
 
 def audit_balance(
@@ -155,7 +166,7 @@ def _checked_unit(
     states = tuple(audit_stream(s, model, policy=policy) for s in (*inputs, *outputs))
     balance = audit_balance(inputs, outputs, model, heat=heat)
     accepted = balance.converged & jnp.all(jnp.array([r.accepted for r in states]))
-    guarded = jax.tree.map(lambda v: gate_derivative(v, accepted), value)
+    guarded = jax.tree.map(lambda v: gate_derivative(v, accepted, (inputs, model)), value)
     return CheckedUnit(guarded, states, balance)
 
 

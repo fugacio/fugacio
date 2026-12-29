@@ -23,6 +23,7 @@ from jax import Array
 from fugacio.thermo._binary_params import NRTL_BINARY, UNIQUAC_BINARY, UNIQUAC_RQ
 from fugacio.thermo._eos_params import PR_KIJ
 from fugacio.thermo.activity.models import NRTL, UNIQUAC
+from fugacio.thermo.components import canonical_name
 
 
 def nrtl_params(name_i: str, name_j: str) -> tuple[float, float, float] | None:
@@ -31,6 +32,7 @@ def nrtl_params(name_i: str, name_j: str) -> tuple[float, float, float] | None:
     ``tau_ij = b_ij / T``. Lookup is order-insensitive; the result is oriented so
     that ``b_ij`` is the coefficient acting on the ``i -> j`` direction.
     """
+    name_i, name_j = canonical_name(name_i), canonical_name(name_j)
     if (name_i, name_j) in NRTL_BINARY:
         return NRTL_BINARY[(name_i, name_j)]
     if (name_j, name_i) in NRTL_BINARY:
@@ -44,6 +46,7 @@ def uniquac_params(name_i: str, name_j: str) -> tuple[float, float] | None:
 
     ``tau_ij = exp(b_ij / T)``; lookup is order-insensitive (see `nrtl_params`).
     """
+    name_i, name_j = canonical_name(name_i), canonical_name(name_j)
     if (name_i, name_j) in UNIQUAC_BINARY:
         return UNIQUAC_BINARY[(name_i, name_j)]
     if (name_j, name_i) in UNIQUAC_BINARY:
@@ -57,6 +60,7 @@ def pr_kij(name_i: str, name_j: str) -> float | None:
 
     Order-insensitive (``k_ij`` is symmetric for the standard one-fluid rule).
     """
+    name_i, name_j = canonical_name(name_i), canonical_name(name_j)
     if (name_i, name_j) in PR_KIJ:
         return PR_KIJ[(name_i, name_j)]
     if (name_j, name_i) in PR_KIJ:
@@ -87,6 +91,7 @@ def uniquac_rq(components: list[str]) -> tuple[Array, Array]:
     Raises:
         KeyError: if any component lacks curated ``r``/``q`` data.
     """
+    components = [canonical_name(c) for c in components]
     missing = [c for c in components if c not in UNIQUAC_RQ]
     if missing:
         raise KeyError(f"no UNIQUAC r/q for: {missing}")
@@ -174,7 +179,7 @@ def has_nrtl(components: list[str]) -> bool:
 
 def has_uniquac(components: list[str]) -> bool:
     """Whether ``components`` have curated UNIQUAC ``r``/``q`` and all pair params."""
-    if any(c not in UNIQUAC_RQ for c in components):
+    if any(canonical_name(c) not in UNIQUAC_RQ for c in components):
         return False
     return all(
         uniquac_params(components[i], components[j]) is not None

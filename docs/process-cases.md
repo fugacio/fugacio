@@ -262,7 +262,7 @@ For a large plant on a machine with little memory, pass `release_caches=True` to
 | Name | Process |
 | --- | --- |
 | `heater` | One heater with a utility cost, the smallest useful case |
-| `measured-heater` | Ethanol and water, using a fit that's checked against measurements when it loads |
+| `measured-heater` | Ethanol and water, using a fit that's checked against measurements from 307 K to 335 K when it loads |
 | `jt-separator` | A Joule-Thomson valve and a separator for natural gas |
 | `recycle` | A mixer, a heater, and a splitter that returns part of the product |
 | `depropanizer` | A 16-stage column with heat recovery and economics |

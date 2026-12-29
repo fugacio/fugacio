@@ -19,6 +19,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo.components import canonical_name
 from fugacio.thermo.groupcontrib._dortmund_data import (
     DO_COMPONENT_GROUPS,
     DO_INTERACTIONS,
@@ -120,6 +121,7 @@ def modified_unifac_ln_gamma(
 
 
 def _assemble(components: list[str]) -> tuple[Array, Array, Array, Array, Array, Array, Array]:
+    components = [canonical_name(c) for c in components]
     require_parameters(
         components, DO_COMPONENT_GROUPS, DO_SUBGROUPS, DO_INTERACTIONS, method="modified-UNIFAC"
     )

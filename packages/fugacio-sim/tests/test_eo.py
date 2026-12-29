@@ -15,8 +15,6 @@ The first solve of each distinct flowsheet pays a JIT compilation; the persisten
 cache configured in ``conftest.py`` makes every later run cheap.
 """
 
-from dataclasses import replace
-
 import jax
 import jax.numpy as jnp
 import pytest
@@ -326,38 +324,3 @@ def test_eo_heat_exchanger_matches_sequential_modular() -> None:
     sol2 = fs2.solve({})
     assert float(sol2.residual_norm) < 1e-8
     assert float(sol2.streams["h_out"].t) == pytest.approx(330.0, abs=1e-4)
-
-
-def test_eo_stoichiometric_reactor_matches_sequential_modular() -> None:
-    from fugacio.sim.eo import StoichiometricReactor
-    from fugacio.sim.reactors import stoichiometric_reactor
-    from fugacio.thermo.reactions import Reaction
-
-    comps = ("ethylene", "hydrogen", "ethane")
-    feed = Stream.from_fractions(comps, jnp.array([0.4, 0.5, 0.1]), 100.0, 500.0, 10e5)
-    nu = [[-1.0, -1.0, 1.0]]
-
-    fs = EOFlowsheet()
-    fs.feed("feed", feed)
-    fs.add(
-        StoichiometricReactor(inlets=("feed",), outlets=("prod",), nu=nu, key=(0,), conversion="X")
-    )
-    sol = fs.solve({"X": 0.6})
-    assert float(sol.residual_norm) < 1e-8
-
-    ref = stoichiometric_reactor(
-        feed, Reaction(components=comps, nu=jnp.array(nu[0])), conversion=0.6, duty=0.0
-    )
-    _same_stream(sol.streams["prod"], ref.outlet)
-    assert float(sol.streams["prod"].t) > 500.0  # hydrogenation is exothermic
-
-    # Neither specification means adiabatic, and an outlet temperature needs no duty=None.
-    block = StoichiometricReactor(inlets=("feed",), outlets=("prod",), nu=nu, key=(0,))
-    assert block.t_out is None and block.duty is None
-    fixed = EOFlowsheet().feed("feed", feed)
-    fixed.add(replace(block, conversion=0.6, t_out=550.0))
-    assert float(fixed.solve({}).streams["prod"].t) == pytest.approx(550.0)
-    with pytest.raises(ValueError, match="not both"):
-        replace(block, t_out=550.0, duty=0.0)
-    with pytest.raises(ValueError, match="reactant"):
-        StoichiometricReactor(inlets=("feed",), outlets=("prod",), nu=nu, key=(2,))

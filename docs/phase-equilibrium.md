@@ -27,7 +27,19 @@ The measured azeotrope has 0.894 ethanol and boils at 351.3 K.
 
 --8<-- "figures/txy.html"
 
-`txy_diagram` and `pxy_diagram` return the curves behind a plot like this one, for any binary package.
+`txy_diagram` and `pxy_diagram` return the curves behind a plot like this one, for any binary package. If the light component is above its critical point, the curves end where the liquid and the vapor become the same, and the rest of each array is NaN.
+
+An azeotrope can also have two liquids. With an activity model, these functions check whether the liquid splits, and boil both liquids together if it does:
+
+```python
+wet = package_for(("water", "1-butanol"), "nrtl")
+azeotrope = azeotrope_temperature(wet, 101325.0)
+azeotrope.heterogeneous  # True
+azeotrope.x1  # 0.763 mole fraction of water, in both liquids together
+azeotrope.t   # 366.11 K
+```
+
+A pair can have two azeotropes. You get the one with less of the first component, and you can pass `x_lo` to look beyond it.
 
 ## How the gamma-phi method works
 
@@ -138,7 +150,25 @@ The solver tests stability first. A stable feed comes back as one phase with `ps
 | The miscibility boundary | `binodal_curve`, `binary_binodal` |
 | Vapor and two liquids together | `flash_vlle` |
 | The outlet streams of a drum or a decanter | `three_phase_flash`, `decanter` |
-| The boiling point of two liquids | `heterogeneous_azeotrope` |
+| The boiling point of two liquids | `azeotrope_temperature`, or `heterogeneous_azeotrope` for a bare activity model |
+
+A decanter splits a stream the same way. It returns two streams, starting with the one that's richer in the first component:
+
+```python
+from fugacio.sim import Stream, decanter, package_for
+
+components = ("water", "1-butanol")
+wet = package_for(components, "nrtl")
+overhead = Stream.from_fractions(
+    components, jnp.array([0.75, 0.25]), flow=10.0, t=310.0, p=101325.0,
+)
+aqueous, organic = decanter(overhead, model=wet)
+aqueous.z      # [0.9930, 0.0070]
+organic.z      # [0.5944, 0.4056]
+organic.total  # 6.096 mol/s
+```
+
+`decanter_with_info` and `three_phase_flash_with_info` also return the duty and a report. The decanter doesn't make any vapor, so it warns you if a product would boil at the feed's pressure.
 
 ## Test phase stability
 
@@ -174,7 +204,7 @@ curve.x[-1]  # [0.0, 0.0, 1.0], pure water
 
 --8<-- "figures/residue-map.html"
 
-`residue_curve_map` traces a family of curves in one call.
+`residue_curve_map` traces a family of curves in one call. With an activity model, a curve can pass through a region of two liquids.
 
 ## Fit parameters to data
 

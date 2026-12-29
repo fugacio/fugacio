@@ -1970,6 +1970,92 @@ def equilibrium_split(
     return FlashSolveResult(gate_tree(value, report.converged, theta), report)
 
 
+def vapor_fraction_flash(
+    pkg: PropertyPackage,
+    p: ArrayLike,
+    fraction: ArrayLike,
+    z: Array,
+    *,
+    where: str | None = None,
+) -> EnergySolveResult:
+    """Temperature and phase split of a mixture at a given pressure and vapor fraction.
+
+    A bubble point, a dew point, and a state between them each need one solve, and only
+    that one runs. The derivative comes from one system in ``(T, ln K)``, which is
+    regular at both ends, so it's one-sided there rather than zero.
+
+    Args:
+        pkg: Property package of at least two components. A pure fluid boils at one
+            temperature, whatever its vapor fraction.
+        p: Pressure (Pa).
+        fraction: Molar vapor fraction, from 0 to 1.
+        z: Overall mole fractions.
+        where: ``"bubble"``, ``"dew"``, or ``"between"``, if that's known in advance.
+            Then only that solve is compiled.
+
+    Returns:
+        The state and its report. ``x`` and ``y`` of an incipient phase are its
+        composition.
+    """
+    values = tuple(jnp.asarray(v, dtype=float) for v in (p, fraction, z))
+    if _is_pytree(pkg):
+        theta, restore = (pkg, *values), lambda tree: tree
+    else:
+        theta, restore = values, lambda tree: (pkg, *tree)
+    package, p_, fraction_, z_ = restore(_detached(theta))
+
+    def end(bubble: bool) -> Callable[[None], tuple[Array, Array, SolveReport]]:
+        def solve(_: None) -> tuple[Array, Array, SolveReport]:
+            method = "bubble" if bubble else "dew"
+            solved = getattr(package, f"{method}_temperature_with_info")(p_, z_)
+            t, other = solved.value
+            x, y = (z_, other) if bubble else (other, z_)
+            liquid = package.ln_phi(t, p_, x, phase="liquid")
+            return t, liquid - package.ln_phi(t, p_, y, phase="vapor"), solved.report
+
+        return solve
+
+    def between(_: None) -> tuple[Array, Array, SolveReport]:
+        lower, upper = package.saturation_bracket(z_)
+        seeds = [
+            package._saturation_seed(p_, z_, (lower, upper), bubble=b).value for b in (True, False)
+        ]
+
+        def evaluate(t: Array) -> tuple[Array, FlashSolveResult]:
+            solved = package.flash_pt_with_info(t, p_, z_)
+            excess = solved.value.beta - fraction_
+            return jnp.where(solved.report.converged, excess, jnp.nan), solved
+
+        guess = (1.0 - fraction_) * seeds[0] + fraction_ * seeds[1]
+        t, solved, excess, count = locate_temperature(
+            evaluate, guess, lower, upper, tol=1e-9, max_iter=200
+        )
+        errors = jnp.stack([excess, solved.report.residual_norm])
+        return t, jnp.log(solved.value.k), residual_report(errors, 1e-6, iterations=count)
+
+    solves: dict[str, Callable[[None], tuple[Array, Array, SolveReport]]]
+    solves = {"bubble": end(True), "between": between, "dew": end(False)}
+    if where is None:
+        branch = jnp.where(fraction_ <= 0.0, 0, jnp.where(fraction_ >= 1.0, 2, 1))
+        t, ln_k, report = lax.switch(branch, list(solves.values()), None)
+    else:
+        t, ln_k, report = solves[where](None)
+    report = with_status(report, ~package.in_domain(t, p_, z_), SolveStatus.OUT_OF_DOMAIN)
+
+    def equations(u: Array, arguments: Any) -> Array:
+        current, pressure, beta, feed = restore(arguments)
+        state = jnp.concatenate([beta[None], u[1:]])
+        point = (current, u[0], pressure, feed)
+        return _PackageBase._split_equations(point, jnp.asarray(1), state, state)
+
+    known = lax.stop_gradient(jnp.concatenate([t[None], ln_k]))
+    u = implicit_solution(equations, known, theta, report.converged)
+    k = jnp.exp(u[1:])
+    x, y = phase_compositions(values[2], k, values[1])
+    result = EnergyFlashResult(t=u[0], beta=values[1], x=x, y=y, k=k)
+    return EnergySolveResult(gate_tree(result, report.converged, theta), report)
+
+
 def energy_flash_report(
     pkg: PropertyPackage,
     result: EnergyFlashResult,
