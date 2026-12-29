@@ -241,11 +241,17 @@ class LevelTank(DynamicUnit):
         molar_mass = jnp.sum(z * mw) * 1e-3
         return molar_mass / rho_mass
 
+    def _volume(self, n: Array) -> Array:
+        """Liquid volume (m^3). An empty tank starts to fill with what's added to it."""
+        total = jnp.sum(n)
+        pure = jax.vmap(self._molar_volume)(jnp.eye(n.shape[0]))
+        return jnp.where(total > 0.0, total * self._molar_volume(n), n @ pure)
+
     def measured(self, state: Array) -> dict[str, Array]:
         """Return the measurements that controllers can read."""
         n = clamp(state, 0.0)
         total = jnp.sum(n)
-        volume = total * self._molar_volume(n)
+        volume = self._volume(n)
         return {"level": volume / jnp.asarray(self.area), "volume": volume, "holdup": total}
 
     def evaluate(
@@ -260,7 +266,7 @@ class LevelTank(DynamicUnit):
         n = clamp(state, 0.0)
         total = jnp.sum(n)
         v_molar = self._molar_volume(n)
-        volume = total * v_molar
+        volume = self._volume(n)
         level = volume / jnp.asarray(self.area)
 
         if self.outlet == "pump":
@@ -517,7 +523,8 @@ class DynamicCSTR(DynamicUnit):
         excess = sum((jnp.sum(s.n * cp) * (s.t - state.t) for s in inlets), jnp.asarray(0.0))
         rise = excess / jnp.where(flow > 0.0, flow, 1.0)
 
-        conc = clamp(state.c, 0.0)
+        # A rate law has no slope at a concentration of exactly zero, so leave a trace.
+        conc = clamp(state.c, 0.0) + 1e-30
         rates = jnp.stack([law.rate(state.t, conc) for law in laws])
         gen = rates @ nu
         dc = (inflow - q * state.c) / v + gen
