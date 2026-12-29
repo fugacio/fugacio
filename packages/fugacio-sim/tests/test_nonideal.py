@@ -76,7 +76,7 @@ def test_decanter_splits_immiscible_binary() -> None:
     gp = _strong_water_benzene()
     z = jnp.array([0.5, 0.5])
     feed = Stream.from_fractions(("water", "benzene"), z, 100.0, 330.0, 101325.0)
-    liq_i, liq_ii = decanter(feed, gp, t=330.0)
+    liq_i, liq_ii = decanter(feed, model=gp, t=330.0)
     # Conjugate liquids are nearly pure and mirror-symmetric for the symmetric model.
     assert float(liq_i.z[0]) > 0.9
     assert float(liq_ii.z[1]) > 0.9
@@ -96,7 +96,7 @@ def test_three_phase_flash_balance_and_positive_flows() -> None:
     gp = _ternary_vlle_model()
     z = jnp.array([0.47, 0.47, 0.06])
     feed = Stream.from_fractions(("water", "benzene", "ethanol"), z, 100.0, 340.0, 101325.0)
-    vapor, liq_i, liq_ii = three_phase_flash(feed, 340.0, 101325.0, gp)
+    vapor, liq_i, liq_ii = three_phase_flash(feed, 340.0, 101325.0, model=gp)
     for stream in (vapor, liq_i, liq_ii):
         assert float(stream.total) > 0.0
     total = vapor.n + liq_i.n + liq_ii.n
@@ -186,7 +186,8 @@ def test_decanter_split_is_differentiable_in_parameters() -> None:
             b=jnp.array([[0.0, b12], [b12, 0.0]]),
             alpha=jnp.array([[0.0, 0.2], [0.2, 0.0]]),
         )
-        liq_i, _ = decanter(feed, _activity_package(["water", "benzene"], activity), t=330.0)
+        pkg = _activity_package(["water", "benzene"], activity)
+        liq_i, _ = decanter(feed, model=pkg, t=330.0)
         return liq_i.z[0]
 
     grad = float(jax.grad(water_purity)(1500.0))

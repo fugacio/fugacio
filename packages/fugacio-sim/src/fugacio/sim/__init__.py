@@ -337,7 +337,14 @@ from fugacio.sim.reactors import (
     pfr,
     stoichiometric_reactor,
 )
-from fugacio.sim.separations import decanter, three_phase_flash
+from fugacio.sim.separations import (
+    DecanterResult,
+    ThreePhaseFlashResult,
+    decanter,
+    decanter_with_info,
+    three_phase_flash,
+    three_phase_flash_with_info,
+)
 from fugacio.sim.stream import Stream
 from fugacio.sim.units import (
     FlashDrumResult,
@@ -402,6 +409,7 @@ __all__ = [
     "ConvergenceError",
     "CoolingWaterResult",
     "DOFReport",
+    "DecanterResult",
     "DesignSpec",
     "DynamicCSTR",
     "DynamicEstimateResult",
@@ -480,6 +488,7 @@ __all__ = [
     "SuperTargetResult",
     "TearResult",
     "ThermalMass",
+    "ThreePhaseFlashResult",
     "Turbine",
     "TxyDiagram",
     "UnifacModel",
@@ -529,6 +538,7 @@ __all__ = [
     "dare",
     "dc_gain",
     "decanter",
+    "decanter_with_info",
     "discounted_payback",
     "discretize",
     "distillate_rate",
@@ -640,6 +650,7 @@ __all__ = [
     "tear_solve",
     "tear_solve_with_info",
     "three_phase_flash",
+    "three_phase_flash_with_info",
     "total_annual_cost",
     "total_annual_cost_target",
     "tray_quantity_factor",

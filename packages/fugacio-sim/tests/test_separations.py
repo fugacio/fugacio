@@ -1,0 +1,134 @@
+"""Decanter and three-phase flash: phase equilibrium, balances, and the failure contract."""
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from fugacio.sim import (
+    Stream,
+    decanter,
+    decanter_with_info,
+    enthalpy_flow,
+    package_for,
+    three_phase_flash,
+    three_phase_flash_with_info,
+)
+from fugacio.sim.separations import _decanter_kernel
+from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
+from fugacio.thermo.diagnostics import ConvergenceError, SolveStatus
+
+COMPONENTS = ("water", "benzene", "ethanol")
+PACKAGE = package_for(COMPONENTS, "unifac")
+SIZE = 60
+
+
+def _ln_fugacity(stream: Stream, phase: str) -> jax.Array:
+    x = stream.n / jnp.sum(stream.n)
+    return jnp.log(x) + PACKAGE.ln_phi(stream.t, stream.p, x, phase=phase)
+
+
+def _feeds(seed: int) -> tuple[np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    n = rng.uniform(0.1, 1.0, (SIZE, 3)) * 10.0 ** rng.uniform(-2, 3, (SIZE, 1))
+    n[:, 2] *= 0.2
+    return n, rng.uniform(300.0, 345.0, SIZE)
+
+
+def test_decanter_liquids_are_in_equilibrium_for_any_feed() -> None:
+    n, t = _feeds(0)
+
+    @jax.jit
+    @jax.vmap
+    def split(n: jax.Array, t: jax.Array) -> tuple[jax.Array, ...]:
+        feed = Stream(n, t, jnp.asarray(5e5), COMPONENTS)
+        res = decanter_with_info(feed, model=PACKAGE, check=False)
+        a, b = res.outlets
+        gap = _ln_fugacity(a, "liquid") - _ln_fugacity(b, "liquid")
+        both = (a.total > 0.0) & (b.total > 0.0)
+        return res.report.converged, both, gap, a.n + b.n, a.z[0] - b.z[0]
+
+    ok, both, gap, total, order = (np.asarray(v) for v in split(n, t))
+    assert np.all(ok) and np.sum(both) > SIZE // 2
+    assert np.max(np.abs(gap[both])) < 1e-9
+    assert np.allclose(total, n, rtol=1e-14, atol=0.0)
+    assert np.all(order[both] > 0.0)
+
+
+def test_three_phase_flash_recovers_known_phase_amounts() -> None:
+    """Mix equilibrium phases in known amounts, and check that the flash separates them."""
+    n, t = _feeds(1)
+    amounts = np.random.default_rng(2).uniform(0.1, 1.0, (SIZE, 3))
+
+    @jax.jit
+    @jax.vmap
+    def recover(n: jax.Array, t: jax.Array, amounts: jax.Array) -> tuple[jax.Array, ...]:
+        split = decanter_with_info(
+            Stream(n, t, jnp.asarray(5e5), COMPONENTS), model=PACKAGE, check=False
+        )
+        a, b = split.outlets
+        p, y = PACKAGE.bubble_pressure(t, a.z)
+        mixed = amounts @ jnp.stack((y, a.z, b.z))
+        res = three_phase_flash_with_info(
+            Stream(mixed, t, p, COMPONENTS), t, p, model=PACKAGE, check=False
+        )
+        found = jnp.array([s.total for s in res.outlets])
+        return b.total > 0.0, res.report.converged, found, sum(s.n for s in res.outlets) - mixed
+
+    two, ok, found, lost = (np.asarray(v) for v in recover(n, t, amounts))
+    assert np.sum(two) > SIZE // 2
+    assert np.all(ok[two])
+    assert np.allclose(found[two], amounts[two], rtol=1e-6)
+    assert np.max(np.abs(lost[two])) < 1e-9
+
+
+def test_separator_duties_close_the_energy_balance() -> None:
+    feed = Stream(jnp.array([5.0, 5.0, 0.2]), jnp.asarray(300.0), jnp.asarray(5e5), COMPONENTS)
+    warm = decanter_with_info(feed, model=PACKAGE, t=320.0)
+    out = sum(float(enthalpy_flow(s, model=PACKAGE)) for s in warm.outlets)
+    assert float(warm.duty) == pytest.approx(out - float(enthalpy_flow(feed, model=PACKAGE)))
+    assert float(warm.duty) > 0.0
+
+
+def test_separators_need_an_activity_package() -> None:
+    feed = Stream(jnp.ones(3), jnp.asarray(320.0), jnp.asarray(1e5), COMPONENTS)
+    for call in (
+        lambda **kw: decanter(feed, **kw),
+        lambda **kw: three_phase_flash(feed, 320.0, 1e5, **kw),
+    ):
+        with pytest.raises(TypeError, match="nrtl"):
+            call()
+        with pytest.raises(TypeError, match="nrtl"):
+            call(model=package_for(COMPONENTS))
+        with pytest.raises(ValueError, match="component"):
+            call(model=package_for(("water", "benzene"), "unifac"))
+
+
+def test_separators_follow_the_failure_contract() -> None:
+    feed = Stream(jnp.array([5.0, 5.0, 0.2]), jnp.asarray(300.0), jnp.asarray(5e5), COMPONENTS)
+    with pytest.raises(ValueError, match="pressure"):
+        three_phase_flash(feed, 320.0, 6e5, model=PACKAGE)
+    with pytest.raises(ConvergenceError, match="decanter"):
+        three_phase_flash(feed, 300.0, 5e5, model=PACKAGE)
+    tried = three_phase_flash_with_info(feed, 300.0, 5e5, model=PACKAGE, check=False)
+    assert int(tried.report.status) == int(SolveStatus.INFEASIBLE)
+    compiled = jax.jit(lambda t: three_phase_flash(feed, t, 5e5, model=PACKAGE))
+    assert all(bool(jnp.all(jnp.isnan(s.n))) for s in compiled(300.0))
+    with pytest.raises(ConvergenceError):
+        decanter(feed, model=PACKAGE, t=-5.0)
+    empty = decanter(Stream(jnp.zeros(3), feed.t, feed.p, COMPONENTS), model=PACKAGE)
+    assert [float(s.total) for s in empty] == [0.0, 0.0]
+
+
+def test_decanter_warns_when_its_products_would_boil() -> None:
+    feed = Stream(jnp.array([5.0, 5.0, 0.2]), jnp.asarray(360.0), jnp.asarray(1e5), COMPONENTS)
+    with pytest.warns(PhysicalAcceptanceWarning, match="boil"):
+        decanter(feed, model=PACKAGE)
+
+
+def test_decanter_compiles_once_for_its_numbers() -> None:
+    feed = Stream(jnp.array([5.0, 5.0, 0.2]), jnp.asarray(300.0), jnp.asarray(5e5), COMPONENTS)
+    decanter(feed, model=PACKAGE, t=310.0)
+    size = _decanter_kernel._cache_size()
+    decanter(Stream(2.0 * feed.n, feed.t, feed.p, COMPONENTS), model=PACKAGE, t=315)
+    assert _decanter_kernel._cache_size() == size
