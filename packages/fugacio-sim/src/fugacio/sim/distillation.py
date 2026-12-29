@@ -776,16 +776,18 @@ def _residuals(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
     y_eq = y_below + eta[:, None] * (k * x - y_below)
     equil = un.ln_v - jnp.log(big_v)[:, None] - jnp.log(jnp.clip(y_eq, 1e-300, None))
     if st.condenser == "total":
-        # Total condenser: distillate and reflux share one composition (C - 1
-        # independent equalities) and the reflux is saturated (bubble point) or
-        # at the specified subcooled temperature.
+        # Total condenser: distillate and reflux share one composition, and the reflux is
+        # saturated or at the specified subcooled temperature. The fractions add up to 1,
+        # so one equality is redundant. Leave out the largest fraction's, because the
+        # others can't be found from it when they're traces.
         equality = (un.ln_v[0] - jnp.log(big_v[0])) - (un.ln_l[0] - jnp.log(big_l[0]))
         top = (
             (t[0] - theta["t_reflux"]) / _T_SCALE
             if st.subcooled
             else _bubble_sum(pkg, t[0], p[0], x[0]) - 1.0
         )
-        equil = equil.at[0].set(jnp.concatenate([equality[: c - 1], jnp.reshape(top, (1,))]))
+        largest = jnp.arange(c) == jnp.argmax(x[0])
+        equil = equil.at[0].set(jnp.where(largest, top, equality))
 
     # H: stage energy balances (scaled by the feed enthalpy-flow scale).
     energy = (
