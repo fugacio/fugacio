@@ -14,6 +14,7 @@ from fugacio.sim import (
     component_separator,
     compressor,
     enthalpy_flow,
+    flash_drum,
     heater,
     mass_flow,
     molar_enthalpy,
@@ -61,6 +62,29 @@ def test_heater_duty_is_differentiable_in_outlet_temperature() -> None:
     fd = float((duty(341.0) - duty(339.0)) / 2.0)
     assert g == pytest.approx(fd, rel=1e-3)
     assert g > 0.0  # duty rises with target temperature (it is a heat capacity flow)
+
+
+def test_heater_reaches_any_vapor_fraction() -> None:
+    comps = ("propane", "n-butane", "n-pentane")
+    feed = Stream.from_fractions(comps, jnp.array([0.3, 0.4, 0.3]), 10.0, 300.0, 10e5)
+    temperatures = []
+    for fraction in (0.0, 1e-4, 0.4, 1.0):
+        res = heater(feed, vapor_fraction=fraction)
+        temperatures.append(float(res.outlet.t))
+        vapor, _ = flash_drum(res.outlet, res.outlet.t, res.outlet.p)
+        assert float(vapor.total / feed.total) == pytest.approx(fraction, abs=1e-8)
+        # A heater with the duty it reports returns to the same state.
+        again = heater(feed, duty=res.duty)
+        assert float(again.outlet.t) == pytest.approx(temperatures[-1], abs=1e-6)
+    assert temperatures == sorted(temperatures)
+
+    def duty(fraction: jax.Array) -> jax.Array:
+        return heater(feed, vapor_fraction=fraction).duty
+
+    slope = float(jax.grad(duty)(jnp.asarray(0.4)))
+    assert slope == pytest.approx(float(duty(0.401) - duty(0.399)) / 2e-3, rel=1e-4)
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        heater(feed, vapor_fraction=1.2)
 
 
 def test_valve_is_isenthalpic() -> None:

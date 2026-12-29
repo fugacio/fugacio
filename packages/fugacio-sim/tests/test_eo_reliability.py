@@ -120,7 +120,7 @@ def test_infeasible_diagnostic_state_has_no_gradient_or_warm_start():
 
 @pytest.mark.parametrize(
     "specification,accepted_target,impossible_target",
-    [("t_cold_out", 350.0, 450.0), ("duty", 1e4, 1e9)],
+    [("t_cold_out", 350.0, 450.0), ("duty", 1e4, 1e9), ("min_approach", 20.0, 120.0)],
 )
 def test_exchanger_rejects_unmet_specifications_and_recovers(
     specification, accepted_target, impossible_target
