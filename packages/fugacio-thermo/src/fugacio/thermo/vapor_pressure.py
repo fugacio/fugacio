@@ -66,7 +66,9 @@ class VaporPressure:
     def ln_pressure(self, t: ArrayLike) -> Array:
         """``ln(P/Pa)`` of every component at ``t`` (K)."""
         t = jnp.asarray(t, dtype=float)
-        tr = jnp.clip(t, self.t_min, self.tc) / self.tc
+        # `jax.numpy.clip` halves the slope at an end of its range; the slope is continuous here.
+        bounded = jnp.where(t < self.tc, jnp.where(t > self.t_min, t, self.t_min), self.tc)
+        tr = bounded / self.tc
         # A square root of zero has an infinite derivative, so ``tau`` stays above it.
         tau = jnp.maximum(1.0 - tr, 1e-14)
         root = jnp.sqrt(tau)

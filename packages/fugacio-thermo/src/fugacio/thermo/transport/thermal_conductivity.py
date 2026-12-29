@@ -21,6 +21,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._gating import fading_power
 from fugacio.thermo._property_data import K_GAS_DIPPR102, K_LIQUID_DIPPR100
 from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.constants import R
@@ -108,8 +109,8 @@ def sato_riedel_thermal_conductivity(
     return (
         1.1053
         / jnp.sqrt(jnp.asarray(mw))
-        * (3.0 + 20.0 * (1.0 - tr) ** (2.0 / 3.0))
-        / (3.0 + 20.0 * (1.0 - tbr) ** (2.0 / 3.0))
+        * (3.0 + 20.0 * fading_power(1.0 - tr, 2.0 / 3.0))
+        / (3.0 + 20.0 * fading_power(1.0 - tbr, 2.0 / 3.0))
     )
 
 
