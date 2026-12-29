@@ -7,6 +7,9 @@ import pytest
 from fugacio.thermo import components as comp
 from fugacio.thermo import diffcheck, eos
 from fugacio.thermo.consistency import fugacity_pressure_residual
+from fugacio.thermo.ideal import ideal_gas_coeffs
+from fugacio.thermo.package import cubic_package
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 ALL_EOS = [eos.VDW, eos.RK, eos.SRK, eos.PR]
 EOS_IDS = [e.name for e in ALL_EOS]
@@ -114,3 +117,21 @@ def test_fugacity_is_finite_where_the_attraction_vanishes() -> None:
     ln_phi, z = eos.ln_phi_pure(eos.PR, t_zero, 1e7, c.tc, c.pc, c.omega)
     big_b = float(eos.b_pure(eos.PR, c.tc, c.pc)) * 1e7 / (8.314462618 * t_zero)
     assert float(ln_phi) == pytest.approx(float(z) - 1.0 - float(jnp.log(z - big_b)), rel=1e-9)
+
+
+@pytest.mark.parametrize("model", ALL_EOS, ids=EOS_IDS)
+def test_the_critical_point_is_exact(model: eos.CubicEOS) -> None:
+    # At its critical point, the cubic has a triple root, so p2**2 = 3 p1 and p1**2 = 3 p0 p2.
+    a, b = jnp.asarray(model.omega_a), jnp.asarray(model.omega_b)
+    p2, p1, p0 = eos._cubic_coeffs(a, b, model.u, model.w)
+    assert float(p2**2 - 3.0 * p1) == pytest.approx(0.0, abs=1e-14)
+    assert float(p1**2 - 3.0 * p0 * p2) == pytest.approx(0.0, abs=1e-14)
+
+
+@pytest.mark.parametrize("name", ["n-tridecane", "n-octadecane", "n-eicosane"])
+def test_vapor_pressures_of_heavy_alkanes_are_close_to_measurements(name: str) -> None:
+    _, tc, pc, omega, component = _single(name)
+    package = cubic_package(tc, pc, omega, ideal_gas_coeffs([component]))
+    t = 0.75 * component.tc
+    measured = float(vapor_pressures_for([name]).pressure(t)[0])
+    assert float(package.bubble_pressure(t, jnp.ones(1)).value) == pytest.approx(measured, rel=0.08)
