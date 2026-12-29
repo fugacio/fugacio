@@ -19,6 +19,20 @@ from thermo import interaction_parameters as ipm
 IPDB = ipm.IPDB
 EOS_PARAMS_PY = "packages/fugacio-thermo/src/fugacio/thermo/_eos_params.py"
 
+#: Rows that make this equation of state worse than ``k_ij = 0`` against measured gas
+#: solubilities (the Henry's constant of nitrogen in n-octane at 298 K is about 770
+#: bar; zero gives 490, and the row gives 195).
+REJECTED = {("acetylene", "propylene"), ("n-octane", "nitrogen")}
+
+
+def _is_usable(a: str, b: str, value: float) -> bool:
+    """Whether a row suits the standard Peng-Robinson alpha function.
+
+    The negative values for hydrogen were fitted with a special alpha function for
+    it. With the standard one, they double the solubility of hydrogen in a liquid.
+    """
+    return value != 0.0 and (a, b) not in REJECTED and not ("hydrogen" in (a, b) and value < 0.0)
+
 
 def build() -> None:
     import fugacio.thermo.components as comp
@@ -34,7 +48,7 @@ def build() -> None:
             if IPDB.has_ip_specific("ChemSep PR", cas_pair, "kij"):
                 matrix = IPDB.get_ip_asymmetric_matrix("ChemSep PR", cas_pair, "kij")
                 value = float(matrix[0][1])
-                if value != 0.0:
+                if _is_usable(a, b, value):
                     kij[(a, b)] = round(value, 6)
 
     _write(kij)
