@@ -59,6 +59,7 @@ from fugacio.sim.compilation import make_room, share_kernels
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.reaction_units import reaction_parameter_validity
 from fugacio.sim.stream import Stream, component_index
+from fugacio.sim.unit_limits import COLUMN_PRESSURE_FALLS
 from fugacio.thermo import PropertyPackage
 from fugacio.thermo.components import get
 from fugacio.thermo.diagnostics import (
@@ -1532,6 +1533,8 @@ def _check_request(theta: dict[str, Any], st: _Structure) -> None:
 
     if known(theta["p"]) and not bool(jnp.all(theta["p"] > 0.0)):
         raise ValueError("the column pressure must be positive")
+    if known(theta["p"]) and float(theta["p"][-1]) < float(theta["p"][0]):
+        raise ValueError(f"{COLUMN_PRESSURE_FALLS}; p_bottom must be at least p_top")
     if known(theta["eta"]) and not bool(jnp.all((theta["eta"] > 0.0) & (theta["eta"] <= 1.0))):
         raise ValueError("the stage efficiency must be above 0 and at most 1")
     draws = theta["draws"]
@@ -1704,6 +1707,8 @@ def rigorous_column(
     )
 
     # Pressure profile.
+    if p is not None and (p_top is not None or p_bottom is not None):
+        raise ValueError("give either p (uniform) or both p_top and p_bottom")
     if p is not None:
         p_prof = jnp.full(n, jnp.asarray(p, dtype=float))
     elif p_top is not None and p_bottom is not None:
