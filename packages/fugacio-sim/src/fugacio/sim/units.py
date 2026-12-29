@@ -302,8 +302,8 @@ _STABILITY_TOLERANCE = 1e-7
 _UNSTABLE_OUTLET = (
     "an outlet is unstable: a trial phase lowers its Gibbs energy, so the "
     "feed splits into more phases than a vapor-liquid flash represents (for example, "
-    "two liquids). Use decanter or three_phase_flash with an activity-coefficient "
-    "package, or flash_drum_checked to make this an error."
+    "two liquids). Use three_phase_flash, or decanter if there's no vapor, with the "
+    "same model, or flash_drum_checked to make this an error."
 )
 
 

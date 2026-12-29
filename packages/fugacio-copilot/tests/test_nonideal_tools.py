@@ -163,6 +163,20 @@ def test_three_phase_flash_well_formed() -> None:
     assert len(res["vapor"]["composition"]) == 3
 
 
+def test_three_phase_flash_of_wet_gas() -> None:
+    res = call_tool(
+        "three_phase_flash",
+        {
+            "components": ["methane", "propane", "n-pentane", "water"],
+            "z": [0.6, 0.15, 0.1, 0.15],
+            "temperature": 280.0,
+            "pressure": 30e5,
+            "method": "pr",
+        },
+    )
+    assert res["three_phase"] and res["liquid_II"]["composition"][3] > 0.99
+
+
 def test_solvent_screening_ranks_ascending() -> None:
     res = call_tool(
         "solvent_screening",

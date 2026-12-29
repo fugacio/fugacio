@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import sys
 from importlib.metadata import version
 from pathlib import Path
@@ -17,7 +18,7 @@ from fugacio.sim.cases.examples import EXAMPLES, example_case
 from fugacio.sim.cases.jsonio import read_json, write_json
 from fugacio.sim.cases.profiling import profile
 from fugacio.sim.cases.registry import registry_schema
-from fugacio.sim.cases.reports import render_artifact
+from fugacio.sim.cases.reports import artifact_csv, render_artifact
 from fugacio.sim.cases.results import compare_runs
 from fugacio.sim.cases.runtime import CaseRunner, SolverOptions
 from fugacio.sim.cases.schema import ProcessCase
@@ -63,6 +64,31 @@ def _enable_cache(directory: str | None) -> None:
             enable_compilation_cache(default_cache_directory())
 
 
+def _note(message: str) -> None:
+    """Tell a person at a terminal what's going on, and leave scripts and pipes alone."""
+    if sys.stderr.isatty():
+        print(message, file=sys.stderr)
+
+
+def _settings(case: ProcessCase, assignments: list[str]) -> dict[str, dict[str, Any]]:
+    """Parameter values from ``NAME=VALUE``, with an optional unit after the value."""
+    values = {}
+    for text in assignments:
+        match = re.fullmatch(r"\s*([^=\s]+)\s*=\s*([-+.\d]+(?:[eE][-+]?\d+)?)\s*(\S.*)?", text)
+        if match is None:
+            raise ValueError(f"--set takes NAME=VALUE or 'NAME=VALUE UNIT', not {text!r}")
+        name, number, unit = match.groups()
+        if name not in case.parameters:
+            known = ", ".join(case.parameters) or "none"
+            raise ValueError(f"the case has no parameter {name!r}; it has {known}")
+        try:
+            value = float(number)
+        except ValueError:
+            raise ValueError(f"--set {name}: {number!r} isn't a number") from None
+        values[name] = {"value": value, "unit": unit or case.parameters[name].unit}
+    return values
+
+
 class _Parser(argparse.ArgumentParser):
     """A parser that exits with 1 for a mistyped command, since 2 means failed checks."""
 
@@ -85,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     example = commands.add_parser("example", help="export a built-in case as JSON")
     example.add_argument("name", choices=EXAMPLES, help="the example to export")
-    example.add_argument("output", help="the file to write")
+    example.add_argument("output", nargs="?", help="the file to write, NAME.json by default")
     commands.add_parser(
         "registry", help="print every unit kind a case can use, with its ports and settings"
     )
@@ -133,18 +159,29 @@ def main(argv: list[str] | None = None) -> int:
         cmd.add_argument("--output", help="also write the result as JSON to this file")
         cmd.add_argument("--report", help="also write a report in Markdown to this file")
         if name == "run":
+            cmd.add_argument(
+                "--set",
+                action="append",
+                default=[],
+                metavar="NAME=VALUE",
+                help="change a parameter for this run, in its own unit or in one that follows "
+                "the value, as in 'pressure=1.8 MPa'; can be repeated",
+            )
             cmd.add_argument("--overrides", help="a JSON file of parameter values for this run")
+        if name in ("run", "sweep"):
+            table = "the streams" if name == "run" else "the points"
+            cmd.add_argument("--csv", help=f"also write {table} to this file, for a spreadsheet")
     inspect = commands.add_parser(
         "inspect", help="verify a saved artifact's hash and print its report"
     )
-    inspect.add_argument("artifact_id", help="the ID printed when the artifact was saved")
+    inspect.add_argument("artifact_id", help="its ID, or the first few characters of it")
     inspect.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
     compare = commands.add_parser("compare", help="compare two saved runs, metric by metric")
-    compare.add_argument("baseline_id", help="the run to compare against")
-    compare.add_argument("candidate_id", help="the run to compare")
+    compare.add_argument("baseline_id", help="the ID of the run to compare against")
+    compare.add_argument("candidate_id", help="the ID of the run to compare")
     compare.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
     replay = commands.add_parser("replay", help="run a saved case again with its recorded settings")
-    replay.add_argument("run_id", help="the run to repeat")
+    replay.add_argument("run_id", help="the ID of the run to repeat")
     replay.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
     replay.add_argument("--jax-cache", metavar="DIR", help=_CACHE_HELP)
     for name in ("example", "validate", *_SOLVE_HELP, "inspect", "compare", "replay"):
@@ -160,8 +197,11 @@ def main(argv: list[str] | None = None) -> int:
         result: Any
         if args.command == "example":
             case = example_case(args.name)
-            case.save(args.output)
-            result = {"case_id": case.case_id, "path": str(Path(args.output).resolve())}
+            path = Path(args.output or f"{args.name}.json")
+            if path.exists() and ProcessCase.load(path).case_id != case.case_id:
+                raise ValueError(f"{path} has a different case; give another file name")
+            case.save(path)
+            result = {"case_id": case.case_id, "path": str(path.resolve())}
         elif args.command == "registry":
             result = registry_schema()
         elif args.command == "validate":
@@ -171,19 +211,24 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "diagnose":
             result = CaseRunner(ProcessCase.load(args.case)).diagnose_structure()
         elif args.command == "inspect":
-            result = CaseWorkspace(args.workspace).load_artifact(args.artifact_id)
+            workspace = CaseWorkspace(args.workspace)
+            result = workspace.load_artifact(workspace.find_artifact(args.artifact_id))
         elif args.command == "compare":
             workspace = CaseWorkspace(args.workspace)
             result = compare_runs(
-                workspace.load_run(args.baseline_id), workspace.load_run(args.candidate_id)
+                workspace.load_run(workspace.find_artifact(args.baseline_id)),
+                workspace.load_run(workspace.find_artifact(args.candidate_id)),
             )
             workspace.save_artifact(result)
         elif args.command == "replay":
-            result = CaseWorkspace(args.workspace).replay(args.run_id).to_dict()
+            workspace = CaseWorkspace(args.workspace)
+            result = workspace.replay(workspace.find_artifact(args.run_id)).to_dict()
         else:
             workspace = CaseWorkspace(args.workspace)
+            case = ProcessCase.load(args.case)
+            _note(f"Solving {case.name}. The first time, compiling can take a minute or more.")
             runner = CaseRunner(
-                ProcessCase.load(args.case),
+                case,
                 options=SolverOptions(
                     backend=args.backend,
                     recycle_method=args.recycle_method,
@@ -192,15 +237,19 @@ def main(argv: list[str] | None = None) -> int:
                 ),
             )
             if args.command == "run":
-                run = runner.run(read_json(args.overrides) if args.overrides else None)
+                overrides = read_json(args.overrides) if args.overrides else {}
+                run = runner.run({**overrides, **_settings(case, args.set)})
                 workspace.save_run(run)
                 result = run.to_dict()
             else:
                 study = _STUDIES[args.command]
                 request = study_request(study, read_json(args.request))
                 result = study(runner, workspace=workspace, **request).artifact
+            _note(f"Saved as {result['artifact_id'][:8]} in {args.workspace}.")
             if args.output:
                 write_json(args.output, result)
+            if getattr(args, "csv", None):
+                Path(args.csv).write_text(artifact_csv(result), encoding="utf-8")
             if args.report:
                 Path(args.report).write_text(render_artifact(result), encoding="utf-8")
         if as_json:

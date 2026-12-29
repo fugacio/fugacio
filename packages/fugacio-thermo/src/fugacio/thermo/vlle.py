@@ -29,8 +29,9 @@ point.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -59,6 +60,9 @@ from fugacio.thermo.implicit import (
 )
 from fugacio.thermo.lle import flash_lle_with_info, unstable_composition
 from fugacio.thermo.vapor_pressure import VaporPressure, ambrose_walton
+
+if TYPE_CHECKING:
+    from fugacio.thermo.package import PropertyPackage
 
 ArrayLike = Array | float
 
@@ -142,6 +146,53 @@ def _two_phase_rr(z: Array, kv: Array, kl: Array, iters: int = 80) -> Array:
     return jax.lax.fori_loop(0, iters, body, jnp.zeros(2))
 
 
+def _solve_three_phases(
+    k_values: Callable[[Any, Array, Array, Array], tuple[Array, Array]],
+    theta: Any,
+    z: Array,
+    seed: Array,
+    tol: float,
+    max_iter: int,
+) -> tuple[VLLEResult, SolveReport]:
+    """Three phases that satisfy ``k_values``, from the seed ``(ln K^V, ln K^L)``.
+
+    ``k_values(theta, x_i, x_ii, y)`` gives both sets of ``ln K``. The solution is
+    differentiable in ``theta``, whose fourth item is the feed.
+    """
+
+    def phases(z_: Array, kv: Array, kl: Array) -> tuple[Array, Array, Array, Array, Array]:
+        beta = _two_phase_rr(z_, kv, kl)
+        d = 1.0 + beta[0] * (kv - 1.0) + beta[1] * (kl - 1.0)
+        return beta[0], beta[1], z_ / d, kl * z_ / d, kv * z_ / d
+
+    def g(state: Array, theta: Any) -> Array:
+        _, _, x_i, x_ii, y = phases(theta[3], jnp.exp(state[0]), jnp.exp(state[1]))
+        return jnp.stack(k_values(theta, x_i / jnp.sum(x_i), x_ii / jnp.sum(x_ii), y / jnp.sum(y)))
+
+    solved = fixed_point_with_info(g, jnp.nan_to_num(seed), theta, tol, max_iter)
+    bv, b2, x_i, x_ii, y = phases(z, jnp.exp(solved.value[0]), jnp.exp(solved.value[1]))
+    b1 = 1.0 - bv - b2
+    # The unclipped root: every phase fraction must be a fraction.
+    three_phase = (bv > 1e-9) & (b1 > 1e-9) & (b2 > 1e-9)
+    # Material balance and normalization of every phase (the inner 2x2
+    # Rachford-Rice solve must have converged for the phases to be fractions).
+    closure = residual_report(
+        jnp.concatenate(
+            (
+                b1 * x_i + b2 * x_ii + bv * y - z,
+                jnp.stack([jnp.sum(x_i) - 1.0, jnp.sum(x_ii) - 1.0, jnp.sum(y) - 1.0]),
+            )
+        ),
+        1e-9,
+    )
+    report = with_status(solved.report, ~closure.converged, SolveStatus.MAX_ITERATIONS)
+    report = with_status(report, ~three_phase, SolveStatus.INFEASIBLE)
+    value = VLLEResult(
+        beta_v=bv, beta_l1=b1, beta_l2=b2, y=y, x_i=x_i, x_ii=x_ii, three_phase=three_phase
+    )
+    return value, report
+
+
 def flash_vlle_with_info(
     model: ActivityModel,
     t: ArrayLike,
@@ -218,46 +269,80 @@ def flash_vlle_with_info(
         source,
     )
 
-    def phases(z_: Array, kv: Array, kl: Array) -> tuple[Array, Array, Array, Array, Array]:
-        beta = _two_phase_rr(z_, kv, kl)
-        d = 1.0 + beta[0] * (kv - 1.0) + beta[1] * (kl - 1.0)
-        return beta[0], beta[1], z_ / d, kl * z_ / d, kv * z_ / d
-
-    def g(state: Array, theta: Any) -> Array:
-        model_, t_, p_, z_, tc_, pc_, omega_, source_ = theta
-        _, _, x_i, x_ii, y = phases(z_, jnp.exp(state[0]), jnp.exp(state[1]))
-        x_i, x_ii, y = x_i / jnp.sum(x_i), x_ii / jnp.sum(x_ii), y / jnp.sum(y)
-        kv_new = gamma_phi_k_values(
+    def k_values(theta: Any, x_i: Array, x_ii: Array, y: Array) -> tuple[Array, Array]:
+        model_, t_, p_, _, tc_, pc_, omega_, source_ = theta
+        kv = gamma_phi_k_values(
             model_, t_, p_, x_i, y, tc_, pc_, omega_, vapor_pressure=source_, **options
         )
-        kl_new = jnp.exp(model_.ln_gamma(x_i, t_) - model_.ln_gamma(x_ii, t_))
-        return jnp.stack([jnp.log(kv_new), jnp.log(kl_new)])
+        return jnp.log(kv), model_.ln_gamma(x_i, t_) - model_.ln_gamma(x_ii, t_)
 
-    state0 = jnp.stack([jnp.log(jnp.clip(kv0, 1e-10, 1e10)), jnp.log(jnp.clip(kl0, 1e-10, 1e10))])
-    solved = fixed_point_with_info(g, jnp.nan_to_num(state0), theta, tol, max_iter)
-    bv, b2, x_i, x_ii, y = phases(z, jnp.exp(solved.value[0]), jnp.exp(solved.value[1]))
-    b1 = 1.0 - bv - b2
-    # The unclipped root: every phase fraction must be a fraction.
-    three_phase = (bv > 1e-9) & (b1 > 1e-9) & (b2 > 1e-9)
-    # Material balance and normalization of every phase (the inner 2x2
-    # Rachford-Rice solve must have converged for the phases to be fractions).
-    closure = residual_report(
-        jnp.concatenate(
-            (
-                b1 * x_i + b2 * x_ii + bv * y - z,
-                jnp.stack([jnp.sum(x_i) - 1.0, jnp.sum(x_ii) - 1.0, jnp.sum(y) - 1.0]),
-            )
-        ),
-        1e-9,
-    )
-    report = with_status(solved.report, ~closure.converged, SolveStatus.MAX_ITERATIONS)
-    report = with_status(report, ~three_phase, SolveStatus.INFEASIBLE)
-    domain = reference_domain(t, z, source)
-    report = with_status(report, ~domain, SolveStatus.OUT_OF_DOMAIN)
+    seed = jnp.stack([jnp.log(jnp.clip(kv0, 1e-10, 1e10)), jnp.log(jnp.clip(kl0, 1e-10, 1e10))])
+    value, report = _solve_three_phases(k_values, theta, z, seed, tol, max_iter)
+    report = with_status(report, ~reference_domain(t, z, source), SolveStatus.OUT_OF_DOMAIN)
     report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
-    value = VLLEResult(
-        beta_v=bv, beta_l1=b1, beta_l2=b2, y=y, x_i=x_i, x_ii=x_ii, three_phase=three_phase
+    return VLLESolveResult(gate_tree(value, report.converged, theta), report)
+
+
+def flash_vlle_package_with_info(
+    pkg: PropertyPackage,
+    t: ArrayLike,
+    p: ArrayLike,
+    z: Array,
+    *,
+    tol: float = 1e-11,
+    max_iter: int = 300,
+) -> VLLESolveResult:
+    """Three-phase flash with any property package, such as Peng-Robinson for wet gas.
+
+    One model describes all three phases, so a component can be above its critical
+    temperature. The two-phase flash gives two of the phases, and the stability search
+    on them gives the third.
+
+    Args:
+        pkg: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        tol: Convergence tolerance on the logarithms of the K-values.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The state and its report. The report is ``INFEASIBLE``, as in
+        `flash_vlle_with_info`, if the feed isn't three-phase at ``(T, P)``.
+    """
+    z = jnp.asarray(z, dtype=float)
+    t, p = jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float)
+    theta = (pkg, t, p, z)
+    fixed, t0, p0, z0 = jax.lax.stop_gradient(theta)
+    two = fixed.flash_pt(t0, p0, z0)
+    x = jnp.where(two.beta < 1.0, two.x, z0)
+    y = jnp.where(two.beta > 0.0, two.y, z0)
+    trials = [fixed.stability(t0, p0, phase) for phase in (x, y)]
+    third = jax.tree_util.tree_map(
+        lambda a, b: jnp.where(trials[0].tpd <= trials[1].tpd, a, b), *trials
     )
+
+    def ln_ratio(a: Array, b: Array) -> Array:
+        return jnp.log(jnp.maximum(a, 1e-30)) - jnp.log(jnp.maximum(b, 1e-30))
+
+    # If the third phase is vapor-like, the two-phase flash had found the two liquids.
+    is_vapor = third.branch == 1
+    kv0 = ln_ratio(jnp.where(is_vapor, third.trial, y), x)
+    kl0 = ln_ratio(jnp.where(is_vapor, y, third.trial), x)
+
+    def k_values(theta: Any, x_i: Array, x_ii: Array, y: Array) -> tuple[Array, Array]:
+        pkg_, t_, p_, _ = theta
+        reference = pkg_.ln_phi(t_, p_, x_i, phase="liquid")
+        return (
+            reference - pkg_.ln_phi(t_, p_, y, phase="vapor"),
+            reference - pkg_.ln_phi(t_, p_, x_ii, phase="liquid"),
+        )
+
+    value, report = _solve_three_phases(k_values, theta, z, jnp.stack([kv0, kl0]), tol, max_iter)
+    # Two copies of one phase also balance, and so do phases that would rather merge.
+    report = with_status(report, third.stable, SolveStatus.INFEASIBLE)
+    report = with_status(report, ~pkg.in_domain(t, p, z), SolveStatus.OUT_OF_DOMAIN)
+    report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
     return VLLESolveResult(gate_tree(value, report.converged, theta), report)
 
 

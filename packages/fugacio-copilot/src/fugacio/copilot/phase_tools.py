@@ -31,11 +31,13 @@ from fugacio.copilot.registry import (
     with_evidence,
 )
 from fugacio.sim import (
+    METHODS,
     azeotrope_pressure,
     azeotrope_temperature,
     decanter_with_info,
     pxy_diagram,
     residue_curve_map,
+    three_phase_flash_with_info,
     txy_diagram,
 )
 from fugacio.thermo import (
@@ -43,13 +45,20 @@ from fugacio.thermo import (
     component_arrays,
     fit_nrtl_binary,
     flash_lle_with_info,
-    flash_vlle_with_info,
     liquid_stability,
     require_converged,
 )
 from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 
 _ACTIVITY_METHODS = ("nrtl", "uniquac", "unifac", "dortmund")
+
+
+#: Any package describes two liquids, but polar ones need an activity model.
+SEPARATOR_METHOD = choice(
+    METHODS,
+    "Property package (default nrtl, for polar liquids; use pr or srk for water with "
+    "natural gas and other hydrocarbons)",
+)
 
 
 def activity_method(default: str) -> JsonDict:
@@ -250,45 +259,30 @@ def _three_phase_flash(
     flow: float | None = None,
     method: str = "nrtl",
 ) -> JsonDict:
-    names = distinct(components)
+    feed = stream(components, z, 1.0 if flow is None else flow, temperature, pressure)
+    names = list(feed.components)
     model = package(names, method)
-    solved = flash_vlle_with_info(
-        model.activity,
-        temperature,
-        pressure,
-        fractions(names, z, "z"),
-        model.tc,
-        model.pc,
-        model.omega,
-        eos=model.eos,
-        kij=model.kij,
-        vapor=model.vapor,
-        poynting=model.poynting,
-        phi_saturation=model.phi_saturation,
-        vapor_pressure=model.vapor_pressure,
-    )
+    res = three_phase_flash_with_info(feed, temperature, pressure, model=model, check=False)
     result: JsonDict = {"components": names, "method": method}
-    if int(solved.report.status) == int(SolveStatus.INFEASIBLE):
+    if int(res.report.status) == int(SolveStatus.INFEASIBLE):
         result |= {
             "three_phase": False,
             "message": (
                 "The feed isn't three-phase at this temperature and pressure; use "
-                "flash_drum for a vapor-liquid split or liquid_liquid_split for two liquids."
+                "flash_drum for a vapor-liquid split or decanter for two liquids."
             ),
         }
         return with_evidence(result, model)
-    require_converged(solved.report, "three-phase flash")
-    res = solved.value
-    phases = {
-        "vapor": (res.beta_v, res.y),
-        "liquid_I": (res.beta_l1, res.x_i),
-        "liquid_II": (res.beta_l2, res.x_ii),
-    }
-    result["three_phase"] = bool(res.three_phase)
-    for name, (share, composition) in phases.items():
-        result[name] = {"fraction": float(share), "composition": floats(composition)}
+    require_converged(res.report, "three-phase flash")
+    result["three_phase"] = True
+    phases = {"vapor": res.vapor, "liquid_I": res.liquid_i, "liquid_II": res.liquid_ii}
+    for name, phase in phases.items():
+        result[name] = {
+            "fraction": float(phase.total / feed.total),
+            "composition": floats(phase.z),
+        }
         if flow is not None:
-            result[name]["flow_mol_s"] = flow * float(share)
+            result[name]["flow_mol_s"] = float(phase.total)
     return with_evidence(result, model)
 
 
@@ -510,7 +504,7 @@ def phase_tool_specs() -> list[ToolSpec]:
                 {**FEED, "components": component_list(2)},
                 {
                     "t_out": temperature("Decanter temperature; default, the feed's"),
-                    "method": activity_method("nrtl"),
+                    "method": SEPARATOR_METHOD,
                 },
             ),
             run=_decanter,
@@ -530,7 +524,7 @@ def phase_tool_specs() -> list[ToolSpec]:
                 },
                 {
                     "flow": positive("Feed flow (mol/s), to get the flow of each phase"),
-                    "method": activity_method("nrtl"),
+                    "method": SEPARATOR_METHOD,
                 },
             ),
             run=_three_phase_flash,

@@ -36,6 +36,9 @@ from fugacio.thermo.implicit import gate_tree, implicit_solution, newton_system_
 from fugacio.thermo.reaction_system import ReactionSet, ReferenceRate
 from fugacio.thermo.reactions import Reaction
 
+#: Fraction of a reactor's contents that may be in the wrong phase.
+_PHASE_TOL = 1e-7
+
 
 class ReactionResult(NamedTuple):
     """Reaction products, actual numerical reports, balances, and retained profiles.
@@ -86,7 +89,25 @@ class ReactionResult(NamedTuple):
 
     def check(self) -> None:
         """Raise with the retained report for a rejected concrete calculation."""
-        require_reaction(self.report, "reactor", self.outlet.components)
+        context = "reactor"
+        failed = self.report.status
+        if (
+            not isinstance(failed, jax.core.Tracer)
+            and int(failed) == int(SolveStatus.INFEASIBLE)
+            and float(self.phase_error) > _PHASE_TOL
+        ):
+            liquid = float(jnp.sum(jnp.asarray(self.outlet.vapor_n))) == 0.0
+            wanted, change = (
+                ("liquid", "lower the temperature, raise the pressure, or use phase='vapor'")
+                if liquid
+                else ("vapor", "raise the temperature, lower the pressure, or use phase='liquid'")
+            )
+            context += (
+                f" (the reaction is set to take place in the {wanted}, but the contents aren't "
+                f"all {wanted} at {float(self.outlet.t):g} K and {float(self.outlet.p) / 1e5:g} "
+                f"bar; {change})"
+            )
+        require_reaction(self.report, context, self.outlet.components)
 
 
 def require_reaction(report: SolveReport, context: str, components: tuple[str, ...]) -> None:
@@ -248,7 +269,7 @@ def _complete(
             material / 1e-7,
             elements / 1e-7,
             energy / 1e-6,
-            phase / 1e-7,
+            phase / _PHASE_TOL,
             integration_error,
             jnp.where(domain, 0.0, 2.0),
         ]

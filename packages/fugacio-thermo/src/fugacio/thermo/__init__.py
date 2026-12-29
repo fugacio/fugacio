@@ -387,6 +387,7 @@ from fugacio.thermo.vlle import (
     VLLEResult,
     VLLESolveResult,
     flash_vlle,
+    flash_vlle_package_with_info,
     flash_vlle_with_info,
     heterogeneous_azeotrope,
 )
@@ -539,6 +540,7 @@ __all__ = [
     "flash_pt_saft_with_info",
     "flash_pt_with_info",
     "flash_vlle",
+    "flash_vlle_package_with_info",
     "flash_vlle_with_info",
     "flory_huggins_gamma",
     "flory_huggins_ln_gamma",

@@ -138,6 +138,33 @@ conversion(feed, tube.outlet, "nitrogen")  # 0.274
 
 Both fall short of the 34% limit. The tube does better than the tank at the same volume, because most of its gas sees a higher reactant concentration. Here, `k_forward` is in mol/(m³ s), and `ea_forward` is in J/mol. The values are made up for the example, so use your own for real work.
 
+For a reaction in a liquid, set `phase="liquid"`. Liquid kinetics are usually measured with concentrations, such as a first-order rate constant in 1/h. With `rate_basis="normalized_concentration"`, the rate law receives each concentration divided by 1 mol/m³, so the number carries over once the time is in seconds:
+
+```python
+butanes = ("n-butane", "isobutane")
+isomerization = Reaction.parse("n-butane = isobutane", butanes)
+first_order = ReferenceRate(
+    k_forward=jnp.asarray(31.1 / 3600),  # 31.1 per hour at 360 K
+    ea_forward=jnp.asarray(65_700.0),
+    forward_orders=jnp.array([1.0, 0.0]),
+    k_reverse=jnp.asarray(0.0), ea_reverse=jnp.asarray(0.0),
+    reverse_orders=jnp.array([0.0, 1.0]),
+    reference_temperature=jnp.asarray(360.0), detailed_balance=True,
+)
+in_liquid = ReactionSet.from_reactions(
+    isomerization, [first_order], phase="liquid",
+    rate_basis="normalized_concentration",
+)
+butane = Stream.from_fractions(
+    butanes, jnp.array([1.0, 0.0]), flow=45.0, t=330.0, p=25e5,
+)
+cooled = cstr(butane, in_liquid, 10.0, t_out=340.0)
+conversion(butane, cooled.outlet, "n-butane")  # 0.639
+cooled.duty / 1e3                              # -145 kW
+```
+
+The equilibrium constant itself always comes from fugacities, whichever basis the rate uses. If the contents would boil at the temperature you ask for, the reactor raises an error that says so.
+
 `PowerLaw`, `MassActionReversible`, and `LHHW` are also available, with concentrations in mol/m³. A plain `PowerLaw` has no reverse reaction, so it can push a reaction further than equilibrium allows:
 
 ```python
