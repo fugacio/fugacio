@@ -573,8 +573,8 @@ def conversion(feed: Stream, outlet: Stream, component: str | int) -> Array:
     ``component`` is a name or an index. The result is NaN if the feed has none of it.
 
     Args:
-        feed: Inlet stream.
-        outlet: Outlet stream, with the same components.
+        feed: Reactor feed.
+        outlet: Reactor outlet on the same components.
         component: Name or index of the component.
 
     Returns:
