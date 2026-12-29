@@ -380,7 +380,6 @@ def build_run(
                 if block
                 else stages * width + border,
                 "border_reverse_directions": border if block else 0,
-                "fallback_policy": "checked_dense" if block else "not_applicable",
             }
         if definition.kind in ("flash", "component_separator") or (
             definition.kind == "mixer" and "t" in definition.settings
