@@ -555,6 +555,54 @@ def heat_of_vaporization(cas: str, name: str, mw: float) -> Row | None:
     return None
 
 
+#: Single values that are 25% to 35% below the reference equations of state.
+REJECTED_CP_LIQUID = {"r114", "r227ea"}
+
+
+def liquid_heat_capacity(cas: str, name: str, tc: float) -> Row | None:
+    """DIPPR-100 saturated-liquid ``Cp`` (J/mol/K) ``(c1, ..., c5, tmin, tmax)``.
+
+    Perry's polynomials are transcribed. Its rows in the DIPPR-114 form, which
+    diverges at the critical point, are refitted below 90% of it. A component
+    without a row gets its measured value at 298.15 K, with an empty range.
+    """
+    from chemicals import heat_capacity as hc
+    from chemicals.dippr import EQ114
+
+    if _has(hc.Cp_data_Perry_Table_153_100, cas):
+        r = hc.Cp_data_Perry_Table_153_100.loc[cas]
+        # J/kmol/K in the source.
+        c = tuple(fnum(_finite(r[k]) / 1000.0) for k in "ABCDE")
+        row = (*c, fnum(float(r["Tmin"]), 5), fnum(min(float(r["Tmax"]), 0.95 * tc), 5))
+    elif _has(hc.Cp_data_Perry_Table_153_114, cas):
+        r = hc.Cp_data_Perry_Table_153_114.loc[cas]
+        k114 = [_finite(r[k]) for k in "ABCD"]
+        ts, ys = _sample(
+            lambda t: EQ114(t, tc, *k114) / 1000.0,
+            float(r["Tmin"]),
+            min(float(r["Tmax"]), 0.9 * tc),
+        )
+        scaled = np.polynomial.polynomial.polyfit(ts / tc, ys, 4, w=1.0 / ys)
+        c = tuple(fnum(float(v) / tc**n) for n, v in enumerate(scaled))
+        error = _max_rel_err(ys, np.array([eval_dippr100(t, c) for t in ts]))
+        if error > 0.02:
+            print(f"  DROP cp_l {name}: refit error {error:.3f}")
+            return None
+        row = (*c, fnum(float(ts[0]), 5), fnum(float(ts[-1]), 5))
+    elif name in REJECTED_CP_LIQUID:
+        return None
+    else:
+        for table in (hc.CRC_standard_data, hc.Cp_data_Poling):
+            value = _finite(table.loc[cas]["Cpl"]) if _has(table, cas) else 0.0
+            if value > 0.0 and tc > 298.15:
+                return (fnum(value), 0.0, 0.0, 0.0, 0.0, 298.15, 298.15)
+        return None
+    if min(eval_dippr100(t, row[:5]) for t in np.linspace(row[5], row[6], 30)) <= 0.0:
+        print(f"  DROP cp_l {name}: not positive")
+        return None
+    return row
+
+
 def antoine_backfill(
     cas: str, name: str, tc: float, pc: float, tb: float | None
 ) -> tuple[float, float, float, float, float] | None:
@@ -706,23 +754,26 @@ values are SI unless noted.
 Tables (and the kernels that consume them):
 
 * ``ZRA``: Spencer-Danner Rackett compressibilities
-  (:func:`fugacio.thermo.volumetric.rackett_volume`);
+  (`fugacio.thermo.volumetric.rackett_volume`);
 * ``COSTALD_VOLUME``: ``(V* m^3/mol, omega_SRK)``
-  (:func:`fugacio.thermo.volumetric.costald_volume`);
+  (`fugacio.thermo.volumetric.costald_volume`);
 * ``DIPOLE``: gas-phase dipole moments in debye (Chung estimators);
 * ``RHO_LIQUID_DIPPR105``: ``(c1..c4, tmin, tmax)``, density in mol/m^3
-  (:func:`fugacio.thermo.correlations.dippr105`);
+  (`fugacio.thermo.correlations.dippr105`);
 * ``MU_LIQUID_DIPPR101``: ``(c1..c5, tmin, tmax)``, viscosity in Pa*s
-  (:func:`fugacio.thermo.correlations.dippr101`);
+  (`fugacio.thermo.correlations.dippr101`);
 * ``MU_GAS_DIPPR102``: ``(c1..c4, tmin, tmax)``, viscosity in Pa*s
-  (:func:`fugacio.thermo.correlations.dippr102`);
+  (`fugacio.thermo.correlations.dippr102`);
 * ``K_LIQUID_DIPPR100``: ``(c1..c5, tmin, tmax)``, conductivity in W/m/K
-  (:func:`fugacio.thermo.correlations.dippr100`);
+  (`fugacio.thermo.correlations.dippr100`);
 * ``K_GAS_DIPPR102``: ``(c1..c4, tmin, tmax)``, conductivity in W/m/K;
 * ``SIGMA_MULERO_CACHADINA``: ``(tc, s0, n0, s1, n1, s2, n2, tmin, tmax)``,
-  tension in N/m (:func:`fugacio.thermo.correlations.mulero_cachadina`);
+  tension in N/m (`fugacio.thermo.correlations.mulero_cachadina`);
 * ``HVAP_DIPPR106``: ``(tc, c1..c4, tmin, tmax)``, enthalpy of vaporization in
-  J/mol (:func:`fugacio.thermo.correlations.dippr106`);
+  J/mol (`fugacio.thermo.correlations.dippr106`);
+* ``CP_LIQUID_DIPPR100``: ``(c1..c5, tmin, tmax)``, liquid heat capacity in
+  J/mol/K (`fugacio.thermo.correlations.dippr100`), with ``tmin = tmax`` where only
+  one value is known;
 * ``ANTOINE_BACKFILL``: ``(a, b, c, tmin, tmax)`` NIST-form Antoine constants
   fitted for components whose curated record lacks them;
 * ``CP_BACKFILL``: ``(a, b, c, e, tmin, tmax)`` ideal-gas ``Cp/R`` polynomial
@@ -771,6 +822,7 @@ def main() -> None:
     k_g: dict[str, object] = {}
     sigma: dict[str, object] = {}
     hvap: dict[str, object] = {}
+    cp_l: dict[str, object] = {}
     antoine: dict[str, object] = {}
     cp: dict[str, object] = {}
 
@@ -831,6 +883,9 @@ def main() -> None:
         row = heat_of_vaporization(cas, name, comp.mw)
         if row is not None:
             hvap[name] = row
+        row = liquid_heat_capacity(cas, name, comp.tc)
+        if row is not None:
+            cp_l[name] = row
         # DATABASE already has prior backfill applied, so consult the previous
         # tables too; otherwise a regeneration would see nothing as missing
         # and silently drop every backfilled row.
@@ -905,6 +960,12 @@ def main() -> None:
             hvap,
         ),
         _emit_dict(
+            "CP_LIQUID_DIPPR100",
+            "dict[str, tuple[float, float, float, float, float, float, float]]",
+            "DIPPR-100 liquid heat capacity (J/mol/K): ``(c1, c2, c3, c4, c5, tmin, tmax)``.",
+            cp_l,
+        ),
+        _emit_dict(
             "ANTOINE_BACKFILL",
             "dict[str, tuple[float, float, float, float, float]]",
             "NIST-form Antoine constants for components lacking a curated inline fit.",
@@ -924,8 +985,8 @@ def main() -> None:
     print(
         f"wrote {OUT}: zra={len(zra)} costald={len(costald)} dipole={len(dipole)} "
         f"rho105={len(rho105)} mu_l={len(mu_l)} mu_g={len(mu_g)} k_l={len(k_l)} "
-        f"k_g={len(k_g)} sigma={len(sigma)} hvap={len(hvap)} antoine={len(antoine)} "
-        f"cp={len(cp)}"
+        f"k_g={len(k_g)} sigma={len(sigma)} hvap={len(hvap)} cp_l={len(cp_l)} "
+        f"antoine={len(antoine)} cp={len(cp)}"
     )
 
 
