@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from fugacio.sim.numerics import SparseJacobian, is_traced
@@ -316,7 +317,7 @@ def call_unit(
     """
     # A transformation can vary some of a stream's values and leave the others known.
     known = [v for s in inputs for v in (s.n, s.t, s.p) if not isinstance(v, jax.core.Tracer)]
-    if not all(bool(jnp.all(jnp.isfinite(v))) for v in known):
+    if not all(np.all(np.isfinite(np.asarray(v))) for v in known):
         report = residual_report(jnp.full(1, jnp.nan))
         failure = UnitFailure(report, "calculation with an inlet that isn't finite")
     else:
