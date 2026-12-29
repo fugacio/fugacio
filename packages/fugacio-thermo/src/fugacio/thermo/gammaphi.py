@@ -57,8 +57,7 @@ from fugacio.thermo.equilibrium import (
     SaturationResult,
     SaturationSolveResult,
     input_report,
-    phase_compositions,
-    rachford_rice,
+    solve_flash,
 )
 from fugacio.thermo.implicit import fixed_point_with_info, gate_tree, scanned_root_with_info
 from fugacio.thermo.reference import ln_liquid_reference_fugacity
@@ -67,7 +66,7 @@ from fugacio.thermo.vapor_pressure import VaporPressure, ambrose_walton
 ArrayLike = Array | float
 
 
-def _ln_phi_vapor(
+def _vapor_phase(
     eos: CubicEOS,
     t: ArrayLike,
     p: ArrayLike,
@@ -77,13 +76,12 @@ def _ln_phi_vapor(
     omega: Array,
     kij: Array | None,
     vapor: str,
-) -> Array:
-    """Log vapor fugacity coefficients, or zeros for an ideal-gas vapor."""
+) -> tuple[Array, Array]:
+    """``(ln phi, Z)`` of the vapor: zeros and one for an ideal gas."""
     if vapor == "ideal":
-        return jnp.zeros_like(jnp.asarray(y))
+        return jnp.zeros_like(jnp.asarray(y)), jnp.asarray(1.0)
     if vapor == "eos":
-        ln_phi, _ = ln_phi_mixture(eos, t, p, y, tc, pc, omega, phase="vapor", kij=kij)
-        return ln_phi
+        return ln_phi_mixture(eos, t, p, y, tc, pc, omega, phase="vapor", kij=kij)
     raise ValueError(f"unknown vapor model {vapor!r}; use 'ideal' or 'eos'")
 
 
@@ -136,12 +134,37 @@ def gamma_phi_k_values(
     """
     if vapor_pressure is None:
         vapor_pressure = ambrose_walton(tc, pc, omega)
+    ln_phi_l, ln_phi_v, _ = _phase_fugacities(
+        model, t, p, x, y, tc, pc, omega, vapor_pressure, eos, kij, vapor, poynting, phi_saturation
+    )
+    return jnp.exp(ln_phi_l - ln_phi_v)
+
+
+def _phase_fugacities(
+    model: ActivityModel,
+    t: ArrayLike,
+    p: ArrayLike,
+    x: Array,
+    y: Array,
+    tc: Array,
+    pc: Array,
+    omega: Array,
+    vapor_pressure: VaporPressure,
+    eos: CubicEOS,
+    kij: Array | None,
+    vapor: str,
+    poynting: bool,
+    phi_saturation: bool,
+) -> tuple[Array, Array, Array]:
+    """``ln phi`` of the liquid and of the vapor, and the vapor's compressibility factor.
+
+    The liquid's fugacity coefficient is ``gamma_i f_i^{0,L} / P``.
+    """
     ln_f_ref = ln_liquid_reference_fugacity(
         vapor_pressure, t, p, omega, eos=eos, poynting=poynting, phi_saturation=phi_saturation
     )
-    ln_gamma = model.ln_gamma(x, t)
-    ln_phi_v = _ln_phi_vapor(eos, t, p, y, tc, pc, omega, kij, vapor)
-    return jnp.exp(ln_gamma + ln_f_ref - ln_phi_v) / jnp.asarray(p)
+    ln_phi_v, z_v = _vapor_phase(eos, t, p, y, tc, pc, omega, kij, vapor)
+    return model.ln_gamma(x, t) + ln_f_ref - jnp.log(p), ln_phi_v, z_v
 
 
 def _domain_report(
@@ -516,7 +539,8 @@ def flash_pt_gamma_with_info(
     """Isothermal-isobaric gamma-phi flash by successive substitution.
 
     Iterates the gamma-phi K-values to a fixed point in ``ln K`` with the
-    Rachford-Rice material balance closing the phase split at each step. The
+    Rachford-Rice material balance closing the phase split at each step, from more than
+    one starting liquid if necessary (`fugacio.thermo.equilibrium.solve_flash`). The
     converged ``beta``, ``x``, ``y`` are differentiable with respect to
     ``(T, P, z)`` and the activity-model parameters. A present supercritical
     component is ``OUT_OF_DOMAIN``.
@@ -530,44 +554,21 @@ def flash_pt_gamma_with_info(
         model,
         jnp.asarray(t, dtype=float),
         jnp.asarray(p, dtype=float),
-        z,
         tc,
         pc,
         omega,
         source,
+        z,
     )
 
-    def g(ln_k: Array, theta: Any) -> Array:
-        model_, t_, p_, z_, tc_, pc_, omega_, source_ = theta
-        k = jnp.exp(ln_k)
-        beta = rachford_rice(z_, k)
-        # Normalized trial phases (a no-op at an interior root); activity
-        # coefficients are only defined for mole fractions.
-        x, y = phase_compositions(z_, k, beta)
-        x, y = x / jnp.sum(x), y / jnp.sum(y)
-        k_new = gamma_phi_k_values(
-            model_,
-            t_,
-            p_,
-            x,
-            y,
-            tc_,
-            pc_,
-            omega_,
-            eos=eos,
-            kij=kij,
-            vapor=vapor,
-            poynting=poynting,
-            phi_saturation=phi_saturation,
-            vapor_pressure=source_,
-        )
-        return jnp.log(k_new)
+    def phases(theta: Any, x: Array, y: Array) -> tuple[Array, Array, Array]:
+        model_, t_, p_, tc_, pc_, omega_, source_, _ = theta
+        return _phase_fugacities(
+            model_, t_, p_, x, y, tc_, pc_, omega_, source_, eos, kij, vapor, poynting,
+            phi_saturation,
+        )  # fmt: skip
 
-    solved = fixed_point_with_info(g, jnp.log(k0), theta, tol, max_iter)
-    k = jnp.exp(solved.value)
-    beta = rachford_rice(z, k)
-    x, y = phase_compositions(z, k, beta)
+    solved = solve_flash(phases, theta, z, k0, lambda beta: beta, tol=tol, max_iter=max_iter)
     report = _domain_report(solved.report, t, z, source)
     report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
-    value = gate_tree(FlashResult(beta=beta, x=x, y=y, k=k), report.converged, theta)
-    return FlashSolveResult(value, report)
+    return FlashSolveResult(gate_tree(solved.value, report.converged, theta), report)

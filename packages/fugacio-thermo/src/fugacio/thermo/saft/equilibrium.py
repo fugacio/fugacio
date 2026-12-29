@@ -38,17 +38,15 @@ from fugacio.thermo.equilibrium import (
     FlashSolveResult,
     SaturationResult,
     SaturationSolveResult,
-    classify_trivial,
+    classify_single_phase,
     input_report,
-    phase_compositions,
-    rachford_rice,
     saturation_seed,
+    solve_flash,
     wilson_k,
 )
-from fugacio.thermo.implicit import fixed_point_with_info, gate_tree
+from fugacio.thermo.implicit import gate_tree
 from fugacio.thermo.saft.parameters import SaftParameters
 from fugacio.thermo.saft.properties import (
-    ln_fugacity_coefficients,
     ln_fugacity_coefficients_at,
     molar_density,
 )
@@ -88,7 +86,7 @@ def flash_pt_saft_with_info(
     """Isothermal-isobaric vapor-liquid flash on PC-SAFT by successive substitution.
 
     Solves the equal-fugacity conditions ``phi_i^L x_i = phi_i^V y_i`` with the
-    Rachford-Rice material balance, seeded from Wilson K-values. The converged
+    Rachford-Rice material balance, seeded from Wilson K-values (`solve_flash`). The converged
     ``(beta, x, y)`` is differentiable in ``(T, P, z)`` and the PC-SAFT
     parameters through implicit differentiation of the fixed point.
     """
@@ -96,35 +94,19 @@ def flash_pt_saft_with_info(
     k0 = wilson_k(t, p, tc, pc, omega)
     theta = (params, jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float), z)
 
-    def g(ln_k: Array, theta: Any) -> Array:
-        params_, t_, p_, z_ = theta
-        k = jnp.exp(ln_k)
-        beta = rachford_rice(z_, k)
-        denom = 1.0 + beta * (k - 1.0)
-        x = z_ / denom
-        y = k * x
-        # Normalize the trial phases before the (composition-sensitive) PC-SAFT
-        # density solve. At the interior Rachford-Rice root both phases already
-        # sum to one, so this is a no-op there; it only regularizes the
-        # incipient phase when the feed is single-phase (beta pinned at 0 or 1),
-        # where the unnormalized ``z / K`` would otherwise drive the density
-        # root - and the K-iteration - to diverge.
-        x = x / jnp.sum(x)
-        y = y / jnp.sum(y)
-        ln_phi_l = ln_fugacity_coefficients(params_, t_, p_, x, phase="liquid")
-        ln_phi_v = ln_fugacity_coefficients(params_, t_, p_, y, phase="vapor")
-        return ln_phi_l - ln_phi_v
+    def phases(theta: Any, x: Array, y: Array) -> tuple[Array, Array, Array]:
+        params_, t_, p_, _ = theta
+        ln_phi_l, _ = fugacity_and_z(params_, t_, p_, x, "liquid")
+        ln_phi_v, z_v = fugacity_and_z(params_, t_, p_, y, "vapor")
+        return ln_phi_l, ln_phi_v, z_v
 
-    solved = fixed_point_with_info(g, jnp.log(k0), theta, tol, max_iter)
-    k = jnp.exp(solved.value)
-    beta = rachford_rice(z, k)
-    t_arr, p_arr = theta[1], theta[2]
-    z_single = p_arr / (molar_density(params, t_arr, p_arr, z, phase="vapor") * R * t_arr)
-    beta = classify_trivial(z, k, beta, k0, z_single)
-    x, y = phase_compositions(z, k, beta)
+    def single_phase(_: Array) -> Array:
+        rho = molar_density(params, theta[1], theta[2], z, phase="vapor")
+        return classify_single_phase(z, k0, theta[2] / (rho * R * theta[1]))
+
+    solved = solve_flash(phases, theta, z, k0, single_phase, tol=tol, max_iter=max_iter)
     report = with_status(solved.report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
-    value = gate_tree(FlashResult(beta=beta, x=x, y=y, k=k), report.converged, theta)
-    return FlashSolveResult(value, report)
+    return FlashSolveResult(gate_tree(solved.value, report.converged, theta), report)
 
 
 def fugacity_and_z(

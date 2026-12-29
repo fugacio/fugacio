@@ -77,8 +77,8 @@ from fugacio.thermo.equilibrium import (
     flash_pt_with_info,
     input_report,
     phase_compositions,
-    rachford_rice,
     saturation_seed,
+    solve_flash,
     wilson_k,
 )
 from fugacio.thermo.gammaphi import (
@@ -108,7 +108,6 @@ from fugacio.thermo.ideal import (
 from fugacio.thermo.implicit import (
     attach_derivative,
     bracketed_root_with_info,
-    fixed_point_with_info,
     gate_derivative,
     gate_tree,
     implicit_solution,
@@ -587,29 +586,25 @@ class _PackageBase:
         k0 = jnp.clip(lax.stop_gradient(self.k_seed(t_arr, p_arr, z)), 1e-10, 1e10)
         differentiable = _is_pytree(self)
 
-        def g(ln_k: Array, theta: Any) -> Array:
-            pkg, t_, p_, z_ = theta if differentiable else (self, *theta)
-            k = jnp.exp(ln_k)
-            x, y = phase_compositions(z_, k, rachford_rice(z_, k))
-            y = y / jnp.sum(y)
-            x = x / jnp.sum(x)
-            return pkg.ln_phi(t_, p_, x, phase="liquid") - pkg.ln_phi(t_, p_, y, phase="vapor")
+        def phases(theta: Any, x: Array, y: Array) -> tuple[Array, Array, Array]:
+            pkg, t_, p_, _ = theta if differentiable else (self, *theta)
+            ln_phi_v, z_v = pkg.fugacity_and_z(t_, p_, y, phase="vapor")
+            return pkg.ln_phi(t_, p_, x, phase="liquid"), ln_phi_v, z_v
+
+        def single_phase(_: Array) -> Array:
+            support = z > 0
+            ln_z = jnp.log(jnp.where(support, z, 1.0))
+            g_l, g_v = (
+                jnp.sum(jnp.where(support, z * (ln_z + self.ln_phi(t, p, z, phase=phase)), 0.0))
+                for phase in ("liquid", "vapor")
+            )
+            return jnp.where(lax.stop_gradient(g_l <= g_v), 0.0, 1.0)
 
         theta = (self, t_arr, p_arr, z) if differentiable else (t_arr, p_arr, z)
-        solved = fixed_point_with_info(g, jnp.log(k0), theta, tol, max_iter)
-        k = jnp.exp(solved.value)
-        beta = rachford_rice(z, k)
-        support = z > 0
-        trivial = jnp.max(jnp.where(support, jnp.abs(solved.value), 0.0)) < 1e-6
-        ln_z = jnp.log(jnp.where(support, z, 1.0))
-        g_l = jnp.sum(jnp.where(support, z * (ln_z + self.ln_phi(t, p, z, phase="liquid")), 0.0))
-        g_v = jnp.sum(jnp.where(support, z * (ln_z + self.ln_phi(t, p, z, phase="vapor")), 0.0))
-        beta = jnp.where(trivial, jnp.where(lax.stop_gradient(g_l <= g_v), 0.0, 1.0), beta)
-        x, y = phase_compositions(z, k, beta)
+        solved = solve_flash(phases, theta, z, k0, single_phase, tol=tol, max_iter=max_iter)
         report = with_status(solved.report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
         report = with_status(report, ~self.in_domain(t, p, z), SolveStatus.OUT_OF_DOMAIN)
-        value = gate_tree(FlashResult(beta=beta, x=x, y=y, k=k), report.converged, theta)
-        return FlashSolveResult(value, report)
+        return FlashSolveResult(gate_tree(solved.value, report.converged, theta), report)
 
     def flash_pt(self, t: ArrayLike, p: ArrayLike, z: Array) -> FlashResult:
         """Isothermal-isobaric flash; NaN when `flash_pt_with_info` reports failure."""
