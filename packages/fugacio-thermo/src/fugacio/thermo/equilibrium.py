@@ -24,6 +24,7 @@ property package exposes as ``stability``.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, NamedTuple
 
 import jax
@@ -475,6 +476,7 @@ def saturation_seed(
     return SaturationSeed(t, wilson_k(t, p, tc, pc, omega), lower, upper)
 
 
+@partial(jax.jit, static_argnames=("eos", "bubble"))
 def _eos_saturation_pressure(
     eos: CubicEOS,
     t: ArrayLike,

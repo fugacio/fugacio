@@ -18,12 +18,14 @@ method (`fugacio.thermo.stability`).
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
-from fugacio.thermo._saturation import solve_saturation
+from fugacio.thermo._saturation import SaturationSeed, solve_saturation
 from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
     SolveResult,
@@ -43,7 +45,7 @@ from fugacio.thermo.equilibrium import (
     saturation_seed,
     wilson_k,
 )
-from fugacio.thermo.implicit import fixed_point_with_info, gate_tree, newton_root_with_info
+from fugacio.thermo.implicit import fixed_point_with_info, gate_tree
 from fugacio.thermo.saft.parameters import SaftParameters
 from fugacio.thermo.saft.properties import (
     ln_fugacity_coefficients,
@@ -133,6 +135,7 @@ def fugacity_and_z(
     return ln_fugacity_coefficients_at(params, rho, t, p, x), p / (rho * R * t)
 
 
+@partial(jax.jit, static_argnames="bubble")
 def _saturation_pressure(
     params: SaftParameters,
     t: ArrayLike,
@@ -191,68 +194,42 @@ def dew_pressure_saft(
     return nan_unless_converged(solved.value, solved.report)
 
 
-def _psat_residual(params: SaftParameters, t: Array, p: Array) -> Array:
-    x = jnp.ones(1)
-    ln_phi_l = ln_fugacity_coefficients(params, t, p, x, phase="liquid")[0]
-    ln_phi_v = ln_fugacity_coefficients(params, t, p, x, phase="vapor")[0]
-    return ln_phi_l - ln_phi_v
-
-
-def psat_saft_with_info(
-    params: SaftParameters,
-    t: ArrayLike,
-    p_guess: ArrayLike,
-    *,
-    tol: float = 1e-11,
-    max_iter: int = 100,
-) -> SolveResult:
+@jax.jit
+def psat_saft_with_info(params: SaftParameters, t: ArrayLike, p_guess: ArrayLike) -> SolveResult:
     """Pure-component saturation pressure (Pa) by equifugacity, from a guess ``p_guess``.
 
-    Solves ``ln phi^L(T, P) = ln phi^V(T, P)`` for ``P`` with a checked Newton
-    iteration in ``ln P``. ``params`` must hold a *single* component. A pressure
-    where the liquid and vapor density branches coincide satisfies the
-    residual trivially and is reported as ``TRIVIAL``, not as a saturation
-    point. Converged values are differentiable in ``T`` and the PC-SAFT
-    parameters through the Clapeyron-like implicit derivative.
+    This is the bubble pressure of a pure feed. It searches from a hundredth to a
+    hundred times the guess if Newton's method doesn't converge from the guess
+    itself, which is common near the critical point, where a liquid and a vapor
+    coexist only in a narrow range of pressures. Above the model's critical
+    temperature, the report is ``TRIVIAL``. Converged values are differentiable in
+    ``T`` and the PC-SAFT parameters.
 
     Args:
         params: Single-component PC-SAFT parameter set.
         t: Temperature (K).
         p_guess: Initial pressure estimate (Pa); a Wilson/Antoine value is fine.
-        tol: Residual tolerance on ``ln phi^L - ln phi^V``.
-        max_iter: Newton iteration cap.
 
     Returns:
         The saturation pressure and its report.
+
+    Raises:
+        ValueError: If ``params`` holds more than one component.
     """
-    t = jnp.asarray(t, dtype=float)
-
-    def residual(ln_p: Array, theta: tuple[SaftParameters, Array]) -> Array:
-        params_, t_ = theta
-        return _psat_residual(params_, t_, jnp.exp(ln_p))
-
-    solved = newton_root_with_info(
-        residual, (params, t), jnp.log(jnp.asarray(p_guess, dtype=float)), tol, max_iter
+    if params.n_components != 1:
+        raise ValueError(f"psat_saft needs a single component, not {params.n_components}")
+    t, guess = jnp.asarray(t, dtype=float), jnp.asarray(p_guess, dtype=float)
+    seed = SaturationSeed(guess, jnp.ones(1), 0.01 * guess, 100.0 * guess)
+    p, _, report = solve_saturation(
+        fugacity_and_z, params, t, jnp.ones(1), seed, bubble=True, pressure=True
     )
-    p = jnp.exp(solved.value)
-    one = jnp.ones(1)
-    rho_l = molar_density(params, t, p, one, phase="liquid")
-    rho_v = molar_density(params, t, p, one, phase="vapor")
-    trivial = jnp.abs(rho_l - rho_v) <= 1e-6 * jnp.abs(rho_l)
-    report = with_status(solved.report, trivial, SolveStatus.TRIVIAL)
+    report = with_status(report, ~((t > 0.0) & (guess > 0.0)), SolveStatus.INVALID_INPUT)
     return SolveResult(gate_tree(p, report.converged, (params, t)), report)
 
 
-def psat_saft(
-    params: SaftParameters,
-    t: ArrayLike,
-    p_guess: ArrayLike,
-    *,
-    tol: float = 1e-11,
-    max_iter: int = 100,
-) -> Array:
+def psat_saft(params: SaftParameters, t: ArrayLike, p_guess: ArrayLike) -> Array:
     """Saturation pressure (Pa); NaN when `psat_saft_with_info` reports failure."""
-    solved = psat_saft_with_info(params, t, p_guess, tol=tol, max_iter=max_iter)
+    solved = psat_saft_with_info(params, t, p_guess)
     return nan_unless_converged(solved.value, solved.report)
 
 
