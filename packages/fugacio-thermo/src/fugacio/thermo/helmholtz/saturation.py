@@ -27,8 +27,9 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from fugacio.thermo.diagnostics import SolveResult
-from fugacio.thermo.helmholtz.fluids import Ancillary, HelmholtzFluid
+from fugacio.thermo._gating import gate_derivative
+from fugacio.thermo.diagnostics import SolveResult, SolveStatus, nan_unless_converged, with_status
+from fugacio.thermo.helmholtz.fluids import Ancillary, HelmholtzFluid, in_published_range
 from fugacio.thermo.helmholtz.props import enthalpy, entropy, gibbs_energy, pressure
 from fugacio.thermo.implicit import bracketed_root, newton_system_with_info
 
@@ -95,9 +96,9 @@ def _coexistence_residual(x: Array, params: tuple[HelmholtzFluid, Array]) -> Arr
 def saturation_densities_with_info(fluid: HelmholtzFluid, t: ArrayLike) -> SolveResult:
     """Coexisting molar densities ``[rho_liquid, rho_vapor]`` at ``t`` (K), with a report.
 
-    Valid for ``t_triple <= t < t_critical`` (the Newton Jacobian degenerates at
-    the critical point where both densities merge). A converged value is
-    differentiable in ``t`` and the EOS coefficients.
+    The report is ``OUT_OF_DOMAIN`` unless ``t_triple <= t < t_critical``. The
+    Newton Jacobian degenerates at the critical point, where both densities
+    merge. A converged value is differentiable in ``t`` and the EOS coefficients.
     """
     t = jnp.asarray(t, dtype=float)
     x0 = jnp.stack(
@@ -109,17 +110,20 @@ def saturation_densities_with_info(fluid: HelmholtzFluid, t: ArrayLike) -> Solve
     solved = newton_system_with_info(
         _coexistence_residual, x0, (fluid, t), 1e-12, 60, stall_tol=_ROUNDOFF_FLOOR
     )
-    return SolveResult(jnp.exp(solved.value) * fluid.rho_reducing, solved.report)
+    # Slack: a saturation temperature at the triple-point pressure can round below it.
+    domain = in_published_range(fluid, t) & (t < fluid.t_critical)
+    report = with_status(solved.report, ~domain, SolveStatus.OUT_OF_DOMAIN)
+    value = jnp.exp(solved.value) * fluid.rho_reducing
+    return SolveResult(gate_derivative(value, report.converged, (fluid, t)), report)
 
 
 def saturation_densities(fluid: HelmholtzFluid, t: ArrayLike) -> tuple[Array, Array]:
-    """Best coexisting densities ``(rho_liquid, rho_vapor)`` at ``t`` (K).
+    """Coexisting molar densities ``(rho_liquid, rho_vapor)`` at ``t`` (K).
 
-    Callers should clip ``t`` into ``[t_triple, T_SAT_MAX_FRACTION * t_critical)``.
-    An unconverged solve keeps its best iterate but has nonfinite derivatives;
-    use `saturation_densities_with_info` to accept or reject it.
+    Both are NaN when `saturation_densities_with_info` reports failure.
     """
-    rho = saturation_densities_with_info(fluid, t).value
+    solved = saturation_densities_with_info(fluid, t)
+    rho = nan_unless_converged(solved.value, solved.report)
     return rho[0], rho[1]
 
 
@@ -135,8 +139,9 @@ def saturation_pressure_with_info(fluid: HelmholtzFluid, t: ArrayLike) -> SolveR
 
 
 def saturation_pressure(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
-    """Best saturation pressure (Pa) at ``t`` (K); see `saturation_pressure_with_info`."""
-    return saturation_pressure_with_info(fluid, t).value
+    """Saturation pressure (Pa) at ``t`` (K); NaN outside the saturation line's range."""
+    solved = saturation_pressure_with_info(fluid, t)
+    return nan_unless_converged(solved.value, solved.report)
 
 
 def _tsat_seed(fluid: HelmholtzFluid, p: ArrayLike) -> Array:
@@ -169,8 +174,8 @@ def _boiling_residual(x: Array, params: tuple[HelmholtzFluid, Array]) -> Array:
 def saturation_temperature_with_info(fluid: HelmholtzFluid, p: ArrayLike) -> SolveResult:
     """Saturation (boiling) temperature (K) at pressure ``p`` (Pa), with a report.
 
-    Valid for ``p_triple <= p < p_critical``. A converged value is
-    differentiable in ``p`` and the EOS coefficients.
+    The report is ``OUT_OF_DOMAIN`` unless ``p_triple <= p < p_critical``. A
+    converged value is differentiable in ``p`` and the EOS coefficients.
     """
     p = jnp.asarray(p, dtype=float)
     t0 = jax.lax.stop_gradient(_tsat_seed(fluid, p))
@@ -184,15 +189,16 @@ def saturation_temperature_with_info(fluid: HelmholtzFluid, p: ArrayLike) -> Sol
     solved = newton_system_with_info(
         _boiling_residual, x0, (fluid, p), 1e-12, 60, stall_tol=_ROUNDOFF_FLOOR
     )
-    return SolveResult(solved.value[2] * fluid.t_critical, solved.report)
+    domain = (p >= fluid.p_triple) & (p < fluid.p_critical)
+    report = with_status(solved.report, ~domain, SolveStatus.OUT_OF_DOMAIN)
+    value = solved.value[2] * fluid.t_critical
+    return SolveResult(gate_derivative(value, report.converged, (fluid, p)), report)
 
 
 def saturation_temperature(fluid: HelmholtzFluid, p: ArrayLike) -> Array:
-    """Best saturation temperature (K) at ``p`` (Pa); see `saturation_temperature_with_info`.
-
-    Callers should clip ``p`` into ``[p_triple, p_critical)``.
-    """
-    return saturation_temperature_with_info(fluid, p).value
+    """Saturation temperature (K) at ``p`` (Pa); NaN outside the saturation line's range."""
+    solved = saturation_temperature_with_info(fluid, p)
+    return nan_unless_converged(solved.value, solved.report)
 
 
 @dataclass(frozen=True)
@@ -246,9 +252,9 @@ def saturation_state(
 
     Exactly one of ``t`` (K) or ``p`` (Pa) must be supplied; the other is
     solved from the Maxwell construction. All returned fields are
-    differentiable with respect to the given specification. The result means
-    something only below the critical point, which isn't checked: above it, the
-    returned pressure doesn't match a given ``p``.
+    differentiable with respect to the given specification. They're NaN where no
+    coexistence state exists: below the triple point, and at or above the critical
+    point.
     """
     if (t is None) == (p is None):
         raise ValueError("specify exactly one of t or p")
