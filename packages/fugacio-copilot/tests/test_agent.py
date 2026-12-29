@@ -55,3 +55,14 @@ def test_agent_respects_step_budget() -> None:
     result = run_agent("loop forever", planner, max_steps=3)
     assert "budget" in result.answer
     assert len(result.transcript) == 3
+
+
+def test_agent_hands_a_failed_call_to_the_planner() -> None:
+    def planner(goal: str, schemas: list[dict], transcript: list[dict]) -> dict:
+        if not transcript:
+            state = {"component": "propane", "temperature": 900.0}
+            return {"tool": "saturation_pressure", "arguments": state}
+        return {"final_answer": transcript[-1]["result"]["error"]}
+
+    result = run_agent("Boil propane", planner)
+    assert "critical temperature" in result.answer

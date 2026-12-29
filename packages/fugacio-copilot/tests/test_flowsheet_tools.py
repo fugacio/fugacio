@@ -28,7 +28,7 @@ def test_flash_drum_accepts_a_method() -> None:
     assert nrtl["vapor"]["composition"][0] != pytest.approx(
         ideal["vapor"]["composition"][0], abs=1e-3
     )
-    with pytest.raises(ValueError, match="unknown thermodynamic method"):
+    with pytest.raises(ValueError, match="method must be one of pr"):
         call_tool("flash_drum", {**base, "method": "voodoo"})
 
 

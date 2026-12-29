@@ -178,7 +178,7 @@ def summarize_heat_integration(targets: Mapping[str, Any]) -> str:
     """
     pinch = targets.get("pinch", {})
     lines = [
-        f"### Heat integration (dt_min = {float(targets.get('dt_min', 0.0)):g} K)",
+        f"### Heat integration (dt_min = {float(targets.get('dt_min_k', 0.0)):g} K)",
         "",
         "| Target | Value |",
         "| --- | --- |",
