@@ -1788,9 +1788,7 @@ def rigorous_column(
         for s in feed_streams
     ]
     hints = {k: jnp.asarray(v, dtype=float) for k, v in hints.items()}
-    leaves, shape = jax.tree.flatten(theta)
-    traced = any(isinstance(leaf, jax.core.Tracer) for leaf in leaves)
-    make_room((st, shape, linear_solver, traced))
+    make_room()
     u_star, solve_report = _solve(theta, canon, hints, st, tol, max_iter, linear_solver)
     valid = jnp.all(jnp.isfinite(raw_volumes)) & jnp.all(raw_volumes >= 0)
     if reactions is not None:

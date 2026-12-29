@@ -18,12 +18,14 @@ import hashlib
 import os
 import platform
 import sys
-from collections.abc import Callable, Hashable
+from collections.abc import Callable
+from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
 from typing import Any
 
 import jax
+from jax import monitoring
 
 
 def default_cache_directory() -> Path:
@@ -108,8 +110,30 @@ def share_kernels(function: Callable[..., Any]) -> Callable[..., Any]:
 
 
 #: Share of the memory maps a process may have at which old kernels are released.
-_CROWDED = 0.6
-_seen: set[Hashable] = set()
+_CROWDED = 0.5
+
+
+@dataclass
+class _Kernels:
+    """What `make_room` knows about the kernels that JAX holds.
+
+    Attributes:
+        changed: Whether JAX compiled anything since the last look.
+        released: Whether the last look released the kernels.
+    """
+
+    changed: bool = True
+    released: bool = False
+
+
+_kernels = _Kernels()
+
+
+def _notice_compilation(event: str, *_: Any, **__: Any) -> None:
+    _kernels.changed |= "compile" in event
+
+
+monitoring.register_event_duration_secs_listener(_notice_compilation)
 
 
 def _memory_maps() -> tuple[int, int] | None:
@@ -122,29 +146,27 @@ def _memory_maps() -> tuple[int, int] | None:
         return None
 
 
-def make_room(program: Hashable) -> bool:
-    """Release JAX's compiled kernels if a new program might not fit beside them.
+def make_room() -> bool:
+    """Release JAX's compiled kernels if the next large program might not fit.
 
     JAX keeps every kernel for the life of the process, and each takes a few memory maps.
     Linux allows a process 65,530 of them by default, which some 15 columns of different
-    structure use up. XLA then aborts the process. Call this before compiling a large
-    program. It does nothing for a program that it has seen before.
-
-    Args:
-        program: What decides whether the program compiles again, such as its structure.
+    structure use up. XLA then aborts the process. The solvers that compile large programs
+    call this first. It takes no time unless something was compiled since the last call.
 
     Returns:
         Whether it released the kernels. Those still in use compile again when needed.
     """
-    if program in _seen:
+    if not _kernels.changed:
         return False
     maps = _memory_maps()
     crowded = maps is not None and maps[0] > _CROWDED * maps[1]
-    if crowded:
+    # A program that fills half of the space by itself would compile again at every call.
+    release = crowded and not _kernels.released
+    if release:
         jax.clear_caches()
-        _seen.clear()
-    _seen.add(program)
-    return crowded
+    _kernels.changed, _kernels.released = False, release
+    return release
 
 
 __all__ = ["default_cache_directory", "enable_compilation_cache", "make_room", "share_kernels"]

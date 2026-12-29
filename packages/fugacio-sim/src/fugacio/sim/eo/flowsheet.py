@@ -18,6 +18,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.flatten_util import ravel_pytree
 
+from fugacio.sim.compilation import make_room
 from fugacio.sim.eo.blocks import Block, Context, Scales, Spec, resolve
 from fugacio.sim.graph import ProcessGraph, ProcessUnit, ResidualGraph, stream_vector, vector_stream
 from fugacio.sim.numerics import newton_iterations
@@ -851,6 +852,8 @@ class EOFlowsheet:
                 )
 
         theta = self._theta(params, self.feeds, pkg)
+
+        make_room()
 
         def sweep() -> Array:
             """A detached seed from forward sweeps through the units."""
