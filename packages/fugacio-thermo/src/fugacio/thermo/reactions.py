@@ -42,7 +42,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from fugacio.thermo.components import get
+from fugacio.thermo.components import canonical_name, get
 from fugacio.thermo.constants import P_REF, T_REF, R
 from fugacio.thermo.ideal import CpCoeffs, enthalpy_ig, entropy_ig, ideal_gas_coeffs
 
@@ -90,8 +90,8 @@ def parse_reaction(equation: str, components: Sequence[str]) -> Array:
 
     Sides are separated by ``=`` (also ``->``, ``<=>``, ``⇌``); terms by ``+``.
     Each term is an optional numeric coefficient followed by a *component name*
-    exactly as it appears in ``components`` (names may contain spaces). Matching is
-    case-insensitive.
+    that stands for one of ``components``: its name, a synonym, or a formula such as
+    ``"H2"`` (`fugacio.thermo.components.canonical_name`).
 
     Returns:
         The stoichiometric vector aligned with ``components``.
@@ -102,7 +102,7 @@ def parse_reaction(equation: str, components: Sequence[str]) -> Array:
     parts = _SIDE_SEP.split(equation)
     if len(parts) != 2:
         raise ValueError(f"reaction must have exactly one side separator: {equation!r}")
-    lookup = {name.lower(): name for name in components}
+    lookup = {canonical_name(name): name for name in components}
 
     def side(text: str) -> dict[str, float]:
         out: dict[str, float] = {}
@@ -113,7 +113,7 @@ def parse_reaction(equation: str, components: Sequence[str]) -> Array:
             if m is None:  # pragma: no cover - regex always matches non-empty input
                 raise ValueError(f"cannot parse reaction term {raw!r}")
             coef = float(m.group(1)) if m.group(1) else 1.0
-            name = m.group(2).strip().lower()
+            name = canonical_name(m.group(2))
             if name not in lookup:
                 raise ValueError(f"unknown species {m.group(2)!r} in reaction {equation!r}")
             out[lookup[name]] = out.get(lookup[name], 0.0) + coef

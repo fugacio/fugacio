@@ -22,6 +22,7 @@ parameter estimation) without entangling autodiff with database bookkeeping.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from difflib import get_close_matches
@@ -6546,18 +6547,151 @@ def _with_supplements(c: Component) -> Component:
 DATABASE: dict[str, Component] = {c.name: _with_supplements(c) for c in _COMPONENTS}
 
 
-def get(name: str) -> Component:
-    """Return the `Component` for ``name`` (case-insensitive).
+#: Other names of database components. The unprefixed names of normal compounds, such
+#: as ``"butane"``, and formulas don't need an entry (see `canonical_name`).
+SYNONYMS: dict[str, str] = {
+    "1,1,1,2-tetrafluoroethane": "r134a",
+    "1,2-ethanediol": "ethylene glycol",
+    "1,2-propanediol": "propylene glycol",
+    "2,2,4-trimethylpentane": "isooctane",
+    "2,2-dimethylpropane": "neopentane",
+    "2-amino-2-methyl-1-propanol": "amp",
+    "2-methylbutane": "isopentane",
+    "2-methylpropane": "isobutane",
+    "2-methylpropene": "isobutylene",
+    "4-methyl-2-pentanone": "mibk",
+    "c2h5oh": "ethanol",
+    "cetane": "n-hexadecane",
+    "chlorodifluoromethane": "r22",
+    "dcm": "dichloromethane",
+    "dea": "diethanolamine",
+    "deg": "diethylene glycol",
+    "diisopropanolamine": "dipa",
+    "dimethoxymethane": "methylal",
+    "dimethyl ketone": "acetone",
+    "dme": "dimethyl ether",
+    "dmf": "dimethylformamide",
+    "dmso": "dimethyl sulfoxide",
+    "ethanal": "acetaldehyde",
+    "ethanoic acid": "acetic acid",
+    "ethanolamine": "monoethanolamine",
+    "ethene": "ethylene",
+    "ethyl alcohol": "ethanol",
+    "ethyl tert-butyl ether": "etbe",
+    "ethyne": "acetylene",
+    "glycerin": "glycerol",
+    "i-butane": "isobutane",
+    "i-pentane": "isopentane",
+    "ipa": "2-propanol",
+    "isobutene": "isobutylene",
+    "isopropanol": "2-propanol",
+    "isopropyl alcohol": "2-propanol",
+    "isopropylbenzene": "cumene",
+    "mea": "monoethanolamine",
+    "meg": "ethylene glycol",
+    "mek": "2-butanone",
+    "methanal": "formaldehyde",
+    "methanoic acid": "formic acid",
+    "methyl alcohol": "methanol",
+    "methyl ethyl ketone": "2-butanone",
+    "methyl isobutyl ketone": "mibk",
+    "methyl tert-butyl ether": "mtbe",
+    "methylbenzene": "toluene",
+    "methyldiethanolamine": "mdea",
+    "methylene chloride": "dichloromethane",
+    "n-butanol": "1-butanol",
+    "n-methyl-2-pyrrolidone": "nmp",
+    "n-propanol": "1-propanol",
+    "propanone": "acetone",
+    "propene": "propylene",
+    "sulphur dioxide": "sulfur dioxide",
+    "teg": "triethylene glycol",
+    "tert-amyl methyl ether": "tame",
+    "tert-butyl alcohol": "tert-butanol",
+    "thf": "tetrahydrofuran",
+    "vinylbenzene": "styrene",
+}
 
-    Raises:
-        KeyError: if ``name`` isn't present in `DATABASE`.
+_FORMULA = re.compile(r"(?:[A-Z][a-z]?\d*)+")
+_ELEMENT = re.compile(r"([A-Z][a-z]?)(\d*)")
+#: Formulas with two or more carbon atoms that stand for one substance in practice.
+_CLEAR_FORMULAS = ("C2H2", "C2H4", "C2H6", "C3H8")
+
+
+def _atoms(formula: str) -> frozenset[tuple[str, int]] | None:
+    """Element counts of a formula in any order, or ``None`` if it isn't a formula."""
+    if _FORMULA.fullmatch(formula) is None:
+        return None
+    counts: dict[str, int] = {}
+    for element, number in _ELEMENT.findall(formula):
+        counts[element] = counts.get(element, 0) + int(number or 1)
+    return frozenset(counts.items())
+
+
+def _formula_index() -> dict[frozenset[tuple[str, int]], str]:
+    """Components by formula, where the formula means one substance.
+
+    That a formula is unique in the database isn't enough: 2-heptanone is the only
+    C7H14O here, but not the only one that exists. So a formula has to have at most one
+    carbon atom, or be one of `_CLEAR_FORMULAS`.
+    """
+    clear = {_atoms(formula) for formula in _CLEAR_FORMULAS}
+    found: dict[frozenset[tuple[str, int]], list[str]] = {}
+    for component in DATABASE.values():
+        atoms = _atoms(component.formula)
+        if atoms is not None and (dict(atoms).get("C", 0) <= 1 or atoms in clear):
+            found.setdefault(atoms, []).append(component.name)
+    return {atoms: names[0] for atoms, names in found.items() if len(names) == 1}
+
+
+_BY_FORMULA = _formula_index()
+
+
+def canonical_name(name: str) -> str:
+    """The database name for any accepted spelling of a component.
+
+    Accepted, in this order and in any case: the database name, a common synonym
+    (`SYNONYMS`), a normal compound without its ``n-``, a refrigerant with a hyphen
+    (``"R-134a"``), and a formula that stands for one substance (``"CO2"``,
+    ``"CH3OH"``). Any other name comes back in lowercase, so that a table keyed by
+    component reports it as missing.
     """
     key = name.strip().lower()
-    if key not in DATABASE:
-        similar = get_close_matches(key, DATABASE, n=3) or [n for n in DATABASE if key in n][:3]
-        hint = f"did you mean {' or '.join(map(repr, similar))}?" if similar else "see names()"
-        raise KeyError(f"unknown component {name!r}; {hint}")
-    return DATABASE[key]
+    if key in DATABASE:
+        return key
+    for candidate in (SYNONYMS.get(key, ""), f"n-{key}", key.replace("r-", "r", 1)):
+        if candidate in DATABASE:
+            return candidate
+    for formula in (name.strip(), key.upper()):
+        atoms = _atoms(formula)
+        if atoms in _BY_FORMULA:
+            return _BY_FORMULA[atoms]
+    return key
+
+
+def get(name: str) -> Component:
+    """Return the `Component` for a name, a common synonym, or a clear formula.
+
+    Case doesn't matter. `canonical_name` lists what's accepted.
+
+    Raises:
+        KeyError: If the database has no such component. The message lists the closest
+            names, or the components that share an ambiguous formula.
+    """
+    key = canonical_name(name)
+    if key in DATABASE:
+        return DATABASE[key]
+    atoms = _atoms(name.strip()) or _atoms(key.upper())
+    isomers = [c.name for c in DATABASE.values() if atoms and _atoms(c.formula) == atoms]
+    if isomers:
+        shown = ", ".join(map(repr, isomers[:6]))
+        raise KeyError(f"the formula {name!r} can mean several compounds; use a name: {shown}")
+    known = [*DATABASE, *SYNONYMS]
+    similar = get_close_matches(key, known, n=3) or [n for n in DATABASE if key in n][:3]
+    # A synonym is suggested by its database name, once.
+    similar = list(dict.fromkeys(SYNONYMS.get(n, n) for n in similar))
+    hint = f"did you mean {' or '.join(map(repr, similar))}?" if similar else "see names()"
+    raise KeyError(f"unknown component {name!r}; {hint}")
 
 
 def resolve(components: Sequence[str] | Sequence[Component]) -> list[Component]:
