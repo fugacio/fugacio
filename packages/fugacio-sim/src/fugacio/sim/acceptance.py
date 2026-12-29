@@ -136,7 +136,7 @@ def _checked_unit(
     states = tuple(audit_stream(s, model, policy=policy) for s in (*inputs, *outputs))
     balance = audit_balance(inputs, outputs, model, heat=heat)
     accepted = balance.converged & jnp.all(jnp.array([r.accepted for r in states]))
-    guarded = jax.tree.map(lambda v: gate_derivative(v, accepted), value)
+    guarded = jax.tree.map(lambda v: gate_derivative(v, accepted, (inputs, model)), value)
     return CheckedUnit(guarded, states, balance)
 
 
