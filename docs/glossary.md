@@ -82,6 +82,9 @@ Equation oriented
 MESH equations
 :   The material balance, equilibrium, summation, and heat balance equations of each stage in a rigorous column.
 
+Murphree efficiency
+:   How closely the vapor that leaves a stage approaches equilibrium with the liquid. A value of 1 is an ideal stage.
+
 Pinch
 :   The point where hot and cold composite curves come closest. It limits how much heat a process can recover.
 
@@ -113,6 +116,9 @@ Manipulated variable
 
 Receding horizon
 :   The model predictive control pattern of planning several moves ahead, applying the first, and planning again.
+
+Shadow price
+:   How much the best objective changes as a constraint moves. It's zero for a constraint that isn't active.
 
 Supertargeting
 :   Finding the minimum approach temperature that balances the cost of heat-exchanger area against the cost of utilities.

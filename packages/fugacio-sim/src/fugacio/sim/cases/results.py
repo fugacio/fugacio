@@ -544,7 +544,12 @@ def build_run(
 
 
 def compare_runs(baseline: CaseRun, candidate: CaseRun) -> dict[str, Any]:
-    """Compare compatible case metrics in SI, recording both acceptance states."""
+    """Compare compatible case metrics in SI, recording both acceptance states.
+
+    Args:
+        baseline: The run to compare against.
+        candidate: The run to compare.
+    """
     from fugacio.sim.cases.quantities import unit_for
 
     a, b = baseline.to_dict(), candidate.to_dict()

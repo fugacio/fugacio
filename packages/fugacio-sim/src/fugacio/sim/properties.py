@@ -310,6 +310,13 @@ def column_diameter_for(
     density from ``liquid`` (defaulting to the vapor stream's composition at
     its own temperature, the saturated-liquid view of the same material, a
     sensible drum approximation).
+
+    Args:
+        vapor: Vapor stream.
+        liquid: Liquid stream, if there is one.
+        k_drum: Souders-Brown capacity factor (m/s).
+        flooding: Design velocity as a fraction of the flooding velocity.
+        model: Property package for the vapor density.
     """
     rho_v = vapor_density(vapor, model=model)
     rho_l = liquid_density(liquid if liquid is not None else vapor)

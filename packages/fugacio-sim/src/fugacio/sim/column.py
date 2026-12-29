@@ -37,6 +37,13 @@ def relative_volatility(
     composition, a standard shortcut estimate that is well defined whether or
     not the feed is two-phase. Differentiable in ``(T, P, z)`` and the package
     parameters.
+
+    Args:
+        model: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Mole fractions.
+        ref: Index of the reference component.
     """
     z = jnp.asarray(z)
     k = model.k_values(t, p, z, z)
@@ -49,6 +56,13 @@ def fenske_min_stages(d: Array, b: Array, lk: int, hk: int, alpha: Array) -> Arr
     ``N_min = ln[(d_LK/d_HK)(b_HK/b_LK)] / ln(alpha_LK/alpha_HK)`` where ``d`` and
     ``b`` are the distillate and bottoms component molar flows. Includes the
     reboiler as a stage (the classic Fenske count).
+
+    Args:
+        d: Component flows of the distillate (mol/s).
+        b: Component flows of the bottoms (mol/s).
+        lk: Index of the light key component.
+        hk: Index of the heavy key component.
+        alpha: Relative volatility of each component.
     """
     alpha_lk_hk = alpha[lk] / alpha[hk]
     separation = (d[lk] / d[hk]) * (b[hk] / b[lk])
@@ -74,6 +88,17 @@ def underwood_min_reflux(
 
     Returns ``(R_min, theta)``; both are differentiable in ``(z, x_d, alpha, q)``
     and NaN when no root lies between the key volatilities.
+
+    Args:
+        z: Mole fractions of the feed.
+        x_d: Mole fractions of the distillate.
+        alpha: Relative volatility of each component.
+        q: Liquid fraction of the feed: 1 for a saturated liquid, 0 for a saturated
+            vapor.
+        lk: Index of the light key component.
+        hk: Index of the heavy key component.
+        tol: Tolerance on the root.
+        max_iter: Iteration cap.
     """
     z = jnp.asarray(z)
     x_d = jnp.asarray(x_d)
@@ -104,6 +129,11 @@ def gilliland_stages(n_min: ArrayLike, r_min: ArrayLike, r: ArrayLike) -> Array:
 
     With ``X = (R - R_min)/(R + 1)`` and ``Y = 0.75 (1 - X^0.5668)``, the stage
     count follows from ``(N - N_min)/(N + 1) = Y``, i.e., ``N = (N_min + Y)/(1 - Y)``.
+
+    Args:
+        n_min: Minimum number of stages, from `fenske_min_stages`.
+        r_min: Minimum reflux ratio, from `underwood_min_reflux`.
+        r: Operating reflux ratio, above ``r_min``.
     """
     x = (jnp.asarray(r) - jnp.asarray(r_min)) / (jnp.asarray(r) + 1.0)
     y = 0.75 * (1.0 - x**0.5668)
@@ -124,6 +154,16 @@ def kirkbride_feed_stage(
 
     ``log10(N_R/N_S) = 0.206 log10[(z_HK/z_LK)(x_{LK,B}/x_{HK,D})^2 (B/D)]``;
     returns ``N_R`` given the total stage count ``N = N_R + N_S``.
+
+    Args:
+        n: Total number of stages.
+        z: Mole fractions of the feed.
+        x_d: Mole fractions of the distillate.
+        x_b: Mole fractions of the bottoms.
+        d_total: Distillate flow (mol/s).
+        b_total: Bottoms flow (mol/s).
+        lk: Index of the light key component.
+        hk: Index of the heavy key component.
     """
     flow_ratio = jnp.asarray(b_total) / jnp.asarray(d_total)
     ratio = (z[hk] / z[lk]) * (x_b[lk] / x_d[hk]) ** 2 * flow_ratio

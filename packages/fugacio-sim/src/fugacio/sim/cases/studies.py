@@ -139,6 +139,12 @@ def sweep(
     Invalid point inputs and failed physical solves are retained, never silently
     omitted from averages or presented as successful operating points. ``grid`` maps
     each parameter name to a list of quantities, such as ``{"value": 350, "unit": "K"}``.
+
+    Args:
+        runner: The compiled case to study.
+        grid: A list of quantities for each parameter, by name.
+        workspace: Where to save the runs and the study. Nothing is saved without one.
+        max_points: Largest number of points to accept, up to 1000.
     """
     if not isinstance(grid, dict) or not grid:
         raise CaseValidationError(
@@ -304,6 +310,21 @@ def sensitivities(
     and 1.
     An optional ``recorder`` observes derivative phases without changing the
     study's identity or acceptance criteria.
+
+    Args:
+        runner: The compiled case to study.
+        parameters: Names of the parameters to differentiate with respect to.
+        metrics: Names of the metrics to differentiate.
+        overrides: Quantities that replace parameters of the case, by name.
+        relative_step: Finite-difference step, relative to the size of the parameter.
+        relative_tolerance: Largest relative difference to accept between the two
+            derivatives.
+        release_caches: Clear JAX's in-memory caches between phases, which lowers peak
+            memory.
+        derivative_mode: ``"auto"``, ``"forward"``, or ``"reverse"``.
+        derivative_batch_size: Number of derivative directions to compute at once.
+        workspace: Where to save the runs and the study. Nothing is saved without one.
+        recorder: Timer that observes the phases of the study.
     """
     names = _names(runner, parameters, "parameters")
     outputs = _names(runner, metrics, "metrics", metrics=True)
@@ -528,6 +549,22 @@ def optimize(
     one or both of ``lower`` and ``upper``, given as quantities.
     An optional ``recorder`` measures each local linearization and Jacobian
     application without adding timing fields to the study artifact.
+
+    Args:
+        runner: The compiled case to study.
+        variables: Names of the parameters to adjust. Each needs a lower and an upper
+            bound.
+        objective: Name of the metric to optimize.
+        sense: ``"min"`` or ``"max"``.
+        constraints: Limits on metrics, as described above.
+        overrides: Quantities that replace parameters of the case, by name.
+        max_iterations: Iteration cap of the optimizer.
+        release_caches: Clear JAX's in-memory caches between phases, which lowers peak
+            memory.
+        derivative_mode: ``"auto"``, ``"forward"``, or ``"reverse"``.
+        derivative_batch_size: Number of derivative directions to compute at once.
+        workspace: Where to save the runs and the study. Nothing is saved without one.
+        recorder: Timer that observes the phases of the study.
     """
     names = _names(runner, variables, "variables")
     boolean(release_caches, "release_caches")
