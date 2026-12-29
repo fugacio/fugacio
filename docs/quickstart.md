@@ -33,10 +33,10 @@ feed = Stream.from_fractions(
 )
 vapor, liquid = flash_drum(feed, 320.0, 20e5)
 
-vapor.total   # 74.742 mol/s
-vapor.z       # [0.644, 0.286, 0.070]
-liquid.total  # 25.258 mol/s
-liquid.z      # [0.073, 0.342, 0.586]
+vapor.total   # 76.577 mol/s
+vapor.z       # [0.632, 0.294, 0.074]
+liquid.total  # 23.423 mol/s
+liquid.z      # [0.069, 0.319, 0.612]
 ```
 
 The drum splits the feed into two streams in phase equilibrium. Methane leaves mostly in the vapor, and pentane mostly in the liquid.
@@ -50,8 +50,8 @@ def propane_recovery(t):
     vapor, liquid = flash_drum(feed, t, 20e5)
     return liquid.n[1] / feed.n[1]
 
-propane_recovery(280.0)            # 0.6885
-jax.grad(propane_recovery)(280.0)  # -0.00873 per K
+propane_recovery(280.0)            # 0.6590
+jax.grad(propane_recovery)(280.0)  # -0.00946 per K
 ```
 
 A stream's `n` holds the flow of each component. Python counts from 0, so `n[1]` is propane. At 280 K, each extra kelvin loses about 0.9% of the propane to the vapor. That's the exact derivative of the converged equilibrium, not a finite difference, and it costs about as much as one more solve. [Differentiability](differentiability.md) explains why.
@@ -72,8 +72,8 @@ def required_temperature(p):
         recovery, target=0.90, u0=280.0, theta=p, lo=230.0, hi=320.0
     )
 
-required_temperature(20e5)                  # 246.56 K
-jax.grad(required_temperature)(20e5) * 1e5  # 1.29 K per bar
+required_temperature(20e5)                  # 244.14 K
+jax.grad(required_temperature)(20e5) * 1e5  # 1.28 K per bar
 ```
 
 Here, `u0` is the first guess, and `lo` and `hi` bound the search. `theta` carries anything else the function needs, which is the pressure.
@@ -145,9 +145,9 @@ plant.unit(
 
 result = plant.solve_with_info({"p_low": 5e5})
 result.converged                        # True
-result.streams["product"].total         # 28.483 mol/s
-result.streams["recycle"].total         # 16.363 mol/s
-result.units["compressor"].work / 1000  # 72.7 kW
+result.streams["product"].total         # 26.607 mol/s
+result.streams["recycle"].total         # 16.901 mol/s
+result.units["compressor"].work / 1000  # 74.7 kW
 ```
 
 Each `lambda` is a small function. Its last argument, `th`, is the dictionary of parameters.

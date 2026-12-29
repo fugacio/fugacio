@@ -47,8 +47,8 @@ fs.unit(
     inputs=("cold",), outputs=("gas", "liquid"),
 )
 
-fs.solve({"t": 250.0}, strategy="sequential")["liquid"].total    # 37.41 mol/s
-fs.solve({"t": 250.0}, strategy="simultaneous")["liquid"].total  # 37.41 mol/s
+fs.solve({"t": 250.0}, strategy="sequential")["liquid"].total    # 36.97 mol/s
+fs.solve({"t": 250.0}, strategy="simultaneous")["liquid"].total  # 36.97 mol/s
 ```
 
 **Sequential**, the default, runs the units in order and iterates on each group that contains a recycle. It uses Broyden's method unless you choose [another](flowsheeting.md#tear-methods).

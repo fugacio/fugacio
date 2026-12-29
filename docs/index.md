@@ -31,7 +31,7 @@ pip install fugacio
 <dl class="fg-readout">
 <div><dt>Drum temperature</dt><dd data-out="t">320 K</dd></div>
 <div><dt>Vapor flow</dt><dd data-out="v">74.7 mol/s</dd></div>
-<div><dt>Derivative</dt><dd data-out="dv">0.580 mol/(s K)</dd></div>
+<div><dt>Derivative</dt><dd data-out="dv">0.572 mol/(s K)</dd></div>
 </dl>
 
 </div>
@@ -65,8 +65,8 @@ def vapor_flow(t):
     vapor, liquid = flash_drum(feed, t, 20e5)
     return vapor.total
 
-vapor_flow(320.0)            # 74.742 mol/s
-jax.grad(vapor_flow)(320.0)  # 0.5798 mol/(s K)
+vapor_flow(320.0)            # 76.577 mol/s
+jax.grad(vapor_flow)(320.0)  # 0.5719 mol/(s K)
 ```
 
 </div>

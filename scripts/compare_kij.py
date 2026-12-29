@@ -13,13 +13,12 @@ from __future__ import annotations
 import argparse
 import json
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-from compare_archive import CAS, Point, bubble_points
+from compare_archive import CAS, Point, bubble_points, fetch
 
 from fugacio.sim import package_for
 from fugacio.thermo import get
@@ -47,8 +46,7 @@ def papers(pair: tuple[str, str], cache: Path) -> list[str]:
                 "pageSize": 100,
                 "requestContext": '{"Citation":true,"data_summary":true}',
             }
-            with urllib.request.urlopen(SEARCH + urllib.parse.urlencode(terms), timeout=90) as r:
-                reply = json.load(r)
+            reply = json.loads(fetch(SEARCH + urllib.parse.urlencode(terms)))
             for result in reply["results"]:
                 content = result["content"]
                 binary = (content.get("data_summary") or {}).get("binary") or {}

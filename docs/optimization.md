@@ -33,7 +33,7 @@ spec = controller(
 )
 result = solve_design(simulate, {"T": 330.0, "P": 8e5}, [spec])
 result.converged   # True
-result.theta["T"]  # 331.52 K
+result.theta["T"]  # 329.57 K
 ```
 
 --8<-- "figures/design-spec.html"
@@ -49,7 +49,7 @@ def temperature_needed(pressure):
     theta = {"T": 330.0, "P": pressure}
     return solve_design(simulate, theta, [spec]).theta["T"]
 
-jax.grad(temperature_needed)(8e5) * 1e5  # 5.37 K for each bar
+jax.grad(temperature_needed)(8e5) * 1e5  # 5.36 K for each bar
 ```
 
 The target is an ordinary input of the solve too, so you can ask what a tighter specification costs. How much hotter does the drum have to be for one more mole per second of vapor?
@@ -62,7 +62,7 @@ def temperature_for(target):
     moved = replace(spec, target=target)
     return solve_design(simulate, theta, [moved]).theta["T"]
 
-jax.grad(temperature_for)(40.0)  # 0.280 K for each mol/s
+jax.grad(temperature_for)(40.0)  # 0.272 K for each mol/s
 ```
 
 For a single equation without a flowsheet, `meet_spec` does the same job.
@@ -85,7 +85,7 @@ best = optimize_flowsheet(
     bounds={"T": (300.0, 360.0)},
 )
 best.converged   # True
-best.theta["T"]  # 331.65 K
+best.theta["T"]  # 330.07 K
 ```
 
 The gradient comes from the converged flowsheet, so each step costs a solve and one more linear system, however many variables you optimize.
