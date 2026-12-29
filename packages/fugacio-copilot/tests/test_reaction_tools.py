@@ -44,7 +44,7 @@ def test_reaction_equilibrium_ammonia_feasible() -> None:
         },
     )
     assert sum(res["mole_fractions"]) == pytest.approx(1.0, abs=1e-9)
-    assert 0.0 < res["extent"][0] < 1.0
+    assert 0.0 < res["extent_mol"][0] < 1.0
     assert all(m >= 0.0 for m in res["moles"])
 
 
@@ -80,7 +80,7 @@ def test_reactor_equilibrium_isothermal_removes_heat() -> None:
     # Exothermic reaction held isothermal -> negative duty (heat removed).
     assert res["duty_w"] < 0.0
     assert res["conversion"][0] > 0.0  # nitrogen is consumed
-    assert res["outlet_temperature_k"] == pytest.approx(700.0)
+    assert res["outlet"]["temperature_k"] == pytest.approx(700.0)
 
 
 def test_reactor_stoichiometric_sets_conversion() -> None:
@@ -116,11 +116,11 @@ def test_reactor_cstr_isomerization() -> None:
         },
     )
     assert 0.0 < res["conversion"][0] < 1.0
-    assert res["extent"][0] > 0.0
+    assert res["extent_mol_s"] > 0.0
 
 
 def test_reactor_cstr_requires_kinetics() -> None:
-    with pytest.raises(ValueError, match="needs power-law"):
+    with pytest.raises(ValueError, match="needs a, ea, orders, and volume"):
         call_tool(
             "reactor",
             {
@@ -148,7 +148,7 @@ def test_reactive_flash_esterification() -> None:
             "method": "unifac",
         },
     )
-    assert res["extent"][0] > 0.1
+    assert res["extent_mol_s"] > 0.1
     assert 0.0 <= res["vapor_fraction"] <= 1.0
     total = res["vapor"]["flow_mol_s"] + res["liquid"]["flow_mol_s"]
     assert total == pytest.approx(2.002, rel=1e-6)  # equimolar reaction conserves moles

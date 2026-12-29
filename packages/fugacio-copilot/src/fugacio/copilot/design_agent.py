@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from fugacio.copilot.agent import _is_tool_error, _safe_call
+from fugacio.copilot.agent import _is_tool_error, _safe_call, stopped_early
 from fugacio.copilot.case_tools import DesignSession
 from fugacio.copilot.llm.base import LLMProvider, Message
 from fugacio.copilot.tools import tool_schemas
@@ -46,7 +46,8 @@ class DesignAgentResult:
             such as ``unverified_text`` that record model text never accepted
             as an answer.
         stop_reason: ``"submitted"``, ``"budget"``, ``"refusal"`` (the model
-            declined), or ``"max_tokens"`` (a reply hit the token cap).
+            declined), ``"max_tokens"`` (a reply hit the token cap), or another
+            reason of the provider's for stopping early.
         steps: Number of model turns taken.
     """
 
@@ -101,10 +102,15 @@ def run_design_agent(
     for step in range(max_steps):
         reply = provider.chat(messages, tools=schemas, max_tokens=max_tokens)
         reason = reply.stop_reason or ""
-        if reason in _STOPPED_ANSWERS:
+        if stopped_early(reason):
             transcript.append({"event": reason, "content": reply.content, "accepted": False})
+            answer = _STOPPED_ANSWERS.get(
+                reason,
+                f"The model stopped before it finished (stop reason: {reason}), so no design was "
+                "submitted.",
+            )
             return DesignAgentResult(
-                _STOPPED_ANSWERS[reason], transcript=transcript, stop_reason=reason, steps=step + 1
+                answer, transcript=transcript, stop_reason=reason, steps=step + 1
             )
         messages.append(Message.assistant(reply.content, reply.tool_calls, reply.provider_blocks))
         if not reply.has_tool_calls:

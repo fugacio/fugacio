@@ -32,10 +32,16 @@ from fugacio.sim.economics import (
     HOURS_PER_YEAR,
     annualized_capital,
     lmtd,
+    only_if,
     utility_cost,
 )
-from fugacio.sim.integration.streams import HeatStream, stack
+from fugacio.sim.integration.streams import (
+    DEFAULT_UTILITY_FILM_COEFFICIENT,
+    HeatStream,
+    stack,
+)
 from fugacio.sim.integration.targeting import (
+    _DUTY_TOL,
     _side_segments,
     heat_cascade,
 )
@@ -90,8 +96,8 @@ def area_target(
     *,
     hot_utility_t: ArrayLike | None = None,
     cold_utility_t: ArrayLike | None = None,
-    hot_utility_h: ArrayLike = 5000.0,
-    cold_utility_h: ArrayLike = 5000.0,
+    hot_utility_h: ArrayLike = DEFAULT_UTILITY_FILM_COEFFICIENT,
+    cold_utility_h: ArrayLike = DEFAULT_UTILITY_FILM_COEFFICIENT,
 ) -> Array:
     """Minimum heat-transfer area target (m^2) from the balanced composite curves.
 
@@ -113,15 +119,15 @@ def area_target(
         dt_min: Minimum approach temperature (K).
         hot_utility_t: Hot-utility temperature (K); defaults to ``dt_min`` above the
             hottest process temperature, which overstates the area if your utility is
-            hotter. A temperature that's too low to deliver the heat gives a huge
-            area, not an error.
+            hotter.
         cold_utility_t: Cold-utility temperature (K); defaults to ``dt_min`` below the
             coldest process temperature.
         hot_utility_h: Hot-utility film coefficient (W/m^2/K).
         cold_utility_h: Cold-utility film coefficient (W/m^2/K).
 
     Returns:
-        The area target (m^2).
+        The area target (m^2). It's NaN if a utility temperature you gave can't deliver
+        or remove the heat, and infinite if ``dt_min`` is zero and the curves touch.
     """
     casc = heat_cascade(streams, dt_min)
     q_h = casc.hot_utility
@@ -165,12 +171,17 @@ def area_target(
     cold_t_a = _temperature_at(a, cold_h_lo, cold_h_hi, cold_t_lo, cold_t_hi, cold_idx)
     cold_t_b = _temperature_at(b, cold_h_lo, cold_h_hi, cold_t_lo, cold_t_hi, cold_idx)
 
-    dt_a = jnp.clip(hot_t_a - cold_t_a, 1e-6, None)
-    dt_b = jnp.clip(hot_t_b - cold_t_b, 1e-6, None)
-    lm = lmtd(dt_a, dt_b)
+    dt_a = hot_t_a - cold_t_a
+    dt_b = hot_t_b - cold_t_b
     inv_h_sum = hot_inv[hot_idx] + cold_inv[cold_idx]
-    contributions = jnp.where(dh > 1e-12, dh / lm * inv_h_sum, 0.0)
-    return jnp.sum(contributions)
+    # Roundoff makes slivers of intervals whose temperatures mean nothing.
+    exists = dh > _DUTY_TOL * h_total
+    closest = jnp.where(exists, jnp.minimum(dt_a, dt_b), 1.0)
+    works = closest > 1e-9
+    lm = lmtd(jnp.where(exists & works, dt_a, 1.0), jnp.where(exists & works, dt_b, 1.0))
+    contributions = jnp.where(works, dh / lm * inv_h_sum, jnp.inf)
+    total = jnp.sum(jnp.where(exists, contributions, 0.0))
+    return only_if(jnp.min(closest) >= -1e-9, total)
 
 
 class UnitsTarget(NamedTuple):
@@ -179,7 +190,8 @@ class UnitsTarget(NamedTuple):
     Attributes:
         units: Minimum number of units (MER count when a pinch exists, else the
             single-region ``N - 1``).
-        above_pinch: Stream + utility count above the pinch.
+        above_pinch: Stream + utility count above the pinch. Without a pinch, this and
+            the next count mean nothing.
         below_pinch: Stream + utility count below the pinch.
     """
 
@@ -196,25 +208,22 @@ def units_target(streams: list[HeatStream], dt_min: ArrayLike) -> UnitsTarget:
     the MER target sums ``(S - 1)`` over the above- and below-pinch regions.
     """
     casc = heat_cascade(streams, dt_min)
-    t_supply, t_target, _, _ = stack(streams)
+    t_supply, t_target, cp, _ = stack(streams)
     half = 0.5 * casc.dt_min
     is_hot = t_supply > t_target
     shift = jnp.where(is_hot, -half, half)
     sh_hi = jnp.maximum(t_supply, t_target) + shift
     sh_lo = jnp.minimum(t_supply, t_target) + shift
     pinch = casc.pinch_shifted_temperature
-    tol = 1e-6
+    duty = cp * jnp.abs(t_supply - t_target)
+    exists = duty > 0.0
+    zero_duty = _DUTY_TOL * jnp.sum(duty)
+    needs_heating = (casc.hot_utility > zero_duty).astype(float)
+    needs_cooling = (casc.cold_utility > zero_duty).astype(float)
 
-    has_above = sh_hi > pinch + tol
-    has_below = sh_lo < pinch - tol
-    n_above = jnp.sum(has_above) + (casc.hot_utility > tol).astype(float)
-    n_below = jnp.sum(has_below) + (casc.cold_utility > tol).astype(float)
-
-    n_total = (
-        float(len(streams))
-        + (casc.hot_utility > tol).astype(float)
-        + (casc.cold_utility > tol).astype(float)
-    )
+    n_above = jnp.sum(exists & (sh_hi > pinch + 1e-6)) + needs_heating
+    n_below = jnp.sum(exists & (sh_lo < pinch - 1e-6)) + needs_cooling
+    n_total = jnp.sum(exists) + needs_heating + needs_cooling
     mer_units = jnp.maximum(n_above - 1.0, 0.0) + jnp.maximum(n_below - 1.0, 0.0)
     units = jnp.where(casc.has_pinch, mer_units, jnp.maximum(n_total - 1.0, 0.0))
     return UnitsTarget(units=units, above_pinch=n_above, below_pinch=n_below)
@@ -342,13 +351,11 @@ class OptimalDtMin(NamedTuple):
         dt_min: Optimal minimum approach temperature (K).
         total_annual_cost: Total annual cost at the optimum ($/yr).
         target: The full `SuperTargetResult` at the optimum.
-        converged: Always true. If ``dt_min`` sits at one of ``bounds``, widen them.
     """
 
     dt_min: Array
     total_annual_cost: Array
     target: SuperTargetResult
-    converged: Array
 
 
 def optimal_dt_min(
@@ -392,7 +399,13 @@ def optimal_dt_min(
 
     Returns:
         An `OptimalDtMin` with the optimal approach temperature and the
-        full target breakdown there.
+        full target breakdown there. If the optimum sits at one of ``bounds``, a wider
+        search may find a cheaper one.
+
+    Raises:
+        ValueError: If ``bounds`` aren't in ascending order above zero, ``grid`` is
+            below 2, or no approach in the range has a finite cost, for example because
+            a utility temperature in ``area_kwargs`` can't serve the streams.
     """
 
     def tac(dt: ArrayLike) -> Array:
@@ -409,9 +422,19 @@ def optimal_dt_min(
         ).total_annual_cost
 
     lo, hi = float(bounds[0]), float(bounds[1])
+    if not 0.0 < lo < hi:
+        raise ValueError(f"bounds must satisfy 0 < lower < upper, not {lo:g} and {hi:g} K")
+    if grid < 2:
+        raise ValueError("grid must be at least 2")
     xs = jnp.linspace(lo, hi, grid)
     fs = jax.vmap(tac)(xs)
+    fs = jnp.where(jnp.isnan(fs), jnp.inf, fs)
     i = int(jnp.argmin(fs))
+    if not bool(jnp.isfinite(fs[i])):
+        raise ValueError(
+            f"no approach between {lo:g} and {hi:g} K has a finite cost; check the "
+            "utility temperatures and the cost law"
+        )
     # Golden-section polish within the bracket around the best grid point. The
     # scalar objective is jitted so the refinement loop does not recompile.
     tac = jax.jit(tac)
@@ -429,7 +452,9 @@ def optimal_dt_min(
             a, c, fc = c, d, fd
             d = a + _INV_PHI * (b - a)
             fd = float(tac(d))
-    dt_star = jnp.asarray(0.5 * (a + b))
+    # The bracket can hold a jump in the unit count, so keep the best point seen.
+    candidates = [(float(fs[i]), float(xs[i])), (float(tac(0.5 * (a + b))), 0.5 * (a + b))]
+    dt_star = jnp.asarray(min(candidates)[1])
     target = total_annual_cost_target(
         streams,
         dt_star,
@@ -445,5 +470,4 @@ def optimal_dt_min(
         dt_min=dt_star,
         total_annual_cost=target.total_annual_cost,
         target=target,
-        converged=jnp.asarray(True),
     )

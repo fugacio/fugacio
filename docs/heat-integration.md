@@ -24,9 +24,9 @@ streams = [
 ]
 ```
 
-Give each stream its own name, because [the network design needs it](https://github.com/fugacio/fugacio/issues/34). A stream that cools down is hot, and one that warms up is cold. Temperatures here are in degrees Celsius. Any scale works for the energy targets, because they depend only on differences.
+Give each stream its own name, so that you can find it in the network. Streams without one become `S1`, `S2`, and so on. A stream that cools down is hot, and one that warms up is cold. Temperatures here are in degrees Celsius. Any scale works for the energy targets, because they depend only on differences.
 
-To take a stream from a flowsheet instead, use `heat_stream`. It works out the heat capacity flow from the change in enthalpy, using Peng-Robinson:
+To take a stream from a flowsheet instead, use `heat_stream`. It works out the heat capacity flow from the change in enthalpy. Pass the property package of your flowsheet as `model`, or it uses Peng-Robinson:
 
 ```python
 import jax.numpy as jnp
@@ -127,13 +127,25 @@ heater   HU -> C1     20 W
 cooler   H2 -> CU     60 W
 ```
 
-The method starts at the pinch, where temperatures are tightest, and works outward on each side. It matches streams until one of them is finished, and then adds heaters and coolers for whatever is left. `verify_network` then checks that each exchanger keeps the minimum approach and that the duties on each stream add up to what it needs.
+The method starts at the pinch, where temperatures are tightest, and works outward on each side. Each match runs until it finishes a stream or closes the approach to `dt_min`. Fugacio tries different orders of matches, keeps the one that needs the least extra utility, and then adds heaters and coolers for whatever is left.
 
-Always look at `feasible` and `achieves_mer`, which record that check. The method doesn't split streams, so for some problems it finds no valid network.
+The result always respects the streams and the minimum approach, but it doesn't always reach the targets. The method doesn't split streams, and some problems need a split. In that case, `achieves_mer` is false and the network uses more utility than the target. Compare `network.hot_utility` with `targets.hot_utility` to see how much.
 
-!!! warning "Check the temperatures too"
+### Check a network of your own
 
-    When a stream lies entirely on one side of the pinch, the design can [give it temperatures that it never has](https://github.com/fugacio/fugacio/issues/46), and `feasible` is still true. Compare `t_hot_in` and `t_cold_in` of each exchanger with the supply temperatures of its streams. In the network above, they all agree.
+`verify_network` judges any network without split streams, whoever designed it. It follows each stream from its supply to its target, and checks the balance and the approach of every exchanger. `problems` says what's wrong. This one cools H1 with C1 and forgets everything else:
+
+```python
+from fugacio.sim import Exchanger, HeatExchangerNetwork, verify_network
+
+unit = Exchanger(
+    "process", hot="H1", cold="C1", duty=230.0, area=0.05,
+    t_hot_in=170.0, t_hot_out=93.3, t_cold_in=20.0, t_cold_out=135.0,
+)
+sketch = verify_network(HeatExchangerNetwork([unit], dt_min=10.0), streams)
+sketch.feasible     # False
+sketch.problems[0]  # "H1 ends at 93.3 instead of its target of 60"
+```
 
 This network needs six units, one fewer than the target of seven. Above the pinch, H1 has exactly the 240 W that C2 needs, so one match finishes both streams. The target can't foresee a coincidence like that.
 
