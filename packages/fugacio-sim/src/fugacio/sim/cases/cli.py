@@ -3,27 +3,32 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
+
+import jax
 
 from fugacio.sim.cases.examples import EXAMPLES, example_case
 from fugacio.sim.cases.jsonio import read_json, write_json
 from fugacio.sim.cases.profiling import profile
 from fugacio.sim.cases.registry import registry_schema
-from fugacio.sim.cases.results import compare_runs, render_artifact
+from fugacio.sim.cases.reports import render_artifact
+from fugacio.sim.cases.results import compare_runs
 from fugacio.sim.cases.runtime import CaseRunner, SolverOptions
 from fugacio.sim.cases.schema import ProcessCase
-from fugacio.sim.cases.studies import optimize, sensitivities, sweep
+from fugacio.sim.cases.studies import optimize, sensitivities, study_request, sweep
 from fugacio.sim.cases.workspace import CaseWorkspace
-from fugacio.sim.compilation import enable_compilation_cache
+from fugacio.sim.compilation import default_cache_directory, enable_compilation_cache
 
 _CACHE_HELP = (
-    "keep compiled kernels in this directory, so that later commands skip compilation; "
-    "the FUGACIO_JAX_CACHE environment variable sets the default"
+    "keep compiled kernels in this directory, so that later commands skip compilation, or "
+    "off to keep none; the FUGACIO_JAX_CACHE environment variable sets the default, which is "
+    "otherwise the user's cache directory"
 )
 
 
@@ -35,12 +40,39 @@ _SOLVE_HELP = {
     "against finite differences",
     "profile": "record timings and peak memory for a run and its derivatives",
 }
+_STUDIES: dict[str, Any] = {
+    "sweep": sweep,
+    "optimize": optimize,
+    "sensitivities": sensitivities,
+    "profile": profile,
+}
 _WORKSPACE_HELP = "the directory that stores runs and studies"
+
+
+def _enable_cache(directory: str | None) -> None:
+    """Keep compiled kernels in a directory, by default in the user's cache directory."""
+    if directory == "off":
+        return
+    # XLA logs an error, meant for its developers, for each kernel that it reads back.
+    jax.config.update("jax_logging_level", "CRITICAL")
+    if directory:
+        enable_compilation_cache(directory)
+    elif getattr(jax.config, "jax_compilation_cache_dir", None) is None:
+        with contextlib.suppress(OSError):  # A home directory can be read-only.
+            enable_compilation_cache(default_cache_directory())
+
+
+class _Parser(argparse.ArgumentParser):
+    """A parser that exits with 1 for a mistyped command, since 2 means failed checks."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run a CLI command; return 0 on success, 1 for input errors, or 2 for failed checks."""
-    parser = argparse.ArgumentParser(prog="fugacio", description=__doc__)
+    parser = _Parser(prog="fugacio", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('fugacio-sim')}")
     commands = parser.add_subparsers(dest="command", required=True)
     example = commands.add_parser("example", help="export a built-in case as JSON")
@@ -91,9 +123,9 @@ def main(argv: list[str] | None = None) -> int:
         cmd.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
         cmd.add_argument("--jax-cache", metavar="DIR", help=_CACHE_HELP)
         cmd.add_argument("--output", help="also write the result as JSON to this file")
+        cmd.add_argument("--report", help="also write a report in Markdown to this file")
         if name == "run":
             cmd.add_argument("--overrides", help="a JSON file of parameter values for this run")
-            cmd.add_argument("--report", help="also write a report in Markdown to this file")
     inspect = commands.add_parser("inspect", help="verify a saved artifact's hash and print it")
     inspect.add_argument("artifact_id", help="the ID printed when the artifact was saved")
     inspect.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
@@ -110,9 +142,8 @@ def main(argv: list[str] | None = None) -> int:
     replay.add_argument("--jax-cache", metavar="DIR", help=_CACHE_HELP)
     args = parser.parse_args(argv)
     try:
-        cache = getattr(args, "jax_cache", None) or os.environ.get("FUGACIO_JAX_CACHE")
-        if cache and hasattr(args, "jax_cache"):
-            enable_compilation_cache(cache)
+        if hasattr(args, "jax_cache"):
+            _enable_cache(args.jax_cache or os.environ.get("FUGACIO_JAX_CACHE"))
         result: Any
         if args.command == "example":
             case = example_case(args.name)
@@ -154,25 +185,14 @@ def main(argv: list[str] | None = None) -> int:
                 run = runner.run(read_json(args.overrides) if args.overrides else None)
                 workspace.save_run(run)
                 result = run.to_dict()
-                if args.report:
-                    Path(args.report).write_text(run.markdown(), encoding="utf-8")
             else:
-                functions: dict[str, Any] = {
-                    "sweep": sweep,
-                    "optimize": optimize,
-                    "sensitivities": sensitivities,
-                    "profile": profile,
-                }
-                request = read_json(args.request)
-                if (
-                    not isinstance(request, dict)
-                    or {"runner", "workspace", "recorder"} & request.keys()
-                ):
-                    raise ValueError("invalid study request")
-                study = functions[args.command](runner, workspace=workspace, **request)
-                result = study.artifact
+                study = _STUDIES[args.command]
+                request = study_request(study, read_json(args.request))
+                result = study(runner, workspace=workspace, **request).artifact
             if args.output:
                 write_json(args.output, result)
+            if args.report:
+                Path(args.report).write_text(render_artifact(result), encoding="utf-8")
         print(json.dumps(result, indent=2, allow_nan=False))
         return 2 if isinstance(result, dict) and result.get("accepted") is False else 0
     except (ValueError, TypeError, KeyError, OSError, RuntimeError) as exc:

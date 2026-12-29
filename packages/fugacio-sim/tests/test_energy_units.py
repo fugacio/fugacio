@@ -5,6 +5,8 @@ differentiable with respect to their operating conditions (AD vs finite
 difference), which is the property the whole flowsheet engine is built on.
 """
 
+from dataclasses import replace
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -18,11 +20,13 @@ from fugacio.sim import (
     heater,
     mass_flow,
     molar_enthalpy,
+    package_for,
     pump,
     splitter,
     turbine,
     valve,
 )
+from fugacio.thermo.diagnostics import ConvergenceError
 
 GAS = ("methane", "propane")
 LIQ = ("propane", "n-pentane")
@@ -85,6 +89,46 @@ def test_heater_reaches_any_vapor_fraction() -> None:
     assert slope == pytest.approx(float(duty(0.401) - duty(0.399)) / 2e-3, rel=1e-4)
     with pytest.raises(ValueError, match="between 0 and 1"):
         heater(feed, vapor_fraction=1.2)
+
+
+def test_vapor_fraction_has_a_one_sided_derivative_at_both_ends() -> None:
+    comps = ("propane", "n-butane", "n-pentane")
+    feed = Stream.from_fractions(comps, jnp.array([0.3, 0.4, 0.3]), 10.0, 300.0, 10e5)
+
+    def duty(fraction: jax.Array) -> jax.Array:
+        return heater(feed, vapor_fraction=fraction).duty
+
+    for end, inside in ((0.0, 1e-3), (1.0, 1.0 - 1e-3)):
+        slope = float(jax.grad(duty)(jnp.asarray(end)))
+        difference = float(duty(inside) - duty(end)) / (inside - end)
+        assert slope == pytest.approx(difference, rel=1e-2)
+        assert slope > 1e5
+    # A traced fraction takes the same branch as a plain number.
+    for fraction in (0.0, 0.4, 1.0):
+        assert float(jax.jit(duty)(fraction)) == pytest.approx(float(duty(fraction)), rel=1e-9)
+
+
+@pytest.mark.parametrize("method", ["nrtl", "uniquac"])
+def test_vapor_fraction_on_an_activity_package(method: str) -> None:
+    names = ("ethanol", "water")
+    pkg = package_for(names, method)
+    feed = Stream.from_fractions(names, jnp.array([0.4, 0.6]), 10.0, 300.0, 101325.0)
+    outlet = heater(feed, vapor_fraction=0.3, model=pkg).outlet
+    vapor, _ = flash_drum(outlet, outlet.t, outlet.p, model=pkg)
+    assert float(vapor.total) == pytest.approx(3.0, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "bad", [{"n": jnp.array([jnp.nan, 1.0])}, {"n": jnp.array([-1.0, 2.0])}, {"t": jnp.nan}]
+)
+def test_splitters_check_their_feed(bad: dict) -> None:
+    good = Stream.from_fractions(("propane", "n-butane"), jnp.array([0.5, 0.5]), 2.0, 300.0, 1e5)
+    feed = replace(good, **{k: jnp.asarray(v) for k, v in bad.items()})
+    for unit in (splitter, component_separator):
+        with pytest.raises(ConvergenceError, match="feed"):
+            unit(feed, jnp.array([0.4, 0.6]))
+        out = jax.jit(lambda s, unit=unit: unit(s, jnp.array([0.4, 0.6]))[0].n)(feed)
+        assert bool(jnp.all(jnp.isnan(out)))
 
 
 def test_valve_is_isenthalpic() -> None:

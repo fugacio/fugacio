@@ -119,7 +119,7 @@ def txy() -> None:
     ax.line(grid, bubble, "liquid", name="Bubble point", unit="K")
     xa, ta = float(az.x1), float(az.t)
     ax.dot(xa, ta, "ink")
-    ax.note(xa, ta, f"Azeotrope: {xa:.3f} ethanol, {ta:.2f} K", dy=-62, anchor="end", dx=16)
+    ax.note(xa, ta, f"{xa:.3f} ethanol, {ta:.2f} K", dy=-50, anchor="end", dx=16)
     ax.note(0.215, 361.4, "Vapor and liquid", anchor="middle")
     ax.note(0.7, 366, "Vapor", cls="strong halo", anchor="middle")
     ax.note(0.12, 352.6, "Liquid", cls="strong halo", anchor="middle")

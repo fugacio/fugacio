@@ -39,10 +39,13 @@ def digest(value: Any) -> str:
     return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
 
 
-def loads(raw: str) -> Any:
-    """Decode strict JSON, rejecting duplicate keys, nonfinite values, and oversized inputs."""
+def loads(raw: str, source: str = "json") -> Any:
+    """Decode strict JSON, rejecting duplicate keys, nonfinite values, and oversized inputs.
+
+    ``source`` names the document in error messages.
+    """
     if len(raw.encode("utf-8")) > MAX_JSON_BYTES:
-        raise CaseValidationError("json", "document exceeds 16 MiB")
+        raise CaseValidationError(source, "document exceeds 16 MiB")
     try:
         return json.loads(
             raw,
@@ -51,7 +54,7 @@ def loads(raw: str) -> Any:
             parse_float=lambda value: number(float(value), "json"),
         )
     except (json.JSONDecodeError, RecursionError) as exc:
-        raise CaseValidationError("json", str(exc)) from exc
+        raise CaseValidationError(source, f"not valid JSON: {exc}") from exc
 
 
 def read_json(path: str | Path) -> Any:
@@ -59,8 +62,12 @@ def read_json(path: str | Path) -> Any:
     with Path(path).open("rb") as handle:
         raw = handle.read(MAX_JSON_BYTES + 1)
     if len(raw) > MAX_JSON_BYTES:
-        raise CaseValidationError("json", "document exceeds 16 MiB")
-    return loads(raw.decode("utf-8"))
+        raise CaseValidationError(str(path), "document exceeds 16 MiB")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise CaseValidationError(str(path), "not UTF-8 text; save the file as UTF-8") from exc
+    return loads(text, str(path))
 
 
 def _create_temporary(directory: Path) -> tuple[int, Path]:

@@ -69,3 +69,18 @@ def test_checked_valve_propagates_explicit_extrapolation_policy():
     )
     assert result.accepted
     assert not result.states[-1].applicability.within_pressure
+
+
+def test_a_rejected_unit_has_no_derivative_in_any_input():
+    # The outlet temperature is the specification, whatever the feed is, so its gradient
+    # with respect to the feed is zero, unless the state was rejected.
+    names = ("ethanol", "water")
+    pkg = package_for(names, "nrtl")
+    narrow = replace(pkg, evidence=replace(pkg.evidence, temperature_range=(300.0, 320.0)))
+
+    def outlet(t, model):
+        feed = Stream.from_fractions(names, jnp.array([0.4, 0.6]), 10.0, t, 1e5)
+        return heater_checked(feed, t_out=330.0, model=model).value.outlet.t
+
+    assert float(jax.grad(outlet)(310.0, pkg)) == 0.0
+    assert bool(jnp.isnan(jax.grad(outlet)(310.0, narrow)))

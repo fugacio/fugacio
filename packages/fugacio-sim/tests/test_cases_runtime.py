@@ -331,7 +331,7 @@ def test_pure_fluid_eo_retains_saturation_quality():
     assert b.to_dict()["metrics"]["quality"]["value"] == pytest.approx(quality, abs=1e-7)
 
 
-@pytest.mark.parametrize("flow", ["counter", "co"])
+@pytest.mark.parametrize("flow", ["counter", "parallel"])
 def test_exchanger_retains_profiles_and_independent_heat_balance(flow):
     d = example_case().to_dict()
     d["feeds"]["hot"] = {**d["feeds"]["feed"], "temperature": {"value": 400, "unit": "K"}}

@@ -295,6 +295,11 @@ def llm_planner(
     reply, or one still paused after the resends, becomes a ``final_answer``
     that explains the stop, with its ``stop_reason``. No temperature is sent, so
     the provider's sampling defaults apply.
+
+    Args:
+        provider: The language model.
+        system: System prompt.
+        max_tokens: Cap on the length of each reply.
     """
 
     def planner(goal: str, schemas: list[JsonDict], transcript: list[JsonDict]) -> JsonDict:
@@ -347,6 +352,10 @@ def heuristic_planner(rules: Sequence[tuple[str, JsonDict]], *, default_answer: 
     (case-insensitive) triggers its ``decision`` once. After its tool runs (or if
     no rule matches), the planner returns ``default_answer``. Useful for offline
     demos and tests without an LLM.
+
+    Args:
+        rules: Pairs of a keyword and a decision, in order.
+        default_answer: The planner's final answer.
     """
 
     def planner(goal: str, schemas: list[JsonDict], transcript: list[JsonDict]) -> JsonDict:
