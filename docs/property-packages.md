@@ -46,11 +46,11 @@ nrtl = package_for(("ethanol", "water"), "nrtl")
 feed = Stream.from_fractions(
     ("ethanol", "water"), jnp.array([0.1, 0.9]), flow=100.0, t=300.0, p=1.5e5,
 )
-heater(feed, t_out=350.0, model=nrtl).duty / 1e3  # 445.6 kW
-heater(feed, t_out=350.0).duty / 1e3              # 784.3 kW
+heater(feed, t_out=350.0, model=nrtl).duty / 1e3  # 441.3 kW
+heater(feed, t_out=350.0).duty / 1e3              # 780.0 kW
 ```
 
-NRTL keeps the feed liquid, as it should. Peng-Robinson with no fitted interaction boils part of it, so its duty is 76% too high.
+NRTL keeps the feed liquid, as it should. Peng-Robinson with no fitted interaction boils part of it, so its duty is 77% too high.
 
 ### Options and missing data
 
