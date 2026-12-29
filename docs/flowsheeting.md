@@ -46,7 +46,7 @@ plant.unit(
 )
 
 streams = plant.solve({"p_low": 5e5})
-streams["product"].total  # 26.607 mol/s
+streams["product"].total  # 26.610 mol/s
 streams["recycle"].total  # 16.901 mol/s
 ```
 
@@ -129,7 +129,7 @@ exchanger = heat_exchanger(
     model_hot=package_for(("water",), "iapws"),
 )
 exchanger.duty / 1e3        # 424.4 kW
-exchanger.ua / 1e3          # 7.590 kW/K
+exchanger.ua / 1e3          # 7.589 kW/K
 exchanger.min_approach      # 41.1 K
 exchanger.hot_out.t         # 406.67 K, where the steam condenses
 ```
