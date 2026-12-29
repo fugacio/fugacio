@@ -23,12 +23,16 @@ from fugacio.sim import (
     fenske_min_stages,
     package_for,
     purity,
+    recovery,
     reflux_ratio,
     relative_volatility,
     rigorous_column,
+    stage_temperature,
 )
+from fugacio.thermo.diagnostics import ConvergenceError
 
 BT = ("benzene", "toluene")
+ATM = 1.01325e5
 
 
 @pytest.mark.parametrize("method", ["pr", "srk"])
@@ -122,7 +126,7 @@ def test_partial_condenser_with_purity_spec() -> None:
         12,
         p=1.013e5,
         condenser="partial",
-        specs=[purity("distillate", 0, 0.95), bottoms_rate(50.0)],
+        specs=[purity(0, "distillate", 0.95), bottoms_rate(50.0)],
     )
     assert float(res.residual_norm) < 1e-8
     _check_balances(res, [feed])
@@ -203,3 +207,102 @@ def test_column_validation() -> None:
         )
     with pytest.raises(ValueError, match="condenser"):
         rigorous_column([ColumnFeed(feed, 3)], 6, p=1e5, condenser="magic", specs=[])
+
+
+def test_sharp_splits_converge_from_a_cold_start() -> None:
+    # Purities are flat functions of the traffic until the column is close, so a direct
+    # Newton solve of these specifications diverges.
+    def column(z: float, top: float, bottom: float):
+        feed = Stream.from_fractions(BT, jnp.array([z, 1.0 - z]), 100.0, 360.0, ATM)
+        specs = [purity("benzene", "distillate", top), purity("toluene", "bottoms", bottom)]
+        return feed, rigorous_column([ColumnFeed(feed, 20)], 40, p=ATM, specs=specs)
+
+    for z, top, bottom in ((0.5, 0.99, 0.99), (0.5, 0.9999, 0.9999), (0.05, 0.99, 0.999)):
+        feed, res = column(z, top, bottom)
+        assert float(res.distillate.z[0]) == pytest.approx(top, abs=1e-9)
+        assert float(res.bottoms.z[1]) == pytest.approx(bottom, abs=1e-9)
+        assert int(res.report.iterations) < 60
+        _check_balances(res, [feed])
+
+
+def test_a_light_gas_column_with_a_partial_condenser_starts_from_wilson_k_values() -> None:
+    # At 27 bar, the equation of state has one root for most trial compositions.
+    names = ("methane", "ethane", "propane", "n-butane")
+    feed = Stream.from_fractions(names, jnp.array([0.05, 0.35, 0.35, 0.25]), 100.0, 300.0, 28e5)
+    specs = [recovery("ethane", "distillate", 0.98), recovery("propane", "bottoms", 0.98)]
+    res = rigorous_column([ColumnFeed(feed, 8)], 25, p=27e5, condenser="partial", specs=specs)
+    assert float(res.distillate.n[1]) == pytest.approx(0.98 * 35.0, abs=1e-6)
+    assert float(res.bottoms.n[2]) == pytest.approx(0.98 * 35.0, abs=1e-6)
+    _check_balances(res, [feed])
+
+
+def test_a_nonideal_column_relaxes_to_its_steady_state() -> None:
+    names = ("methanol", "water")
+    model = package_for(names, "nrtl")
+    feed = Stream.from_fractions(names, jnp.array([0.4, 0.6]), 100.0, 330.0, ATM)
+    specs = [purity("methanol", "distillate", 0.995), purity("water", "bottoms", 0.995)]
+    res = rigorous_column([ColumnFeed(feed, 14)], 25, p=ATM, specs=specs, model=model)
+    assert float(res.distillate.z[0]) == pytest.approx(0.995, abs=1e-9)
+    assert float(res.bottoms.z[1]) == pytest.approx(0.995, abs=1e-9)
+    _check_balances(res, [feed], model)
+
+
+def test_an_unreachable_specification_reports_the_closest_column() -> None:
+    # Four stages can't make 99.9% benzene at any reflux.
+    feed = _bt_feed()
+    specs = [purity("benzene", "distillate", 0.999), recovery("benzene", "distillate", 0.99)]
+    with pytest.raises(ConvergenceError, match=r"closest column makes mole_fraction 0\.\d+ inst"):
+        rigorous_column([ColumnFeed(feed, 2)], 4, p=ATM, specs=specs)
+    best = rigorous_column([ColumnFeed(feed, 2)], 4, p=ATM, specs=specs, check=False)
+    assert not bool(best.converged)
+    _check_balances(best, [feed])
+
+
+def test_specifications_name_their_component() -> None:
+    feed = _bt_feed()
+
+    def column(component):
+        specs = [distillate_rate(50.0), purity(component, "distillate", 0.95)]
+        return rigorous_column([ColumnFeed(feed, 6)], 12, p=ATM, specs=specs)
+
+    assert float(column("benzene").reboiler_duty) == float(column(0).reboiler_duty)
+    with pytest.raises(ValueError, match="no component 'phenol' among benzene, toluene"):
+        column("phenol")
+
+
+def test_a_hot_wide_boiling_feed_keeps_vapor_on_every_stage() -> None:
+    # The feed brings half of the vapor, and the reflux condenses most of it again.
+    names = ("n-hexane", "n-decane", "n-hexadecane")
+    feed = Stream.from_fractions(names, jnp.array([0.3, 0.4, 0.3]), 100.0, 450.0, 1e5)
+    specs = [recovery("n-hexane", "distillate", 0.99), recovery("n-decane", "bottoms", 0.95)]
+    res = rigorous_column([ColumnFeed(feed, 6)], 12, p=1e5, specs=specs)
+    assert float(res.distillate.n[0]) == pytest.approx(29.7, abs=1e-6)
+    assert float(jnp.min(res.vapor_flow)) > 1.0
+    _check_balances(res, [feed])
+
+
+def test_a_condenser_temperature_sets_what_leaves_with_a_noncondensable_gas() -> None:
+    names = ("hydrogen", "methane", "benzene", "toluene")
+    feed = Stream.from_fractions(names, jnp.array([0.02, 0.03, 0.35, 0.6]), 100.0, 320.0, 10e5)
+    specs = [stage_temperature(1, 330.0), reflux_ratio(2.0)]
+    res = rigorous_column([ColumnFeed(feed, 6)], 14, p=9e5, condenser="partial", specs=specs)
+    assert float(res.t[0]) == pytest.approx(330.0, abs=1e-6)
+    assert float(res.bottoms.z[1]) < 1e-5
+    assert 0.02 < float(res.distillate.z[2]) < 0.1
+    _check_balances(res, [feed])
+
+
+@pytest.mark.parametrize(
+    ("specs", "message"),
+    [
+        ([purity(0, "distillate", 1.2), reflux_ratio(2.0)], "mole fraction of benzene .* 1.2"),
+        ([recovery(0, "distillate", 1.0), reflux_ratio(2.0)], "between 0 and 1"),
+        ([distillate_rate(120.0), reflux_ratio(2.0)], "120 mol/s, must be below the 100"),
+        ([distillate_rate(50.0), bottoms_rate(50.0)], "say the same thing"),
+        ([reflux_ratio(2.0), reflux_ratio(3.0)], "the same quantity"),
+        ([reflux_ratio(-1.0), distillate_rate(50.0)], "reflux ratio must be positive"),
+    ],
+)
+def test_impossible_specifications_are_rejected_before_the_solve(specs, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        rigorous_column([ColumnFeed(_bt_feed(), 6)], 12, p=ATM, specs=specs)

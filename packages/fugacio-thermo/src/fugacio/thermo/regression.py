@@ -172,7 +172,9 @@ def bubble_pressure_residuals(
         y_exp: Optional measured vapor compositions, shape ``(m, n)``.
         p_scale: Pressure normalizer (defaults to ``mean(p_exp)``).
         y_weight: Relative weight on the vapor-composition residuals.
-        **opts: Forwarded to `bubble_pressure_gamma` (``vapor``, ``poynting``, ...).
+        **opts: Forwarded to `bubble_pressure_gamma`. Pass ``vapor_pressure`` (see
+            `fugacio.thermo.vapor_pressure`): an error in a pure component's vapor
+            pressure ends up in the fitted parameters.
 
     Returns:
         ``residual(theta) -> 1-D array`` for use with `levenberg_marquardt`.

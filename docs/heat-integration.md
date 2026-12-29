@@ -35,7 +35,7 @@ from fugacio.sim import Stream, heat_stream
 product = Stream.from_fractions(
     ("n-hexane",), jnp.ones(1), flow=10.0, t=380.0, p=5e5,
 )
-heat_stream(product, t_target=300.0, name="H3").cp  # 2096 W/K
+heat_stream(product, t_target=300.0, name="H3").cp  # 2074 W/K
 ```
 
 ## Find the targets

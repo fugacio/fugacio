@@ -366,32 +366,28 @@ def psat_eos_with_info(
     theta = jax.lax.stop_gradient(params)
     ln_p0 = jnp.log(jax.lax.stop_gradient(wilson_psat(*params)))
 
-    def terms(ln_p: Array) -> tuple[Array, Array, Array]:
-        r, (single, z_v) = _psat_terms(eos, ln_p, theta)
-        return r, single, z_v
-
+    # The first pass (``i < 0``) evaluates the estimate, so the model is compiled once.
     def cond(carry: tuple) -> Array:
-        _, _, _, i, done = carry
-        return ~done & (i < max_iter)
+        *_, i, done = carry
+        return (i < 0) | (~done & (i < max_iter))
 
     def body(carry: tuple) -> tuple:
-        ln_p, _, _, i, _ = carry
-        (r, (single, z_v)), slope = jax.value_and_grad(
-            lambda x: _psat_terms(eos, x, theta), has_aux=True
-        )(ln_p)
+        ln_p, r, slope, single, z_v, i, _ = carry
         newton = jnp.clip(-r / jnp.where(jnp.abs(slope) > 1e-300, slope, -1.0), -3.0, 3.0)
         # One real root: a vapor-like root means P is below the coexistence
         # window, a liquid-like root that it's above it.
         escape = jnp.where(z_v > _Z_SPLIT, 0.7, -0.7)
-        ln_new = ln_p + jnp.where(single | ~jnp.isfinite(newton), escape, newton)
-        r_new, single_new, _ = terms(ln_new)
-        done = ((jnp.abs(r_new) <= tol) & ~single_new) | ~jnp.isfinite(r_new)
-        return ln_new, r_new, single_new, i + 1, done
+        step = jnp.where(single | ~jnp.isfinite(newton), escape, newton)
+        ln_p = ln_p + jnp.where(i < 0, 0.0, step)
+        (r, (single, z_v)), slope = jax.value_and_grad(
+            lambda x: _psat_terms(eos, x, theta), has_aux=True
+        )(ln_p)
+        done = ((jnp.abs(r) <= tol) & ~single) | ~jnp.isfinite(r)
+        return ln_p, r, slope, single, z_v, i + 1, done
 
-    r0, single0, _ = terms(ln_p0)
-    done0 = ((jnp.abs(r0) <= tol) & ~single0) | ~jnp.isfinite(r0)
-    ln_p, r, single, iterations, _ = jax.lax.while_loop(
-        cond, body, (ln_p0, r0, single0, jnp.asarray(0), done0)
+    zero, no = jnp.zeros_like(ln_p0), jnp.asarray(False)
+    ln_p, r, _, single, _, iterations, _ = jax.lax.while_loop(
+        cond, body, (ln_p0, zero, zero, no, zero, jnp.asarray(-1), no)
     )
     solve = residual_report(jnp.atleast_1d(r), tol, iterations=iterations)
     solve = with_status(solve, single, SolveStatus.TRIVIAL)

@@ -47,5 +47,6 @@ def test_reference_state_is_zero() -> None:
 
 def test_ideal_gas_coeffs_stacking() -> None:
     coeffs = ideal.ideal_gas_coeffs([comp.get("methane"), comp.get("ethane")])
-    assert all(arr.shape == (2,) for arr in coeffs)
+    assert all(arr.shape == (2,) for arr in coeffs[:5])
+    assert coeffs.g.shape == coeffs.theta.shape == (2, 3)  # ethane has three vibrations
     assert float(coeffs[0][0]) == pytest.approx(comp.get("methane").cp_ig.a)

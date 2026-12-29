@@ -14,7 +14,7 @@ The public surface is grouped as:
   regular-solution / Flory-Huggins, both as functions and as differentiable
   `ActivityModel` objects;
 * **group contribution**: `unifac_activity`, `joback_estimate`;
-* **reference state**: `liquid_reference_fugacity`,
+* **reference state**: `ln_liquid_reference_fugacity`,
   `poynting_factor`, `henry_constant`;
 * **reference fluids**: `fugacio.thermo.helmholtz`, multiparameter
   Helmholtz EOS of the REFPROP/CoolProp class (IAPWS-95 water/steam,
@@ -296,7 +296,7 @@ from fugacio.thermo.reactions import (
 from fugacio.thermo.reference import (
     antoine_psat,
     henry_constant,
-    liquid_reference_fugacity,
+    ln_liquid_reference_fugacity,
     poynting_factor,
     pure_liquid_volumes,
     saturation_fugacity_coefficient,
@@ -376,6 +376,11 @@ from fugacio.thermo.transport import (
     wilke_chang_diffusivity,
     wilke_mixture_viscosity,
     winterfeld_scriven_davis,
+)
+from fugacio.thermo.vapor_pressure import (
+    VaporPressure,
+    ambrose_walton,
+    vapor_pressures_for,
 )
 from fugacio.thermo.vlle import (
     HeterogeneousAzeotrope,
@@ -461,8 +466,10 @@ __all__ = [
     "VLLEResult",
     "VLLESolveResult",
     "VanLaar",
+    "VaporPressure",
     "Wilson",
     "activity_residuals",
+    "ambrose_walton",
     "antoine_psat",
     "arrhenius",
     "arrhenius_ref",
@@ -569,12 +576,12 @@ __all__ = [
     "liquid_mixture_thermal_conductivity",
     "liquid_mixture_viscosity",
     "liquid_molar_volumes",
-    "liquid_reference_fugacity",
     "liquid_stability",
     "liquid_thermal_conductivities",
     "liquid_viscosities",
     "list_samples",
     "lle_residuals",
+    "ln_liquid_reference_fugacity",
     "ln_phi_mixture",
     "ln_phi_pure",
     "load_sample",
@@ -667,6 +674,7 @@ __all__ = [
     "van_laar_gamma",
     "van_laar_ln_gamma",
     "vapor_density",
+    "vapor_pressures_for",
     "volume_fractions",
     "wassiljewa_mixture",
     "water_thermal_conductivity",

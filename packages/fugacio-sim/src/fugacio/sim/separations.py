@@ -187,6 +187,7 @@ def _three_phase_impl(
         vapor=pkg.vapor,
         poynting=pkg.poynting,
         phi_saturation=pkg.phi_saturation,
+        vapor_pressure=pkg.vapor_pressure,
         tol=tol,
         max_iter=max_iter,
     )

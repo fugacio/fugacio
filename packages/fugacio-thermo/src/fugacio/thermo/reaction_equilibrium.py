@@ -115,8 +115,7 @@ def _ln_phi(
 
 
 def _ln_k(nu_row: Array, t: ArrayLike, hf: Array, gf: Array, coeffs: tuple[Array, ...]) -> Array:
-    a, b, c, d, e = coeffs
-    return -delta_g_rxn(nu_row, t, hf, gf, a, b, c, d, e) / (R * jnp.asarray(t))
+    return -delta_g_rxn(nu_row, t, hf, gf, *coeffs) / (R * jnp.asarray(t))
 
 
 def _ideal_state(

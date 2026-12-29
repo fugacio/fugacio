@@ -35,7 +35,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim import unit_limits as limits
-from fugacio.sim._reaction_equilibrium import T_RANGE, chemical_equilibrium
+from fugacio.sim._reaction_equilibrium import chemical_equilibrium, temperature_range
 from fugacio.sim.properties import (
     Model,
     _composition,
@@ -131,6 +131,7 @@ def _reactive_flash_impl(
         t,
         None,
         {"package": pkg, "system": system, "p": p},
+        t_range=temperature_range(feed.components),
         tol=tol,
         max_iter=max_iter,
     )
@@ -156,7 +157,9 @@ def _reactive_flash_impl(
     )
     sound = vapor.report.converged & liquid.report.converged & jnp.isfinite(duty)
     report = with_status(report, report.converged & ~sound, SolveStatus.NONFINITE)
-    report = with_status(report, t > T_RANGE[1], SolveStatus.OUT_OF_DOMAIN)
+    report = with_status(
+        report, t > temperature_range(feed.components)[1], SolveStatus.OUT_OF_DOMAIN
+    )
     valid = (
         reaction_parameter_validity(system)
         & feed.report.converged
@@ -236,7 +239,7 @@ def reactive_flash(
     )
     if not check:
         return result
-    require_reaction(result.report, "reactive flash")
+    require_reaction(result.report, "reactive flash", feed.components)
     products = nan_unless_converged(result, result.report)
     return products._replace(report=result.report, phase_report=result.phase_report)
 

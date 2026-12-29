@@ -16,18 +16,27 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo._iteration import primal_call
+from fugacio.thermo.components import get
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, residual_report, with_status
 from fugacio.thermo.implicit import implicit_solution
 
-#: Temperatures (K) an energy balance may reach. The ideal-gas heat capacities are
-#: fitted up to 1500 K, and soon lose their meaning above the upper limit.
-T_RANGE = (50.0, 2000.0)
 #: Trace of each reacting species (per mole of feed) that makes any feed feasible.
 _TRACE = 1e-14
 #: Amount (per mole of feed) below which a balance is judged absolutely.
 _BALANCE_FLOOR = 1e-4
 #: Log mole fractions of the step limits: a trace species, and how far it may grow at once.
 _LN_TRACE, _LN_GROWN = -18.4, -9.21
+
+
+def temperature_range(components: tuple[str, ...]) -> tuple[float, float]:
+    """Temperatures (K) that an energy balance over these components may reach.
+
+    A heat capacity made of molecular vibrations keeps its physical limit at a high
+    temperature. A polynomial soon loses its meaning above the range of its data.
+    """
+    correlations = [get(name).cp_ig for name in components]
+    physical = all(c is not None and c.vibrations for c in correlations)
+    return 50.0, (3500.0 if physical else 2000.0)
 
 
 class Equilibrium(NamedTuple):
@@ -49,6 +58,7 @@ def chemical_equilibrium(
     target: Array | None,
     parameters: Any,
     *,
+    t_range: tuple[float, float],
     tol: float,
     max_iter: int,
 ) -> Equilibrium:
@@ -65,6 +75,7 @@ def chemical_equilibrium(
         t: Temperature (K), where the search starts if there's an energy balance.
         target: Enthalpy (J per mol of feed) of the products, or ``None`` at a given ``t``.
         parameters: Everything else that the functions depend on.
+        t_range: Temperatures (K) that an energy balance may reach.
         tol: Scaled residual tolerance.
         max_iter: Cap on the iterations.
     """
@@ -120,7 +131,7 @@ def chemical_equilibrium(
             [
                 jnp.log(jnp.where(reacting, jnp.maximum(fed, 1.0 / size), 1.0)),
                 jnp.zeros(count),
-                jnp.atleast_1d(jnp.clip(th["t"], *T_RANGE) / 100.0) if thermal else jnp.zeros(0),
+                jnp.atleast_1d(jnp.clip(th["t"], *t_range) / 100.0) if thermal else jnp.zeros(0),
             ]
         )
         directions = jnp.eye(start.size)
@@ -153,7 +164,7 @@ def chemical_equilibrium(
             damping = jnp.minimum(2.0 / jnp.maximum(change, 2.0), jnp.min(room))
             new = state + jnp.minimum(damping, 1.0) * step
             if thermal:
-                new = new.at[-1].set(jnp.clip(new[-1], T_RANGE[0] / 100.0, T_RANGE[1] / 100.0))
+                new = new.at[-1].set(jnp.clip(new[-1], t_range[0] / 100.0, t_range[1] / 100.0))
             error = jnp.max(jnp.abs(value))
             # The last evaluation judges the state that's returned.
             new = jnp.where(error > tol, new, state)
@@ -168,7 +179,7 @@ def chemical_equilibrium(
     ln_n, extent = solution[:size], solution[size : size + count] * total
     found_t = solution[-1] * 100.0 if thermal else t
     if thermal:
-        beyond = (found_t <= T_RANGE[0] + 1e-6) | (found_t >= T_RANGE[1] - 1e-6)
+        beyond = (found_t <= t_range[0] + 1e-6) | (found_t >= t_range[1] - 1e-6)
         report = with_status(report, ~report.converged & beyond, SolveStatus.OUT_OF_DOMAIN)
     # Keep the element balance exact where a difference can represent the amount.
     exact = feed + extent @ nu
