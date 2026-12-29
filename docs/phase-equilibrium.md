@@ -8,7 +8,7 @@ api:
 
 # Phase equilibrium
 
-<p class="fg-lede" markdown>Alcohols, water, ketones, and acids don't mix ideally. They form azeotropes and split into two liquids, and a cubic equation of state misses both. Use an activity-coefficient model for them.</p>
+<p class="fg-lede" markdown>Alcohols, water, ketones, and acids don't mix ideally. They form azeotropes and split into two liquids, and a cubic equation of state often gets both wrong. Use an activity-coefficient model for them.</p>
 
 ## An azeotrope in two lines
 

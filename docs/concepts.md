@@ -45,7 +45,7 @@ pkg.flash_pt(355.0, 101325.0, x).beta             # vapor fraction
 pkg.enthalpy(350.0, 101325.0, x, phase="liquid")  # J/mol
 ```
 
-Pass a package, or just the name of a method, as `model=` to any unit that needs properties. If you don't, the unit uses Peng-Robinson. [Property packages](property-packages.md) compares the methods.
+Pass a package, or just the name of a method, as `model=` to any unit that needs properties. If you don't, the unit uses Peng-Robinson, which suits hydrocarbons and light gases. [Property packages](property-packages.md) compares the methods.
 
 ## Units are functions
 

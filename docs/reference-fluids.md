@@ -120,6 +120,8 @@ steam_turbine(10.0, p_in=40e5, t_in=723.15, p_out=1e5).power / 1e6   # 6.097 MW
 condensate_flash_fraction(42e5, 5e5)                                 # 0.219
 ```
 
+`STEAM_LEVELS` holds typical low, medium, and high header pressures: 5, 11, and 42 bar. The last line says that 22% of a high-pressure condensate turns to steam when you let it down to the low-pressure header.
+
 `steam_turbine` assumes an isentropic efficiency of 0.75 unless you pass another. Its result also describes the exhaust, which can be wet:
 
 ```python
@@ -129,8 +131,6 @@ turbine.t_out            # 318.96 K
 turbine.q_out            # 0.957, the vapor fraction, or NaN with one phase
 turbine.h_out / 18.0153  # 2481.2 kJ/kg, from J/mol
 ```
-
-`STEAM_LEVELS` holds typical low, medium, and high header pressures: 5, 11, and 42 bar. The last line says that 22% of a high-pressure condensate turns to steam when you let it down to the low-pressure header.
 
 Use the `"iapws"` [property package](property-packages.md) to put steam through any unit in a flowsheet.
 

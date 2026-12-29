@@ -46,8 +46,8 @@ plant.unit(
 )
 
 streams = plant.solve({"p_low": 5e5})
-streams["product"].total  # 28.483 mol/s
-streams["recycle"].total  # 16.363 mol/s
+streams["product"].total  # 26.607 mol/s
+streams["recycle"].total  # 16.901 mol/s
 ```
 
 `solve` checks everything and raises an error if anything failed. For the heat, work, and reports as well as the streams, call `solve_with_info`:
@@ -55,7 +55,7 @@ streams["recycle"].total  # 16.363 mol/s
 ```python
 result = plant.solve_with_info({"p_low": 5e5})
 result.converged                        # True
-result.units["compressor"].work / 1000  # 72.7 kW
+result.units["compressor"].work / 1000  # 74.7 kW
 ```
 
 `solve_with_info` doesn't raise an error when a unit fails. `result.converged` is then false, the report `unit:` with the unit's name says what went wrong, and the units after it aren't run.
@@ -128,9 +128,9 @@ exchanger = heat_exchanger(
     steam, cold, t_cold_out=370.0, zones=6,
     model_hot=package_for(("water",), "iapws"),
 )
-exchanger.duty / 1e3        # 398.7 kW
-exchanger.ua / 1e3          # 7.110 kW/K
-exchanger.min_approach      # 40.9 K
+exchanger.duty / 1e3        # 424.4 kW
+exchanger.ua / 1e3          # 7.590 kW/K
+exchanger.min_approach      # 41.1 K
 exchanger.hot_out.t         # 406.67 K, where the steam condenses
 ```
 
@@ -142,7 +142,7 @@ Give it exactly one of these:
 | `min_approach` | The most heat you can recover at a given approach |
 | `ua`, or `area` with `u` | What an existing exchanger delivers |
 
-Always set `zones` when a stream boils or condenses. The exchanger is divided into that many sections of equal duty, each with its own temperature difference. With a single section, the example above would report a \(UA\) of 4.92 kW/K, which is a third too small to do the job. Raise `zones` until the \(UA\) stops changing: here it levels off at 7.40 kW/K, with 20 zones or more.
+Always set `zones` when a stream boils or condenses. The exchanger is divided into that many sections of equal duty, each with its own temperature difference. With a single section, the example above would report a \(UA\) of 5.23 kW/K, which is a third too small to do the job. Raise `zones` until the \(UA\) stops changing: here it levels off at 7.90 kW/K, with 20 zones or more.
 
 A request that would break the second law, such as heating the cold stream above the hot inlet, raises an error. With `check=False`, you get the most heat that's feasible instead, and the result's `report` is marked infeasible.
 
@@ -183,15 +183,15 @@ train.unit(
 )
 
 streams = train.solve({"approach": 15.0})
-streams["preheated"].t         # 353.1 K
+streams["preheated"].t         # 351.8 K
 streams["distillate"].z[0]     # 0.95 propane
 ```
 
-The economizer cuts the reboiler duty from 2.93 MW to 2.49 MW, a saving of 15%:
+The economizer cuts the reboiler duty from 2.84 MW to 2.40 MW, a saving of 15%:
 
 ```python
-depropanizer(raw, None).reboiler_duty / 1e6                   # 2.926 MW
-depropanizer(streams["preheated"], None).reboiler_duty / 1e6  # 2.488 MW
+depropanizer(raw, None).reboiler_duty / 1e6                   # 2.836 MW
+depropanizer(streams["preheated"], None).reboiler_duty / 1e6  # 2.402 MW
 ```
 
 The whole loop is differentiable, so you can ask how the duty responds to the approach temperature or to the purity. That gradient passes through the exchanger, the column, and the closed recycle.

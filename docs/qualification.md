@@ -44,7 +44,7 @@ validation["metrics"]["vapor_fraction_rmse"]     # 0.0393; the limit is 0.05
 
 --8<-- "figures/holdout.html"
 
-This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K. The fit describes its own data to within 1% and still misses the pressure limit here, by a small margin. An earlier version of Fugacio passed this test, but only because its vapor pressures for water were 2% to 6% low, which hid part of the error.
+This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K. The fit describes its own data to within 1% and still misses the pressure limit here, by a small margin.
 
 Don't read much into how small the margin is. Data over 28 K barely determine how the activity coefficients change with temperature: leave out a third of the temperatures, and the refit has an error of 3.5% on the same paper. Fugacio's curated NRTL parameters for this pair pass with 1.9%, so use those outside the fitted range.
 
@@ -155,11 +155,11 @@ The corpus above helped to shape the package, so it isn't a fresh test. This com
 | Ethanol, benzene | NRTL | 21 | 1 | 341-353 | 1.6% | 1.8% | 0.006 |
 | n-hexane, ethanol | NRTL | 19 | 1 | 332-351 | 6.9% | 9.0% | 0.091 |
 | n-heptane, toluene | Peng-Robinson | 40 | 2 | 313-363 | 0.6% | 1.1% | 0.010 |
-| Methane, CO2 | Peng-Robinson with the database's `kij` | 8 | 1 | 233-263 | 0.5% | 0.5% | |
+| Methane, CO2 | Peng-Robinson | 8 | 1 | 233-263 | 0.5% | 0.5% | |
 
 What the table doesn't show:
 
-- **Set the interaction parameter.** The method picked for methane and CO2 was Peng-Robinson as it comes, and the row shows it with the database's parameter instead. Without `use_database_kij=True`, Peng-Robinson takes `kij` as 0, and the RMS error for methane and CO2 is 14.6%, not 0.5%. For methanol and water, it's 63%, not 4.7%.
+- **The interaction parameter does most of the work.** Peng-Robinson uses a [fitted one](property-packages.md#options-and-missing-data) for methane and CO2. With `use_database_kij=False`, the RMS error rises from 0.5% to 14.6%. When the methods were picked, the default was zero, so this row isn't the first result for the pair. For methanol and water, the parameter cuts the error of Peng-Robinson from 63% to 4.7%. The database has none for n-heptane and toluene, whose molecules are similar enough not to need one.
 - **The paper on n-hexane and ethanol is doubtful.** All four activity models miss it in the same way, and its vapor is implausibly rich in the dilute component. One paper can't settle it.
 - **Sixteen points for 2-propanol and water have no result**, because they're above a component's critical temperature.
 - **Three papers are left out.** One gives a pressure above that of both pure components by a factor of about two, one gives pressures slightly above both, and one labels methane and CO2 the wrong way round.

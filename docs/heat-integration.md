@@ -138,6 +138,8 @@ heater   HU -> C1     20 W
 cooler   H2 -> CU     60 W
 ```
 
+This network needs six units, one fewer than the target of seven. Above the pinch, H1 has exactly the 240 W that C2 needs, so one match finishes both streams. The target can't foresee a coincidence like that.
+
 The method starts at the pinch, where temperatures are tightest, and works outward on each side. Each match runs until it finishes a stream or closes the approach to `dt_min`. Fugacio tries different orders of matches, keeps the one that needs the least extra utility, and then adds heaters and coolers for whatever is left.
 
 The result always respects the streams and the minimum approach, but it doesn't always reach the targets. The method doesn't split streams, and some problems need a split. In that case, `achieves_mer` is false and the network uses more utility than the target. Compare `network.hot_utility` with `targets.hot_utility` to see how much.
@@ -157,8 +159,6 @@ sketch = verify_network(HeatExchangerNetwork([unit], dt_min=10.0), streams)
 sketch.feasible     # False
 sketch.problems[0]  # "H1 ends at 93.3 instead of its target of 60"
 ```
-
-This network needs six units, one fewer than the target of seven. Above the pinch, H1 has exactly the 240 W that C2 needs, so one match finishes both streams. The target can't foresee a coincidence like that.
 
 ## From targets to a flowsheet
 
