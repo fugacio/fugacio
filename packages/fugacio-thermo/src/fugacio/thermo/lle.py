@@ -177,11 +177,33 @@ def flash_lle(
     return nan_unless_converged(solved.value, solved.report)
 
 
+def unstable_composition(model: ActivityModel, t: ArrayLike) -> Array:
+    """The composition at which a binary liquid is least stable.
+
+    A gap can lie far from the middle: that of 1-butanol and water ends below 50%
+    butanol. Where a liquid has to split, the activity of a component falls as more of it
+    is added. This function looks for the steepest fall, or the smallest rise, on a grid.
+
+    Args:
+        model: Liquid activity model of two components.
+        t: Temperature (K).
+
+    Returns:
+        Mole fraction of component 1. It lies inside the miscibility gap if there is one
+        that's wider than the grid's spacing of 0.005. It carries no derivative.
+    """
+    model, t = jax.lax.stop_gradient((model, t))
+    x1 = jnp.linspace(0.0025, 0.9975, 200)
+    ln_gamma = jax.vmap(lambda x: model.ln_gamma(jnp.stack([x, 1.0 - x]), t)[0])(x1)
+    rise = jnp.diff(jnp.log(x1) + ln_gamma)
+    return 0.5 * (x1[:-1] + x1[1:])[jnp.argmin(rise)]
+
+
 def binary_binodal(
     model: ActivityModel,
     t: ArrayLike,
     *,
-    feed: ArrayLike = 0.5,
+    feed: ArrayLike | None = None,
     tol: float = 1e-12,
     max_iter: int = 400,
 ) -> tuple[Array, Array]:
@@ -189,19 +211,19 @@ def binary_binodal(
 
     Returns ``(x1_phase_I, x1_phase_II)``, the mole fraction of component 1 in
     each conjugate liquid (the tie-line ends). Any ``feed`` inside the gap gives the
-    same pair; the default 50/50 feed sits squarely in a symmetric gap. Outside
-    the gap (no split) both are NaN.
+    same pair. Without a gap, or for a feed outside it, both are NaN.
 
     Args:
         model: Liquid activity model.
         t: Temperature (K).
-        feed: Mole fraction of component 1 in the feed, which must lie inside the gap.
+        feed: Mole fraction of component 1 in a feed inside the gap. ``None`` finds one.
         tol: Largest residual in ``ln K``.
         max_iter: Largest number of iterations.
 
     Returns:
         The two mole fractions of component 1.
     """
+    feed = unstable_composition(model, t) if feed is None else feed
     z = jnp.asarray([feed, 1.0 - feed])
     solved = flash_lle_with_info(model, t, z, tol=tol, max_iter=max_iter)
     split = solved.report.converged & (solved.value.psi > 0) & (solved.value.psi < 1)
@@ -241,7 +263,7 @@ def binodal_curve(
     model: ActivityModel,
     temperatures: Array,
     *,
-    feed: ArrayLike = 0.5,
+    feed: ArrayLike | None = None,
     tol: float = 1e-12,
     max_iter: int = 400,
 ) -> tuple[Array, Array]:
@@ -255,7 +277,7 @@ def binodal_curve(
     Args:
         model: Liquid activity model.
         temperatures: Temperatures (K), shape ``(m,)``.
-        feed: Mole fraction of component 1 in the feed, which must lie inside the gap.
+        feed: Mole fraction of component 1 in a feed inside the gap. ``None`` finds one.
         tol: Largest residual in ``ln K``.
         max_iter: Largest number of iterations.
 
