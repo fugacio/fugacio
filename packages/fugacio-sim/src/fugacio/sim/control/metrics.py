@@ -17,6 +17,8 @@ from typing import NamedTuple
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim.numerics import clamp, only_if, smallest
+
 ArrayLike = Array | float
 
 
@@ -84,9 +86,9 @@ def overshoot(y: Array, setpoint: ArrayLike, *, y0: ArrayLike | None = None) -> 
     start = y[0] if y0 is None else jnp.asarray(y0)
     span = sp - start
     direction = jnp.sign(span)
-    peak = jnp.where(direction >= 0, jnp.max(y), jnp.min(y))
+    peak = jnp.where(direction >= 0, -smallest(-y), smallest(y))
     os = (peak - sp) * direction / (jnp.abs(span) + 1e-30)
-    return jnp.clip(os, 0.0, None)
+    return clamp(os, 0.0)
 
 
 def peak_time(t: Array, y: Array, setpoint: ArrayLike) -> Array:
@@ -156,9 +158,9 @@ def settling_time(t: Array, y: Array, setpoint: ArrayLike, *, tol: float = 0.02)
     side = jnp.sign(y[last] - sp)
     start, end = side * (y[last] - sp), side * (y[after] - sp)
     drop = jnp.where(start > end, start - end, 1.0)
-    entry = t[last] + jnp.clip((start - band) / drop, 0.0, 1.0) * (t[after] - t[last])
+    entry = t[last] + clamp((start - band) / drop, 0.0, 1.0) * (t[after] - t[last])
     settled = jnp.where(jnp.any(outside), entry, t[0])
-    return jnp.where(outside[-1], jnp.nan, settled)
+    return only_if(~outside[-1], settled, t, y, sp)
 
 
 def steady_state_error(y: Array, setpoint: ArrayLike) -> Array:
@@ -181,9 +183,9 @@ def _first_crossing_time(t: Array, frac: Array, level: float) -> Array:
     idx = jnp.clip(idx, 1, t.shape[0] - 1)
     f0, f1 = frac[idx - 1], frac[idx]
     t0, t1 = t[idx - 1], t[idx]
-    w = jnp.clip((level - f0) / (f1 - f0 + 1e-30), 0.0, 1.0)
+    w = clamp((level - f0) / (f1 - f0 + 1e-30), 0.0, 1.0)
     interp = t0 + w * (t1 - t0)
-    return jnp.where(jnp.any(reached), interp, jnp.nan)
+    return only_if(jnp.any(reached), interp, t, frac)
 
 
 class StepInfo(NamedTuple):
