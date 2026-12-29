@@ -966,9 +966,9 @@ def mix(
     pressure and can't exceed it.
 
     Raises:
-        ValueError: if the streams are empty, don't share a component list, or
+        ValueError: If the streams are empty, don't share a component list, or
             ``p`` exceeds the lowest inlet pressure.
-        ConvergenceError: If an eager energy solve fails.
+        ConvergenceError: If an eager energy solve fails, or the outlet state is invalid.
     """
     if not streams:
         raise ValueError("mix requires at least one stream")
@@ -978,10 +978,15 @@ def mix(
             raise ValueError("all streams must share the same component list to mix")
     lowest = jnp.min(jnp.stack([jnp.asarray(s.p) for s in streams]))
     p_out = lowest if p is None else jnp.asarray(p, dtype=float)
-    limits.require(limits.pressure_not_raised(lowest, p_out), "mixer: " + limits.NO_PRESSURE_RISE)
-    n_total = jnp.sum(jnp.stack([s.n for s in streams]), axis=0)
+    ok = limits.require(
+        limits.pressure_not_raised(lowest, p_out), "mixer: " + limits.NO_PRESSURE_RISE
+    )
     if t is not None:
-        return Stream(n=n_total, t=jnp.asarray(t, dtype=float), p=p_out, components=components)
+        n_total = jnp.sum(jnp.stack([s.n for s in streams]), axis=0)
+        outlet = Stream(n=n_total, t=jnp.asarray(t, dtype=float), p=p_out, components=components)
+        report = _state_report((outlet,), _checked(ok, _converged()))
+        _raise(report, "mixer", ("outlet state",))
+        return nan_unless_converged(outlet, report)
     pkg = resolve_package(components, model)
     outlet, report = _run(_mix_kernel, _mix_impl, pkg, tuple(streams), _f(p_out), _f(t_init))
     _raise(report, "mixer", ("outlet state",))
