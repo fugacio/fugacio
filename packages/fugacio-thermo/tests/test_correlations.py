@@ -104,11 +104,9 @@ class TestEstimators:
     def test_rowlinson_bondi_hexane(self) -> None:
         # n-hexane liquid Cp at 298.15 K: 195.6 J/mol/K (Poling, app. A).
         comp = get("n-hexane")
-        cp = comp.cp_ig
-        assert cp is not None
-        from fugacio.thermo.ideal import cp_ig
+        from fugacio.thermo.ideal import cp_ig, ideal_gas_coeffs
 
-        cp_id = cp_ig(298.15, cp.a, cp.b, cp.c, cp.d, cp.e)
+        cp_id = cp_ig(298.15, *ideal_gas_coeffs([comp]))[0]
         got = float(rowlinson_bondi_cp(298.15, comp.tc, comp.omega, cp_id))
         assert got == pytest.approx(195.6, rel=0.05)
 

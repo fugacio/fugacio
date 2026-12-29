@@ -38,8 +38,8 @@ def _feed() -> Stream:
 
 
 def _ln_k(t: float) -> float:
-    hf, gf, (a, b, c, d, e) = reaction_arrays(list(COMPS))
-    return -float(delta_g_rxn(RX.nu, t, hf, gf, a, b, c, d, e)) / (R * t)
+    hf, gf, cp = reaction_arrays(list(COMPS))
+    return -float(delta_g_rxn(RX.nu, t, hf, gf, *cp)) / (R * t)
 
 
 def _ln_quotient(model: object, t: float, x: jnp.ndarray) -> float:
