@@ -292,7 +292,7 @@ def steam_turbine(
         power=molar_flow * (inlet.h - h_out),
         mass_flow=mass_flow,
         t_out=only_if(valid, outlet.t, *inputs),
-        q_out=only_if(valid, outlet.q, *inputs),
+        q_out=only_if(valid & outlet.two_phase, outlet.q, *inputs),
         h_in=inlet.h,
         h_out=h_out,
         h_out_isentropic=ideal.h,
@@ -340,12 +340,11 @@ def steam_quality_after_letdown(
     water = reference_fluid("water")
     p_supply = jnp.asarray(p_supply, dtype=float)
     sat = saturation_state(water, p=p_supply)
-    h_in = jnp.where(
-        jnp.asarray(superheat, dtype=float) > 0.0,
-        state_tp(water, sat.t + jnp.asarray(superheat, dtype=float), p_supply, phase="vapor").h,
-        sat.h_vapor,
-    )
-    return state_ph(water, jnp.asarray(p_use, dtype=float), h_in).q
+    t_in = sat.t + jnp.asarray(superheat, dtype=float)
+    # Naming the phase also works at saturation.
+    h_in = state_tp(water, t_in, p_supply, phase="vapor").h
+    outlet = state_ph(water, jnp.asarray(p_use, dtype=float), h_in)
+    return only_if(outlet.two_phase, outlet.q, p_supply, p_use, superheat)
 
 
 def condensate_flash_fraction(p_trap: ArrayLike, p_flash: ArrayLike) -> Array:
@@ -363,7 +362,8 @@ def condensate_flash_fraction(p_trap: ArrayLike, p_flash: ArrayLike) -> Array:
     """
     water = reference_fluid("water")
     sat = saturation_state(water, p=jnp.asarray(p_trap, dtype=float))
-    return state_ph(water, jnp.asarray(p_flash, dtype=float), sat.h_liquid).q
+    outlet = state_ph(water, jnp.asarray(p_flash, dtype=float), sat.h_liquid)
+    return only_if(outlet.two_phase, outlet.q, p_trap, p_flash)
 
 
 def steam_enthalpy(

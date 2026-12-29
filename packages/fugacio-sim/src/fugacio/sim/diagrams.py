@@ -266,7 +266,7 @@ def _pxy_impl(t: Array, x1: Array, model: PropertyPackage) -> tuple[Array, Array
         p, y, _ = _boil_at_t(model, t, _pair(x))
         return p, y[0]
 
-    return jax.vmap(one)(x1)
+    return jax.lax.map(one, x1)
 
 
 def _txy_impl(
@@ -276,7 +276,7 @@ def _txy_impl(
         t, y, _ = _boil_at_p(model, p, _pair(x), bracket)
         return t, y[0]
 
-    return jax.vmap(one)(x1)
+    return jax.lax.map(one, x1)
 
 
 _pxy_kernel = jax.jit(_pxy_impl)
@@ -526,6 +526,8 @@ class ResidueCurve(NamedTuple):
     p: Array
 
 
+# Points are mapped one at a time throughout. A batched ``cond`` would split every liquid,
+# stable or not, and JAX can't differentiate it in reverse mode inside an implicit solve.
 def _curves_impl(
     starts: Array,
     p: Array,
@@ -558,11 +560,13 @@ def _curves_impl(
         return jax.vmap(composition)(path)
 
     def both(x0: Array) -> tuple[Array, Array]:
-        x = jax.vmap(lambda sign: curve(x0, sign))(signs)
-        t = jax.vmap(jax.vmap(lambda z: _boil_at_p(model, p, z, bracket, check=False)[0]))(x)
+        x = jax.lax.map(lambda sign: curve(x0, sign), signs)
+        flat = x.reshape(-1, x.shape[-1])
+        t = jax.lax.map(lambda z: _boil_at_p(model, p, z, bracket, check=False)[0], flat)
+        t = t.reshape(x.shape[:-1])
         return x, t
 
-    return jax.vmap(both)(starts)
+    return jax.lax.map(both, starts)
 
 
 _curves_kernel = jax.jit(_curves_impl, static_argnames=("steps",))

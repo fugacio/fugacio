@@ -386,7 +386,9 @@ def _solve(
         # An empty side (a recycle that hasn't started) has no heat to exchange, so any
         # size or approach is met at zero duty.
         empty = jnp.minimum(hot.total, cold.total) <= _FLOW_FLOOR
-        found, room = found & ~empty, room & ~empty
+        # At equal inlet temperatures nothing moves, and the derivatives are those of the
+        # side where nothing can.
+        found, room = found & ~empty & (inlets > 0.0), room & ~empty
         q = jnp.where(found, root.value, jnp.where(room, 1.0, 0.0)) * q_max
         # At the duty cap, one end pinches. It takes an infinite size to get there, so
         # a size whose root is out of reach differs from the cap by roundoff only.
