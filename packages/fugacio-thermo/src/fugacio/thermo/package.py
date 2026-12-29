@@ -1961,6 +1961,45 @@ def helmholtz_package(fluid: HelmholtzFluid) -> HelmholtzPackage:
     return HelmholtzPackage(fluid=fluid)
 
 
+def equilibrium_split(
+    pkg: PropertyPackage, t: ArrayLike, p: ArrayLike, z: Array
+) -> FlashSolveResult:
+    """Isothermal flash whose derivative follows the phases that exist.
+
+    ``flash_pt`` differentiates its K-values even where only one phase exists, and
+    those of an absent phase can have a singular derivative. Here, a single-phase
+    result has a constant vapor fraction, and the present phase has the composition of
+    the feed, so material balances built on it have regular derivatives everywhere.
+    """
+    values = tuple(jnp.asarray(v, dtype=float) for v in (t, p, z))
+    if _is_pytree(pkg):
+        theta, restore = (pkg, *values), lambda tree: tree
+    else:
+        theta, restore = values, lambda tree: (pkg, *tree)
+    package, *point = restore(_detached(theta))
+    flash, report = package.flash_pt_with_info(*point)
+    single = (flash.beta <= 0.0) | (flash.beta >= 1.0)
+    known = jnp.concatenate([flash.beta[None], jnp.log(flash.k)])
+    detached = lax.stop_gradient((jnp.where(single, 0.0, 1.0), known))
+
+    def equations(u: Array, arguments: Any) -> Array:
+        current, (two_phase, known_) = arguments
+        return _PackageBase._split_equations(
+            restore(current), two_phase.astype(jnp.int32), u, known_
+        )
+
+    u = implicit_solution(equations, lax.stop_gradient(known), (theta, detached), report.converged)
+    feed, k = values[2], jnp.exp(u[1:])
+    x, y = phase_compositions(feed, k, u[0])
+    value = FlashResult(
+        beta=u[0],
+        x=jnp.where(single, jnp.where(flash.beta <= 0.0, feed, lax.stop_gradient(flash.x)), x),
+        y=jnp.where(single, jnp.where(flash.beta >= 1.0, feed, lax.stop_gradient(flash.y)), y),
+        k=k,
+    )
+    return FlashSolveResult(gate_tree(value, report.converged, theta), report)
+
+
 def energy_flash_report(
     pkg: PropertyPackage,
     result: EnergyFlashResult,
@@ -2028,6 +2067,7 @@ __all__ = [
     "SAFTPackage",
     "cubic_package",
     "energy_flash_report",
+    "equilibrium_split",
     "excess_enthalpy",
     "excess_entropy",
     "gamma_phi_package",
