@@ -56,7 +56,7 @@ def test_column_declared_structure_matches_dense_ad(
             condenser=condenser,
             reboiler=reboiler,
             specs=specs,
-            side_draws=[SideDraw(3, "liquid", 0.05), SideDraw(4, "vapor", 0.04)],
+            side_draws=[SideDraw(3, "liquid", ratio=0.05), SideDraw(4, "vapor", ratio=0.04)],
             stage_duties=[StageDuty(2, 1000.0)],
             efficiency=0.85,
             model=pkg,
@@ -90,7 +90,7 @@ def test_dense_and_block_columns_agree_and_side_draw_seed_is_exact():
     options = {
         "p": 1.013e5,
         "specs": [reflux_ratio(2.5), distillate_rate(45.0)],
-        "side_draws": [SideDraw(4, "liquid", 0.03)],
+        "side_draws": [SideDraw(4, "liquid", ratio=0.03)],
     }
     block = rigorous_column([ColumnFeed(feed, 5)], 8, **options)
     dense = rigorous_column([ColumnFeed(feed, 5)], 8, **options, linear_solver="dense")

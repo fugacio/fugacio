@@ -127,18 +127,18 @@ column = rigorous_column(
     [ColumnFeed(light, stage=5), ColumnFeed(heavy, stage=10)],
     n_stages=16,
     p_top=9.0e5, p_bottom=9.3e5,
-    side_draws=[SideDraw(stage=8, phase="liquid", fraction=0.1)],
+    side_draws=[SideDraw(stage=8, phase="liquid", rate=14.0)],
     stage_duties=[StageDuty(stage=12, duty=50e3)],
     efficiency=0.8,
     specs=[reflux_ratio(3.0), bottoms_rate(50.0)],
     model=package_for(components, "srk"),
 )
-column.distillate.z[0]       # 0.9766 propane
-column.side_draws[0].total   # 13.82 mol/s
+column.distillate.z[0]       # 0.9771 propane
+column.side_draws[0].z[1]    # 0.5854 n-butane
 ```
 
 - The pressure changes linearly from `p_top` to `p_bottom`.
-- The `fraction` of a side draw compares it with the flow that continues past the stage, not with the total. Here, 138.2 mol/s of liquid continues to stage 9 and 13.8 is drawn off, so 0.1 takes 9.1% of the liquid. To draw off a share `f` of the total, pass `f / (1 - f)`.
+- A side draw has a set `rate` in mol/s. To let it follow the traffic in the column, give a `ratio` instead, which compares the draw with the flow that continues past the stage. Here, 151.6 mol/s of liquid leaves stage 8 and 137.6 continues, so `ratio=0.1018` gives the same draw. To draw off a share `f` of the liquid, pass `f / (1 - f)`.
 - A stage duty is in watts, and positive means heat added.
 - The efficiency is a Murphree vapor efficiency.
 

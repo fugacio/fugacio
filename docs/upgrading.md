@@ -29,6 +29,7 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | `ConvergenceError` from `Stream.from_fractions` for bad fractions | `ValueError`, which also covers a negative flow, temperature, or pressure |
 | `heat_exchanger` returning a capped duty that misses its specification | It raises `ConvergenceError`; pass `check=False` for the capped duty |
 | `purity(product, i, x)`, `component_flow(product, i, flow)` | `purity(i, product, x)`, `component_flow(i, product, flow)`, in the same order as `recovery`. The component `i` can also be a name |
+| `SideDraw(stage, phase, fraction)` | `SideDraw(stage, phase, ratio=fraction)`, or `rate=` for a draw in mol/s |
 | `sweeps=` and `homotopy=` on `rigorous_column` | Remove them; the solver now does what they were for by itself |
 | `conversion(feed, outlet, component_index=0)` | `conversion(feed, outlet, component)`, with a name or an index |
 | `decanter(feed, pkg, t=t)`, `three_phase_flash(feed, t, p, pkg)`, `reactive_flash(feed, reactions, t, p, pkg)` | Pass the package as `model=pkg`; without it, `reactive_flash` uses Peng-Robinson |
@@ -125,6 +126,7 @@ Some results change too:
 | Before | After |
 | --- | --- |
 | `"flow": "co"` on an exchanger | `"flow": "parallel"` |
+| `"fraction"` on a side draw | `"ratio"`, or `"rate"` for a molar flow |
 | `within_size_range` in an equipment record | `in_range`, which covers the pressure too |
 | One `tray` item for a stack of trays | The same item with `"quantity": n` |
 | `"method": "SLSQP"` and a numeric `status` in an optimization record | `"SQP"` and a name, such as `"converged"` |
