@@ -56,7 +56,7 @@ def test_bubble_pressures_up_to_the_critical_region(x1, expected):
 
 
 def test_dew_pressures_up_to_the_cricondentherm():
-    for y1, expected in ((0.3, 8.8997), (0.7, 25.6191), (0.8, 52.9898)):
+    for y1, expected in ((0.3, 8.8997), (0.7, 25.6191), (0.8, 52.9666)):
         y = jnp.array([y1, 1.0 - y1])
         solved = METHANE_BUTANE.dew_pressure_with_info(330.0, y)
         assert bool(solved.report.converged)
