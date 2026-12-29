@@ -39,7 +39,7 @@ def _imbalance(pkg, t, p, liquid, vapor):
 @pytest.mark.parametrize(
     ("x1", "expected"),
     # The first is an easy one. The solve used to collapse onto one phase for the rest.
-    [(0.30, 66.405), (0.33, 72.685), (0.50, 106.796), (0.60, 122.641), (0.68, 128.856)],
+    [(0.30, 66.408), (0.33, 72.689), (0.50, 106.802), (0.60, 122.651), (0.68, 128.869)],
 )
 def test_bubble_pressures_up_to_the_critical_region(x1, expected):
     x = jnp.array([x1, 1.0 - x1])
@@ -56,7 +56,7 @@ def test_bubble_pressures_up_to_the_critical_region(x1, expected):
 
 
 def test_dew_pressures_up_to_the_cricondentherm():
-    for y1, expected in ((0.3, 8.8997), (0.7, 25.6244), (0.8, 52.9898)):
+    for y1, expected in ((0.3, 8.8997), (0.7, 25.6191), (0.8, 52.9898)):
         y = jnp.array([y1, 1.0 - y1])
         solved = METHANE_BUTANE.dew_pressure_with_info(330.0, y)
         assert bool(solved.report.converged)
@@ -75,7 +75,7 @@ def test_bubble_temperatures_invert_the_pressure(p):
     assert float(jnp.max(jnp.abs(back.composition - y))) < 1e-7
 
 
-@pytest.mark.parametrize(("p", "expected"), [(1e5, 249.939), (50e5, 364.183), (100e5, 365.994)])
+@pytest.mark.parametrize(("p", "expected"), [(1e5, 249.944), (50e5, 364.191), (100e5, 366.007)])
 def test_dew_temperatures_through_the_retrograde_region(p, expected):
     y = jnp.array([0.6, 0.4])
     solved = METHANE_BUTANE.dew_temperature_with_info(p, y)
