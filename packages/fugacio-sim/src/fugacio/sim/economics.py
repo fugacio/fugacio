@@ -173,6 +173,11 @@ _TURTON: dict[str, _Turton] = {
 }
 
 
+def only_if(valid: ArrayLike, value: Array) -> Array:
+    """``value`` where ``valid`` is true, and NaN with a NaN derivative elsewhere."""
+    return value * jnp.where(valid, 1.0, jnp.nan)
+
+
 class EquipmentCost(NamedTuple):
     """Costed equipment item.
 
@@ -200,7 +205,8 @@ def lmtd(dt1: ArrayLike, dt2: ArrayLike) -> Array:
 
     Smooth everywhere for positive approaches: as ``dt1 -> dt2`` the value tends
     to their common limit, with a series expansion used near equality so the
-    gradient stays finite.
+    gradient stays finite. The result is NaN if an approach is negative, because the
+    temperatures cross.
     """
     d1 = jnp.asarray(dt1, dtype=float)
     d2 = jnp.asarray(dt2, dtype=float)
@@ -209,7 +215,7 @@ def lmtd(dt1: ArrayLike, dt2: ArrayLike) -> Array:
     safe = d2 * (ratio - 1.0) / jnp.where(jnp.abs(log_r) < 1e-12, 1.0, log_r)
     # Near-equal terminals: LMTD ~ mean * (1 - (dt1-dt2)^2/(12 mean^2)).
     mean = 0.5 * (d1 + d2)
-    return jnp.where(jnp.abs(ratio - 1.0) < 1e-6, mean, safe)
+    return only_if((d1 >= 0.0) & (d2 >= 0.0), jnp.where(jnp.abs(ratio - 1.0) < 1e-6, mean, safe))
 
 
 def heat_exchanger_area(
@@ -255,16 +261,17 @@ def column_diameter(
         flooding: Design fraction of the flooding velocity.
 
     Returns:
-        Diameter (m).
+        Diameter (m), or NaN if the vapor isn't lighter than the liquid.
     """
     rho_v = jnp.asarray(vapor_density)
     rho_l = jnp.asarray(liquid_density)
-    u_max = jnp.asarray(k_drum) * jnp.sqrt(jnp.maximum(rho_l - rho_v, 1e-6) / rho_v)
+    separates = rho_l > rho_v
+    u_max = jnp.asarray(k_drum) * jnp.sqrt(jnp.where(separates, rho_l - rho_v, 1.0) / rho_v)
     u_design = jnp.asarray(flooding) * u_max
     mass_flow = jnp.asarray(vapor_molar_flow) * jnp.asarray(molar_mass)  # kg/s
     volumetric = mass_flow / rho_v  # m^3/s
     area = volumetric / u_design
-    return jnp.sqrt(4.0 * area / jnp.pi)
+    return only_if(separates, jnp.sqrt(4.0 * area / jnp.pi))
 
 
 def column_height(
@@ -314,7 +321,8 @@ def purchased_cost(kind: str, size: ArrayLike) -> Array:
     a = jnp.asarray(size, dtype=float)
     log_a = jnp.log10(jnp.clip(a, c.size_min, c.size_max))
     cost = 10.0 ** (c.k1 + c.k2 * log_a + c.k3 * log_a**2)
-    return jnp.where(a > 0.0, cost, jnp.nan)
+    # The clip blocks derivatives, so an impossible size needs its own path to a NaN one.
+    return cost * only_if(a > 0.0, a) / a
 
 
 def _vessel_pressure_factor(pressure_barg: Array, diameter: Array) -> Array:
@@ -533,7 +541,8 @@ def discounted_payback(capex: ArrayLike, annual_cash: ArrayLike, *, rate: ArrayL
     left = jnp.where(pays_back & ~small, 1.0 - simple * i, 0.5)
     years = -jnp.log(left) / jnp.log1p(jnp.where(small, 0.1, i))
     years = jnp.where(small, simple * (1.0 + 0.5 * i * (simple + 1.0)), years)
-    return jnp.where(pays_back, years, jnp.nan)
+    # The branches above block derivatives, so a loss needs its own path to a NaN one.
+    return years * only_if(pays_back, a) / a
 
 
 def installed_capital(items: list[EquipmentCost], *, lang_factor: ArrayLike = 1.0) -> Array:

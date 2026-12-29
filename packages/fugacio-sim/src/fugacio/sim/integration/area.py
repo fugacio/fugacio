@@ -32,6 +32,7 @@ from fugacio.sim.economics import (
     HOURS_PER_YEAR,
     annualized_capital,
     lmtd,
+    only_if,
     utility_cost,
 )
 from fugacio.sim.integration.streams import (
@@ -178,9 +179,9 @@ def area_target(
     closest = jnp.where(exists, jnp.minimum(dt_a, dt_b), 1.0)
     works = closest > 1e-9
     lm = lmtd(jnp.where(exists & works, dt_a, 1.0), jnp.where(exists & works, dt_b, 1.0))
-    impossible = jnp.where(closest < -1e-9, jnp.nan, jnp.inf)
-    contributions = jnp.where(works, dh / lm * inv_h_sum, impossible)
-    return jnp.sum(jnp.where(exists, contributions, 0.0))
+    contributions = jnp.where(works, dh / lm * inv_h_sum, jnp.inf)
+    total = jnp.sum(jnp.where(exists, contributions, 0.0))
+    return only_if(jnp.min(closest) >= -1e-9, total)
 
 
 class UnitsTarget(NamedTuple):
