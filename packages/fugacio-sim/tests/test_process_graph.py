@@ -143,6 +143,33 @@ def test_graph_recycle_analytic_primal_forward_reverse_and_second_derivative(
     assert jax.jit(product)(0.2) == pytest.approx(2 / 0.8)
 
 
+def test_linearizing_a_recycle_at_a_new_point_compiles_nothing():
+    mix = jax.jit(lambda a, b, p: Stream(a.n * jnp.exp(-p) + b.n, a.t, a.p, a.components))
+    part = jax.jit(lambda a, share: (a.scaled(share), a.scaled(1 - share)))
+
+    def split(a, p):
+        # Inside a linearization, JAX puts this constant in a tracer.
+        return part(a, p * jnp.asarray(0.5))
+
+    flow = Flowsheet().feed("feed", stream())
+    flow.unit("mix", mix, inputs=("feed", "recycle"), outputs=("mixed",))
+    flow.unit("split", split, inputs=("mixed",), outputs=("recycle", "product"))
+    compiled = []
+
+    def count(event, *_, **details):
+        if "backend_compile" in event:
+            compiled.append(details.get("fun_name"))
+
+    jax.monitoring.register_event_duration_secs_listener(count)
+    for p in (0.3, 0.4, 0.5):
+        compiled.clear()
+        value, push = jax.linearize(lambda v: flow.solve(v)["recycle"].total, p)
+        # The recycle is 2 exp(-p) p / (2 - p).
+        assert value == pytest.approx(2 * np.exp(-p) * p / (2 - p))
+        assert push(1.0) == pytest.approx(float(value) * (1 / p + 1 / (2 - p) - 1))
+    assert compiled == []
+
+
 def test_feed_derivatives_and_changed_feed_values_do_not_reuse_a_stale_state():
     flow = recycle()
 

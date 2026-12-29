@@ -17,14 +17,15 @@ from fugacio.sim import compilation
 def test_old_kernels_are_released_before_the_process_runs_out_of_maps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    maps, released = [49, 100], []
+    # The kernels of a plant with a recycle take about 60% of the maps, and must stay.
+    maps, released = [62, 100], []
     clear = jax.clear_caches
     monkeypatch.setattr(compilation, "_kernels", compilation._Kernels())
     monkeypatch.setattr(compilation, "_memory_maps", lambda: tuple(maps))
     monkeypatch.setattr(jax, "clear_caches", lambda: (released.append(1), clear()))
 
     assert not compilation.make_room()
-    maps[0] = 51
+    maps[0] = 76
     assert not compilation.make_room()  # Nothing compiled since the last look.
 
     @jax.jit

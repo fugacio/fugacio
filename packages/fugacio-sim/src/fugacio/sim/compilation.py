@@ -112,8 +112,11 @@ def share_kernels(function: Callable[..., Any]) -> Callable[..., Any]:
     return traced
 
 
-#: Share of the memory maps a process may have at which old kernels are released.
-_CROWDED = 0.5
+#: Share of the memory maps a process may have at which old kernels are released. The
+#: kernels of a plant with a recycle take about 60% of them, and releasing those would
+#: compile the plant again at every design point. The rest must hold what compiles between
+#: two calls of `make_room`, which is up to 16% for the same plant.
+_CROWDED = 0.75
 
 
 @dataclass
@@ -164,7 +167,7 @@ def make_room() -> bool:
         return False
     maps = _memory_maps()
     crowded = maps is not None and maps[0] > _CROWDED * maps[1]
-    # A program that fills half of the space by itself would compile again at every call.
+    # A program that fills this much by itself would compile again at every call.
     release = crowded and not _kernels.released
     if release:
         jax.clear_caches()
