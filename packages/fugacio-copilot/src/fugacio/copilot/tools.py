@@ -17,7 +17,6 @@ import inspect
 import json
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Any
 
 import jax
@@ -26,11 +25,13 @@ import jax.numpy as jnp
 from fugacio.copilot.dynamics_tools import dynamics_tool_specs
 from fugacio.copilot.integration_tools import integration_tool_specs
 from fugacio.copilot.mpc_tools import mpc_tool_specs
+from fugacio.copilot.registry import ToolSpec
 from fugacio.copilot.saft_tools import saft_tool_specs
 from fugacio.sim import (
     METHODS,
     STEAM_LEVELS,
     ColumnFeed,
+    EquipmentCost,
     Stream,
     absorber,
     annualized_capital,
@@ -63,6 +64,7 @@ from fugacio.sim import (
     steam_turbine,
     stoichiometric_reactor,
     total_annual_cost,
+    tray_quantity_factor,
     turbine,
     txy_diagram,
     utility_cost,
@@ -104,23 +106,6 @@ from fugacio.thermo import helmholtz as _helmholtz
 from fugacio.thermo.reaction_equilibrium import equilibrium as _reaction_equilibrium_solve
 
 JsonDict = dict[str, Any]
-
-
-@dataclass(frozen=True)
-class ToolSpec:
-    """A callable tool with an LLM-facing JSON schema.
-
-    Attributes:
-        name: Unique tool name.
-        description: One-line description for the planner.
-        parameters: JSON-schema object describing the arguments.
-        run: The implementation, taking keyword arguments and returning a dict.
-    """
-
-    name: str
-    description: str
-    parameters: JsonDict
-    run: Callable[..., JsonDict]
 
 
 def _list_components() -> JsonDict:
@@ -1171,6 +1156,33 @@ def _flash_sensitivity(
     }
 
 
+#: Size range and unit of each equipment kind, for error messages.
+_SIZE_RANGES = {
+    "heat_exchanger": "10 to 1000 m^2",
+    "pump": "1 to 300 kW and up to 100 barg",
+    "compressor": "450 to 3000 kW",
+    "vessel": "0.3 to 520 m^3",
+    "tray": "0.07 to 12.3 m^2",
+    "fired_heater": "1000 to 100,000 kW and up to 200 barg",
+}
+
+
+def _priced(
+    kind: str, size: Any, pressure_barg: float, material: str, diameter: Any = None
+) -> EquipmentCost:
+    """Cost one item, refusing one that the correlation doesn't cover."""
+    item = bare_module_cost(
+        kind, size, pressure_barg=pressure_barg, material=material, diameter=diameter
+    )
+    if not bool(item.in_range):
+        raise ValueError(
+            f"a {kind} with a size of {float(size):.4g} at {pressure_barg:g} barg is outside the "
+            f"cost correlation, which covers {_SIZE_RANGES[kind]}. Divide larger equipment into "
+            "parallel units within the range and cost each one."
+        )
+    return item
+
+
 def _equipment_cost(
     kind: str,
     size: float,
@@ -1178,7 +1190,7 @@ def _equipment_cost(
     material: str = "CS",
 ) -> JsonDict:
     """Turton purchased and installed (bare-module) cost of one equipment item."""
-    item = bare_module_cost(kind, size, pressure_barg=pressure_barg, material=material)
+    item = _priced(kind, size, pressure_barg, material)
     return {
         "kind": kind,
         "size": float(size),
@@ -1198,7 +1210,7 @@ def _heat_exchanger_cost(
 ) -> JsonDict:
     """Size a heat exchanger from its duty and approaches, then cost it (Turton)."""
     area = heat_exchanger_area(duty, u, dt_hot, dt_cold)
-    item = bare_module_cost("heat_exchanger", area, pressure_barg=pressure_barg, material=material)
+    item = _priced("heat_exchanger", area, pressure_barg, material)
     return {
         "area_m2": float(area),
         "lmtd_k": float(lmtd(dt_hot, dt_cold)),
@@ -1263,10 +1275,10 @@ def _size_column(
     )
     height = column_height(n_stages)
     shell_volume = cylinder_volume(diameter, height)
-    shell = bare_module_cost("vessel", shell_volume, pressure_barg=pressure_barg, material=material)
+    shell = _priced("vessel", shell_volume, pressure_barg, material, diameter)
     tray_area = float(jnp.pi * diameter**2 / 4.0)
-    tray = bare_module_cost("tray", tray_area, material=material)
-    trays_total = float(tray.bare_module) * n_stages
+    tray = _priced("tray", tray_area, 0.0, material)
+    trays_total = float(tray.bare_module * tray_quantity_factor(n_stages)) * n_stages
     return {
         "diameter_m": float(diameter),
         "height_m": float(height),
