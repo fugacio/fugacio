@@ -111,9 +111,9 @@ Bounds guide the search. They don't replace an equation. A bracketed solve fails
 
 A vapor-liquid flash considers one vapor and one liquid. If a mixture really forms two liquids, the flash can converge perfectly to the wrong answer. A [stability test](phase-equilibrium.md#test-phase-stability) finds these cases, and several parts of Fugacio run one for you:
 
-- `flash_drum` warns when an outlet is unstable. `flash_drum_checked` audits both outlets, and its `check()` raises an error.
+- `flash_drum` warns when an outlet is unstable. `flash_drum_checked`, from `fugacio.sim.acceptance`, audits both outlets, and its `check()` raises an error.
 - `flash_lle` and `decanter` test a liquid before they split it. `decanter` also warns if a product would boil.
-- `flash_pt_checked`, `audit_stream`, and flowsheet audits reject an unstable state and explain why.
+- `flash_pt_checked` from `fugacio.thermo.acceptance`, `audit_stream` from `fugacio.sim.acceptance`, and flowsheet audits reject an unstable state and explain why.
 
 ## Keep a stream's phase state
 

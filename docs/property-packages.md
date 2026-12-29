@@ -29,7 +29,7 @@ package_for(("water",), "iapws")
 | Mixture | Method | Why |
 | --- | --- | --- |
 | Hydrocarbons and light gases | `"pr"`, `"srk"` | Accurate at pressure, and valid above the critical point |
-| Polar liquids at low pressure | `"nrtl"`, `"uniquac"` | Fitted to the pair, so azeotropes and splits come out right |
+| Polar liquids at low pressure | `"nrtl"`, `"uniquac"` | Fitted to vapor-liquid data for the pair, so azeotropes come out well. For two liquids, [compare with UNIFAC](phase-equilibrium.md#extract-with-a-solvent) |
 | Similar liquids at low pressure | `"ideal"` | Raoult's law, with measured vapor pressures |
 | Polar liquids with no data | `"unifac"`, `"dortmund"` | Predicts from molecular structure |
 | Hydrogen bonding with gases or at pressure | `"pcsaft"` | Models association directly |

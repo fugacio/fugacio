@@ -115,7 +115,7 @@ A rejected result keeps its values, so you can look at them, but its derivatives
 
     The stability search starts from a finite number of trial phases. If it finds a better phase, the state is certainly unstable. If it finds none, that's good evidence, but it isn't a proof.
 
-The same checks exist for whole processes:
+The same checks exist for whole processes, in `fugacio.sim.acceptance`:
 
 | To check | Use |
 | --- | --- |
