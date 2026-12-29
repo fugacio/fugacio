@@ -1,4 +1,6 @@
-"""Generate the bundled ThermoML sample datasets (beyond the two hand-written ones).
+"""Generate the bundled ThermoML sample datasets.
+
+``water_vapor_pressure.xml`` is written by hand; the mixture samples come from here.
 
 Each sample is an isothermal binary P-x (bubble-pressure) table computed from a
 two-parameter NRTL model (``tau = b/T``, fixed ``alpha``) through Fugacio's own
@@ -36,6 +38,7 @@ OUT_DIR = Path("packages/fugacio-thermo/src/fugacio/thermo/thermoml_samples")
 #: InChI strings keyed by component name (the component DB stores CAS/formula).
 INCHI: dict[str, tuple[str, str]] = {
     "methanol": ("InChI=1S/CH4O/c1-2/h2H,1H3", "OKKJLVBELUTLKV-UHFFFAOYSA-N"),
+    "ethanol": ("InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3", "LFQSCWFLJHTTHZ-UHFFFAOYSA-N"),
     "water": ("InChI=1S/H2O/h1H2", "XLYOFNOQVPJJNP-UHFFFAOYSA-N"),
     "acetone": ("InChI=1S/C3H6O/c1-3(2)4/h1-2H3", "CSCPPACGZOOCGX-UHFFFAOYSA-N"),
     "chloroform": ("InChI=1S/CHCl3/c2-1(3)4/h1H", "HEDRZPFGACZZDS-UHFFFAOYSA-N"),
@@ -59,6 +62,14 @@ class Sample:
 
 
 SAMPLES = [
+    Sample(
+        stem="ethanol_water_vle_323K",
+        components=("ethanol", "water"),
+        t=323.15,
+        b12=330.0,
+        b21=600.0,
+        note="strong positive deviations",
+    ),
     Sample(
         stem="methanol_water_vle_338K",
         components=("methanol", "water"),

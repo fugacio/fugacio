@@ -21,6 +21,7 @@ from fugacio.thermo.components import component_arrays
 from fugacio.thermo.gammaphi import bubble_pressure_gamma
 from fugacio.thermo.groupcontrib.dortmund import modified_unifac_activity
 from fugacio.thermo.groupcontrib.unifac import unifac_activity
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 pytestmark = [
     pytest.mark.oracle,
@@ -112,13 +113,21 @@ def test_bubble_pressure_gamma_matches_modified_raoult(x: jnp.ndarray, t: float)
     """Fugacio's gamma-phi bubble pressure equals an independent modified-Raoult sum.
 
     The reference combines ``thermo``'s NRTL activity coefficients with Fugacio's own
-    EOS saturation pressures, so this checks the gamma-phi bubble assembly with a
+    vapor pressures, so this checks the gamma-phi bubble assembly with a
     gamma source that is independent of Fugacio's kernel.
     """
     comps = ["ethanol", "water"]
     arr = component_arrays(comps)
     model = _nrtl_model()
-    p_fugacio, _ = bubble_pressure_gamma(model, t, x, arr["tc"], arr["pc"], arr["omega"])
+    p_fugacio, _ = bubble_pressure_gamma(
+        model,
+        t,
+        x,
+        arr["tc"],
+        arr["pc"],
+        arr["omega"],
+        vapor_pressure=vapor_pressures_for(comps),
+    )
 
     gamma_ref = oracles.thermo_nrtl_gamma([float(v) for v in x], t, _NRTL_B, _NRTL_ALPHA)
     p_ref = oracles.modified_raoult_bubble_pressure(comps, [float(v) for v in x], t, gamma_ref)
