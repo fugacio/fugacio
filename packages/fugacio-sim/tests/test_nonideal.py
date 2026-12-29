@@ -112,7 +112,8 @@ def test_pxy_diagram_shapes_and_vapor_enrichment() -> None:
     assert pxy.y1.shape == (11,)
     assert pxy.p.shape == (11,)
     # On the ethanol-dilute side the vapour is ethanol-enriched.
-    assert float(pxy.y1[0]) > float(pxy.x1[0])
+    assert float(pxy.y1[1]) > float(pxy.x1[1])
+    assert float(pxy.y1[0]) == float(pxy.x1[0]) == 0.0
 
 
 def test_txy_diagram_brackets_pure_boiling_points() -> None:
