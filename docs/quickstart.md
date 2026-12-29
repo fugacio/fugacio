@@ -166,7 +166,7 @@ fugacio example heater heater.json
 ```
 
 ```bash
-fugacio run heater.json --report report.md
+fugacio run heater.json
 ```
 
 Each run gets an ID and a set of checks, and the report shows what passed:
