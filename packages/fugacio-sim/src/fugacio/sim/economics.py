@@ -569,7 +569,8 @@ def capital_recovery_factor(rate: ArrayLike, years: ArrayLike) -> Array:
     n = jnp.asarray(years, dtype=float)
     small = jnp.abs(i) < _SMALL_RATE
     gain = jnp.expm1(n * jnp.log1p(jnp.where(small, 0.1, i)))
-    return jnp.where(small, 1.0 / n + i * (n + 1.0) / (2.0 * n), i * (1.0 + gain) / gain)
+    series = (1.0 + i * (n + 1.0) / 2.0 + i**2 * (n**2 - 1.0) / 12.0) / n
+    return jnp.where(small, series, i * (1.0 + gain) / gain)
 
 
 def annualized_capital(
@@ -644,7 +645,9 @@ def discounted_payback(capex: ArrayLike, annual_cash: ArrayLike, *, rate: ArrayL
     pays_back = (a > 0.0) & (simple * i < 1.0)
     paid = jnp.where(pays_back & ~small, simple * i, 0.5)
     years = -jnp.log1p(-paid) / jnp.log1p(jnp.where(small, 0.1, i))
-    years = jnp.where(small, simple * (1.0 + 0.5 * i * (simple + 1.0)), years)
+    curvature = simple**2 / 3.0 + simple / 4.0 - 1.0 / 12.0
+    series = simple * (1.0 + 0.5 * i * (simple + 1.0) + i**2 * curvature)
+    years = jnp.where(small, series, years)
     return only_if(pays_back, years, c, a, i)
 
 

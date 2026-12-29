@@ -50,6 +50,7 @@ from fugacio.sim.numerics import smallest
 from fugacio.sim.properties import (
     Model,
     _composition,
+    _share,
     molar_enthalpy,
     molar_entropy,
     resolve_package,
@@ -694,7 +695,7 @@ def _pump_impl(feed: Stream, p_out: Array, efficiency: Array, pkg: Any) -> PumpR
     z = _composition(feed.n)
     vapor_fraction = jnp.where(
         feed.phase_known,
-        jnp.sum(jnp.asarray(feed.vapor_n)) / jnp.maximum(feed.total, 1e-300),
+        _share(jnp.asarray(feed.vapor_n), feed.total),
         _phase_classification(pkg, feed.t, feed.p, z).beta,
     )
     v_l = pkg.volume(feed.t, feed.p, z, phase="liquid")
@@ -768,9 +769,8 @@ def _compress_impl(
     h_in = molar_enthalpy(feed, model=pkg)
     s_in = molar_entropy(feed, model=pkg)
     iso = pkg.flash_ps_with_info(p_out, s_in, z, t_init=feed.t)
-    iso_stream = Stream(
-        feed.n, iso.value.t, p_out, feed.components, iso.value.beta * feed.total * iso.value.y
-    )
+    # One mole, because an empty stream couldn't hold the phase split.
+    iso_stream = Stream(z, iso.value.t, p_out, feed.components, iso.value.beta * iso.value.y)
     h_out_ideal = molar_enthalpy(iso_stream, model=pkg)
     w_ideal = h_out_ideal - h_in
     w_actual = efficiency * w_ideal if is_turbine else w_ideal / efficiency
