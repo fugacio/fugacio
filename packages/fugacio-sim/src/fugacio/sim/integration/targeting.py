@@ -32,12 +32,14 @@ for plotting and area targeting.
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from collections.abc import Sequence
+from typing import Any, NamedTuple
 
 import jax.numpy as jnp
 from jax import Array, lax
 
 from fugacio.sim.integration.streams import HeatStream, require, stack
+from fugacio.sim.numerics import only_if
 
 ArrayLike = Array | float
 
@@ -45,38 +47,66 @@ ArrayLike = Array | float
 _DUTY_TOL = 1e-9
 #: Distance that tells coincident interval boundaries apart (K).
 _NUDGE = 1e-8
+#: The same for the temperatures of a utility, which is no process stream (K).
+UTILITY_NUDGE = 0.17 * _NUDGE
 
 
-def _intervals(lo: Array, hi: Array, shift: Array | float = 0.0) -> tuple[Array, Array, Array]:
-    """Sort the ends of the streams into temperature intervals, with sound derivatives.
+def nudged(streams: list[HeatStream], dt_min: Array) -> tuple[list[HeatStream], Array]:
+    """The same problem with a slightly larger ``dt_min`` and no two temperatures equal.
 
-    Where boundaries coincide, a stream belongs to the empty interval between them or it
-    doesn't, depending on which way they're about to move. That changes no duty, but it
-    does change the derivatives. So the order and the membership come from boundaries
-    that are nudged apart, as if ``dt_min`` and each temperature were a hair larger. The
-    derivatives are then those on one side of a kink, and exact where there's no kink.
+    Where temperatures coincide, the targets have a kink: a stream belongs to the empty
+    interval between them or it doesn't, depending on which way they're about to move.
+    That changes no target, but it does change the derivatives. So everything that's
+    discrete (the order of the temperatures, which stream is where, and the pinch) comes
+    from this copy, and the numbers come from the real problem. All the derivatives are
+    then those on the same side of the kink, and exact where there's no kink.
 
     Args:
-        lo: Lower temperature of each stream (K), shape ``(n,)``.
-        hi: Upper temperature of each stream (K), shape ``(n,)``.
-        shift: Direction in which ``dt_min`` moves each stream, shape ``(n,)``.
+        streams: Hot and cold process streams.
+        dt_min: Minimum approach temperature (K).
 
     Returns:
-        ``(edges, nudged, present)``: the ``2 n`` boundaries, ascending (K), the same
-        nudged apart, and whether each stream is present in each of the ``2 n - 1``
-        intervals, shape ``(2 n - 1, n)``.
+        ``(streams, dt_min)`` of the copy, which no derivative passes through.
     """
-    n = lo.shape[0]
-    apart = 0.1 * _NUDGE * jnp.arange(2 * n) / n
-    lo_nudged = lax.stop_gradient(lo) + _NUDGE * shift + apart[:n]
-    # The nudge mustn't turn an empty stream inside out.
-    hi_nudged = lax.stop_gradient(hi) + _NUDGE * shift + apart[n:]
-    ends = jnp.concatenate([lo_nudged, hi_nudged])
+    copy = []
+    trace = 1e-10 * lax.stop_gradient(jnp.sum(stack(streams)[2]))
+    for i, s in enumerate(streams):
+        t_supply, t_target = (
+            lax.stop_gradient(jnp.asarray(t, dtype=float)) for t in (s.t_supply, s.t_target)
+        )
+        # The top of a stream moves further than its bottom, so an empty one stays cold.
+        bottom = 0.1 * _NUDGE * i / (len(streams) + 1)
+        top = bottom + 0.1 * _NUDGE
+        is_hot = t_supply > t_target
+        copy.append(
+            HeatStream(
+                t_supply + jnp.where(is_hot, top, bottom),
+                t_target + jnp.where(is_hot, bottom, top),
+                # A stream without a ``CP`` is about to get one.
+                lax.stop_gradient(jnp.asarray(s.cp, dtype=float)) + trace,
+                lax.stop_gradient(jnp.asarray(s.h, dtype=float)),
+                s.name,
+            )
+        )
+    return copy, lax.stop_gradient(jnp.asarray(dt_min, dtype=float)) + _NUDGE
+
+
+def _intervals(lo: Array, hi: Array) -> tuple[Array, Array]:
+    """Order the ends of the streams into temperature intervals.
+
+    Args:
+        lo: Lower temperature of each stream (K), shape ``(n,)``, from a `nudged` problem.
+        hi: Upper temperature of each stream (K), shape ``(n,)``.
+
+    Returns:
+        ``(order, present)``: the ascending order of ``[*lo, *hi]``, and whether each
+        stream is present in each of the ``2 n - 1`` intervals, shape ``(2 n - 1, n)``.
+    """
+    ends = jnp.concatenate([lo, hi])
     order = jnp.argsort(ends)
-    nudged = ends[order]
-    mid = 0.5 * (nudged[:-1] + nudged[1:])
-    present = (lo_nudged[None, :] < mid[:, None]) & (mid[:, None] < hi_nudged[None, :])
-    return jnp.concatenate([lo, hi])[order], nudged, present
+    edges = ends[order]
+    mid = 0.5 * (edges[:-1] + edges[1:])
+    return order, (lo[None, :] < mid[:, None]) & (mid[:, None] < hi[None, :])
 
 
 class HeatCascade(NamedTuple):
@@ -110,6 +140,76 @@ class HeatCascade(NamedTuple):
     has_pinch: Array
 
 
+def _shifted(streams: list[HeatStream], dt_min: Array) -> tuple[Array, Array, Array]:
+    """Lower and upper shifted temperatures (K), and ``CP`` above zero for a hot stream (W/K)."""
+    t_supply, t_target, cp, _ = stack(streams)
+    is_hot = t_supply > t_target
+    # Shift each stream onto the common (interval) temperature scale.
+    shift = jnp.where(is_hot, -0.5 * dt_min, 0.5 * dt_min)
+    lo = jnp.where(is_hot, t_target, t_supply) + shift
+    hi = jnp.where(is_hot, t_supply, t_target) + shift
+    return lo, hi, jnp.where(is_hot, cp, -cp)
+
+
+def paired_cascade(
+    streams: list[HeatStream], dt_min: Array, copy: list[HeatStream], copy_dt_min: Array
+) -> tuple[HeatCascade, HeatCascade]:
+    """The cascades of a problem and of its `nudged` copy, both in the order of the copy.
+
+    Args:
+        streams: Hot and cold process streams.
+        dt_min: Minimum approach temperature (K).
+        copy: The nudged streams.
+        copy_dt_min: The nudged minimum approach temperature (K).
+
+    Returns:
+        ``(cascade, cascade of the copy)``.
+    """
+    lo, hi, signed_cp = _shifted(copy, copy_dt_min)
+    # Descending, from the top of the problem.
+    order, present = (a[::-1] for a in _intervals(lo, hi))
+
+    def fall(ends: tuple[Array, Array, Array]) -> tuple[Array, Array, Array, Array]:
+        lo, hi, signed_cp = ends
+        edges = jnp.concatenate([lo, hi])[order]
+        interval_cp = jnp.sum(present * signed_cp[None, :], axis=1)
+        interval_dh = interval_cp * (edges[:-1] - edges[1:])
+        return (
+            edges,
+            interval_cp,
+            interval_dh,
+            jnp.concatenate([jnp.zeros((1,)), jnp.cumsum(interval_dh)]),
+        )
+
+    # Infeasible cascade (zero heat input at the top), then shift up to feasible. Its
+    # lowest point is the pinch, or the top itself if the problem needs no heating.
+    fallen = fall((lo, hi, signed_cp))
+    pinch_index = jnp.argmin(fallen[-1])
+
+    def cascade(problem: list[HeatStream], dt: Array, fallen: tuple[Array, ...]) -> HeatCascade:
+        edges, interval_cp, interval_dh, infeasible = fallen
+        hot_utility = 0.0 - infeasible[pinch_index]
+        flow = infeasible + hot_utility
+        t_supply, t_target, cp, _ = stack(problem)
+        zero_duty = _DUTY_TOL * jnp.sum(cp * jnp.abs(t_supply - t_target))
+        return HeatCascade(
+            dt_min=dt,
+            shifted_temperatures=edges,
+            interval_cp=interval_cp,
+            interval_dh=interval_dh,
+            cascade=flow,
+            hot_utility=hot_utility,
+            cold_utility=flow[-1],
+            pinch_shifted_temperature=edges[pinch_index],
+            has_pinch=(hot_utility > zero_duty) & (flow[-1] > zero_duty),
+        )
+
+    return (
+        cascade(streams, dt_min, fall(_shifted(streams, dt_min))),
+        cascade(copy, copy_dt_min, fallen),
+    )
+
+
 def heat_cascade(streams: list[HeatStream], dt_min: ArrayLike) -> HeatCascade:
     """Run the problem table algorithm and return the full `HeatCascade`.
 
@@ -125,52 +225,9 @@ def heat_cascade(streams: list[HeatStream], dt_min: ArrayLike) -> HeatCascade:
     Raises:
         ValueError: If there are no streams or a concrete ``dt_min`` is negative.
     """
-    t_supply, t_target, cp, _ = stack(streams)
     dt = jnp.asarray(dt_min, dtype=float)
     require(dt >= 0.0, "dt_min can't be negative")
-    half = 0.5 * dt
-
-    is_hot = t_supply > t_target
-    # Shift each stream onto the common (interval) temperature scale.
-    shift = jnp.where(is_hot, -half, half)
-    sh_supply = t_supply + shift
-    sh_target = t_target + shift
-    hi = jnp.maximum(sh_supply, sh_target)
-    lo = jnp.minimum(sh_supply, sh_target)
-    # Signed heat-capacity flowrate: hot streams release (+), cold absorb (-).
-    signed_cp = jnp.where(is_hot, cp, -cp)
-
-    # Interval boundaries: every shifted supply/target temperature, descending.
-    edges, nudged, present = (a[::-1] for a in _intervals(lo, hi, jnp.where(is_hot, -1.0, 1.0)))
-    interval_cp = jnp.sum(present * signed_cp[None, :], axis=1)
-    interval_dh = interval_cp * (edges[:-1] - edges[1:])
-
-    # Infeasible cascade (zero heat input at the top), then shift up to feasible. Its
-    # lowest point is the pinch, or the top itself if the problem needs no heating.
-    def fall(boundaries: Array) -> Array:
-        steps = interval_cp * (boundaries[:-1] - boundaries[1:])
-        return jnp.concatenate([jnp.zeros((1,)), jnp.cumsum(steps)])
-
-    infeasible = fall(edges)
-    pinch_index = jnp.argmin(fall(nudged))
-    hot_utility = 0.0 - infeasible[pinch_index]
-    cascade = infeasible + hot_utility
-    cold_utility = cascade[-1]
-    pinch_shifted = edges[pinch_index]
-    zero_duty = _DUTY_TOL * jnp.sum(cp * jnp.abs(t_supply - t_target))
-    has_pinch = (hot_utility > zero_duty) & (cold_utility > zero_duty)
-
-    return HeatCascade(
-        dt_min=dt,
-        shifted_temperatures=edges,
-        interval_cp=interval_cp,
-        interval_dh=interval_dh,
-        cascade=cascade,
-        hot_utility=hot_utility,
-        cold_utility=cold_utility,
-        pinch_shifted_temperature=pinch_shifted,
-        has_pinch=has_pinch,
-    )
+    return paired_cascade(streams, dt, *nudged(streams, dt))[0]
 
 
 class PinchResult(NamedTuple):
@@ -213,10 +270,10 @@ def pinch_analysis(streams: list[HeatStream], dt_min: ArrayLike) -> PinchResult:
     half = 0.5 * casc.dt_min
     t_supply, t_target, cp, _ = stack(streams)
     is_hot = t_supply > t_target
-    total_hot_duty = jnp.sum(jnp.where(is_hot, cp * jnp.abs(t_supply - t_target), 0.0))
+    total_hot_duty = jnp.sum(jnp.where(is_hot, cp * (t_supply - t_target), 0.0))
     # Heat recovered = hot duty served by the process rather than cold utility.
     heat_recovery = total_hot_duty - casc.cold_utility
-    pinch = jnp.where(casc.has_pinch, casc.pinch_shifted_temperature, jnp.nan)
+    pinch = only_if(casc.has_pinch, casc.pinch_shifted_temperature, t_supply, t_target, cp, dt_min)
     return PinchResult(
         dt_min=casc.dt_min,
         hot_utility=casc.hot_utility,
@@ -267,39 +324,125 @@ class CompositeSegments(NamedTuple):
     inv_h: Array
 
 
-def _side_segments(streams: list[HeatStream], *, hot: bool) -> CompositeSegments:
-    """Build the composite segments for one side from its member streams.
+def side_segments(
+    streams: list[HeatStream], copy: list[HeatStream], *, hot: bool
+) -> tuple[CompositeSegments, CompositeSegments]:
+    """Build the composite segments of one side, for a problem and its `nudged` copy.
 
     The streams of the other side stay in the arrays with no width and no ``CP``, so the
     shapes don't depend on which streams are hot, and temperatures can be traced.
+
+    Args:
+        streams: Hot and cold streams.
+        copy: The nudged streams.
+        hot: Whether to build the hot side.
+
+    Returns:
+        ``(segments, segments of the copy)``.
     """
-    t_supply, t_target, cp_s, h_s = stack(streams)
+    t_supply, t_target, _, _ = stack(copy)
     member = (t_supply > t_target) if hot else (t_supply <= t_target)
-    t_lo_s = jnp.minimum(t_supply, t_target)
-    t_hi_s = jnp.maximum(t_supply, t_target)
-    # A side without streams collapses to one temperature.
-    bottom = jnp.where(jnp.any(member), jnp.min(jnp.where(member, t_lo_s, jnp.inf)), t_lo_s[0])
-    t_lo_s = jnp.where(member, t_lo_s, bottom)
-    t_hi_s = jnp.where(member, t_hi_s, bottom)
-    cp_s = jnp.where(member, cp_s, 0.0)
+    lowest = jnp.argmin(jnp.where(member, t_target if hot else t_supply, jnp.inf))
 
-    temps, _, present = _intervals(t_lo_s, t_hi_s)
-    seg_lo = temps[:-1]
-    seg_hi = temps[1:]
-    seg_cp = jnp.sum(present * cp_s[None, :], axis=1)
-    seg_cp_over_h = jnp.sum(present * (cp_s / h_s)[None, :], axis=1)
-    inv_h = seg_cp_over_h / jnp.where(seg_cp > 0.0, seg_cp, 1.0)
+    def ends(problem: list[HeatStream]) -> tuple[Array, Array]:
+        t_supply, t_target, _, _ = stack(problem)
+        lo, hi = (t_target, t_supply) if hot else (t_supply, t_target)
+        # A side without streams collapses to one temperature.
+        return jnp.where(member, lo, lo[lowest]), jnp.where(member, hi, lo[lowest])
 
-    dh = seg_cp * (seg_hi - seg_lo)
-    h_boundaries = jnp.concatenate([jnp.zeros((1,)), jnp.cumsum(dh)])
-    return CompositeSegments(
-        t_lo=seg_lo,
-        t_hi=seg_hi,
-        h_lo=h_boundaries[:-1],
-        h_hi=h_boundaries[1:],
-        cp=seg_cp,
-        inv_h=inv_h,
-    )
+    order, present = _intervals(*ends(copy))
+
+    def segments(problem: list[HeatStream], empty: Array) -> CompositeSegments:
+        _, _, cp_s, h_s = stack(problem)
+        cp_s = jnp.where(member, cp_s, 0.0)
+        temps = jnp.concatenate(ends(problem))[order]
+        cp = jnp.sum(present * cp_s[None, :], axis=1)
+        cp_over_h = jnp.sum(present * (cp_s / h_s)[None, :], axis=1)
+        dh = cp * (temps[1:] - temps[:-1])
+        enthalpy = jnp.concatenate([jnp.zeros((1,)), jnp.cumsum(dh)])
+        return CompositeSegments(
+            t_lo=temps[:-1],
+            t_hi=temps[1:],
+            h_lo=enthalpy[:-1],
+            h_hi=enthalpy[1:],
+            cp=cp,
+            inv_h=jnp.where(cp > 0.0, cp_over_h / jnp.where(cp > 0.0, cp, 1.0), empty),
+        )
+
+    other = segments(copy, jnp.zeros(()))
+    return segments(streams, other.inv_h), other
+
+
+class ApproachGrid(NamedTuple):
+    """The gap between a hot and a cold curve, on every interval between their breakpoints.
+
+    Attributes:
+        start: Enthalpy at the lower end of each interval (W).
+        width: Heat exchanged in each interval (W).
+        gap_lo: Temperature gap at the lower end of each interval (K).
+        gap_hi: Temperature gap at the upper end of each interval (K).
+        hot_index: Hot segment of each interval.
+        cold_index: Cold segment of each interval.
+    """
+
+    start: Array
+    width: Array
+    gap_lo: Array
+    gap_hi: Array
+    hot_index: Array
+    cold_index: Array
+
+
+def approach_grids(
+    curves: tuple[Sequence[Array], Sequence[Array]],
+    copy: tuple[Sequence[Array], Sequence[Array]],
+) -> tuple[ApproachGrid, ApproachGrid]:
+    """Compare two curves over the union of their breakpoints, in the order of a copy.
+
+    An interval that's about to open has no width in the problem, but it has one in the
+    `nudged` copy.
+
+    Args:
+        curves: The hot and the cold curve, each as ``(h_lo, h_hi, t_lo, t_hi)`` of its
+            segments, in W and K.
+        copy: The same for the nudged problem.
+
+    Returns:
+        ``(grid, grid of the copy)``.
+    """
+    points = jnp.concatenate([*copy[0][:2], *copy[1][:2]])
+    order = jnp.argsort(points)
+    points = points[order]
+    mid = 0.5 * (points[:-1] + points[1:])
+    # The segment of each side whose upper enthalpy comes next.
+    index = [
+        jnp.clip(jnp.searchsorted(side[1], mid, side="left"), 0, side[1].shape[0] - 1)
+        for side in copy
+    ]
+
+    def grid(
+        pair: tuple[Sequence[Array], Sequence[Array]], parts: Any, narrow: float
+    ) -> tuple[ApproachGrid, Any]:
+        """The grid, and how far along its segment each end of an interval is on each curve."""
+        points = jnp.concatenate([*pair[0][:2], *pair[1][:2]])[order]
+        ends = (points[:-1], points[1:])
+        found, temperatures = [], []
+        for k, (side, i) in enumerate(zip(pair, index, strict=True)):
+            h_lo, h_hi, t_lo, t_hi = (a[i] for a in side)
+            wide = h_hi - h_lo > narrow
+            span = jnp.where(wide, h_hi - h_lo, 1.0)
+            # A segment without heat still has two temperatures.
+            part = [
+                jnp.where(wide, (h - h_lo) / span, 0.0 if parts is None else parts[k][n])
+                for n, h in enumerate(ends)
+            ]
+            found.append(part)
+            temperatures.append([t_lo + (t_hi - t_lo) * p for p in part])
+        gaps = [hot - cold for hot, cold in zip(*temperatures, strict=True)]
+        return ApproachGrid(ends[0], ends[1] - ends[0], *gaps, *index), found
+
+    copy_grid, parts = grid(copy, None, 0.0)
+    return grid(curves, parts, 1e-12)[0], copy_grid
 
 
 class CompositeCurves(NamedTuple):
@@ -336,29 +479,38 @@ def composite_curves(streams: list[HeatStream], dt_min: ArrayLike) -> CompositeC
     Returns:
         A `CompositeCurves` with the two curves and the minimum approach between them.
     """
-    casc = heat_cascade(streams, dt_min)
-    hot = _side_segments(streams, hot=True)
-    cold = _side_segments(streams, hot=False)
+    dt = jnp.asarray(dt_min, dtype=float)
+    require(dt >= 0.0, "dt_min can't be negative")
+    copy, copy_dt = nudged(streams, dt)
+    cascades = paired_cascade(streams, dt, copy, copy_dt)
+    hots = side_segments(streams, copy, hot=True)
+    colds = tuple(
+        c._replace(h_lo=c.h_lo + casc.cold_utility, h_hi=c.h_hi + casc.cold_utility)
+        for c, casc in zip(side_segments(streams, copy, hot=False), cascades, strict=True)
+    )
+    hot, cold = hots[0], colds[0]
+    hot_, cold_ = hots[1], colds[1]
+    grid, copy_grid = approach_grids(
+        (hot[2:4] + hot[:2], cold[2:4] + cold[:2]), (hot_[2:4] + hot_[:2], cold_[2:4] + cold_[:2])
+    )
+    # The gap between two piecewise-linear curves is extremized at the end of an interval.
+    # It counts only where both curves are, and not in the slivers that roundoff makes.
+    middle = grid.start + 0.5 * grid.width
+    counts = (
+        (grid.width > 1e-11 * jnp.maximum(hot.h_hi[-1], cold.h_hi[-1]))
+        & (middle > jnp.maximum(hot.h_lo[0], cold.h_lo[0]))
+        & (middle < jnp.minimum(hot.h_hi[-1], cold.h_hi[-1]))
+    )
+    nearest = jnp.argmin(
+        jnp.where(jnp.tile(counts, 2), jnp.append(copy_grid.gap_lo, copy_grid.gap_hi), jnp.inf)
+    )
+    gap = jnp.append(grid.gap_lo, grid.gap_hi)[nearest]
+    min_approach = jnp.where(jnp.any(counts), gap, jnp.inf)
 
     hot_t = jnp.concatenate([hot.t_lo[:1], hot.t_hi])
     hot_h = jnp.concatenate([hot.h_lo[:1], hot.h_hi])
     cold_t = jnp.concatenate([cold.t_lo[:1], cold.t_hi])
-    cold_h = jnp.concatenate([cold.h_lo[:1], cold.h_hi]) + casc.cold_utility
-
-    # The gap between two piecewise-linear curves is extremized at a breakpoint of
-    # either, so sampling the union of breakpoints (clipped to the overlap) is exact.
-    # A curve jumps in temperature where none of its streams is present, so sample a
-    # hair to each side of the breakpoints, on both curves at once.
-    overlap_lo = casc.cold_utility
-    overlap_hi = jnp.minimum(hot_h[-1], cold_h[-1])
-    hair = 1e-11 * jnp.maximum(hot_h[-1], cold_h[-1])
-    breaks = jnp.concatenate([hot_h, cold_h])
-    samples = jnp.clip(
-        jnp.concatenate([breaks - hair, breaks + hair]), overlap_lo + hair, overlap_hi - hair
-    )
-    gap = jnp.interp(samples, hot_h, hot_t) - jnp.interp(samples, cold_h, cold_t)
-    exchanges_heat = overlap_hi - overlap_lo > 1e3 * hair
-    min_approach = jnp.where(exchanges_heat, jnp.min(gap), jnp.inf)
+    cold_h = jnp.concatenate([cold.h_lo[:1], cold.h_hi])
 
     return CompositeCurves(
         hot_t=hot_t,

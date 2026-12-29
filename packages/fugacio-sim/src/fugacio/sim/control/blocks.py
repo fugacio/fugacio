@@ -20,6 +20,8 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim.numerics import clamp
+
 ArrayLike = Array | float
 
 
@@ -41,11 +43,7 @@ def first_order_step(t: ArrayLike, gain: ArrayLike, tau: ArrayLike, *, u: ArrayL
         The response at each time.
     """
     t = jnp.asarray(t)
-    resp = (
-        jnp.asarray(gain)
-        * jnp.asarray(u)
-        * (1.0 - jnp.exp(-jnp.clip(t, 0.0, None) / jnp.asarray(tau)))
-    )
+    resp = jnp.asarray(gain) * jnp.asarray(u) * (1.0 - jnp.exp(-clamp(t, 0.0) / jnp.asarray(tau)))
     return jnp.where(t < 0.0, 0.0, resp)
 
 
@@ -72,7 +70,7 @@ def fopdt_step(
     resp = (
         jnp.asarray(gain)
         * jnp.asarray(u)
-        * (1.0 - jnp.exp(-jnp.clip(shifted, 0.0, None) / jnp.asarray(tau)))
+        * (1.0 - jnp.exp(-clamp(shifted, 0.0) / jnp.asarray(tau)))
     )
     return jnp.where(shifted < 0.0, 0.0, resp)
 
@@ -98,7 +96,7 @@ def second_order_step(
     # 1 - exp(-zeta T) (C(x) + zeta T S(x)), where C(x) = cos(sqrt(x)) and
     # S(x) = sin(sqrt(x)) / sqrt(x) are analytic, also where x changes its sign.
     zeta = jnp.asarray(zeta, dtype=float)
-    scaled = jnp.asarray(wn) * jnp.clip(jnp.asarray(t, dtype=float), 0.0, None)
+    scaled = jnp.asarray(wn) * clamp(jnp.asarray(t, dtype=float), 0.0)
     decay = zeta * scaled
     x = scaled**2 * (1.0 - zeta**2)
 
@@ -180,7 +178,7 @@ def lead_lag(
     Returns:
         The response at each time.
     """
-    t = jnp.clip(jnp.asarray(t), 0.0, None)
+    t = clamp(t, 0.0)
     k = jnp.asarray(gain) * jnp.asarray(u)
     tl = jnp.asarray(tau_lead)
     tg = jnp.asarray(tau_lag)
@@ -201,7 +199,7 @@ def saturate(u: ArrayLike, u_min: ArrayLike, u_max: ArrayLike) -> Array:
     Returns:
         The limited input.
     """
-    return jnp.clip(jnp.asarray(u), jnp.asarray(u_min), jnp.asarray(u_max))
+    return clamp(u, u_min, u_max)
 
 
 def dead_band(e: ArrayLike, width: ArrayLike) -> Array:
@@ -216,7 +214,7 @@ def dead_band(e: ArrayLike, width: ArrayLike) -> Array:
     """
     e = jnp.asarray(e)
     w = jnp.asarray(width)
-    return jnp.sign(e) * jnp.clip(jnp.abs(e) - w, 0.0, None)
+    return jnp.where(e >= w, e - w, jnp.where(e <= -w, e + w, 0.0))
 
 
 def rate_limit(du_desired: ArrayLike, max_rate: ArrayLike) -> Array:
@@ -229,7 +227,7 @@ def rate_limit(du_desired: ArrayLike, max_rate: ArrayLike) -> Array:
     Returns:
         The limited rate.
     """
-    return jnp.clip(jnp.asarray(du_desired), -jnp.asarray(max_rate), jnp.asarray(max_rate))
+    return clamp(du_desired, -jnp.asarray(max_rate), max_rate)
 
 
 __all__ = [
