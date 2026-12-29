@@ -140,7 +140,9 @@ The object belongs to one point and keeps the intermediate results for it. Delet
 
 ## Limit memory use
 
-Compiling the derivative of a large plant can take several gigabytes. If a study runs out of memory:
+Compiling the derivative of a large plant can take several gigabytes. So can a small steam cycle, because the [reference equations](reference-fluids.md) are the most expensive ones to differentiate. The first gradient through one `turbine` with `"iapws"` takes about three minutes and 4 GB, and `steam_turbine` takes less than half of that. To optimize a single variable, a search without gradients, such as SciPy's `minimize_scalar`, avoids the cost.
+
+If a study runs out of memory:
 
 1. Keep `derivative_batch_size` at 1.
 2. Pass `release_caches=True` to `sensitivities` or `optimize`. It clears JAX's in-memory caches between the baseline, the derivatives, and the final audit. Later phases may compile again, unless the persistent cache is on.

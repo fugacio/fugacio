@@ -122,7 +122,7 @@ condensate_flash_fraction(42e5, 5e5)                                 # 0.219
 
 `STEAM_LEVELS` holds typical low, medium, and high header pressures: 5, 11, and 42 bar. The last line says that 22% of a high-pressure condensate turns to steam when you let it down to the low-pressure header.
 
-`steam_turbine` assumes an isentropic efficiency of 0.75 unless you pass another. Its result also describes the exhaust, which can be wet:
+`steam_turbine` assumes an isentropic `efficiency` of 0.75 unless you pass another. Its result also describes the exhaust, which can be wet:
 
 ```python
 turbine = steam_turbine(10.0, p_in=40e5, t_in=723.15, p_out=10e3)

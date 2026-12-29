@@ -259,7 +259,7 @@ def steam_turbine(
     p_in: ArrayLike,
     t_in: ArrayLike,
     p_out: ArrayLike,
-    isentropic_efficiency: ArrayLike = 0.75,
+    efficiency: ArrayLike = 0.75,
 ) -> SteamTurbineResult:
     """Expand steam from ``(p_in, t_in)`` to ``p_out`` and extract shaft work.
 
@@ -275,7 +275,7 @@ def steam_turbine(
         p_in: Inlet pressure (Pa).
         t_in: Inlet temperature (K); must be superheated vapor.
         p_out: Outlet (back)pressure (Pa).
-        isentropic_efficiency: Fraction of the ideal enthalpy drop extracted.
+        efficiency: Fraction of the ideal enthalpy drop extracted.
 
     Returns:
         A `SteamTurbineResult`; differentiable in every argument. The power and the
@@ -285,7 +285,7 @@ def steam_turbine(
     mass_flow = jnp.asarray(mass_flow, dtype=float)
     inlet = state_tp(water, t_in, p_in, phase="vapor")
     ideal = state_ps(water, p_out, inlet.s)
-    h_out = inlet.h - jnp.asarray(isentropic_efficiency, dtype=float) * (inlet.h - ideal.h)
+    h_out = inlet.h - jnp.asarray(efficiency, dtype=float) * (inlet.h - ideal.h)
     outlet = state_ph(water, p_out, h_out)
     p_inlet = jnp.asarray(p_in, dtype=float)
     superheated = ~_can_boil(water, p_inlet) | (

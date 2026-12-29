@@ -125,6 +125,9 @@ def test_a_failed_unit_is_reported_with_its_reason(kind, settings, feeds, reason
     failures = [line for line in rows(run.markdown()) if "| failed: " in line]
     assert not run.accepted
     assert any(reason in line for line in failures), failures
+    if kind == "column":
+        # The unit gives its own reason, not only that it can't work with the input.
+        assert any("| numerical |" in line and reason in line for line in failures), failures
 
 
 def test_a_feed_with_an_impossible_enthalpy_is_reported():

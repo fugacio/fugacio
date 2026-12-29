@@ -109,7 +109,7 @@ result.multipliers.inequality  # [2.0]
 
 The multiplier is the shadow price of the constraint: if you raise the limit from 4 to 4.01, the objective falls by about 0.02.
 
-The method is sequential quadratic programming, whatever the constraints. It scales the variables, the objective, and the constraints itself, so you can mix pascals and mole fractions. By default, it learns the curvature from gradients. With `method="newton"`, it computes the curvature, which takes fewer iterations when second derivatives are cheap. A failed search doesn't raise, so check `result.converged` or call `result.check()`.
+The method is sequential quadratic programming, whatever the constraints. It scales the variables, the objective, and the constraints itself, so you can mix pascals and mole fractions. By default, it learns the curvature from gradients. With `method="newton"`, it computes the curvature, which takes fewer iterations when second derivatives are cheap. A failed search doesn't raise, so check `result.converged` or call `result.check()`. If your function solves units or a flowsheet, pass `jit=False`. Those are compiled already, and compiling them again inside your function can take minutes and gigabytes.
 
 For sums of squares, such as fitting a model to data, use `least_squares`.
 
@@ -175,7 +175,18 @@ def annual_cost(area):
 jax.grad(annual_cost)(area)  # $67.50 a year for each additional m^2
 ```
 
-The equipment prices follow the bare-module method in Turton's *Analysis, Synthesis, and Design of Chemical Processes*, scaled by the CEPCI cost index to 2018 dollars. Pass a newer index as `cepci` to update them. Each correlation covers a range of sizes, such as 10 to 1,000 m² for a heat exchanger. Outside it, the price stays flat, so its gradient is zero, and `in_range` is false. The material is carbon steel unless you choose stainless steel (`"SS"`), nickel alloy (`"Ni"`), or titanium (`"Ti"`), and an alloy or a high design pressure adds to the cost. Utilities assume 8,000 operating hours a year unless you say otherwise.
+The equipment prices follow the bare-module method in Turton's *Analysis, Synthesis, and Design of Chemical Processes*, scaled by the CEPCI cost index to 2018 dollars. Pass a newer index as `cepci` to update them. Each correlation covers a range of sizes:
+
+| Kind | Size | Range |
+| --- | --- | --- |
+| `"heat_exchanger"` | Area | 10 to 1,000 m² |
+| `"pump"` | Shaft power | 1 to 300 kW |
+| `"compressor"` | Fluid power | 450 to 3,000 kW |
+| `"vessel"` | Volume | 0.3 to 520 m³ |
+| `"tray"` | Area of one tray | 0.07 to 12.3 m² |
+| `"fired_heater"` | Duty | 1,000 to 100,000 kW |
+
+Outside its range, a price stays flat, so its gradient is zero, and `in_range` is false. A small compressor therefore looks as expensive as one of 450 kW, and an optimizer sees no reason to shrink it. The material is carbon steel unless you choose stainless steel (`"SS"`), nickel alloy (`"Ni"`), or titanium (`"Ti"`), and an alloy or a high design pressure adds to the cost. Utilities assume 8,000 operating hours a year unless you say otherwise.
 
 An exchanger is a floating-head shell and tube, with both sides in the material you choose and the design pressure on the tube side. A higher pressure on the shell side costs more than this. `pressure_barg` is a gauge pressure, as in Turton's correlations. The result has two prices:
 
