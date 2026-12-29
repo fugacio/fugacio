@@ -66,11 +66,13 @@ def _unit_template(definition: UnitDefinition) -> tuple[UnitDefinition, dict[str
     if definition.kind == "column":
         for group, field in (
             ("specs", "value"),
-            ("side_draws", "fraction"),
+            ("side_draws", "rate"),
+            ("side_draws", "ratio"),
             ("stage_duties", "duty"),
         ):
             for item in structure[group]:
-                item[field] = convert(item[field])
+                if field in item:
+                    item[field] = convert(item[field])
     if "reactions" in structure:
         reaction = structure["reactions"]
         reaction["reference_concentration"] = convert(reaction["reference_concentration"])
