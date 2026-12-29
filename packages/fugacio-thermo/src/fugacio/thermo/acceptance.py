@@ -349,7 +349,7 @@ def flash_pt_checked(
     """Solve PT, assess physics, and attach derivative validity to the returned values."""
     solved = pkg.flash_pt_with_info(t, p, z, **options)
     report = assess_flash(pkg, t, p, z, solved.value, numerical=solved.report, policy=policy)
-    return CheckedFlash(gate_tree(solved.value, report.accepted), report)
+    return CheckedFlash(gate_tree(solved.value, report.accepted, (pkg, t, p, z)), report)
 
 
 def _energy_checked(
@@ -368,7 +368,7 @@ def _energy_checked(
     report = assess_flash(
         pkg, state.t, p, z, pt, numerical=result.report, target=target, prop=prop, policy=policy
     )
-    return CheckedEnergyFlash(gate_tree(state, report.accepted), report)
+    return CheckedEnergyFlash(gate_tree(state, report.accepted, (pkg, p, target, z)), report)
 
 
 def flash_ph_checked(
