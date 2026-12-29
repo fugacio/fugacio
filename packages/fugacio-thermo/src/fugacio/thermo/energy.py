@@ -49,6 +49,19 @@ class EnergyFlashResult(NamedTuple):
     k: Array
 
 
+class _Search(NamedTuple):
+    """State of the bracketed temperature search."""
+
+    lo: Array
+    hi: Array
+    t: Array  # next trial
+    t_ok: Array  # last trial with a finite residual, and that residual
+    r_ok: Array  # (zero before the first one)
+    step: Array
+    step_before: Array
+    i: Array
+
+
 @partial(jax.custom_jvp, nondiff_argnums=(0, 3, 4, 5, 6))
 def _implicit_temperature(
     residual: Callable[[Array, Any], Array],
@@ -65,14 +78,13 @@ def _implicit_temperature(
     or entropy minus a specification, since both rise with temperature); ``params``
     is the differentiable pytree it depends on.
 
-    The forward pass is a safeguarded Newton iteration. It maintains a bracket
-    ``[lo, hi]`` (initialized to ``[t_min, t_max]``) that always contains the root,
-    using only residual *values*: the slope is estimated by a one-sided finite
-    difference rather than ``jax.grad``, because a Newton trial can cross a phase
-    boundary where the flash gradient is undefined (``NaN``). A Newton step is
-    accepted only if it stays inside the bracket and the slope is usable; otherwise
-    the step bisects. A trial where the residual is ``NaN`` (outside the model's
-    domain, such as above a gamma-phi component's critical temperature) is
+    The forward pass is a secant iteration inside a bracket ``[lo, hi]`` (initialized
+    to ``[t_min, t_max]``) that always contains the root. It uses only residual
+    *values*, one per step, because a trial can cross a phase boundary where the
+    flash gradient is undefined (``NaN``). As in Brent's method, a secant step has to
+    stay inside the bracket and be less than half of the step before last;
+    otherwise the step bisects. A trial where the residual is ``NaN`` (outside the
+    model's domain, such as above a gamma-phi component's critical temperature) is
     excluded by moving the bracket end on its side of the last finite trial, so
     the search converges from any starting point without propagating a ``NaN``.
 
@@ -83,40 +95,44 @@ def _implicit_temperature(
     iteration itself).
     """
 
-    def cond(carry: tuple[Array, Array, Array, Array, Array, Array]) -> Array:
-        _, _, _, _, i, err = carry
-        return (err > tol) & (i < max_iter)
+    def cond(carry: _Search) -> Array:
+        return (carry.step > tol) & (carry.i < max_iter)
 
-    def body(
-        carry: tuple[Array, Array, Array, Array, Array, Array],
-    ) -> tuple[Array, Array, Array, Array, Array, Array]:
-        lo, hi, t, t_ok, i, _ = carry
+    def body(carry: _Search) -> _Search:
+        t, known = carry.t, carry.r_ok != 0.0
         r = residual(t, params)
         # The residual increases with T, so the sign of r tells us which side of
         # the root we are on; tighten the bracket accordingly.
-        lo = jnp.where(r <= 0.0, t, lo)
-        hi = jnp.where(r > 0.0, t, hi)
+        lo = jnp.where(r <= 0.0, t, carry.lo)
+        hi = jnp.where(r > 0.0, t, carry.hi)
         # An undefined residual excludes the trial's side of the last finite one.
-        undefined = ~jnp.isfinite(r)
-        hi = jnp.where(undefined & (t >= t_ok), t, hi)
-        lo = jnp.where(undefined & (t < t_ok), t, lo)
-        t_ok = jnp.where(undefined, t_ok, t)
-        # One-sided finite-difference slope, probing *inside* the bracket so we
-        # never evaluate the residual outside [t_min, t_max] (where it may be NaN).
-        h = jnp.maximum(1e-4 * jnp.abs(t), 1e-4)
-        t_probe = jnp.maximum(t - h, lo)
-        dr = (r - residual(t_probe, params)) / jnp.maximum(t - t_probe, 1e-12)
-        t_newton = t - r / dr
-        usable = jnp.isfinite(t_newton) & (t_newton > lo) & (t_newton < hi) & (jnp.abs(dr) > 1e-12)
-        t_next = jnp.where(usable, t_newton, 0.5 * (lo + hi))
-        return lo, hi, t_next, t_ok, i + 1, jnp.abs(t_next - t)
+        defined = jnp.isfinite(r)
+        hi = jnp.where(~defined & (t >= carry.t_ok), t, hi)
+        lo = jnp.where(~defined & (t < carry.t_ok), t, lo)
+        # The first step has no slope yet, so it moves a little toward the root.
+        run = t - carry.t_ok
+        slope = (r - carry.r_ok) / jnp.where(run == 0.0, 1.0, run)
+        secant = jnp.where(known, t - r / slope, t - 0.03 * t * jnp.sign(r))
+        inside = jnp.isfinite(secant) & (secant > lo) & (secant < hi) & (~known | (slope > 0.0))
+        shrinking = jnp.abs(secant - t) < 0.5 * carry.step_before
+        t_next = jnp.where(inside & shrinking, secant, 0.5 * (lo + hi))
+        return _Search(
+            lo,
+            hi,
+            jnp.where(r == 0.0, t, t_next),
+            jnp.where(defined, t, carry.t_ok),
+            jnp.where(defined, r, carry.r_ok),
+            jnp.where(r == 0.0, 0.0, jnp.abs(t_next - t)),
+            carry.step,
+            carry.i + 1,
+        )
 
     lo0 = jnp.asarray(t_min, dtype=float)
     hi0 = jnp.asarray(t_max, dtype=float)
     t0 = jnp.clip(jnp.asarray(t_init, dtype=float), lo0, hi0)
-    init = (lo0, hi0, t0, t0, jnp.asarray(0), jnp.asarray(jnp.inf))
-    _, _, t_star, _, _, _ = jax.lax.while_loop(cond, body, init)
-    return t_star
+    far = jnp.asarray(jnp.inf)
+    start = _Search(lo0, hi0, t0, t0, jnp.asarray(0.0), far, far, jnp.asarray(0))
+    return jax.lax.while_loop(cond, body, start).t
 
 
 @partial(_implicit_temperature.defjvp, symbolic_zeros=True)
