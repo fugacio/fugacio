@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -21,55 +22,91 @@ from fugacio.sim.cases.workspace import CaseWorkspace
 from fugacio.sim.compilation import enable_compilation_cache
 
 _CACHE_HELP = (
-    "persist compiled kernels in DIR so later runs skip compilation "
-    "(default: the FUGACIO_JAX_CACHE environment variable, if set)"
+    "keep compiled kernels in this directory, so that later commands skip compilation; "
+    "the FUGACIO_JAX_CACHE environment variable sets the default"
 )
+
+
+_SOLVE_HELP = {
+    "run": "solve a case, audit it, and save the run",
+    "sweep": "run a case at every point of a parameter grid",
+    "optimize": "minimize or maximize a metric over bounded parameters",
+    "sensitivities": "differentiate metrics with respect to parameters, and check the result "
+    "against finite differences",
+    "profile": "record timings and peak memory for a run and its derivatives",
+}
+_WORKSPACE_HELP = "the directory that stores runs and studies"
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run a CLI command; return 0 on success, 1 for input errors, or 2 for failed checks."""
     parser = argparse.ArgumentParser(prog="fugacio", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"%(prog)s {version('fugacio-sim')}")
     commands = parser.add_subparsers(dest="command", required=True)
     example = commands.add_parser("example", help="export a built-in case as JSON")
-    example.add_argument("name", choices=EXAMPLES)
-    example.add_argument("output")
-    commands.add_parser("registry", help="describe supported portable unit types")
-    validate = commands.add_parser("validate", help="validate a case without solving")
-    validate.add_argument("case")
-    diagnose = commands.add_parser(
-        "diagnose", help="inspect declared process structure without solving"
+    example.add_argument("name", choices=EXAMPLES, help="the example to export")
+    example.add_argument("output", help="the file to write")
+    commands.add_parser(
+        "registry", help="print every unit kind a case can use, with its ports and settings"
     )
-    diagnose.add_argument("case")
-    for name in ("run", "sweep", "optimize", "sensitivities", "profile"):
-        cmd = commands.add_parser(name)
-        cmd.add_argument("case")
+    validate = commands.add_parser(
+        "validate", help="check a case and its property package without solving it"
+    )
+    validate.add_argument("case", help="the case file")
+    diagnose = commands.add_parser(
+        "diagnose",
+        help="report the process structure (partitions, tears, and matrix sizes) "
+        "without solving it",
+    )
+    diagnose.add_argument("case", help="the case file")
+    for name, summary in _SOLVE_HELP.items():
+        cmd = commands.add_parser(name, help=summary)
+        cmd.add_argument("case", help="the case file")
         if name != "run":
-            cmd.add_argument("request", help="JSON study arguments")
-        cmd.add_argument("--backend", choices=("sequential", "eo"), default="sequential")
-        cmd.add_argument("--column-solver", choices=("block", "dense"), default="block")
-        cmd.add_argument("--plant-solver", choices=("sparse", "dense"), default="sparse")
+            cmd.add_argument("request", help="a JSON file of study arguments")
         cmd.add_argument(
-            "--recycle-method", choices=("wegstein", "broyden", "newton"), default="broyden"
+            "--backend",
+            choices=("sequential", "eo"),
+            default="sequential",
+            help="how to solve the flowsheet: unit by unit, or as one system of equations",
         )
-        cmd.add_argument("--overrides", help="JSON parameter quantities (run only)")
-        cmd.add_argument("--workspace", default=".fugacio-cases")
+        cmd.add_argument(
+            "--column-solver",
+            choices=("block", "dense"),
+            default="block",
+            help="the linear solver inside rigorous columns",
+        )
+        cmd.add_argument(
+            "--plant-solver",
+            choices=("sparse", "dense"),
+            default="sparse",
+            help="the linear solver for the process Jacobian",
+        )
+        cmd.add_argument(
+            "--recycle-method",
+            choices=("wegstein", "broyden", "newton"),
+            default="broyden",
+            help="the method that converges recycle loops",
+        )
+        cmd.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
         cmd.add_argument("--jax-cache", metavar="DIR", help=_CACHE_HELP)
-        cmd.add_argument("--output", help="write the result artifact as JSON")
+        cmd.add_argument("--output", help="also write the result as JSON to this file")
         if name == "run":
-            cmd.add_argument("--report", help="write a Markdown engineering report")
-    inspect = commands.add_parser("inspect", help="verify and inspect a run or study")
-    inspect.add_argument("artifact_id")
-    inspect.add_argument("--workspace", default=".fugacio-cases")
+            cmd.add_argument("--overrides", help="a JSON file of parameter values for this run")
+            cmd.add_argument("--report", help="also write a report in Markdown to this file")
+    inspect = commands.add_parser("inspect", help="verify a saved artifact's hash and print it")
+    inspect.add_argument("artifact_id", help="the ID printed when the artifact was saved")
+    inspect.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
     inspect.add_argument(
         "--report", action="store_true", help="print a Markdown report instead of JSON"
     )
-    compare = commands.add_parser("compare")
-    compare.add_argument("baseline_id")
-    compare.add_argument("candidate_id")
-    compare.add_argument("--workspace", default=".fugacio-cases")
-    replay = commands.add_parser("replay")
-    replay.add_argument("run_id")
-    replay.add_argument("--workspace", default=".fugacio-cases")
+    compare = commands.add_parser("compare", help="compare two saved runs, metric by metric")
+    compare.add_argument("baseline_id", help="the run to compare against")
+    compare.add_argument("candidate_id", help="the run to compare")
+    compare.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
+    replay = commands.add_parser("replay", help="run a saved case again with its recorded settings")
+    replay.add_argument("run_id", help="the run to repeat")
+    replay.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
     replay.add_argument("--jax-cache", metavar="DIR", help=_CACHE_HELP)
     args = parser.parse_args(argv)
     try:
@@ -120,8 +157,6 @@ def main(argv: list[str] | None = None) -> int:
                 if args.report:
                     Path(args.report).write_text(run.markdown(), encoding="utf-8")
             else:
-                if args.overrides:
-                    raise ValueError("put overrides in the study request")
                 functions: dict[str, Any] = {
                     "sweep": sweep,
                     "optimize": optimize,
