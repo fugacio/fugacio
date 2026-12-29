@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from functools import partial
 from typing import NamedTuple
 
 import jax
@@ -27,13 +26,14 @@ def test_phase_classification_detaches_inputs_before_flash_linearization():
     class Split(NamedTuple):
         beta: jax.Array
 
-    @partial(jax.tree_util.register_dataclass, data_fields=["gain"], meta_fields=[])
     @dataclass
     class Package:
         gain: jax.Array
 
         def flash_pt(self, temperature, pressure, composition):
             return Split(locate(self.gain * temperature + pressure + composition.sum()))
+
+    jax.tree_util.register_dataclass(Package, data_fields=["gain"], meta_fields=[])
 
     def classify(point):
         return _phase_classification(Package(point[0]), point[1], point[2], point[3:]).beta

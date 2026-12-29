@@ -14,10 +14,12 @@ fugacio example heater heater.json
 ```
 
 ```bash
-fugacio run heater.json --report report.md
+fugacio run heater.json
 ```
 
-The first command writes a built-in case. The second solves it, checks it, saves the run in `.fugacio-cases`, prints the result as JSON, and writes a report you can read. Compiling the solvers takes most of a first run. Later commands reuse them from your user cache directory, which you can move with `--jax-cache` or turn off with `--jax-cache off`.
+The first command writes a built-in case. The second solves it, checks it, saves the run in `.fugacio-cases`, and prints a report. Compiling the solvers takes most of a first run. Later commands reuse them from your user cache directory, which you can move with `--jax-cache` or turn off with `--jax-cache off`.
+
+Commands that solve or read a result print its report. Add `--json` to print the complete record instead, for a script, or write files with `--report report.md` and `--output run.json`. `registry` and `diagnose` always print JSON. With `--json`, an error is JSON too.
 
 From a clone of the repository, put `uv run` in front of each command.
 
@@ -29,7 +31,7 @@ From a clone of the repository, put `uv run` in front of each command.
 | 1 | The command or a file was invalid, or the command couldn't finish |
 | 2 | The run or study finished but failed its checks; it's still saved |
 
-After `run`, `replay`, or a study, a script can therefore treat status 0 as an accepted result. `compare` and `inspect --report` return 0 even for a run that failed its checks.
+After `run`, `replay`, or a study, a script can therefore treat status 0 as an accepted result. `compare` returns 0 even for a run that failed its checks.
 
 ## Study requests
 

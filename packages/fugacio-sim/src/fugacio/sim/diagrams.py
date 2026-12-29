@@ -36,7 +36,7 @@ from fugacio.sim.units import _f, _run
 from fugacio.thermo import PropertyPackage
 from fugacio.thermo._iteration import primal_call
 from fugacio.thermo.diagnostics import SolveStatus
-from fugacio.thermo.implicit import implicit_solution
+from fugacio.thermo.implicit import gate_derivative, implicit_solution
 from fugacio.thermo.lle import flash_lle_with_info
 from fugacio.thermo.package import GammaPhiPackage
 from fugacio.thermo.stability import liquid_stability
@@ -235,7 +235,7 @@ def _boil_at_p(
     params = (model, p, x)
     found, ok, two = primal_call(search, ((params, low, high),))
     root = implicit_solution(equations, found, params, ok)
-    root = jnp.where(ok, root, jnp.nan)
+    root = gate_derivative(jnp.where(ok, root, jnp.nan), ok, params)
     return root[-1], root[:-1], ok & two
 
 
@@ -412,7 +412,7 @@ def _azeotrope_impl(
     params = (fixed, model, bracket)
     best, exists, two = primal_call(search, ((params, x_lo, x_hi),))
     root = implicit_solution(equations, best, params, exists)
-    x1, other = jnp.where(exists, root, jnp.nan)
+    x1, other = gate_derivative(jnp.where(exists, root, jnp.nan), exists, params)
     t, p = (fixed, other) if isothermal else (other, fixed)
     return AzeotropeResult(exists=exists, x1=x1, t=t, p=p, heterogeneous=exists & two)
 

@@ -24,6 +24,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 from jax.flatten_util import ravel_pytree
+from jax.interpreters import ad
 
 from fugacio.sim.graph import (
     CompiledGraph,
@@ -47,6 +48,12 @@ from fugacio.thermo.diagnostics import (
 )
 from fugacio.thermo.implicit import gate_tree, implicit_solution
 from fugacio.thermo.linear import dense_jacobian
+
+# What JAX raises when a unit closes over a value that's being differentiated.
+_CAPTURE_ERRORS = (
+    jax.errors.UnexpectedTracerError,
+    getattr(ad, "CustomJVPException", jax.errors.UnexpectedTracerError),
+)
 
 TEAR_METHODS: tuple[str, ...] = ("wegstein", "broyden", "newton")
 """Recycle convergence methods accepted by `tear_solve` and `Flowsheet.solve`."""
@@ -246,6 +253,12 @@ def tear_solve_with_info(
     return TearResult(unravel(value), report)
 
 
+def _nan_unless(ok: Array, value: Any, inputs: Any) -> Any:
+    """Mask a rejected result, and give it NaN derivatives in every input."""
+    masked = jax.tree_util.tree_map(lambda x: jnp.where(ok, x, jnp.nan), value)
+    return gate_tree(masked, ok, inputs)
+
+
 def tear_solve(
     g: Callable[[Any, Any], Any],
     tear0: Any,
@@ -297,9 +310,7 @@ def tear_solve(
     )
     if check:
         require_converged(result.report, "recycle")
-        return jax.tree_util.tree_map(
-            lambda x: jnp.where(result.report.converged, x, jnp.nan), result.value
-        )
+        return _nan_unless(result.report.converged, result.value, theta)
     return result.value
 
 
@@ -707,7 +718,7 @@ class Flowsheet:
 
         try:
             streams, reports, records = primal_call(forward, (parameters, guess))
-        except jax.errors.UnexpectedTracerError as exc:
+        except _CAPTURE_ERRORS as exc:
             captured = [u.name for u in self.units if captures_tracer(u.fn)]
             if not captured:
                 raise
@@ -787,9 +798,10 @@ class Flowsheet:
         if not check:
             return result.streams
         result.check()
-        return jax.tree_util.tree_map(
-            lambda x: jnp.where(result.accepted, x, jnp.nan), result.streams
+        streams: dict[str, Stream] = _nan_unless(
+            result.accepted, result.streams, (theta, self.feeds)
         )
+        return streams
 
     def solve_path(
         self,

@@ -54,7 +54,7 @@ def test_reactive_mesh_material_elements_energy_and_stage_sources(problem):
         - enthalpy_flow(inlet, model=pkg)
         + generation @ rx.formation_enthalpy
     )
-    assert heat == pytest.approx(predicted, rel=1e-7, abs=1e-4)
+    assert heat == pytest.approx(float(predicted), rel=1e-7, abs=1e-4)
     np.testing.assert_allclose(r.reaction_heat, -r.generation @ rx.formation_enthalpy)
     assert r.generation[:, 1].sum() > 0
     assert r.reaction_volumes[0] == r.reaction_volumes[-1] == 0
@@ -75,11 +75,11 @@ def test_structured_and_dense_reactive_derivatives_match_fd(problem):
 
     block = jax.jit(lambda v: objective(v, "block"))
     dense = jax.jit(lambda v: objective(v, "dense"))
-    assert block(0.3) == pytest.approx(dense(0.3), rel=1e-8)
+    assert block(0.3) == pytest.approx(float(dense(0.3)), rel=1e-8)
     fd = (block(0.3001) - block(0.2999)) / 0.0002
     ad = jax.jit(jax.grad(block))(0.3)
-    assert ad == pytest.approx(fd, rel=2e-4)
-    assert ad == pytest.approx(jax.jit(jax.grad(dense))(0.3), rel=2e-7)
+    assert ad == pytest.approx(float(fd), rel=2e-4)
+    assert ad == pytest.approx(float(jax.jit(jax.grad(dense))(0.3)), rel=2e-7)
 
 
 def test_negative_reacting_volume_is_rejected(problem):
@@ -130,7 +130,7 @@ def test_non_equimolar_reactive_mesh_conserves_material_and_energy():
     )
     hout = enthalpy_flow(result.distillate, model=pkg) + enthalpy_flow(result.bottoms, model=pkg)
     heat = hout - enthalpy_flow(inlet, model=pkg) + generation @ rx.formation_enthalpy
-    assert heat == pytest.approx(result.condenser_duty + result.reboiler_duty, abs=1e-3)
+    assert heat == pytest.approx(float(result.condenser_duty + result.reboiler_duty), abs=1e-3)
 
 
 def test_jit_cannot_ignore_volumes_without_reactions(problem):

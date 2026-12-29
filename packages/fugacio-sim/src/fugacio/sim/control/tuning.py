@@ -169,9 +169,9 @@ def imc_tuning(
     """Internal-model-control (lambda) tuning from an FOPDT model.
 
     ``tau_c`` is the desired closed-loop time constant; it defaults to
-    ``max(0.1 tau, 0.8 L)``, a robust middle-of-the-road choice. Larger ``tau_c``
-    gives a slower but more robust loop. ``controller`` is ``"PI"`` or ``"PID"``. Extra
-    keywords go to `PID`.
+    ``max(0.1 tau, 0.8 L)``, the usual choice for a fast loop. A larger ``tau_c``, such as
+    ``max(tau, 8 L)``, gives a slower but more robust one. ``controller`` is ``"PI"`` or
+    ``"PID"``. Extra keywords go to `PID`.
 
     Args:
         model: First-order-plus-dead-time model of the process.

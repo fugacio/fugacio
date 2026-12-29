@@ -131,10 +131,11 @@ def rise_time(
 
 
 def settling_time(t: Array, y: Array, setpoint: ArrayLike, *, tol: float = 0.02) -> Array:
-    """Last time the response leaves the ``+/- tol`` band around the setpoint.
+    """Time when the response enters the ``+/- tol`` band around the setpoint for good.
 
-    Returns the time after which ``|y - sp| <= tol * |sp - y0|`` holds for the rest
-    of the record (``t[-1]`` if it never settles within the record).
+    The band is ``tol * |sp - y0|`` to each side. The entry is interpolated between
+    samples. The result is NaN if the record ends outside the band, because the response
+    may never settle.
 
     Args:
         t: Times (s), shape ``(n,)``.
@@ -146,13 +147,18 @@ def settling_time(t: Array, y: Array, setpoint: ArrayLike, *, tol: float = 0.02)
         Time (s).
     """
     sp = jnp.asarray(setpoint)
-    span = jnp.abs(sp - y[0]) + 1e-30
-    outside = jnp.abs(y - sp) > tol * span
-    # Index of the last sample outside the band; settling time is the next sample.
-    any_outside = jnp.any(outside)
-    last_out = jnp.max(jnp.where(outside, jnp.arange(t.shape[0]), 0))
-    idx = jnp.minimum(last_out + 1, t.shape[0] - 1)
-    return jnp.where(any_outside, t[idx], t[0])
+    gap = jnp.abs(y - sp)
+    band = tol * jnp.abs(sp - y[0])
+    outside = gap > band
+    last = jnp.max(jnp.where(outside, jnp.arange(t.shape[0]), 0))
+    after = jnp.minimum(last + 1, t.shape[0] - 1)
+    # Interpolate the signed error, which can cross the whole band between two samples.
+    side = jnp.sign(y[last] - sp)
+    start, end = side * (y[last] - sp), side * (y[after] - sp)
+    drop = jnp.where(start > end, start - end, 1.0)
+    entry = t[last] + jnp.clip((start - band) / drop, 0.0, 1.0) * (t[after] - t[last])
+    settled = jnp.where(jnp.any(outside), entry, t[0])
+    return jnp.where(outside[-1], jnp.nan, settled)
 
 
 def steady_state_error(y: Array, setpoint: ArrayLike) -> Array:
@@ -187,7 +193,7 @@ class StepInfo(NamedTuple):
         overshoot: Fractional overshoot beyond the setpoint.
         peak_time: Time of the response extremum.
         rise_time: 10-90% rise time.
-        settling_time: 2% settling time.
+        settling_time: 2% settling time, or NaN if the record ends before that.
         steady_state_error: Final offset ``sp - y[-1]``.
         iae: Integral of absolute error.
     """

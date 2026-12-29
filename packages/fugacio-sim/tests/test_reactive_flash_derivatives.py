@@ -41,7 +41,7 @@ def test_jitted_reactive_flash_differentiates_activity_feed_and_thermochemistry(
     f = jax.jit(objective)
     grad = jax.jit(jax.grad(f))(0.0)
     assert jnp.isfinite(grad)
-    assert grad == pytest.approx((f(0.001) - f(-0.001)) / 0.002, rel=2e-5, abs=1e-7)
+    assert grad == pytest.approx(float(f(0.001) - f(-0.001)) / 0.002, rel=2e-5, abs=1e-7)
 
 
 def test_reactive_flash_non_equimolar_vapor_inventory_and_failure():
@@ -53,7 +53,7 @@ def test_reactive_flash_non_equimolar_vapor_inventory_and_failure():
     assert result.report.converged and result.phase_report.converged
     assert result.vapor.phase_known and result.liquid.phase_known
     assert result.vapor.total + result.liquid.total == pytest.approx(
-        feed.total + result.extent[0], rel=1e-8
+        float(feed.total + result.extent[0]), rel=1e-8
     )
     assert jnp.isfinite(result.duty)
     failed = reactive_flash(feed, rx, 800.0, 1e5, model=pkg, max_iter=0, check=False)

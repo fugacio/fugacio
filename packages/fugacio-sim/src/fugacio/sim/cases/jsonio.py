@@ -58,7 +58,7 @@ def loads(raw: str, source: str = "json") -> Any:
 
     Args:
         raw: The text.
-        source: Name of the document in error messages.
+        source: Name of the document, for error messages.
 
     Returns:
         The data.

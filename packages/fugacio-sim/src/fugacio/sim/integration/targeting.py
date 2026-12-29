@@ -60,7 +60,8 @@ class HeatCascade(NamedTuple):
             cold utility, and it touches zero at the pinch.
         hot_utility: Minimum hot-utility duty ``Q_h,min`` (W).
         cold_utility: Minimum cold-utility duty ``Q_c,min`` (W).
-        pinch_shifted_temperature: Shifted temperature of the pinch (K).
+        pinch_shifted_temperature: Shifted temperature of the pinch (K). Without a pinch,
+            it's the end of the problem that needs no utility.
         has_pinch: Whether a genuine pinch exists (both utilities non-zero).
     """
 
@@ -148,7 +149,8 @@ class PinchResult(NamedTuple):
         hot_utility: Minimum hot-utility duty ``Q_h,min`` (W).
         cold_utility: Minimum cold-utility duty ``Q_c,min`` (W).
         heat_recovery: Process-to-process heat recovered at the target (W).
-        pinch_temperature: Mean (shifted) pinch temperature (K).
+        pinch_temperature: Mean (shifted) pinch temperature (K). This and the next two are
+            NaN if there's no pinch.
         hot_pinch_temperature: Pinch temperature on the hot-stream scale (K).
         cold_pinch_temperature: Pinch temperature on the cold-stream scale (K).
         has_pinch: Whether a genuine pinch exists (``False`` for a threshold
@@ -182,14 +184,15 @@ def pinch_analysis(streams: list[HeatStream], dt_min: ArrayLike) -> PinchResult:
     total_hot_duty = jnp.sum(jnp.where(is_hot, cp * jnp.abs(t_supply - t_target), 0.0))
     # Heat recovered = hot duty served by the process rather than cold utility.
     heat_recovery = total_hot_duty - casc.cold_utility
+    pinch = jnp.where(casc.has_pinch, casc.pinch_shifted_temperature, jnp.nan)
     return PinchResult(
         dt_min=casc.dt_min,
         hot_utility=casc.hot_utility,
         cold_utility=casc.cold_utility,
         heat_recovery=heat_recovery,
-        pinch_temperature=casc.pinch_shifted_temperature,
-        hot_pinch_temperature=casc.pinch_shifted_temperature + half,
-        cold_pinch_temperature=casc.pinch_shifted_temperature - half,
+        pinch_temperature=pinch,
+        hot_pinch_temperature=pinch + half,
+        cold_pinch_temperature=pinch - half,
         has_pinch=casc.has_pinch,
     )
 

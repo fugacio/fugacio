@@ -100,11 +100,11 @@ def study_request(study: Callable[..., StudyResult], request: Any) -> dict[str, 
     """Check a study's arguments, such as those in a request file, against its signature.
 
     Args:
-        study: The study's function.
-        request: The arguments, as a JSON object.
+        study: Kind of study.
+        request: The request, as plain data.
 
     Returns:
-        The arguments, by name.
+        The request, checked and complete.
     """
     arguments = {
         k: p

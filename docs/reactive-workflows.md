@@ -108,7 +108,7 @@ fugacio example reactive-recycle reactive-recycle.json
 ```
 
 ```bash
-fugacio run reactive-recycle.json --report recycle.md
+fugacio run reactive-recycle.json
 ```
 
 A second example, `reactive-separation`, carries out the same reaction in the liquid on the stages of a six-stage column. Both use made-up kinetics, so they show the method and not the performance of a real catalyst.

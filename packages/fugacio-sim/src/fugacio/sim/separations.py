@@ -168,7 +168,9 @@ def _decanter_impl(
     liquid_i, liquid_ii = products
     heat = _duty((), products, feed, pkg) if duty else jnp.asarray(0.0)
     report = _final_report(feed, products, solved.report)
-    return gate_tree(DecanterResult(liquid_i, liquid_ii, heat, report), report.converged)
+    return gate_tree(
+        DecanterResult(liquid_i, liquid_ii, heat, report), report.converged, (feed, t, pkg)
+    )
 
 
 def _three_phase_impl(
@@ -203,7 +205,9 @@ def _three_phase_impl(
     heat = _duty((vapor,), (liquid_i, liquid_ii), feed, pkg) if duty else jnp.asarray(0.0)
     report = _final_report(feed, products, report)
     return gate_tree(
-        ThreePhaseFlashResult(vapor, liquid_i, liquid_ii, heat, report), report.converged
+        ThreePhaseFlashResult(vapor, liquid_i, liquid_ii, heat, report),
+        report.converged,
+        (feed, t, p, pkg),
     )
 
 

@@ -137,10 +137,10 @@ def shown(value: Any) -> str:
     """Show a value the way its JSON file does, shortened if it's long.
 
     Args:
-        value: The value to show.
+        value: The value.
 
     Returns:
-        The JSON text, or the ``repr`` of a value that JSON can't hold, in at most 60 characters.
+        At most 60 characters.
     """
     try:
         text = json.dumps(value, ensure_ascii=False)
@@ -154,10 +154,10 @@ def closest(value: Any, known: Iterable[str]) -> str:
 
     Args:
         value: The unknown name.
-        known: The known names.
+        known: Known names.
 
     Returns:
-        A period, or a question that suggests up to three names.
+        The end of the sentence, with its punctuation.
     """
     if not isinstance(value, str):
         return "."
@@ -174,10 +174,10 @@ def unknown_name(noun: str, value: Any, known: Iterable[str]) -> str:
     Args:
         noun: What the name stands for, such as ``"unit"``.
         value: The unknown name.
-        known: The vocabulary.
+        known: Known names.
 
     Returns:
-        The message.
+        The error message.
     """
     names = list(known)
     listed = f"Choose from {', '.join(names)}" if names else "None are declared"
@@ -188,8 +188,8 @@ def choice(value: Any, options: Iterable[str], path: str, noun: str) -> str:
     """Read one name out of a closed vocabulary.
 
     Args:
-        value: The value to read.
-        options: The vocabulary.
+        value: The value.
+        options: Allowed names.
         path: Where the value sits in the document, for error messages.
         noun: What the name stands for, such as ``"unit"``.
 
@@ -206,7 +206,7 @@ def boolean(value: Any, path: str) -> bool:
     """Read a JSON boolean, rejecting 0, 1, and strings.
 
     Args:
-        value: The value to read.
+        value: The value.
         path: Where the value sits in the document, for error messages.
 
     Returns:
@@ -302,10 +302,10 @@ def dimension_name(dimension: Dimension, *, difference: bool = False) -> str:
 
     Args:
         dimension: The dimension.
-        difference: Whether a temperature is a difference of two.
+        difference: Whether the quantity is a difference, such as a temperature interval.
 
     Returns:
-        The name, with its article.
+        The name, with an article.
     """
     if dimension == TEMPERATURE and difference:
         return "a temperature difference"
@@ -333,8 +333,8 @@ def expected_unit(dimension: Dimension, *, difference: bool = False) -> str:
     """Say what a field measures and which units it accepts.
 
     Args:
-        dimension: The dimension of the field.
-        difference: Whether a temperature is a difference of two.
+        dimension: The dimension.
+        difference: Whether the quantity is a difference, such as a temperature interval.
 
     Returns:
         The start of an error message.
