@@ -28,7 +28,13 @@ from fugacio.sim.cases.registry import (
     parse_units,
     validate_unit_values,
 )
-from fugacio.sim.cases.schema import ProcessCase, parse_feeds, resolve_value, validate_feed_values
+from fugacio.sim.cases.schema import (
+    ProcessCase,
+    parse_feeds,
+    parse_overrides,
+    resolve_value,
+    validate_feed_values,
+)
 from fugacio.sim.flowsheet import Flowsheet
 from fugacio.sim.graph import SpecifiedGraph
 from fugacio.sim.numerics import newton_iterations
@@ -207,7 +213,13 @@ class CaseRunner:
             self.parameters,
             self.document.get("reaction_sets", {}),
         )
-        self.package, self.qualification = build_package(self.document)
+        try:
+            self.package, self.qualification = build_package(self.document)
+        except CaseValidationError:
+            raise
+        except (KeyError, TypeError, ValueError) as exc:
+            reason = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
+            raise CaseValidationError("property_package", str(reason)) from exc
         if self.document["property_package"]["method"] == "iapws" and any(
             u.kind == "stoichiometric_reactor" or "reactions" in u.structure for u in self.units
         ):
@@ -327,11 +339,7 @@ class CaseRunner:
     def parameter_values(self, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         """Convert explicit host quantities and validate the entire operating point."""
         values = {k: p.value for k, p in self.parameters.items()}
-        for name, raw in (overrides or {}).items():
-            if name not in self.parameters:
-                raise CaseValidationError("parameters", f"unknown parameter {name!r}")
-            p = self.parameters[name]
-            values[name] = quantity(raw, p.dimension, "parameters." + name, difference=p.difference)
+        values.update(parse_overrides(overrides, self.parameters))
         self.validate_values(values)
         return {k: jnp.asarray(v) for k, v in values.items()}
 

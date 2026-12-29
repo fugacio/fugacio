@@ -41,7 +41,7 @@ _NO_SHAFT_WORK = frozenset(
         "valve",
         "flash",
         "mixer",
-        "column",
+        "component_separator",
         "reactive_flash",
         "equilibrium_reactor",
         "cstr",
@@ -371,6 +371,13 @@ def build_run(
             limits.pressure_not_raised(min(inlet_pressures), max(outlet_pressures))
         ):
             issues.append(limits.NO_PRESSURE_RISE)
+        if definition.kind == "column" and not all(
+            bool(limits.pressure_not_raised(p, evaluation.units[definition.name].profiles["p"][j]))
+            for p, j in zip(
+                inlet_pressures, (s - 1 for s in definition.structure["feed_stages"]), strict=True
+            )
+        ):
+            issues.append(limits.FEED_BELOW_STAGE)
         if definition.kind == "turbine" and not bool(
             limits.pressure_not_raised(inlet_pressures[0], outlet_pressures[0])
         ):

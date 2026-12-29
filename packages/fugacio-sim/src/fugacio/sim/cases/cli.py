@@ -8,7 +8,7 @@ import os
 import sys
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from fugacio.sim.cases.examples import EXAMPLES, example_case
 from fugacio.sim.cases.jsonio import read_json, write_json
@@ -17,7 +17,7 @@ from fugacio.sim.cases.registry import registry_schema
 from fugacio.sim.cases.results import compare_runs, render_artifact
 from fugacio.sim.cases.runtime import CaseRunner, SolverOptions
 from fugacio.sim.cases.schema import ProcessCase
-from fugacio.sim.cases.studies import optimize, sensitivities, sweep
+from fugacio.sim.cases.studies import optimize, sensitivities, study_request, sweep
 from fugacio.sim.cases.workspace import CaseWorkspace
 from fugacio.sim.compilation import enable_compilation_cache
 
@@ -35,12 +35,26 @@ _SOLVE_HELP = {
     "against finite differences",
     "profile": "record timings and peak memory for a run and its derivatives",
 }
+_STUDIES: dict[str, Any] = {
+    "sweep": sweep,
+    "optimize": optimize,
+    "sensitivities": sensitivities,
+    "profile": profile,
+}
 _WORKSPACE_HELP = "the directory that stores runs and studies"
+
+
+class _Parser(argparse.ArgumentParser):
+    """A parser that exits with 1 for a mistyped command, since 2 means failed checks."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run a CLI command; return 0 on success, 1 for input errors, or 2 for failed checks."""
-    parser = argparse.ArgumentParser(prog="fugacio", description=__doc__)
+    parser = _Parser(prog="fugacio", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('fugacio-sim')}")
     commands = parser.add_subparsers(dest="command", required=True)
     example = commands.add_parser("example", help="export a built-in case as JSON")
@@ -157,20 +171,9 @@ def main(argv: list[str] | None = None) -> int:
                 if args.report:
                     Path(args.report).write_text(run.markdown(), encoding="utf-8")
             else:
-                functions: dict[str, Any] = {
-                    "sweep": sweep,
-                    "optimize": optimize,
-                    "sensitivities": sensitivities,
-                    "profile": profile,
-                }
-                request = read_json(args.request)
-                if (
-                    not isinstance(request, dict)
-                    or {"runner", "workspace", "recorder"} & request.keys()
-                ):
-                    raise ValueError("invalid study request")
-                study = functions[args.command](runner, workspace=workspace, **request)
-                result = study.artifact
+                study = _STUDIES[args.command]
+                request = study_request(study, read_json(args.request))
+                result = study(runner, workspace=workspace, **request).artifact
             if args.output:
                 write_json(args.output, result)
         print(json.dumps(result, indent=2, allow_nan=False))

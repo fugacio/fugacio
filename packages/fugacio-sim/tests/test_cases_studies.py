@@ -288,5 +288,116 @@ def test_cli_describes_every_command_and_offers_overrides_only_to_run(capsys):
     text = capsys.readouterr().out
     assert "solve a case, audit it, and save the run" in text
     assert text.count("--overrides OVERRIDES") == 2  # the usage and the option of `run`
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as stopped:
         main(["sweep", "case.json", "request.json", "--overrides", "values.json"])
+    assert stopped.value.code == 1  # 2 means that a run failed its checks.
+
+
+def test_optimization_reports_shadow_prices(runner):
+    limit = {"metric": "product_temperature", "tolerance": {"value": 1e-4, "unit": "delta_K"}}
+    at = {}
+    for t in (355, 360, 365):
+        study = optimize(
+            runner,
+            ["temperature"],
+            "duty",
+            constraints=[{**limit, "lower": {"value": t, "unit": "K"}}],
+        )
+        assert study.accepted
+        at[t] = study
+    best = {t: s.runs[1].to_dict()["metrics"]["duty"]["value"] for t, s in at.items()}
+    price = at[360].artifact["feasibility"][0]
+    # The duty that one more kelvin costs, from the multiplier and from new optima.
+    assert price["shadow_price"] == pytest.approx((best[365] - best[355]) / 10, rel=1e-4)
+    assert price["shadow_price_unit"] == "(kW)/(K increment)"
+    assert at[360].artifact["active_bounds"] == []
+    study = optimize(runner, ["temperature"], "duty", sense="max")
+    (bound,) = study.artifact["active_bounds"]
+    assert (bound["variable"], bound["bound"]) == ("temperature", "upper")
+    assert bound["shadow_price_si"] > 0  # A higher limit would raise the largest duty.
+
+
+def test_optimizer_names_an_infeasible_design_and_survives_failed_trials(runner, monkeypatch):
+    tolerance = {"value": 1e-4, "unit": "delta_K"}
+    limit = {"metric": "product_temperature", "tolerance": tolerance}
+    study = optimize(
+        runner,
+        ["temperature"],
+        "annual_cost",
+        constraints=[{**limit, "lower": {"value": 500, "unit": "K"}}],
+    )
+    assert study.artifact["optimizer"]["status"] == "infeasible"
+    original, refused = runner.validate_values, []
+
+    def refuses_first_step(values):
+        if not refused and float(values["temperature"]) != 350:
+            refused.append(float(values["temperature"]))
+            raise RuntimeError("intentional")
+        original(values)
+
+    monkeypatch.setattr(runner, "validate_values", refuses_first_step)
+    study = optimize(runner, ["temperature"], "annual_cost")
+    assert study.accepted, study.artifact["optimizer"]
+    assert study.runs[1].to_dict()["parameters"]["temperature"]["value_si"] == pytest.approx(310)
+    assert [p["reason"] for p in study.artifact["history"]].count("intentional") == 1
+
+
+@pytest.mark.parametrize(
+    "command,request_,message",
+    [
+        ("sweep", {"grids": {}}, 'request: unknown field "grids"; did you mean "grid"?'),
+        ("sweep", [], "request: expected an object, not []"),
+        ("sweep", {"grid": {"temp": []}}, 'grid[0]: unknown parameter "temp"'),
+        (
+            "sweep",
+            {"grid": {"temperature": [{"value": 350, "unit": "degK"}]}},
+            "grid.temperature[0].unit: expected a temperature in K, degC, degF, not",
+        ),
+        ("optimize", {"variables": ["temperature"]}, "request: missing objective; the fields are"),
+        (
+            "optimize",
+            {"variables": ["temperature"], "objective": "cost"},
+            'objective: unknown metric "cost"; did you mean "annual_cost"? Choose from',
+        ),
+        (
+            "optimize",
+            {"variables": ["temperature"], "objective": "duty", "sense": "minimize"},
+            'sense: unknown sense "minimize"; did you mean "min"? Choose from min, max',
+        ),
+        (
+            "optimize",
+            {
+                "variables": ["temperature"],
+                "objective": "duty",
+                "constraints": [{"metric": "duty", "tolerance": {"value": 1, "unit": "W"}}],
+            },
+            "constraints[0]: give lower, upper, or both; or give equal alone",
+        ),
+        (
+            "sensitivities",
+            {"parameters": ["temperature"], "metrics": ["duty", "duty"]},
+            "metrics[1]: metric duty is listed twice",
+        ),
+        ("profile", {"warm_repeats": 0}, "warm_repeats: expected an integer in [1, 10], not 0"),
+        ("profile", {"runner": None}, 'request: unknown field "runner"'),
+    ],
+)
+def test_cli_names_the_mistake_in_a_study_request(tmp_path, capsys, command, request_, message):
+    case, request = tmp_path / "case.json", tmp_path / "request.json"
+    example_case().save(case)
+    write_json(request, request_)
+    assert main([command, str(case), str(request), "--workspace", str(tmp_path / "w")]) == 1
+    assert json.loads(capsys.readouterr().err)["error"].startswith(message)
+
+
+def test_cli_names_a_file_that_it_cannot_read(tmp_path, capsys):
+    broken = tmp_path / "broken.json"
+    broken.write_text('{"name": "x",}')
+    assert main(["validate", str(broken)]) == 1
+    error = json.loads(capsys.readouterr().err)["error"]
+    assert error.startswith(f"{broken}: not valid JSON:") and "line 1 column" in error
+    assert main(["validate", str(tmp_path / "missing.json")]) == 1
+    assert "missing.json" in json.loads(capsys.readouterr().err)["error"]
+    broken.write_bytes(b"\xff\xfe{")
+    assert main(["validate", str(broken)]) == 1
+    assert "UTF-8" in json.loads(capsys.readouterr().err)["error"]

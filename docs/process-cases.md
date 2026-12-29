@@ -212,7 +212,7 @@ A study is accepted only on evidence:
 
 - **A sweep** keeps its failed points and marks them. It never drops them.
 - **A sensitivity** must agree with its two check runs. It's rejected at a bound, or if a stream changes phase between the two runs.
-- **An optimum** must satisfy its constraints when it's solved again from a cold start, and the final process must pass every check. The optimizer's own claim of success isn't enough. The result is a local optimum.
+- **An optimum** must satisfy its constraints when it's solved again from a cold start, and the final process must pass every check. The optimizer's own claim of success isn't enough. The result is a local optimum. Each constraint under `feasibility`, and each entry of `active_bounds`, has a shadow price: how fast the best objective changes as you move that limit.
 
 ## What a run checks
 
