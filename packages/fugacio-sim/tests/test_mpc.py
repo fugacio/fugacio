@@ -503,6 +503,73 @@ def test_mhe_matches_kalman_on_linear_gaussian() -> None:
     assert np.allclose(np.asarray(mhe.x), np.asarray(state.mean), atol=1e-5)
 
 
+def test_mhe_keeps_every_state_within_its_bounds() -> None:
+    result = moving_horizon_estimate(
+        lambda x, u: 0.5 * x + u,
+        lambda x: x,
+        jnp.zeros((3, 1)),
+        jnp.array([[0.5], [-1.0], [-1.0], [-1.0]]),
+        jnp.array([0.5]),
+        q=1.0,
+        r=0.01,
+        p0=1.0,
+        state_bounds=(0.0, 10.0),
+    )
+    # The later states are pinned at zero, so x0 solves a one-variable problem.
+    x0 = (0.5 + 0.5 / 0.01) / (1.0 + 1.0 / 0.01 + 0.25)
+    assert np.allclose(result.trajectory.ravel(), [x0, 0.0, 0.0, 0.0], atol=1e-9)
+    assert np.allclose(result.noise.ravel(), [-0.5 * x0, 0.0, 0.0], atol=1e-9)
+    assert bool(result.report.converged)
+
+
+@pytest.mark.parametrize("bounds", [None, (jnp.array([-jnp.inf, -1.0]), jnp.inf)])
+def test_mhe_gradients_match_finite_differences(bounds: tuple | None) -> None:
+    f, _, _, ys = _pendulum_data(3)
+    ys = ys[:8]
+
+    @jax.jit
+    def estimate(theta: jax.Array) -> jax.Array:
+        # The measurements are an argument, and the sensor gain is closed over.
+        return moving_horizon_estimate(
+            f,
+            lambda x: theta[0] * x[:1],
+            jnp.zeros((7, 1)),
+            ys + theta[1],
+            jnp.array([1.0, 0.0]),
+            q=1e-3 * theta[2],
+            r=1e-2,
+            p0=0.1,
+            state_bounds=bounds,
+        ).x
+
+    theta = jnp.array([1.0, 0.0, 1.0])
+    step = 1e-5 * jnp.eye(3)
+    slope = jnp.stack([(estimate(theta + h) - estimate(theta - h)) / 2e-5 for h in step], axis=1)
+    assert float(jnp.max(jnp.abs(slope))) > 0.01
+    assert np.allclose(jax.jacrev(estimate)(theta), slope, atol=1e-6)
+
+
+def test_mhe_reports_failure() -> None:
+    window = (jnp.zeros((2, 1)), jnp.array([[1.0], [1.1], [0.9]]), jnp.array([1.0]))
+    weights = {"q": 1.0, "r": 0.1, "p0": 1.0}
+
+    def f(x: jax.Array, u: jax.Array) -> jax.Array:
+        return jnp.sin(3.0 * x) + u
+
+    with pytest.raises(ConvergenceError, match="moving-horizon"):
+        moving_horizon_estimate(f, lambda x: x, *window, **weights, max_iter=1)
+    run = jax.jit(
+        lambda ys: moving_horizon_estimate(
+            f, lambda x: x, window[0], ys, window[2], **weights, max_iter=1
+        )
+    )
+    failed = run(window[1])
+    assert not bool(failed.report.converged)
+    assert bool(jnp.all(jnp.isnan(failed.x)))
+    with pytest.raises(ValueError, match="us must have shape"):
+        moving_horizon_estimate(f, lambda x: x, window[0], window[1].ravel(), window[2], **weights)
+
+
 # --------------------------------------------------------------------------- #
 # Nonlinear MPC
 # --------------------------------------------------------------------------- #
@@ -569,6 +636,40 @@ def test_nonlinear_mpc_reports_the_solvers_own_diagnostics() -> None:
     starved = nonlinear_mpc(transition, stage_cost=stage, horizon=8, n_input=1, max_iter=1)
     with pytest.raises(ConvergenceError):
         starved.solve(jnp.zeros(1))
+
+
+def test_nmpc_differentiates_with_respect_to_everything_it_uses() -> None:
+    # The model gain is closed over, and the rate limit makes the move track u_prev.
+    def move(theta: jax.Array, du_max: float) -> jax.Array:
+        stage, terminal = quadratic_tracking(q=theta[1], r=0.1)
+        mpc = nonlinear_mpc(
+            lambda x, u, _: theta[0] * x + u,
+            stage_cost=stage,
+            terminal_cost=terminal,
+            horizon=4,
+            n_input=1,
+            du_max=du_max,
+        )
+        setpoint = {"r": jnp.array([1.0])}
+        return mpc.solve(jnp.array([0.3]), setpoint, u_prev=theta[2:]).u[0]
+
+    theta = jnp.array([0.9, 1.0, 0.05])
+    for du_max, step in ((float("inf"), 1e-4), (0.1, 1e-3)):
+        fd = [
+            (move(theta + h, du_max) - move(theta - h, du_max)) / (2 * step)
+            for h in step * jnp.eye(3)
+        ]
+        assert np.allclose(jax.grad(move)(theta, du_max), jnp.stack(fd), atol=2e-4)
+    assert float(jax.grad(move)(theta, 0.1)[2]) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_nmpc_needs_the_last_input_to_limit_the_rate() -> None:
+    stage, _ = quadratic_tracking(q=1.0, r=0.1)
+    mpc = nonlinear_mpc(
+        lambda x, u, _: 0.9 * x + u, stage_cost=stage, horizon=4, n_input=1, du_max=0.1
+    )
+    with pytest.raises(ValueError, match="u_prev"):
+        mpc.solve(jnp.zeros(1), {"r": jnp.ones(1)})
 
 
 # --------------------------------------------------------------------------- #
