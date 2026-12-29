@@ -88,3 +88,29 @@ def test_mixture_lnphi_reduces_to_pure() -> None:
     )
     lp_pure, _ = eos.ln_phi_pure(eos.PR, 300.0, 5e5, c.tc, c.pc, c.omega)
     assert float(lp_mix[0]) == pytest.approx(float(lp_pure), rel=1e-10)
+
+
+@pytest.mark.parametrize("eos_model", ALL_EOS, ids=EOS_IDS)
+def test_mixture_attraction_is_smooth_past_the_zero_of_alpha(eos_model: eos.CubicEOS) -> None:
+    # The square root of nitrogen's alpha passes zero near 1030 K for SRK and 1390 K for PR.
+    parts = [comp.get("nitrogen"), comp.get("ammonia")]
+    tc, pc, omega = (jnp.array([getattr(c, k) for c in parts]) for k in ("tc", "pc", "omega"))
+
+    def slope(t: jnp.ndarray) -> jnp.ndarray:
+        return jax.grad(
+            lambda t: eos.compressibility(eos_model, t, 1e7, jnp.array([0.5, 0.5]), tc, pc, omega)
+        )(t)
+
+    slopes = jax.vmap(slope)(jnp.linspace(900.0, 1700.0, 801))
+    steps = jnp.diff(slopes)
+    # A kink in a(T) makes one step stand out from its neighbors.
+    assert float(jnp.max(jnp.abs(jnp.diff(steps)))) < 0.1 * float(jnp.max(jnp.abs(steps)))
+
+
+def test_fugacity_is_finite_where_the_attraction_vanishes() -> None:
+    c = comp.get("nitrogen")
+    kappa = 0.37464 + 1.54226 * c.omega - 0.26992 * c.omega**2
+    t_zero = c.tc * (1.0 + 1.0 / kappa) ** 2
+    ln_phi, z = eos.ln_phi_pure(eos.PR, t_zero, 1e7, c.tc, c.pc, c.omega)
+    big_b = float(eos.b_pure(eos.PR, c.tc, c.pc)) * 1e7 / (8.314462618 * t_zero)
+    assert float(ln_phi) == pytest.approx(float(z) - 1.0 - float(jnp.log(z - big_b)), rel=1e-9)
