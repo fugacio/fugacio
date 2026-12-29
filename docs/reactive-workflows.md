@@ -46,9 +46,9 @@ kinetics = ReactionSet.from_reactions(
 feed = Stream.from_fractions(components, [0.7, 0.3], 10.0, 400.0, 1e6)
 
 result = reaction_reactor(feed, kinetics, kind="cstr", volume=1.0, t_out=400.0)
-result.extent    # [2.174] mol/s
-result.outlet.z  # [0.4826, 0.5174]
-result.duty      # -19763 W, the heat to remove
+result.extent    # [2.169] mol/s
+result.outlet.z  # [0.4831, 0.5169]
+result.duty      # -19937 W, the heat to remove
 ```
 
 `reaction_reactor` is the function behind `equilibrium_reactor`, `cstr`, and `pfr`, which you choose with `kind`. A few details to know:

@@ -35,7 +35,7 @@ from jax import Array
 
 from fugacio.sim.properties import Model, enthalpy_flow, resolve_package
 from fugacio.sim.reaction_units import ReactionResult, batch_reaction, reaction_reactor
-from fugacio.sim.stream import Stream
+from fugacio.sim.stream import Stream, component_index
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveStatus,
@@ -480,10 +480,16 @@ def batch_reactor(
     )
 
 
-def conversion(feed: Stream, outlet: Stream, component_index: int) -> Array:
-    """Fractional conversion of a feed component, ``(n_in - n_out) / n_in``."""
-    n0 = feed.n[component_index]
-    return (n0 - outlet.n[component_index]) / n0
+def conversion(feed: Stream, outlet: Stream, component: int | str) -> Array:
+    """Fractional conversion of a fed component, ``(n_in - n_out) / n_in``.
+
+    Args:
+        feed: Reactor feed.
+        outlet: Reactor outlet on the same components.
+        component: Name or index of the component.
+    """
+    i = component_index(feed.components, component)
+    return (feed.n[i] - outlet.n[i]) / feed.n[i]
 
 
 __all__ = [

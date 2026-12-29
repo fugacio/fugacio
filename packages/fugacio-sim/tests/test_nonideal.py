@@ -95,8 +95,8 @@ def _strong_water_benzene() -> GammaPhiPackage:
 def test_three_phase_flash_balance_and_positive_flows() -> None:
     gp = _ternary_vlle_model()
     z = jnp.array([0.47, 0.47, 0.06])
-    feed = Stream.from_fractions(("water", "benzene", "ethanol"), z, 100.0, 340.0, 101325.0)
-    vapor, liq_i, liq_ii = three_phase_flash(feed, 340.0, 101325.0, gp)
+    feed = Stream.from_fractions(("water", "benzene", "ethanol"), z, 100.0, 341.0, 101325.0)
+    vapor, liq_i, liq_ii = three_phase_flash(feed, 341.0, 101325.0, gp)
     for stream in (vapor, liq_i, liq_ii):
         assert float(stream.total) > 0.0
     total = vapor.n + liq_i.n + liq_ii.n

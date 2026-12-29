@@ -32,7 +32,7 @@ from fugacio.thermo._gating import gate_derivative
 from fugacio.thermo._property_data import CP_LIQUID_DIPPR100, HVAP_DIPPR106
 from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.constants import R
-from fugacio.thermo.ideal import cp_ig
+from fugacio.thermo.ideal import cp_ig, ideal_gas_coeffs
 
 ArrayLike = Array | float
 
@@ -273,8 +273,7 @@ def liquid_heat_capacity(components: list[str] | list[Component], t: ArrayLike) 
     def estimate(comp: Component, at: ArrayLike) -> Array:
         if comp.cp_ig is None:
             return jnp.ones_like(t)
-        cp = comp.cp_ig
-        ideal = cp_ig(at, cp.a, cp.b, cp.c, cp.d, cp.e)
+        ideal = cp_ig(at, *ideal_gas_coeffs([comp]))[0]
         return rowlinson_bondi_cp(at, comp.tc, comp.omega, ideal)
 
     values: list[Array] = []

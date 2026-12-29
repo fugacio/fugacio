@@ -12,6 +12,10 @@ The [changelog](changelog.md) lists every release. If you skipped a version, wor
 
 ## Upgrade to 0.11
 
+Fugacio 0.11 corrects the numbers: property data, saturation points, equipment costs, and the controllers. Expect results to change, and compare them with a run on the old version if they matter.
+
+### Unit operations and flowsheets
+
 | Before | After |
 | --- | --- |
 | `batch_reactor(feed, reactions, rate_laws, volume, time)` | `batch_reactor(feed, reactions, time, rate_laws, volume=volume)` |
@@ -22,7 +26,11 @@ The [changelog](changelog.md) lists every release. If you skipped a version, wor
 | `KeyError` for a parameter missing from an `EOFlowsheet` solve | `ValueError`, naming the parameter |
 | `ConvergenceError` from `Stream.from_fractions` for bad fractions | `ValueError`, which also covers a negative flow, temperature, or pressure |
 | `heat_exchanger` returning a capped duty that misses its specification | It raises `ConvergenceError`; pass `check=False` for the capped duty |
+| `purity(product, i, x)`, `component_flow(product, i, flow)` | `purity(i, product, x)`, `component_flow(i, product, flow)`, in the same order as `recovery`. The component `i` can also be a name |
+| `sweeps=` and `homotopy=` on `rigorous_column` | Remove them; the solver now does what they were for by itself |
+| `conversion(feed, outlet, component_index=0)` | `conversion(feed, outlet, component)`, with a name or an index |
 | `t_init=` on heaters, valves, mixers, exchangers, and other energy-balanced units | Remove it; the solver never needed it. `cstr` keeps its own, which picks a steady state |
+| `minimize(..., inner_iter=)`, and the same for `argmin` | Remove the argument |
 | `minimize(..., method="gradient-descent")` | `method="bfgs"`, the default, or `method="newton"` |
 | `argmin_with_info(...)` | `minimize(...)`, whose `x` you can now differentiate |
 | `fugacio.sim.mpc.qp` | `fugacio.sim.qp`; `fugacio.sim.mpc` still exports `solve_qp` |
@@ -33,12 +41,66 @@ Some results change too:
 - `batch_reactor` uses a property package, Peng-Robinson by default, instead of the ideal gas. Its result has a report, and it raises if the integration isn't accurate enough. Without a `volume`, it holds the pressure.
 - `cstr` returns the steady state that a tank reaches when it starts up from the feed. Pass `t_init` to start from another temperature.
 - The points of a `pfr` profile are no longer evenly spaced. Use `result.coordinate`.
+- `rigorous_column` converges from a cold start for far more columns, such as those with two sharp purities, light gases, or a strongly nonideal liquid. If you tuned a `guess` or `max_iter` to get there, you can probably remove it. `max_iter` now caps the total number of linear solves.
 - `heater` takes any `vapor_fraction` for a mixture, not only 0 and 1.
 - `heat_exchanger` with `ua`, `area`, or `min_approach` now works when the curves pinch inside the exchanger. It used to fail or return half of the largest possible duty.
 - `minimize`, `argmin`, and `least_squares` use new methods that scale the problem themselves. Remove any scaling that you added to help them. Their `tol` is now relative.
 - `argmin` raises when an optimization fails under `jax.grad` too, instead of returning NaN derivatives. Compiled code still gets NaN.
 - `nonlinear_mpc` computes exact curvature by default. Pass `method="bfgs"` if you can't differentiate the model twice.
+- A second feed with the same name raises `ValueError` in `EOFlowsheet` and `DynamicFlowsheet` too. The second one used to replace the first.
 - Peng-Robinson and SRK mixtures change slightly far above the critical temperature of a component, above 1390 K for nitrogen in Peng-Robinson, where their enthalpy used to jump.
+
+### Property data and equilibrium
+
+| Before | After |
+| --- | --- |
+| `bubble_pressure_eos(..., tol=, max_iter=)`, and the same for `dew_pressure_eos`, the PC-SAFT saturation functions, and their `*_with_info` twins | Remove the arguments |
+| `psat_seeds` | `psat_eos_with_info` for one component; the saturation functions seed themselves |
+| `joback_estimate(groups, n_atoms, name, formula, mw)` | `joback_estimate(groups, name=name)`; the groups give the rest |
+| Unpacking `ideal_gas_coeffs(...)` into five arrays | Keep the tuple whole and pass it on, because it now holds seven arrays |
+
+- Ideal-gas heat capacities of the common gases and solvents follow the TRC tables within 0.4% from cryogenic temperatures to 1500 K. They were up to four times too low in the cold.
+- About 90 other wrong values in the component database are fixed, mostly liquid viscosities and surface tensions.
+- UNIFAC covers 362 components instead of 97, and the NRTL table 299 pairs instead of 186. A UNIFAC mixture whose groups have no interaction parameters now raises `KeyError`.
+- A phase that doesn't exist at a temperature and pressure gives NaN, and so does a reference fluid outside its published range. Both used to give a plausible number.
+- A pure liquid property above the critical temperature is NaN. In a mixture, a dissolved gas counts as its own liquid at a lower temperature.
+- `equilibrium` handles reactions that run to completion and feeds that lack a reactant. Dependent reactions, and reactions that don't conserve their elements, raise `ValueError`.
+- An unknown `phase` or fractions that don't add up to 1 raise `ValueError`.
+
+### Dynamics and control
+
+| Before | After |
+| --- | --- |
+| `solve_qp(..., settings=QPSettings(...))` | Remove the settings; the solver runs until its answer is optimal |
+| `LinearMPC.solve(..., settings=)` and `LinearMPC.step(..., settings=)` | Remove the argument |
+| `MPCResult.feasible` | `MPCResult.converged`, and `report` for the cause |
+| `solve_qp_canonical(...)` returning the solution alone | `solve_qp_canonical(...).x` |
+| `dare`, `care`, `dlqr`, `lqr`, and `kalman_gain` with `iters=` | Remove the argument |
+| `fugacio.sim.dynamics.simulate` | `odeint` |
+
+- `linear_mpc` chooses where its disturbance acts, so a plant that integrates no longer keeps an offset. Pass `disturbance="output"` for the old model.
+- `integrate` and the implicit methods of `odeint` return NaN when a step doesn't converge or the steps run out, and `integrate` takes 10,000 steps at most by default.
+- `optimal_control` holds each input over its own interval. It used to apply the next one early.
+- `moving_horizon_estimate` applies its bounds to every state in the window, not only the first.
+- `ThermalMass` holds a liquid by default and takes its enthalpy from a property package.
+- `nonlinear_mpc` needs `u_prev` when you limit the rate of the inputs.
+
+### Heat integration and costs
+
+| Before | After |
+| --- | --- |
+| `Exchanger.dt_a` and `dt_b` | `Exchanger.dt_hot_end` and `dt_cold_end` |
+| `HeatExchangerNetwork(exchangers, hot_utility, ...)` | `HeatExchangerNetwork(exchangers, dt_min)`, which `verify_network` completes |
+| `OptimalDtMin.converged` | Remove it; the search always ends at its best point |
+
+- Compressors, trays, and fired heaters no longer count their purchased cost twice, and a fired heater costs about a fifth as much as before. An unknown material raises `KeyError`, and `EquipmentCost.in_range` tells you whether the correlation covers the size and pressure.
+- `synthesize_network` designs only networks that respect every stream's supply and target. It reports what's wrong in `problems`.
+
+### Copilot
+
+- Every tool call is checked against the tool's schema, so an unknown or mistyped argument gets an error instead of being ignored.
+- `composite_curves` no longer takes `points` or `film_coefficient`, and `size_column` no longer takes `pressure_barg`. The `reactor` tool takes one number for `extent`.
+- `ChatResponse.provider_blocks` holds the provider's whole reply.
 
 ## Upgrade to 0.10
 

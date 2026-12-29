@@ -21,7 +21,7 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo import oracles
-from fugacio.thermo.components import get
+from fugacio.thermo.components import DATABASE, get
 from fugacio.thermo.constants import R
 from fugacio.thermo.correlations import heat_of_vaporization, liquid_heat_capacity
 from fugacio.thermo.eos import PR, molar_volume
@@ -37,6 +37,7 @@ from fugacio.thermo.transport.viscosity import (
     liquid_viscosities,
     wilke_mixture_viscosity,
 )
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 from fugacio.thermo.volumetric import liquid_density, translated_liquid_volume_for
 
 pytestmark = [pytest.mark.oracle]
@@ -316,3 +317,27 @@ def test_winterfeld_scriven_davis_kernel_matches_chemicals() -> None:
     got = float(winterfeld_scriven_davis(jnp.array(x), jnp.array(sigma), jnp.array(v_liquid)))
     ref = oracles.chemicals_winterfeld_scriven_davis(x, sigma, rhom)
     assert got == pytest.approx(ref, rel=1e-10)
+
+
+@needs_coolprop
+def test_vapor_pressures_vs_coolprop() -> None:
+    """Fitted vapor pressures of every shared fluid, between 0.6 and 0.97 of ``Tc``."""
+    names = [n for n in DATABASE if oracles.coolprop_supports(n)]
+    curves = vapor_pressures_for(names)
+    errors = []
+    for i, name in enumerate(names):
+        if "estimate" in curves.sources[i]:
+            continue
+        for tr in (0.6, 0.7, 0.8, 0.9, 0.97):
+            t = tr * get(name).tc
+            if t < float(curves.t_min[i]):
+                continue
+            try:
+                ref = oracles.coolprop_saturation(name, t)["psat"]
+            except ValueError:  # below the triple point of the reference equation
+                continue
+            errors.append((abs(float(curves.pressure(t)[i]) / ref - 1.0), name, tr))
+    errors.sort(reverse=True)
+    assert len(errors) > 200
+    assert errors[len(errors) // 2][0] < 0.005
+    assert errors[len(errors) // 10][0] < 0.03, errors[:10]

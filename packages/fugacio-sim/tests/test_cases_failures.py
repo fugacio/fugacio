@@ -75,12 +75,12 @@ UNMET = "unit u can't meet its specification"
                 ],
             },
             [feed(320, p=9)],
-            "unit u ",
+            "the distillate rate, 50 mol/s, must be below the 10 mol/s fed",
         ),
         ("stoichiometric_reactor", {"nu": [-1, 1], "key": "n-butane", "conversion": 0.5}, 0, ""),
         ("equilibrium_reactor", COOLED, 0, "unit u "),
         ("cstr", {**COOLED, "volume": q(1, "m3")}, 0, "unit u "),
-        ("pfr", {**COOLED, "volume": q(1, "m3")}, 0, NO_CONVERGENCE),
+        ("pfr", {**COOLED, "volume": q(1, "m3")}, 0, "unit u "),
         (
             "reactive_flash",
             {"reaction_set": "isomers", "t": q(10, "K"), "p": q(1, "bar")},
@@ -137,7 +137,7 @@ def test_reports_and_comparisons_describe_a_failure():
     bad = CaseRunner(ProcessCase.from_dict(case))
     comparison = render_artifact(compare_runs(good.run(), bad.run()))
     assert "The candidate failed its checks." in comparison
-    assert "| duty | kW | 2.0469345 | unavailable | unavailable |" in comparison
+    assert "| duty | kW | 2.0363111 | unavailable | unavailable |" in comparison
     assert "duty has no finite value" in bad.run().markdown()
     study = sweep(good, {"temperature": [q(340, "K"), q(500, "K")]})
     lines = study.markdown().splitlines()

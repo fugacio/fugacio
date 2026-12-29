@@ -153,7 +153,8 @@ def solve_saturation(
 
         def cond(carry: tuple[_Point, Array, Array]) -> Array:
             best, _, damping = carry
-            return (
+            # The first pass evaluates the start, so the model is compiled once.
+            return (best.iterations < 0) | (
                 (_norm(best.residual) > tol)
                 & jnp.all(jnp.isfinite(best.residual))
                 & (best.iterations < _MAX_ITER)
@@ -162,6 +163,7 @@ def solve_saturation(
 
         def body(carry: tuple[_Point, Array, Array]) -> tuple[_Point, Array, Array]:
             best, newton, damping = carry
+            fresh = best.iterations < 0
             x, r = best.state, best.residual
             newton = newton | (_norm(r) < 1e-3) | (best.iterations >= substitutions)
             step = jnp.linalg.solve(best.jacobian, -r)
@@ -173,15 +175,18 @@ def solve_saturation(
             # Compositions stay positive, but may approach zero.
             w = jnp.where(trial[1:] > 0.0, trial[1:], 0.1 * x[1:])
             level = trial[:1] if pressure else jnp.clip(trial[:1], bounds[0], bounds[1])
-            point = evaluate(jnp.concatenate([level, w]), best.iterations + 1)
+            state = jnp.where(fresh, x, jnp.concatenate([level, w]))
+            point = evaluate(state, best.iterations + 1)
             better = jnp.all(jnp.isfinite(point.residual)) & (
                 ~newton | (_norm(point.residual) < _norm(r))
             )
+            better, newton = fresh | better, newton & ~fresh
             kept = jax.tree_util.tree_map(lambda a, b: jnp.where(better, a, b), point, best)
             kept = kept._replace(iterations=point.iterations)
             return kept, newton, jnp.where(better, 1.0, 0.25 * damping)
 
-        first = evaluate(start, jnp.asarray(0))
+        blank = jnp.zeros(size)
+        first = _Point(start, blank, jnp.eye(size), jnp.zeros(2), jnp.asarray(-1))
         return lax.while_loop(cond, body, (first, jnp.asarray(False), jnp.asarray(1.0)))[0]
 
     def verdict(point: _Point) -> tuple[Array, Array, Array]:

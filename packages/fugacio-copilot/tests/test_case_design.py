@@ -87,7 +87,7 @@ def test_scripted_agent_creates_runs_and_submits_recorded_values(tmp_path):
         "Build and assess a heater", MockProvider(script), workspace=CaseWorkspace(tmp_path)
     )
     assert result.stop_reason == "submitted"
-    assert result.design["metrics"]["duty"]["value"] == pytest.approx(2.0469344916371677)
+    assert result.design["metrics"]["duty"]["value"] == pytest.approx(2.0363111496613846)
     assert "999 MW" not in result.answer
     assert result.design["run_id"] in result.answer
     assert "not_evaluated" in result.answer
