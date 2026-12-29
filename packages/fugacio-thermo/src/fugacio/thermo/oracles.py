@@ -25,6 +25,7 @@ import math
 import re
 from collections.abc import Sequence
 from importlib.util import find_spec
+from itertools import pairwise
 from typing import Any
 
 import jax.numpy as jnp
@@ -462,30 +463,45 @@ def _element_composition(formula: str) -> dict[str, int]:
     return counts
 
 
-#: Temperatures (K) over which the Cantera species match Fugacio's.
-_NASA9_RANGE = (250.0, 1500.0)
+#: Region boundaries (K) of the Cantera species.
+_NASA9_REGIONS = (250.0, 400.0, 600.0, 900.0, 1500.0)
 
 
-def _nasa9_data(comp: Component) -> list[float]:
-    """Single-region NASA-9 coefficients ``[a0..a6, b0, b1]`` for a component."""
+def _nasa9_integrals(a: Sequence[float], t: float) -> tuple[float, float]:
+    """Indefinite integrals of a NASA-9 ``Cp/R`` and ``Cp/(R T)`` at ``t`` (K)."""
+    h = -a[0] / t + a[1] * math.log(t) + sum(a[k + 1] * t**k / k for k in range(1, 6))
+    s = -a[0] / (2 * t**2) - a[1] / t + a[2] * math.log(t)
+    return h, s + sum(a[k + 2] * t**k / k for k in range(1, 5))
+
+
+def _nasa9_data(comp: Component) -> list[list[float]]:
+    """NASA-9 coefficients ``[a0..a6, b0, b1]`` for a component in every region.
+
+    The seven heat-capacity terms, ``T**-2`` to ``T**4``, match any correlation in the
+    database closely over a narrow range. The integrals are independent of Fugacio's.
+    """
     if comp.hform_ig is None or comp.gform_ig is None or comp.cp_ig is None:
         raise RuntimeError(
             f"component {comp.name!r} lacks formation/Cp data needed for the cantera oracle"
         )
-    # NASA-9 has seven heat-capacity terms, T**-2 to T**4, which match any correlation in
-    # the database over a narrow range. Its integrals here are independent of Fugacio's.
-    t = np.linspace(*_NASA9_RANGE, 2000)
-    cp = np.asarray(cp_ig(jnp.asarray(t), *(c[0] for c in ideal_gas_coeffs([comp])))) / R
-    scale = _NASA9_RANGE[1]
+    coefficients = [c[0] for c in ideal_gas_coeffs([comp])]
     powers = np.arange(-2, 5)
-    fit = np.linalg.lstsq((t[:, None] / scale) ** powers / cp[:, None], np.ones_like(t))[0]
-    a = [float(v) for v in fit / float(scale) ** powers]
+    # Each region continues the enthalpy and entropy from where the last one ended.
     t0 = T_REF
-    h0 = -a[0] / t0 + a[1] * math.log(t0) + sum(a[k + 1] * t0**k / k for k in range(1, 6))
-    s0 = -a[0] / (2 * t0**2) - a[1] / t0 + a[2] * math.log(t0)
-    s0 += sum(a[k + 2] * t0**k / k for k in range(1, 5))
-    s_form = (comp.hform_ig - comp.gform_ig) / t0
-    return [*a, comp.hform_ig / R - h0, s_form / R - s0]
+    h0, s0 = comp.hform_ig / R, (comp.hform_ig - comp.gform_ig) / t0 / R
+    regions = []
+    for low, high in pairwise(_NASA9_REGIONS):
+        t = np.linspace(low, high, 400)
+        cp = np.asarray(cp_ig(jnp.asarray(t), *coefficients)) / R
+        fit = np.linalg.lstsq((t[:, None] / high) ** powers / cp[:, None], np.ones_like(t))[0]
+        a = [float(v) for v in fit / high ** powers.astype(float)]
+        h, s = _nasa9_integrals(a, t0)
+        b = [h0 - h, s0 - s]
+        regions.append([*a, *b])
+        t0 = high
+        h, s = _nasa9_integrals(a, t0)
+        h0, s0 = h + b[0], s + b[1]
+    return regions
 
 
 def _cantera_ideal_gas(components: Sequence[str]) -> Any:
@@ -499,16 +515,18 @@ def _cantera_ideal_gas(components: Sequence[str]) -> Any:
         species = f"s{i}"
         names.append(species)
         elements = ", ".join(f"{el}: {n}" for el, n in _element_composition(comp.formula).items())
-        data = ", ".join(repr(float(x)) for x in _nasa9_data(comp))
+        data = "".join(
+            f"    - [{', '.join(repr(x) for x in region)}]\n" for region in _nasa9_data(comp)
+        )
         blocks.append(
             f"- name: {species}\n"
             f"  composition: {{{elements}}}\n"
             f"  thermo:\n"
             f"    model: NASA9\n"
             f"    reference-pressure: {P_REF!r}\n"
-            f"    temperature-ranges: [100.0, 6000.0]\n"
+            f"    temperature-ranges: {list(_NASA9_REGIONS)}\n"
             f"    data:\n"
-            f"    - [{data}]\n"
+            f"{data}"
         )
     yaml = (
         "phases:\n"
