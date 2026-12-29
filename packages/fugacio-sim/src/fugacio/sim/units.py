@@ -300,7 +300,7 @@ _flash_drum_kernel = jax.jit(_flash_drum_impl, static_argnames=("duty",))
 _STABILITY_TOLERANCE = 1e-7
 
 _UNSTABLE_OUTLET = (
-    "a flash-drum outlet is unstable: a trial phase lowers its Gibbs energy, so the "
+    "an outlet is unstable: a trial phase lowers its Gibbs energy, so the "
     "feed splits into more phases than a vapor-liquid flash represents (for example, "
     "two liquids). Use decanter or three_phase_flash with an activity-coefficient "
     "package, or flash_drum_checked to make this an error."
@@ -320,7 +320,7 @@ def _outlet_stability_impl(vapor: Stream, liquid: Stream, pkg: Any) -> Array:
 _outlet_stability_kernel = jax.jit(_outlet_stability_impl)
 
 
-def _warn_if_unstable(pkg: Any, vapor: Stream, liquid: Stream) -> None:
+def warn_if_unstable(pkg: Any, vapor: Stream, liquid: Stream) -> None:
     """Warn, for a concrete result, when an outlet phase isn't stable."""
     if isinstance(vapor.t, jax.core.Tracer):
         return
@@ -353,7 +353,7 @@ def flash_drum_with_info(
     limits.require(limits.pressure_not_raised(feed.p, p), "flash drum: " + limits.NO_PRESSURE_RISE)
     result = _run(_flash_drum_kernel, _flash_drum_impl, pkg, feed, _f(t), _f(p), duty=True)
     _raise(result.report, "flash drum", ("PT flash",))
-    _warn_if_unstable(pkg, result.vapor, result.liquid)
+    warn_if_unstable(pkg, result.vapor, result.liquid)
     return result
 
 
@@ -384,7 +384,7 @@ def flash_drum(
     limits.require(limits.pressure_not_raised(feed.p, p), "flash drum: " + limits.NO_PRESSURE_RISE)
     result = _run(_flash_drum_kernel, _flash_drum_impl, pkg, feed, _f(t), _f(p), duty=False)
     _raise(result.report, "flash drum", ("PT flash",))
-    _warn_if_unstable(pkg, result.vapor, result.liquid)
+    warn_if_unstable(pkg, result.vapor, result.liquid)
     return result.vapor, result.liquid
 
 
