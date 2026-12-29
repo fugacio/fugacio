@@ -98,6 +98,7 @@ Some results change too:
 - A phase that doesn't exist at a temperature and pressure gives NaN, and so does a reference fluid outside its published range. Both used to give a plausible number.
 - A pure liquid property above the critical temperature is NaN. In a mixture, a dissolved gas counts as its own liquid at a lower temperature.
 - Vapor-liquid flashes find splits that they used to miss. For an immiscible pair, such as water and hexane, up to 10% of the two-phase states came back as one phase.
+- `binary_binodal`, `binodal_curve`, and `heterogeneous_azeotrope` find a miscibility gap wherever it lies. They used to miss one that didn't include their default `feed`.
 - `equilibrium` handles reactions that run to completion and feeds that lack a reactant. Dependent reactions, and reactions that don't conserve their elements, raise `ValueError`.
 - An unknown `phase` or fractions that don't add up to 1 raise `ValueError`.
 
