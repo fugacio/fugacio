@@ -27,6 +27,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo.components import canonical_name
 from fugacio.thermo.groupcontrib._unifac_data import (
     COMPONENT_GROUPS,
     INTERACTIONS,
@@ -162,6 +163,7 @@ def require_parameters(
 
 
 def _assemble(components: list[str]) -> tuple[Array, Array, Array, Array, Array]:
+    components = [canonical_name(c) for c in components]
     require_parameters(components, COMPONENT_GROUPS, SUBGROUPS, INTERACTIONS, method="UNIFAC")
     subgroup_ids = sorted({sg for c in components for sg in COMPONENT_GROUPS[c]})
     nu = jnp.asarray(

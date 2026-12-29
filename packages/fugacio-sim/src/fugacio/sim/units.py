@@ -43,7 +43,7 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
-from jax import Array, lax
+from jax import Array
 
 from fugacio.sim import unit_limits as limits
 from fugacio.sim.properties import (
@@ -63,8 +63,12 @@ from fugacio.thermo.diagnostics import (
     residual_report,
     with_status,
 )
-from fugacio.thermo.implicit import bracketed_root_with_info
-from fugacio.thermo.package import _is_pytree, _phase_classification, equilibrium_split
+from fugacio.thermo.package import (
+    _is_pytree,
+    _phase_classification,
+    equilibrium_split,
+    vapor_fraction_flash,
+)
 
 ArrayLike = Array | float
 
@@ -195,6 +199,9 @@ def _run(kernel: Any, impl: Any, pkg: Any, *args: Any, **static: Any) -> Any:
 def _raise(report: SolveReport, context: str, labels: tuple[str, ...] = ()) -> None:
     """Raise for a concrete failed report (a no-op while tracing)."""
     require_converged(report, context, labels)
+
+
+_STREAM_CHECKS = ("component flows", "temperature", "pressure", "phase inventory")
 
 
 def _checked(ok: Array, report: SolveReport) -> SolveReport:
@@ -457,44 +464,25 @@ def adiabatic_flash(
 
 
 def _saturation_outlet(
-    feed: Stream, p_out: Array, fraction: Array, pkg: Any
-) -> tuple[Stream, SolveReport]:
-    """Outlet at a specified vapor fraction, between its bubble and dew points."""
+    feed: Stream, p_out: Array, fraction: Array, pkg: Any, where: str | None
+) -> tuple[Stream, Array, SolveReport]:
+    """Outlet at a specified vapor fraction, and its molar enthalpy.
+
+    Both phases exist, at least incipiently. The enthalpy blends them here, because a
+    saturated stream has no record of its incipient phase, and the latent heat would be
+    missing from the derivative with respect to the fraction.
+    """
     z = _composition(feed.n)
-    ok = (fraction >= 0.0) & (fraction <= 1.0)
-    bubble = pkg.bubble_temperature_with_info(p_out, z)
     if pkg.n_components == 1:
-        vapor_n = fraction * feed.n
-        outlet = Stream(feed.n, bubble.value.value, p_out, feed.components, vapor_n)
-        return outlet, _checked(ok, bubble.report)
-    dew = pkg.dew_temperature_with_info(p_out, z)
-
-    def boiling(_: None) -> tuple[Array, Array, SolveReport]:
-        return bubble.value.value, jnp.zeros_like(feed.n), bubble.report
-
-    def condensing(_: None) -> tuple[Array, Array, SolveReport]:
-        return dew.value.value, feed.n, dew.report
-
-    def between(_: None) -> tuple[Array, Array, SolveReport]:
-        def residual(t: Array, theta: Any) -> Array:
-            package, p, composition, wanted = theta
-            return package.flash_pt(t, p, composition).beta - wanted
-
-        solved = bracketed_root_with_info(
-            residual,
-            (pkg, p_out, z, fraction),
-            lax.stop_gradient(bubble.value.value),
-            lax.stop_gradient(dew.value.value),
-            tol=1e-9,
-        )
-        split = pkg.flash_pt(solved.value, p_out, z)
-        report = with_status(solved.report, ~bubble.report.converged, bubble.report.status)
-        report = with_status(report, report.converged & ~dew.report.converged, dew.report.status)
-        return solved.value, split.beta * feed.total * split.y, report
-
-    branch = jnp.where(fraction <= 0.0, 0, jnp.where(fraction >= 1.0, 1, 2))
-    t_out, vapor_n, report = lax.switch(branch, [boiling, condensing, between], None)
-    return Stream(feed.n, t_out, p_out, feed.components, vapor_n), _checked(ok, report)
+        boiling = pkg.bubble_temperature_with_info(p_out, z)
+        t_out, x, y, report = boiling.value.value, z, z, boiling.report
+    else:
+        solved = vapor_fraction_flash(pkg, p_out, fraction, z, where=where)
+        t_out, x, y, report = solved.value.t, solved.value.x, solved.value.y, solved.report
+    enthalpy = (1.0 - fraction) * pkg.enthalpy(t_out, p_out, x, phase="liquid")
+    enthalpy += fraction * pkg.enthalpy(t_out, p_out, y, phase="vapor")
+    outlet = Stream(feed.n, t_out, p_out, feed.components, fraction * feed.total * y)
+    return outlet, enthalpy, _checked((fraction >= 0.0) & (fraction <= 1.0), report)
 
 
 def _heater_impl(
@@ -505,6 +493,7 @@ def _heater_impl(
     *,
     spec: str,
     allow_extrapolation: bool,
+    where: str | None = None,
 ) -> HeaterResult:
     p_out = feed.p - dp
     total = feed.total
@@ -520,7 +509,7 @@ def _heater_impl(
     else:
         if spec == "t_out":
             outlet = Stream(n=feed.n, t=value, p=p_out, components=feed.components)
-            report = _converged()
+            h_out, report = molar_enthalpy(outlet, model=pkg), _converged()
             if pkg.n_components == 1:
                 # A pure fluid exactly at its saturation temperature has an
                 # undetermined quality: that's a vapor-fraction specification.
@@ -530,8 +519,8 @@ def _heater_impl(
                 )
                 report = _checked(~on_line, report)
         else:
-            outlet, report = _saturation_outlet(feed, p_out, value, pkg)
-        duty = total * (molar_enthalpy(outlet, model=pkg) - h_in)
+            outlet, h_out, report = _saturation_outlet(feed, p_out, value, pkg, where)
+        duty = total * (h_out - h_in)
         report = with_status(report, report.converged & ~jnp.isfinite(duty), SolveStatus.NONFINITE)
     report = _checked(dp >= 0.0, report)
     report = _state_report((outlet,), report)
@@ -539,7 +528,7 @@ def _heater_impl(
     return HeaterResult(outlet=outlet, duty=duty, report=report)
 
 
-_heater_kernel = jax.jit(_heater_impl, static_argnames=("spec", "allow_extrapolation"))
+_heater_kernel = jax.jit(_heater_impl, static_argnames=("spec", "allow_extrapolation", "where"))
 
 
 def heater(
@@ -588,11 +577,14 @@ def heater(
     if len(given) != 1:
         raise ValueError("heater requires exactly one of t_out, duty, or vapor_fraction")
     limits.require(jnp.asarray(dp) >= 0.0, "heater: the pressure drop can't be negative")
+    where = None
     if vapor_fraction is not None:
         quality = jnp.asarray(vapor_fraction)
         limits.require(
             (quality >= 0.0) & (quality <= 1.0), "heater: vapor_fraction must be between 0 and 1"
         )
+        if not isinstance(quality, jax.core.Tracer):
+            where = "bubble" if quality <= 0.0 else "dew" if quality >= 1.0 else "between"
     pkg = resolve_package(feed.components, model)
     spec = given[0]
     value = specs[spec]
@@ -606,6 +598,7 @@ def heater(
         _f(dp),
         spec=spec,
         allow_extrapolation=allow_extrapolation,
+        where=where,
     )
     status = result.report.status
     if (
@@ -856,10 +849,13 @@ def splitter(feed: Stream, fractions: ArrayLike) -> tuple[Stream, ...]:
 
     Raises:
         ValueError: For invalid fractions (NaN outlets when traced).
+        ConvergenceError: If the feed's flows or state are invalid, such as a NaN or a
+            negative flow (NaN outlets when traced).
     """
     fr = jnp.asarray(fractions, dtype=float)
     ok = limits.require(limits.split_fractions_valid(fr), "splitter: " + limits.SPLIT_FRACTIONS)
-    gate = jnp.where(ok, 1.0, jnp.nan)
+    _raise(feed.report, "splitter feed", _STREAM_CHECKS)
+    gate = jnp.where(ok & feed.report.converged, 1.0, jnp.nan)
     return tuple(feed.scaled(fr[i] * gate) for i in range(fr.shape[0]))
 
 
@@ -883,6 +879,7 @@ def component_separator(
 
     Raises:
         ValueError: For recoveries outside ``[0, 1]`` or a raised pressure.
+        ConvergenceError: If the feed's flows or state are invalid.
     """
     frac = jnp.asarray(split_to_top, dtype=float)
     top_pressure = feed.p if top_p is None else jnp.asarray(top_p)
@@ -893,7 +890,8 @@ def component_separator(
         limits.pressure_not_raised(feed.p, jnp.maximum(top_pressure, bottom_pressure)),
         "component separator: " + limits.NO_PRESSURE_RISE,
     )
-    gate = jnp.where(ok, 1.0, jnp.nan)
+    _raise(feed.report, "component separator feed", _STREAM_CHECKS)
+    gate = jnp.where(ok & feed.report.converged, 1.0, jnp.nan)
     top = Stream(
         n=feed.n * frac * gate,
         t=feed.t if top_t is None else jnp.asarray(top_t),
