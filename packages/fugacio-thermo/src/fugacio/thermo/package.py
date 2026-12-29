@@ -99,6 +99,7 @@ from fugacio.thermo.helmholtz.saturation import (
 )
 from fugacio.thermo.helmholtz.states import state_ph, state_ps, state_tp
 from fugacio.thermo.ideal import (
+    CpCoeffs,
     enthalpy_ig,
     enthalpy_ig_mixture,
     entropy_ig,
@@ -132,7 +133,6 @@ from fugacio.thermo.stability import (
 )
 
 ArrayLike = Array | float
-CpCoeffs = tuple[Array, Array, Array, Array, Array]
 LnPhiFn = Callable[[Array], Array]
 
 #: Vapor fractions closer than this to 0 or 1 are treated as single-phase when a
@@ -1036,7 +1036,7 @@ class CubicPackage(_PackageBase):
         tc: Critical temperatures (K).
         pc: Critical pressures (Pa).
         omega: Acentric factors.
-        cp: Ideal-gas heat-capacity coefficient arrays ``(a, b, c, d, e)``.
+        cp: Ideal-gas heat-capacity coefficient arrays ``(*self.cp)``.
         kij: Binary interaction matrix (``None`` means zeros).
         eos: Cubic equation of state (static; default Peng-Robinson).
         component_names: Component names, in the order of the arrays.
@@ -1082,8 +1082,7 @@ class CubicPackage(_PackageBase):
 
     def enthalpy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas enthalpy plus the cubic residual enthalpy (J/mol)."""
-        a, b, c, d, e = self.cp
-        h_ig = enthalpy_ig_mixture(t, x, a, b, c, d, e)
+        h_ig = enthalpy_ig_mixture(t, x, *self.cp)
         res = residual_properties(
             self.eos, t, p, x, self.tc, self.pc, self.omega, phase=phase, kij=self.kij
         )
@@ -1091,8 +1090,7 @@ class CubicPackage(_PackageBase):
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas entropy (with mixing) plus the cubic residual entropy (J/mol/K)."""
-        a, b, c, d, e = self.cp
-        s_ig = entropy_ig_mixture(t, p, x, a, b, c, d, e)
+        s_ig = entropy_ig_mixture(t, p, x, *self.cp)
         res = residual_properties(
             self.eos, t, p, x, self.tc, self.pc, self.omega, phase=phase, kij=self.kij
         )
@@ -1210,7 +1208,7 @@ class GammaPhiPackage(_PackageBase):
         tc: Critical temperatures (K).
         pc: Critical pressures (Pa).
         omega: Acentric factors.
-        cp: Ideal-gas heat-capacity coefficient arrays ``(a, b, c, d, e)``.
+        cp: Ideal-gas heat-capacity coefficient arrays ``(*self.cp)``.
         kij: Binary interaction matrix for an EOS vapor (``None`` means zeros).
         eos: Cubic EOS used for the saturation reference and, if selected, the vapor.
         vapor: ``"ideal"`` (phi^V = 1) or ``"eos"`` (static).
@@ -1296,11 +1294,10 @@ class GammaPhiPackage(_PackageBase):
 
     def enthalpy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Liquid: pure saturated-liquid enthalpies plus ``h^E``; vapor: ideal gas (+ EOS)."""
-        a, b, c, d, e = self.cp
         t_arr = jnp.asarray(t, dtype=float)
         x = jnp.asarray(x)
         if is_vapor(phase):
-            h = enthalpy_ig_mixture(t_arr, x, a, b, c, d, e)
+            h = enthalpy_ig_mixture(t_arr, x, *self.cp)
             if self.vapor == "eos":
                 h = (
                     h
@@ -1322,16 +1319,15 @@ class GammaPhiPackage(_PackageBase):
             self.eos, t_arr, psat, self.tc, self.pc, self.omega
         )
         v_l = pure_liquid_volumes(self.eos, t_arr, psat, self.tc, self.pc, self.omega)
-        h_pure = enthalpy_ig(t_arr, a, b, c, d, e) + h_res + v_l * (jnp.asarray(p) - psat)
+        h_pure = enthalpy_ig(t_arr, *self.cp) + h_res + v_l * (jnp.asarray(p) - psat)
         return jnp.sum(x * h_pure) + excess_enthalpy(self.activity, x, t_arr)
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Liquid: saturated-liquid entropies, ideal mixing, ``s^E``; vapor: ideal gas (+ EOS)."""
-        a, b, c, d, e = self.cp
         t_arr = jnp.asarray(t, dtype=float)
         x = jnp.asarray(x)
         if is_vapor(phase):
-            s = entropy_ig_mixture(t_arr, p, x, a, b, c, d, e)
+            s = entropy_ig_mixture(t_arr, p, x, *self.cp)
             if self.vapor == "eos":
                 s = (
                     s
@@ -1352,7 +1348,7 @@ class GammaPhiPackage(_PackageBase):
         _, s_res = _pure_saturated_liquid_residuals(
             self.eos, t_arr, psat, self.tc, self.pc, self.omega
         )
-        s_pure = entropy_ig(t_arr, psat, a, b, c, d, e) + s_res
+        s_pure = entropy_ig(t_arr, psat, *self.cp) + s_res
         x_ln_x = jnp.where(x > 0.0, x * jnp.log(jnp.where(x > 0.0, x, 1.0)), 0.0)
         return jnp.sum(x * s_pure) - R * jnp.sum(x_ln_x) + excess_entropy(self.activity, x, t_arr)
 
@@ -1481,7 +1477,7 @@ class SAFTPackage(_PackageBase):
         tc: Critical temperatures (K), used to seed the flash K-values.
         pc: Critical pressures (Pa), used to seed the flash K-values.
         omega: Acentric factors, used to seed the flash K-values.
-        cp: Ideal-gas heat-capacity coefficient arrays ``(a, b, c, d, e)``.
+        cp: Ideal-gas heat-capacity coefficient arrays ``(*self.cp)``.
         component_names: Component names, in the order of the arrays.
         evidence: Where the parameters come from and the range they cover.
     """
@@ -1516,14 +1512,12 @@ class SAFTPackage(_PackageBase):
 
     def enthalpy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas enthalpy plus the PC-SAFT residual enthalpy (J/mol)."""
-        a, b, c, d, e = self.cp
-        h_ig = enthalpy_ig_mixture(t, x, a, b, c, d, e)
+        h_ig = enthalpy_ig_mixture(t, x, *self.cp)
         return h_ig + _saft_residual(self.params, t, p, x, phase=phase).enthalpy
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas entropy (with mixing) plus the PC-SAFT residual entropy (J/mol/K)."""
-        a, b, c, d, e = self.cp
-        s_ig = entropy_ig_mixture(t, p, x, a, b, c, d, e)
+        s_ig = entropy_ig_mixture(t, p, x, *self.cp)
         return s_ig + _saft_residual(self.params, t, p, x, phase=phase).entropy
 
     def volume(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
@@ -1785,7 +1779,7 @@ def cubic_package(
         tc=jnp.asarray(tc, dtype=float),
         pc=jnp.asarray(pc, dtype=float),
         omega=jnp.asarray(omega, dtype=float),
-        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),  # type: ignore[arg-type]
+        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),
         kij=None if kij is None else jnp.asarray(kij, dtype=float),
         eos=eos,
     )
@@ -1816,7 +1810,7 @@ def gamma_phi_package(
         tc=jnp.asarray(tc, dtype=float),
         pc=jnp.asarray(pc, dtype=float),
         omega=jnp.asarray(omega, dtype=float),
-        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),  # type: ignore[arg-type]
+        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),
         kij=None if kij is None else jnp.asarray(kij, dtype=float),
         eos=eos,
         vapor=vapor,
@@ -1834,7 +1828,7 @@ def saft_package(
         tc=jnp.asarray(tc, dtype=float),
         pc=jnp.asarray(pc, dtype=float),
         omega=jnp.asarray(omega, dtype=float),
-        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),  # type: ignore[arg-type]
+        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),
     )
 
 

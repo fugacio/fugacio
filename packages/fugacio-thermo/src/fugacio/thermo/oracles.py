@@ -28,6 +28,7 @@ from importlib.util import find_spec
 from typing import Any
 
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from fugacio.thermo.components import Component, component_arrays, get
@@ -35,6 +36,7 @@ from fugacio.thermo.constants import P_REF, T_REF, R
 from fugacio.thermo.eos import PR, CubicEOS
 from fugacio.thermo.groupcontrib._dortmund_data import DO_COMPONENT_GROUPS
 from fugacio.thermo.groupcontrib.unifac import COMPONENT_GROUPS
+from fugacio.thermo.ideal import cp_ig, ideal_gas_coeffs
 from fugacio.thermo.reactions import Reaction
 from fugacio.thermo.reference import saturation_pressures
 
@@ -460,21 +462,30 @@ def _element_composition(formula: str) -> dict[str, int]:
     return counts
 
 
+#: Temperatures (K) over which the Cantera species match Fugacio's.
+_NASA9_RANGE = (250.0, 1500.0)
+
+
 def _nasa9_data(comp: Component) -> list[float]:
     """Single-region NASA-9 coefficients ``[a0..a6, b0, b1]`` for a component."""
     if comp.hform_ig is None or comp.gform_ig is None or comp.cp_ig is None:
         raise RuntimeError(
             f"component {comp.name!r} lacks formation/Cp data needed for the cantera oracle"
         )
-    cp = comp.cp_ig
-    a0, a2, a3, a4, a5 = cp.d, cp.a, cp.b, cp.c, cp.e  # T^-2, 1, T, T^2, T^3
+    # NASA-9 has seven heat-capacity terms, T**-2 to T**4, which match any correlation in
+    # the database over a narrow range. Its integrals here are independent of Fugacio's.
+    t = np.linspace(*_NASA9_RANGE, 2000)
+    cp = np.asarray(cp_ig(jnp.asarray(t), *(c[0] for c in ideal_gas_coeffs([comp])))) / R
+    scale = _NASA9_RANGE[1]
+    powers = np.arange(-2, 5)
+    fit = np.linalg.lstsq((t[:, None] / scale) ** powers / cp[:, None], np.ones_like(t))[0]
+    a = [float(v) for v in fit / float(scale) ** powers]
     t0 = T_REF
+    h0 = -a[0] / t0 + a[1] * math.log(t0) + sum(a[k + 1] * t0**k / k for k in range(1, 6))
+    s0 = -a[0] / (2 * t0**2) - a[1] / t0 + a[2] * math.log(t0)
+    s0 += sum(a[k + 2] * t0**k / k for k in range(1, 5))
     s_form = (comp.hform_ig - comp.gform_ig) / t0
-    b0 = comp.hform_ig / R - (-a0 / t0 + a2 * t0 + a3 * t0**2 / 2 + a4 * t0**3 / 3 + a5 * t0**4 / 4)
-    b1 = s_form / R - (
-        -a0 / (2 * t0**2) + a2 * math.log(t0) + a3 * t0 + a4 * t0**2 / 2 + a5 * t0**3 / 3
-    )
-    return [a0, 0.0, a2, a3, a4, a5, 0.0, b0, b1]
+    return [*a, comp.hform_ig / R - h0, s_form / R - s0]
 
 
 def _cantera_ideal_gas(components: Sequence[str]) -> Any:
