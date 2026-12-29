@@ -32,7 +32,7 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | `SideDraw(stage, phase, fraction)` | `SideDraw(stage, phase, ratio=fraction)`, or `rate=` for a draw in mol/s |
 | `sweeps=` and `homotopy=` on `rigorous_column` | Remove them; the solver now does what they were for by itself |
 | `conversion(feed, outlet, component_index=0)` | `conversion(feed, outlet, component)`, with a name or an index |
-| `decanter(feed, pkg, t=t)`, `three_phase_flash(feed, t, p, pkg)`, `reactive_flash(feed, reactions, t, p, pkg)` | Pass the package as `model=pkg`; without it, `reactive_flash` uses Peng-Robinson |
+| `decanter(feed, pkg, t=t)`, `three_phase_flash(feed, t, p, pkg)`, `reactive_flash(feed, reactions, t, p, pkg)` | Pass the package as `model=pkg`; without it, they use Peng-Robinson |
 | `solve_with_info` on a flowsheet raising `ConvergenceError` for a failed unit | It returns the report with that unit's name; `solve` still raises |
 | `t_init=` on heaters, valves, mixers, exchangers, and other energy-balanced units | Remove it; the solver never needed it. `cstr` keeps its own, which picks a steady state |
 | `minimize(..., inner_iter=)`, and the same for `argmin` | Remove the argument |
@@ -57,6 +57,8 @@ Some results change too:
 - The efficiency of an `eo.Turbine` is 0.85 by default, as in `turbine`. It was 0.75.
 - `gilliland_stages` uses Molokanov's correlation, so stage counts shift by a few percent. Below the minimum reflux ratio it returns NaN, and at the minimum, infinity.
 - `rigorous_column` raises `ValueError` if the pressure falls from one stage to the next below, or if you give `p` together with `p_top` or `p_bottom`, which it used to ignore. A saved case whose column pressure falls doesn't pass its operating limits.
+- `fugacio example` doesn't replace a file that has a different case.
+- `EOFlowsheet` raises `TypeError` for a block whose specification is a function. Pass a number, or the name of a parameter.
 - `shortcut_column` raises `ValueError` if the light key isn't the more volatile one, or if the products don't add up to the feed.
 - Binary diagrams run from 0 to 1 by default. Azeotrope searches find heterogeneous azeotropes too, and mark them with `heterogeneous`.
 - `heater` takes any `vapor_fraction` for a mixture, not only 0 and 1.
@@ -272,7 +274,7 @@ A flowsheet unit can return one of these results whole. The flowsheet then keeps
 Some details also changed:
 
 - `heater` accepts `vapor_fraction`. For a pure fluid, `t_out` exactly at the saturation temperature raises `ValueError`, because the vapor fraction would be unknown. Specify `vapor_fraction` or `duty` instead.
-- `decanter` and `three_phase_flash` need a gamma-phi package.
+- `decanter` and `three_phase_flash` take any property package, and use Peng-Robinson by default. For polar liquids, pass an activity model, such as `model="nrtl"`.
 - `three_phase_flash` raises an error for a feed that doesn't form three phases, and suggests what to call instead.
 
 ### Columns
