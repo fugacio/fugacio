@@ -10,10 +10,11 @@ receiver follows the ideal-gas law, and a flash drum draws an equilibrium vapour
 
 from __future__ import annotations
 
+import jax
 import jax.numpy as jnp
 import pytest
 
-from fugacio.sim import Stream, odeint, odeint_final
+from fugacio.sim import Stream, flash_drum, heater, odeint, odeint_final, package_for
 from fugacio.sim.dynamics import (
     DynamicCSTR,
     DynamicFlash,
@@ -275,3 +276,126 @@ def test_dynamic_flash_measured_keys() -> None:
     assert set(meas) == {"holdup", "x"}
     assert float(meas["holdup"]) == pytest.approx(10.0)
     assert jnp.allclose(meas["x"], jnp.array([0.3, 0.7]), atol=1e-9)
+
+
+# --------------------------------------------------------------------------- #
+# Limits: empty holdups, several inlets, unknown names
+# --------------------------------------------------------------------------- #
+def _stream(n: list[float], t: float, components: tuple[str, ...]) -> Stream:
+    return Stream(
+        n=jnp.asarray(n), t=jnp.asarray(t), p=jnp.asarray(101325.0), components=components
+    )
+
+
+@pytest.mark.parametrize("outlet", ["pump", "valve"])
+def test_empty_level_tank_has_no_level_and_no_outflow(outlet: str) -> None:
+    tank = LevelTank(name="T", components=("water", "ethanol"), outlet=outlet, flow_setpoint=2.0)
+    empty = jnp.zeros(2)
+    assert {k: float(v) for k, v in tank.measured(empty).items()} == {
+        "level": 0.0,
+        "volume": 0.0,
+        "holdup": 0.0,
+    }
+    feed = _stream([1.0, 0.5], 298.15, tank.components)
+    controls = {tank.manipulated[0]: 1.0}
+    step = tank.evaluate(empty, (feed,), controls)
+    assert float(step.outlets[0].total) == float(step.measurements["outlet_flow"]) == 0.0
+    assert jnp.allclose(step.dstate, feed.n)
+    slope = jax.jacobian(lambda n: tank.evaluate(n, (feed,), controls).dstate)(empty)
+    assert bool(jnp.all(jnp.isfinite(slope)))
+
+
+def test_gas_receiver_has_a_finite_gradient_at_the_downstream_pressure() -> None:
+    drum = GasReceiver(name="V", components=("methane",))
+    slope = jax.jacobian(lambda n: drum.evaluate(n, (), {"opening": 1.0}).dstate)
+    assert bool(jnp.all(jnp.isfinite(slope(drum.initial_state()))))
+    assert float(drum.measured(jnp.zeros(1))["pressure"]) == 0.0
+
+
+def test_dynamic_flash_settles_at_the_steady_state_drum() -> None:
+    comps = ("propane", "n-butane")
+    feed = Stream.from_fractions(comps, jnp.array([0.5, 0.5]), 1.0, 300.0, 5e5)
+    vapor, liquid = flash_drum(feed, 300.0, 5e5)
+    drum = DynamicFlash(
+        name="F",
+        components=comps,
+        t=300.0,
+        p=5e5,
+        vapor_draw=vapor.total,
+        liquid_draw=liquid.total,
+        m0=jnp.array([5.0, 5.0]),
+    )
+    final = odeint_final(
+        lambda t, m, _: drum.evaluate(m, (feed,)).dstate, drum.initial_state(), 0.0, 400.0
+    )
+    assert jnp.allclose(final / jnp.sum(final), liquid.z, atol=1e-8)
+    step = drum.evaluate(jnp.zeros(2), (feed,))
+    assert jnp.allclose(step.dstate, feed.n)  # nothing leaves an empty drum
+
+
+def test_thermal_mass_matches_a_heater_at_steady_state() -> None:
+    steam = package_for(("water",), "iapws")
+    feed = _stream([5.0], 290.0, ("water",))
+    tank = ThermalMass(
+        name="H", components=("water",), holdup=200.0, ua=20.0, t_ambient=290.0, model=steam
+    )
+    duty = heater(feed, t_out=330.0, model=steam).duty + 20.0 * 40.0
+    assert float(duty) == pytest.approx(15_865.0, rel=1e-3)
+    step = tank.evaluate(jnp.asarray(330.0), (feed,), {"duty": duty})
+    assert float(step.dstate) == pytest.approx(0.0, abs=1e-9)
+    # Without flow, the heating rate is Q / (M cp), with cp = 75.3 J/mol/K for liquid water.
+    batch = tank.evaluate(jnp.asarray(290.0), (), {"duty": 1000.0})
+    assert float(batch.dstate) == pytest.approx(1000.0 / (200.0 * 75.4), rel=2e-3)
+
+
+def test_thermal_mass_condenses_a_vapor_inlet() -> None:
+    # The inlet gives up its latent heat, about 40.7 kJ/mol, when it enters liquid water.
+    tank = ThermalMass(name="H", components=("water",), holdup=100.0)
+    steam = Stream.from_fractions(("water",), jnp.ones(1), 1.0, 373.15, 101325.0, phase="vapor")
+    step = tank.evaluate(jnp.asarray(373.15), (steam,))
+    assert float(step.dstate) * 100.0 * 80.0 == pytest.approx(40_700.0, rel=0.06)
+
+
+def test_cstr_mixes_its_inlets_in_any_order() -> None:
+    comps = ("ethanol", "water")
+    reactor = DynamicCSTR(
+        name="R",
+        components=comps,
+        t0=300.0,
+        reactions=Reaction(comps, jnp.array([-1.0, 1.0])),
+        rate_laws=PowerLaw(a=jnp.asarray(0.0), ea=jnp.asarray(0.0), orders=jnp.zeros(2)),
+    )
+    state = reactor.initial_state()
+    cold, hot = _stream([1.0, 1.0], 300.0, comps), _stream([1.0, 1.0], 400.0, comps)
+    for inlets in ((cold, hot), (hot, cold)):
+        assert float(reactor.evaluate(state, inlets).dstate.t) == pytest.approx(50.0)
+    nothing = _stream([0.0, 0.0], 400.0, comps)
+    assert float(reactor.evaluate(state, (nothing,)).dstate.t) == 0.0
+    # Without throughput, the feed still accumulates.
+    stopped = reactor.evaluate(state, (cold,), {"q": 0.0}).dstate
+    assert jnp.allclose(stopped.c, cold.n)
+    assert float(stopped.t) == 0.0
+
+
+def test_mixing_tank_holds_still_without_inflow() -> None:
+    tank = MixingTank(name="M", components=("ethanol", "water"), x0=jnp.array([0.3, 0.7]))
+    assert jnp.all(tank.evaluate(tank.initial_state(), ()).dstate == 0.0)
+
+
+def test_units_reject_what_they_do_not_understand() -> None:
+    comps = ("ethanol", "water")
+    pumped = LevelTank(name="T", components=comps)
+    with pytest.raises(ValueError, match=r"'flwo'; valid names: 'flow'"):
+        pumped.evaluate(jnp.ones(2), (), {"flwo": 5.0})
+    with pytest.raises(ValueError, match="'opening'"):
+        pumped.evaluate(jnp.ones(2), (), {"opening": 1.0})
+    with pytest.raises(ValueError, match="valid names: none"):
+        MixingTank(name="M", components=comps).evaluate(jnp.ones(2), (), {"flow": 5.0})
+    with pytest.raises(ValueError, match="outlet must be one of"):
+        LevelTank(name="T", components=comps, outlet="pmup")
+    with pytest.raises(ValueError, match="phase must be one of"):
+        ThermalMass(name="H", components=comps, phase="solid")
+    with pytest.raises(ValueError, match=r"Stream\.reordered"):
+        pumped.evaluate(jnp.ones(2), (_stream([1.0, 1.0], 300.0, comps[::-1]),))
+    with pytest.raises(ValueError, match=r"shape \(2,\)"):
+        LevelTank(name="T", components=comps, n0=jnp.ones(3)).initial_state()
