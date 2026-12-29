@@ -103,12 +103,12 @@ def test_registered_reactor_variants_are_accepted(kind):
         ),
         (lambda d: d["parameters"]["kinetic_rate"].update(unit="1"), "dimension"),
         (lambda d: d["parameters"]["kinetic_rate"].update(value=-1, lower=-2), "nonnegative"),
-        (lambda d: d["units"][1]["settings"].update(reaction_set="absent"), "declared"),
+        (lambda d: d["units"][1]["settings"].update(reaction_set="absent"), "unknown reaction set"),
         (
             lambda d: d["reaction_sets"]["isomerization"].update(rate_basis="concentration"),
-            "choose",
+            "unknown rate basis",
         ),
-        (lambda d: d["metrics"]["extent"]["expression"].pop("reaction"), "selector"),
+        (lambda d: d["metrics"]["extent"]["expression"].pop("reaction"), "needs a reaction"),
         (
             lambda d: d["reaction_sets"]["isomerization"]["reactions"][0]["rate"].update(
                 k_reverse={"value": 1, "unit": "mol/(m3 s)"}

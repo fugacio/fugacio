@@ -63,13 +63,13 @@ def continuation_solve(
 
     Args:
         solve: Function of the parameters and the previous value.
-        start: Parameters that are easy to solve.
-        target: Parameters that are wanted.
-        guess: First estimate at ``start``.
-        initial_step: First step, as a fraction of the way.
-        min_step: Smallest step before the path fails.
-        max_steps: Largest number of solves.
-        check: Whether to raise if an eager solve fails.
+        start: Parameters of the first solve.
+        target: Parameters of the last solve.
+        guess: First value to pass to ``solve``.
+        initial_step: First step, as a fraction of the path.
+        min_step: Smallest step to try, as a fraction of the path.
+        max_steps: Cap on the number of solves.
+        check: Raise if the path doesn't reach the target.
 
     Returns:
         The endpoint, its report, and the path.

@@ -43,7 +43,7 @@ def test_design_solver_choices_structure_and_profile_evidence(tmp_path):
     assert run.to_dict()["solver"]["column_solver"] == "dense"
     assert run.run_id in session.trusted_runs
     assert session.inspect(study["artifact_id"])["artifact"]["observations"]["phases"]
-    with pytest.raises(ValueError, match="doesn't take recorder"):
+    with pytest.raises(ValueError, match='unknown field "recorder"'):
         session.study_case(case_id, "profile", {"recorder": {"checkpoint": "elsewhere"}})
 
 

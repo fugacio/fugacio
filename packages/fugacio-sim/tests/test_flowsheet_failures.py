@@ -1,0 +1,115 @@
+"""A flowsheet reports a unit's failure by name, and never raises for it."""
+
+from collections.abc import Callable
+from typing import Any
+
+import jax
+import jax.numpy as jnp
+import pytest
+
+from fugacio.sim import Flowsheet, Stream, flash_drum, mix, package_for, pump, splitter
+from fugacio.sim.acceptance import _audit_kernel
+from fugacio.thermo.diagnostics import ConvergenceError, SolveStatus, residual_report
+
+COMPONENTS = ("methane", "propane")
+FEED = Stream(jnp.array([5.0, 5.0]), jnp.asarray(300.0), jnp.asarray(20e5), COMPONENTS)
+GOOD, BAD = {"T": 250.0}, {"T": -5.0}
+
+
+def _plant(model: Any = None) -> Flowsheet:
+    fs = Flowsheet(model=model)
+    fs.feed("fresh", FEED)
+    fs.unit("mixer", lambda a, b, th: mix([a, b]), inputs=("fresh", "recycle"), outputs="mixed")
+    fs.unit(
+        "drum", lambda s, th: flash_drum(s, th["T"], 10e5), inputs="mixed", outputs=("gas", "liq")
+    )
+    fs.unit("split", lambda s, th: splitter(s, [0.5, 0.5]), inputs="liq", outputs=("back", "purge"))
+    fs.unit("booster", lambda s, th: pump(s, 20e5), inputs="back", outputs="recycle")
+    return fs
+
+
+PLANT = _plant()
+
+
+@pytest.mark.parametrize("strategy", ["sequential", "simultaneous"])
+@pytest.mark.parametrize("retain", [False, True])
+def test_a_failed_unit_in_a_recycle_is_reported_by_name(strategy: str, retain: bool) -> None:
+    result = PLANT.solve_with_info(BAD, strategy=strategy, retain_results=retain)
+    failed = [name for name, r in result.reports.items() if not bool(r.converged)]
+    assert failed[0] == "unit:drum"
+    assert int(result.reports["unit:drum"].status) == int(SolveStatus.INVALID_INPUT)
+    assert bool(result.reports["unit:mixer"].converged)
+    assert not bool(result.converged)
+    assert jnp.all(jnp.isnan(result["gas"].n))
+    with pytest.raises(ConvergenceError, match="unit drum: flash drum failed"):
+        result.check()
+    # The flowsheet keeps nothing of the failure.
+    assert bool(PLANT.solve_with_info(GOOD, strategy=strategy).converged)
+
+
+def test_a_failed_unit_stops_only_the_units_downstream() -> None:
+    fs = Flowsheet()
+    fs.feed("fresh", FEED)
+    fs.unit("halves", lambda s, th: splitter(s, [0.5, 0.5]), inputs="fresh", outputs=("a", "b"))
+    fs.unit("bad", lambda s, th: flash_drum(s, th["T"], 10e5), inputs="a", outputs=("g", "l"))
+    fs.unit("after", lambda s, th: pump(s, 20e5), inputs="l", outputs="out")
+    fs.unit("good", lambda s, th: flash_drum(s, 250.0, 10e5), inputs="b", outputs=("g2", "l2"))
+    result = fs.solve_with_info(BAD)
+    states = {name: bool(r.converged) for name, r in result.reports.items() if "unit" in name}
+    assert states == {
+        "unit:halves": True,
+        "unit:bad": False,
+        "unit:after": False,
+        "unit:good": True,
+    }
+    assert float(result["g2"].total) > 0.0
+    assert "isn't finite" in result.units["after"].failure
+
+
+def test_a_failure_has_no_derivative_and_a_compiled_solve_agrees() -> None:
+    def gas(t: jax.Array) -> jax.Array:
+        return PLANT.solve_with_info({"T": t}).streams["gas"].total
+
+    assert jnp.isfinite(jax.grad(gas)(250.0))
+    assert jnp.isnan(jax.grad(gas)(-5.0))
+    compiled = jax.jit(PLANT.solve_with_info)(BAD)
+    assert not bool(compiled.converged)
+    assert not bool(compiled.reports["unit:drum"].converged)
+
+
+def test_a_recycle_backs_away_from_a_point_where_a_unit_fails() -> None:
+    """The unit fails above 2 mol/s, which a full step of the recycle passes."""
+
+    def fussy(s: Stream, th: Any) -> Stream:
+        flow = s.total
+        if not isinstance(flow, jax.core.Tracer) and float(flow) > 2.0:
+            report = residual_report(jnp.ones(1))
+            raise ConvergenceError(report, "fussy unit")
+        n = jnp.where(flow > 2.0, jnp.nan, FEED.n * 0.1 * (1.0 + 0.9 * jnp.sin(3.0 * flow)))
+        return Stream(n, s.t, s.p, COMPONENTS)
+
+    fs = Flowsheet().feed("fresh", FEED)
+    fs.unit("fussy", lambda f, s, th: fussy(s, th), inputs=("fresh", "x"), outputs="y")
+    fs.unit("back", lambda s, th: s, inputs="y", outputs="x")
+    result = fs.solve_with_info(guess={"x": Stream(FEED.n * 0.1, FEED.t, FEED.p, COMPONENTS)})
+    assert bool(result.converged)
+    flow = float(result["x"].total)
+    assert flow == pytest.approx(1.0 + 0.9 * float(jnp.sin(3.0 * flow)), abs=1e-8)
+
+
+def test_a_mistake_in_the_specification_still_raises() -> None:
+    fs = Flowsheet().feed("fresh", FEED)
+    raise_pressure: Callable[..., Any] = lambda s, th: flash_drum(s, 250.0, 30e5)  # noqa: E731
+    fs.unit("drum", raise_pressure, inputs="fresh", outputs=("gas", "liq"))
+    with pytest.raises(ValueError, match="can't raise pressure"):
+        fs.solve_with_info()
+
+
+def test_an_audited_solve_differentiates_and_compiles_its_audit_once() -> None:
+    fs = _plant(package_for(COMPONENTS))
+    assert bool(fs.solve_with_info(GOOD).accepted)
+    size = _audit_kernel._cache_size()
+    slope = float(jax.grad(lambda t: fs.solve({"T": t})["gas"].total)(250.0))
+    ends = [float(fs.solve({"T": t})["gas"].total) for t in (249.9, 250.1)]
+    assert slope == pytest.approx((ends[1] - ends[0]) / 0.2, rel=1e-4)
+    assert _audit_kernel._cache_size() == size

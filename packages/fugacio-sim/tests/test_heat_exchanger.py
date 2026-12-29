@@ -10,6 +10,7 @@ implicit gradient of the ``UA``-specified duty against a finite difference.
 """
 
 from dataclasses import dataclass
+from functools import partial
 from importlib import import_module
 from typing import NamedTuple
 
@@ -78,6 +79,7 @@ def test_compatible_curve_models_share_a_flash_body_and_keep_both_parameter_deri
     class Temperature(NamedTuple):
         t: jax.Array
 
+    @partial(jax.tree_util.register_dataclass, data_fields=["cp"], meta_fields=[])
     @dataclass
     class Package:
         cp: jax.Array
@@ -86,7 +88,6 @@ def test_compatible_curve_models_share_a_flash_body_and_keep_both_parameter_deri
             calls.append(True)
             return Temperature(enthalpy / self.cp + pressure * 0.01 + jnp.sum(composition**2))
 
-    jax.tree_util.register_dataclass(Package, data_fields=["cp"], meta_fields=[])
     hot = Stream(jnp.array([2.0, 8.0]), jnp.array(80.0), jnp.array(3.0), ("a", "b"))
     cold = Stream(jnp.array([7.0, 3.0]), jnp.array(20.0), jnp.array(6.0), ("a", "b"))
     point = jnp.array([2.0, 4.0, 120.0, 90.0, 12.0, 2.0, 5.0])

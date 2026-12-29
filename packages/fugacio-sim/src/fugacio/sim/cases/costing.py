@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 
 from fugacio.sim.cases.expressions import evaluate_expression, expression_dimension
@@ -11,6 +12,7 @@ from fugacio.sim.cases.quantities import (
     AREA,
     DIMENSIONLESS,
     ENERGY_PRICE,
+    LENGTH,
     MONEY,
     POWER,
     PRESSURE,
@@ -18,6 +20,10 @@ from fugacio.sim.cases.quantities import (
     VOLUME,
     YEAR_SECONDS,
     CaseValidationError,
+    choice,
+    dimension_name,
+    expected_unit,
+    integer,
     object_fields,
 )
 from fugacio.sim.cases.registry import UnitDefinition
@@ -112,23 +118,17 @@ def validate_economic_values(compiled: dict[str, Any] | None, parameters: dict[s
         for k, v in compiled.items()
         if k != "equipment"
     }
+    hours = values["operating_time"] / 3600
     if not 0 < values["operating_time"] <= YEAR_SECONDS:
         raise CaseValidationError(
-            "economics.operating_time", "must be positive and no longer than one year"
+            "economics.operating_time",
+            f"must be above 0 and at most one year (8766 h), not {hours:g} h",
         )
-    if values["years"] <= 0 or any(
-        values[k] < 0
-        for k in (
-            "heating_price",
-            "cooling_price",
-            "electricity_price",
-            "fixed_capital",
-            "interest_rate",
-        )
-    ):
-        raise CaseValidationError(
-            "economics", "prices, capital, and interest must be nonnegative; years must be positive"
-        )
+    if values["years"] <= 0:
+        raise CaseValidationError("economics.years", f"must be above 0, not {values['years']:g}")
+    for k, value in values.items():
+        if value < 0:
+            raise CaseValidationError("economics." + k, "can't be negative")
 
 
 def validate_economics(
@@ -141,6 +141,8 @@ def validate_economics(
         units: The case's compiled units.
         parameters: Declared parameters, by name.
     """
+    from fugacio.sim.economics import _TURTON
+
     compiled = parse_economics(document, parameters)
     if compiled is None:
         return
@@ -151,35 +153,71 @@ def validate_economics(
         d = object_fields(
             raw,
             path,
-            allowed={"name", "kind", "size", "pressure", "material", "cepci"},
+            allowed={
+                "name",
+                "kind",
+                "size",
+                "quantity",
+                "pressure",
+                "diameter",
+                "material",
+                "cepci",
+            },
             required={"name", "kind", "size", "cepci"},
         )
         name = identifier(d["name"], path + ".name")
         if name in names:
             raise CaseValidationError(path, "equipment names must be unique")
         names.add(name)
-        if not isinstance(d["kind"], str) or d["kind"] not in _SIZE_DIMENSIONS:
-            raise CaseValidationError(path + ".kind", f"choose from {sorted(_SIZE_DIMENSIONS)}")
-        if (
-            expression_dimension(d["size"], document, units, parameters, path + ".size")
-            != _SIZE_DIMENSIONS[d["kind"]]
+        kind = choice(d["kind"], _SIZE_DIMENSIONS, path + ".kind", "kind of equipment")
+        if "diameter" in d and kind != "vessel":
+            raise CaseValidationError(path + ".diameter", "only a vessel takes a diameter")
+        for key, dimension in (
+            ("size", _SIZE_DIMENSIONS[kind]),
+            ("pressure", PRESSURE),
+            ("diameter", LENGTH),
         ):
-            raise CaseValidationError(path + ".size", "equipment size has the wrong dimension")
-        if (
-            "pressure" in d
-            and expression_dimension(d["pressure"], document, units, parameters, path + ".pressure")
-            != PRESSURE
-        ):
-            raise CaseValidationError(path + ".pressure", "expected an absolute pressure")
-        if not _no_cost_reference(d["size"], document) or not _no_cost_reference(
-            d.get("pressure"), document
-        ):
-            raise CaseValidationError(path, "equipment sizing cannot depend on computed costs")
-        if d.get("material", "CS") not in ("CS", "SS", "Ni", "Ti"):
-            raise CaseValidationError(path + ".material", "choose CS, SS, Ni, or Ti")
+            if key not in d:
+                continue
+            found = expression_dimension(d[key], document, units, parameters, f"{path}.{key}")
+            if found != dimension:
+                raise CaseValidationError(
+                    f"{path}.{key}", f"{expected_unit(dimension)}, not {dimension_name(found)}"
+                )
+            if not _no_cost_reference(d[key], document):
+                raise CaseValidationError(f"{path}.{key}", "sizing can't depend on computed costs")
+        integer(d.get("quantity", 1), path + ".quantity", 1, 1000)
+        materials = _TURTON[kind].materials
+        choice(d.get("material", "CS"), materials, path + ".material", f"material of a {kind}")
         cepci = value_spec(d["cepci"], DIMENSIONLESS, parameters, path + ".cepci")
         if (parameters[cepci].value if isinstance(cepci, str) else cepci) <= 0:
             raise CaseValidationError(path + ".cepci", "CEPCI must be positive")
+
+
+_UTILITIES = ("heating", "cooling", "electricity")
+
+
+@jax.jit
+def _annual_costs(use: dict[str, Any], options: dict[str, Any], capital: Any) -> dict[str, Any]:
+    """Price the utilities and spread the capital over the life of the plant, in USD/s."""
+    operating = options["operating_time"] / YEAR_SECONDS
+    utility = sum(use[k] * options[k + "_price"] for k in _UTILITIES) * operating
+    rate, years = options["interest_rate"], options["years"]
+    # Stable zero-interest limit; avoid differentiating an unused 0/0 branch.
+    safe_rate = jnp.where(jnp.abs(rate) < 1e-7, 1e-7, rate)
+    growth = jnp.expm1(years * jnp.log1p(safe_rate))
+    crf = jnp.where(
+        jnp.abs(rate) < 1e-7,
+        1 / years + rate * (years + 1) / (2 * years),
+        safe_rate * (1 + growth) / growth,
+    )
+    annual_capital = capital * crf / YEAR_SECONDS
+    return {
+        "installed_capital": capital,
+        "annual_utility_cost": utility,
+        "annualized_capital": annual_capital,
+        "annual_cost": utility + annual_capital,
+    }
 
 
 def evaluate_economics(
@@ -192,8 +230,8 @@ def evaluate_economics(
 
     SI cost rates are USD/s; display with ``USD/yr``. Recovered shaft work is
     reported separately and receives no automatic electricity-sale credit.
-    Correlation range failures remain visible even though the legacy cost
-    function clips its size argument internally.
+    An item outside the range of its correlation fails the economics check. Its
+    ``quantity`` counts identical items, and trays also get the factor for small sets.
 
     Args:
         evaluation: A solved case.
@@ -204,7 +242,7 @@ def evaluate_economics(
     Returns:
         ``(costs, equipment)``: totals in USD or USD/s, and one record per item.
     """
-    from fugacio.sim.economics import _TURTON, bare_module_cost
+    from fugacio.sim.economics import bare_module_cost, tray_quantity_factor
 
     compiled = parse_economics(document, parameters)
     if compiled is None:
@@ -212,15 +250,6 @@ def evaluate_economics(
     options = {
         k: resolve_value(v, evaluation.parameters) for k, v in compiled.items() if k != "equipment"
     }
-    seconds = options["operating_time"]
-    utility = (
-        sum(
-            evaluation.plant[k] * options[k + "_price"]
-            for k in ("heating", "cooling", "electricity")
-        )
-        * seconds
-        / YEAR_SECONDS
-    )
     capital = options["fixed_capital"]
     items = {}
     valid = jnp.asarray(True)
@@ -241,39 +270,24 @@ def evaluate_economics(
             basis,
             pressure_barg=jnp.maximum((pressure - 101325.0) / 1e5, 0),
             material=raw.get("material", "CS"),
+            diameter=evaluate_expression(raw["diameter"], evaluation, document, package)
+            if "diameter" in raw
+            else None,
             cepci=cepci,
         )
-        bounds = _TURTON[kind]
-        accepted = (
-            jnp.isfinite(cost.bare_module)
-            & (basis >= bounds.size_min)
-            & (basis <= bounds.size_max)
-            & (pressure > 0)
-            & (cepci > 0)
-        )
+        quantity = raw.get("quantity", 1)
+        count = quantity * (tray_quantity_factor(quantity) if kind == "tray" else 1.0)
+        installed = count * cost.bare_module
+        accepted = jnp.isfinite(installed) & cost.in_range & (pressure > 0) & (cepci > 0)
         valid = valid & accepted
-        capital = capital + cost.bare_module
+        capital = capital + installed
         items[raw["name"]] = {
             "size_si": size,
-            "purchased_usd": cost.purchased,
-            "installed_usd": cost.bare_module,
-            "within_size_range": accepted,
+            "quantity": quantity,
+            "purchased_usd": count * cost.purchased,
+            "installed_usd": installed,
+            "in_range": accepted,
             "cepci": cepci,
         }
-    rate, years = options["interest_rate"], options["years"]
-    # Stable zero-interest limit; avoid differentiating an unused 0/0 branch.
-    safe_rate = jnp.where(jnp.abs(rate) < 1e-7, 1e-7, rate)
-    growth = jnp.expm1(years * jnp.log1p(safe_rate))
-    crf = jnp.where(
-        jnp.abs(rate) < 1e-7,
-        1 / years + rate * (years + 1) / (2 * years),
-        safe_rate * (1 + growth) / growth,
-    )
-    annual_capital = capital * crf / YEAR_SECONDS
-    return {
-        "installed_capital": capital,
-        "annual_utility_cost": utility,
-        "annualized_capital": annual_capital,
-        "annual_cost": utility + annual_capital,
-        "cost_valid": valid & jnp.isfinite(utility + annual_capital),
-    }, items
+    costs = _annual_costs({k: evaluation.plant[k] for k in _UTILITIES}, options, capital)
+    return {**costs, "cost_valid": valid & jnp.isfinite(costs["annual_cost"])}, items

@@ -34,14 +34,9 @@ peak memory.
 The [performance guide](../../docs/performance.md) covers structured columns,
 explicit solver options, profiling, and isolated benchmarks with resource limits.
 
-To reuse compilation work across CLI invocations, pass `--jax-cache DIR` to
-`run`, `sweep`, `optimize`, `sensitivities`, `profile`, or `replay`, or set the
-`FUGACIO_JAX_CACHE` environment variable once for every command:
-
-```bash
-uv run fugacio run examples/process-cases/heater.json --jax-cache .jax_cache
-export FUGACIO_JAX_CACHE="$PWD/.jax_cache"
-```
+Each command keeps its compiled solvers in your user cache directory, so later
+commands start faster. Pass `--jax-cache DIR`, or set the `FUGACIO_JAX_CACHE`
+environment variable, to use another directory, or `off` to keep none.
 
 Results go to `.fugacio-cases` unless `--workspace` selects another directory.
 The printed `artifact_id` identifies a saved run or study. Use `fugacio inspect`

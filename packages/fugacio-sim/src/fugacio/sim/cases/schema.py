@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 
 from fugacio.sim.cases.jsonio import canonical_json, digest, loads, read_json, write_json
@@ -23,13 +25,20 @@ from fugacio.sim.cases.quantities import (
     TEMPERATURE,
     CaseValidationError,
     Dimension,
+    boolean,
+    choice,
+    closest,
+    dimension_name,
+    display_value,
+    expected_unit,
     integer,
     number,
     object_fields,
     quantity,
+    shown,
     unit_for,
 )
-from fugacio.thermo.components import get
+from fugacio.thermo.components import DATABASE, get
 
 SCHEMA_VERSION = 1
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
@@ -46,8 +55,44 @@ def identifier(value: Any, path: str) -> str:
         The name.
     """
     if not isinstance(value, str) or not _NAME.fullmatch(value):
-        raise CaseValidationError(path, "use a letter followed by up to 63 letters, digits, _ or -")
+        raise CaseValidationError(
+            path, f"use a letter followed by up to 63 letters, digits, _ or -, not {shown(value)}"
+        )
     return value
+
+
+def text(value: Any, path: str) -> str:
+    """Read a description of at most 20000 characters.
+
+    Args:
+        value: The value to read.
+        path: Where the value sits in the document, for error messages.
+
+    Returns:
+        The text.
+    """
+    if not isinstance(value, str) or len(value) > 20000:
+        raise CaseValidationError(path, "expected text of at most 20000 characters")
+    return value
+
+
+def component_name(value: Any, path: str) -> str:
+    """Resolve a component name to the database's own spelling.
+
+    Args:
+        value: The value to read.
+        path: Where the value sits in the document, for error messages.
+
+    Returns:
+        The database's name.
+    """
+    if not isinstance(value, str) or value.strip().lower() not in DATABASE:
+        raise CaseValidationError(
+            path,
+            f"unknown component {shown(value)}{closest(value, DATABASE)} "
+            "fugacio.thermo.names() lists the known ones",
+        )
+    return get(value).name
 
 
 def sequence(value: Any, path: str, *, minimum: int = 0, maximum: int = 1000) -> list[Any]:
@@ -63,7 +108,9 @@ def sequence(value: Any, path: str, *, minimum: int = 0, maximum: int = 1000) ->
         The list.
     """
     if not isinstance(value, list) or not minimum <= len(value) <= maximum:
-        raise CaseValidationError(path, f"expected an array with {minimum} to {maximum} items")
+        size = f"{minimum}" if minimum == maximum else f"{minimum} to {maximum}"
+        found = f"{len(value)}" if isinstance(value, list) else shown(value)
+        raise CaseValidationError(path, f"expected an array of {size} items, not {found}")
     return value
 
 
@@ -89,10 +136,16 @@ class Parameter:
 
     def check(self, value: float, path: str) -> None:
         """Reject overrides outside the declared bounds."""
-        if self.lower is not None and value < self.lower:
-            raise CaseValidationError(path, f"value {value:g} is below SI bound {self.lower:g}")
-        if self.upper is not None and value > self.upper:
-            raise CaseValidationError(path, f"value {value:g} is above SI bound {self.upper:g}")
+        for side, bound, beyond in (
+            ("below its lower", self.lower, self.lower is not None and value < self.lower),
+            ("above its upper", self.upper, self.upper is not None and value > self.upper),
+        ):
+            if beyond and bound is not None:
+                given, limit = (display_value(v, self.unit) for v in (value, bound))
+                unit = "" if self.unit == "1" else " " + self.unit
+                raise CaseValidationError(
+                    path, f"{given:.10g}{unit} is {side} bound of {limit:.10g}{unit}"
+                )
 
 
 def parse_parameters(data: Any) -> dict[str, Parameter]:
@@ -115,6 +168,7 @@ def parse_parameters(data: Any) -> dict[str, Parameter]:
             allowed={"value", "unit", "lower", "upper", "description"},
             required={"value", "unit"},
         )
+        text(d.get("description", ""), path + ".description")
         u = unit_for(d["unit"], path + ".unit")
 
         def convert(key: str, d: Any = d, path: str = path, u: Any = u) -> float:
@@ -131,6 +185,33 @@ def parse_parameters(data: Any) -> dict[str, Parameter]:
             raise CaseValidationError(path, "lower bound exceeds upper bound")
         p.check(p.value, path)
         result[name] = p
+    return result
+
+
+def parse_overrides(overrides: Any, parameters: dict[str, Parameter]) -> dict[str, float]:
+    """Convert explicit quantities for named parameters into SI values within their bounds.
+
+    Args:
+        overrides: Parameter values for this study, as quantities by name.
+        parameters: Declared parameters, by name.
+
+    Returns:
+        The replacement values, by the parameter's name.
+    """
+    if overrides is None:
+        return {}
+    if not isinstance(overrides, dict):
+        raise CaseValidationError(
+            "parameters",
+            'expected an object such as {"name": {"value": ..., "unit": ...}}, '
+            f"not {shown(overrides)}",
+        )
+    result = {}
+    for name, raw in overrides.items():
+        p = parameters[choice(name, parameters, "parameters", "parameter")]
+        path = "parameters." + name
+        result[name] = quantity(raw, p.dimension, path, difference=p.difference)
+        p.check(result[name], path)
     return result
 
 
@@ -156,15 +237,14 @@ def value_spec(
     """
     if isinstance(value, dict) and "parameter" in value:
         d = object_fields(value, path, allowed={"parameter"}, required={"parameter"})
-        name = d["parameter"]
-        if not isinstance(name, str) or name not in parameters:
-            raise CaseValidationError(path, f"unknown parameter {name!r}")
+        name = choice(d["parameter"], parameters, path + ".parameter", "parameter")
         p = parameters[name]
-        if p.dimension != dimension:
-            raise CaseValidationError(path, f"parameter {name!r} has the wrong dimension")
-        if dimension == TEMPERATURE and p.difference != difference:
+        if p.dimension != dimension or (dimension == TEMPERATURE and p.difference != difference):
             raise CaseValidationError(
-                path, "absolute temperatures and differences cannot be exchanged"
+                path,
+                f"{expected_unit(dimension, difference=difference)}, but parameter "
+                f"{shown(name)} is {dimension_name(p.dimension, difference=p.difference)} "
+                f"in {p.unit}",
             )
         return name
     return quantity(value, dimension, path, difference=difference)
@@ -187,6 +267,14 @@ def resolve_value(value: Any, parameters: dict[str, Any]) -> Any:
     return jnp.asarray(value, dtype=float)
 
 
+@partial(jax.jit, static_argnums=0)
+def _ph_stream(components: tuple[str, ...], z: Any, flow: Any, p: Any, h: Any, package: Any) -> Any:
+    """Flash a feed to its enthalpy; a failure gives a NaN stream, which a run reports."""
+    from fugacio.sim.stream import Stream
+
+    return Stream.from_ph(components, z, flow, p, h, model=package)
+
+
 @dataclass(frozen=True)
 class FeedDefinition:
     """Compiled feed specifications, retaining explicit branch selection."""
@@ -207,9 +295,8 @@ class FeedDefinition:
         flow = resolve_value(self.flow, parameters)
         p = resolve_value(self.pressure, parameters)
         if self.enthalpy is not None:
-            return Stream.from_ph(
-                components, z, flow, p, resolve_value(self.enthalpy, parameters), model=package
-            )
+            h = resolve_value(self.enthalpy, parameters)
+            return _ph_stream(components, z, flow, p, h, package)
         return Stream.from_fractions(
             components, z, flow, resolve_value(self.temperature, parameters), p, phase=self.phase
         )
@@ -229,7 +316,7 @@ def parse_feeds(
         The compiled feeds.
     """
     if not isinstance(data, dict) or not 1 <= len(data) <= 1000:
-        raise CaseValidationError("feeds", "expected one to 1000 named feeds")
+        raise CaseValidationError("feeds", "expected an object with 1 to 1000 named feeds")
     result = []
     for name, raw in data.items():
         path = "feeds." + identifier(name, "feeds")
@@ -242,10 +329,12 @@ def parse_feeds(
         if ("temperature" in d) == ("enthalpy" in d):
             raise CaseValidationError(path, "specify exactly one of temperature and enthalpy")
         phase = d.get("phase")
-        if phase not in (None, "liquid", "vapor") or (phase is not None and "enthalpy" in d):
-            raise CaseValidationError(
-                path + ".phase", "phase is liquid or vapor, for PT feeds only"
-            )
+        if phase is not None:
+            choice(phase, ("liquid", "vapor"), path + ".phase", "phase")
+            if "enthalpy" in d:
+                raise CaseValidationError(
+                    path + ".phase", "an enthalpy already determines the phase; remove this field"
+                )
 
         def v(key: str, dim: Dimension, d: Any = d, path: str = path) -> float | str:
             return value_spec(d[key], dim, parameters, path + "." + key)
@@ -283,7 +372,9 @@ def validate_feed_values(feeds: tuple[FeedDefinition, ...], parameters: dict[str
         path = "feeds." + feed.name
         z = [r(v) for v in feed.z]
         if any(x < 0 or x > 1 for x in z) or abs(sum(z) - 1.0) > 1e-10:
-            raise CaseValidationError(path + ".z", "nonnegative mole fractions must sum to one")
+            raise CaseValidationError(
+                path + ".z", f"mole fractions must be nonnegative and sum to 1, not {sum(z):.12g}"
+            )
         if r(feed.flow) < 0:
             raise CaseValidationError(path + ".flow", "molar flow must be nonnegative")
         if r(feed.pressure) <= 0:
@@ -297,7 +388,7 @@ def validate_feed_values(feeds: tuple[FeedDefinition, ...], parameters: dict[str
 
 
 def _package_schema(raw: Any, components: tuple[str, ...]) -> None:
-    from fugacio.sim.models import METHODS
+    from fugacio.sim.models import CUBICS, METHODS
 
     d = object_fields(
         raw,
@@ -305,28 +396,14 @@ def _package_schema(raw: Any, components: tuple[str, ...]) -> None:
         allowed={"method", "options", "measured_fit", "qualification"},
         required={"method"},
     )
-    if d["method"] not in METHODS:
-        raise CaseValidationError("property_package.method", f"choose from {METHODS}")
-    opts = object_fields(
-        d.get("options", {}),
-        "property_package.options",
-        allowed={
-            "vapor",
-            "poynting",
-            "phi_saturation",
-            "parameter_policy",
-            "use_database_kij",
-            "kij",
-        },
-    )
-    method = d["method"]
+    method = choice(d["method"], METHODS, "property_package.method", "method")
     supported = {"parameter_policy"}
     if method in ("pr", "srk", "rk", "vdw", "pcsaft"):
         supported |= {"kij", "use_database_kij"}
     elif method in ("nrtl", "uniquac", "unifac", "dortmund"):
-        supported |= {"kij", "vapor", "poynting", "phi_saturation"}
-    if set(opts) - supported:
-        raise CaseValidationError("property_package.options", f"unsupported options for {method}")
+        supported |= {"eos", "kij", "vapor", "poynting", "phi_saturation"}
+        supported |= {"alpha_default"} if method == "nrtl" else set()
+    opts = object_fields(d.get("options", {}), "property_package.options", allowed=supported)
     if method == "iapws" and len(components) != 1:
         raise CaseValidationError(
             "property_package", "reference-fluid packages require one component"
@@ -336,22 +413,26 @@ def _package_schema(raw: Any, components: tuple[str, ...]) -> None:
             "property_package.options", "measured fits retain their fitted model assumptions"
         )
     for key in ("poynting", "phi_saturation", "use_database_kij"):
-        if key in opts and not isinstance(opts[key], bool):
-            raise CaseValidationError("property_package.options." + key, "expected a boolean")
-    if "vapor" in opts and opts["vapor"] not in ("ideal", "eos"):
-        raise CaseValidationError("property_package.options.vapor", "choose ideal or eos")
-    if opts.get("parameter_policy", "strict") not in ("strict", "allow_ideal"):
-        raise CaseValidationError(
-            "property_package.options.parameter_policy", "choose strict or allow_ideal"
-        )
+        if key in opts:
+            boolean(opts[key], "property_package.options." + key)
+    for key, options in (
+        ("vapor", ("ideal", "eos")),
+        ("eos", CUBICS),
+        ("parameter_policy", ("strict", "allow_ideal")),
+    ):
+        if key in opts:
+            choice(opts[key], options, "property_package.options." + key, "value")
+    if "alpha_default" in opts:
+        alpha = number(opts["alpha_default"], "property_package.options.alpha_default")
+        if not 0 < alpha < 1:
+            raise CaseValidationError(
+                "property_package.options.alpha_default", f"must be between 0 and 1, not {alpha:g}"
+            )
     if "kij" in opts:
-        for i, row in enumerate(
-            sequence(opts["kij"], "kij", minimum=len(components), maximum=len(components))
-        ):
-            for j, val in enumerate(
-                sequence(row, f"kij[{i}]", minimum=len(components), maximum=len(components))
-            ):
-                number(val, f"kij[{i}][{j}]")
+        path, n = "property_package.options.kij", len(components)
+        for i, row in enumerate(sequence(opts["kij"], path, minimum=n, maximum=n)):
+            for j, value in enumerate(sequence(row, f"{path}[{i}]", minimum=n, maximum=n)):
+                number(value, f"{path}[{i}][{j}]")
     if "measured_fit" in d:
         if d["method"] != "nrtl" or len(components) != 2:
             raise CaseValidationError(
@@ -395,8 +476,10 @@ class ProcessCase:
         # Normalize Python tuples to JSON arrays and reject non-JSON objects.
         try:
             d = loads(canonical_json(value))
+        except CaseValidationError:
+            raise
         except (TypeError, ValueError) as exc:
-            raise CaseValidationError("case", str(exc)) from exc
+            raise CaseValidationError("case", f"not a JSON document: {exc}") from exc
         object_fields(
             d,
             "case",
@@ -419,19 +502,13 @@ class ProcessCase:
         if integer(d["schema_version"], "schema_version") != SCHEMA_VERSION:
             raise CaseValidationError("schema_version", f"supported version is {SCHEMA_VERSION}")
         identifier(d["name"], "name")
-        if not isinstance(d.get("description", ""), str) or len(d.get("description", "")) > 20000:
-            raise CaseValidationError("description", "expected text of at most 20000 characters")
-        names = sequence(d["components"], "components", minimum=1, maximum=100)
-        if not all(isinstance(n, str) for n in names):
-            raise CaseValidationError("components", "expected component names")
-        try:
-            canonical = tuple(get(n).name for n in names)
-        except KeyError as exc:
-            raise CaseValidationError("components", str(exc)) from exc
+        text(d.get("description", ""), "description")
+        canonical = tuple(
+            component_name(n, f"components[{i}]")
+            for i, n in enumerate(sequence(d["components"], "components", minimum=1, maximum=100))
+        )
         if len(set(canonical)) != len(canonical):
-            raise CaseValidationError(
-                "components", "component aliases must not duplicate a species"
-            )
+            raise CaseValidationError("components", "each component can appear only once")
         d["components"] = list(canonical)
         _package_schema(d["property_package"], canonical)
         params = parse_parameters(d.setdefault("parameters", {}))
@@ -487,13 +564,7 @@ class ProcessCase:
 
     def with_parameters(self, overrides: dict[str, Any]) -> ProcessCase:
         """Create a new case revision using explicit quantities for parameter updates."""
-        d = self.to_dict()
-        for name, raw in overrides.items():
-            if name not in self.parameters:
-                raise CaseValidationError("parameters", f"unknown parameter {name!r}")
-            p = self.parameters[name]
-            si = quantity(raw, p.dimension, "parameters." + name, difference=p.difference)
-            p.check(si, "parameters." + name)
-            u = unit_for(p.unit)
-            d["parameters"][name]["value"] = (si - u.offset) / u.factor
+        d, parameters = self.to_dict(), self.parameters
+        for name, si in parse_overrides(overrides, parameters).items():
+            d["parameters"][name]["value"] = display_value(si, parameters[name].unit)
         return self.from_dict(d)

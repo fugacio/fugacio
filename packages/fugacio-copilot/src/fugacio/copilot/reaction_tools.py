@@ -202,7 +202,7 @@ def _reactive_flash(
     feed = Stream(
         amounts(names, n, "n"), jnp.asarray(temperature), jnp.asarray(pressure), tuple(names)
     )
-    res = reactive_flash(feed, rxn, temperature, pressure, model)
+    res = reactive_flash(feed, rxn, temperature, pressure, model=model)
     products = {
         name: {"flow_mol_s": float(s.total), "composition": floats(s.z) if s.total > 0 else None}
         for name, s in (("vapor", res.vapor), ("liquid", res.liquid))

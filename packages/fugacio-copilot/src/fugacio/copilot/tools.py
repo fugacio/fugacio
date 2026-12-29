@@ -93,8 +93,8 @@ def call_tool(
 
     Args:
         name: Name of the tool.
-        arguments: Its arguments.
-        registry: Tools by name. ``None`` means the built-in ones.
+        arguments: Arguments of the call.
+        registry: Tools to choose from; the default is `default_registry`.
 
     Returns:
         The tool's result, as JSON data.

@@ -208,8 +208,8 @@ def units_target(streams: list[HeatStream], dt_min: ArrayLike) -> UnitsTarget:
     the MER target sums ``(S - 1)`` over the above- and below-pinch regions.
 
     Args:
-        streams: Hot and cold process streams.
-        dt_min: Smallest temperature difference (K).
+        streams: Hot and cold streams, from `make_stream` or `heat_stream`.
+        dt_min: Minimum approach temperature (K).
 
     Returns:
         The number of units.
@@ -250,11 +250,10 @@ def capital_cost_target(
     stream data and ``dt_min``.
 
     Args:
-        streams: Hot and cold process streams.
-        dt_min: Smallest temperature difference (K).
-        area_cost: Coefficients ``(a, b, c)`` of the cost of one exchanger ($, with the area
-            in m^2).
-        area_kwargs: Options of `area_target`.
+        streams: Hot and cold streams, from `make_stream` or `heat_stream`.
+        dt_min: Minimum approach temperature (K).
+        area_cost: The coefficients ``(a, b, c)`` of the cost law, for an area in m^2.
+        area_kwargs: Extra arguments for `area_target`, such as utility temperatures.
 
     Returns:
         Cost ($).
@@ -353,9 +352,9 @@ def supertarget(
     plot.
 
     Args:
-        streams: Hot and cold process streams.
-        dt_min_grid: Temperature differences to try (K).
-        **kwargs: Options of `total_annual_cost_target`.
+        streams: Hot and cold streams, from `make_stream` or `heat_stream`.
+        dt_min_grid: Approach temperatures to evaluate (K).
+        **kwargs: Arguments for `total_annual_cost_target`.
 
     Returns:
         The costs at each temperature difference.

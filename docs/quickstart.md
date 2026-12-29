@@ -173,13 +173,14 @@ Each run gets an ID and a set of checks, and the report shows what passed:
 
 | Metric | Value | Unit |
 | --- | ---: | --- |
-| `annual_cost` | 470.31547 | USD/yr |
+| `annual_cost` | 469.16609 | USD/yr |
 | `duty` | 2.0363111 | kW |
 | `product_temperature` | 350 | K |
 
 ## Where to go next
 
 - [Core concepts](concepts.md) explains the handful of ideas behind the interface.
+- [Coming from Aspen Plus](coming-from-aspen.md) finds the function for each block you know.
 - [Distillation](distillation.md) and [Flowsheets and recycles](flowsheeting.md) build larger processes.
 - [Optimization and economics](optimization.md) puts the derivatives to work.
 - [Guides](guides.md) lists everything else by task.

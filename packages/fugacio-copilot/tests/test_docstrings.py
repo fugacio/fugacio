@@ -52,16 +52,19 @@ def sections(docstring: str) -> dict[str, str]:
 
 
 def problems(function: Callable[..., Any]) -> list[str]:
-    documented = sections(inspect.getdoc(function) or "")
+    docstring = inspect.getdoc(function) or ""
+    documented = sections(docstring)
+    names = _SECTION.findall(docstring)
     signature = inspect.signature(_unwrap(function))
     described = {
         name.strip("* "): " ".join(text.split())
-        for names, text in _ENTRY.findall(documented.get("Args", ""))
-        for name in names.split(",")
+        for listed, text in _ENTRY.findall(documented.get("Args", ""))
+        for name in listed.split(",")
     }
     found = [
         f"no description of {name!r}" for name in signature.parameters if not described.get(name)
     ]
+    found += [f"two sections {name!r}" for name in documented if names.count(name) > 1]
     found += [f"no argument {name!r}" for name in described if name not in signature.parameters]
     found += [
         f"no unit for {name!r}: {text!r}"

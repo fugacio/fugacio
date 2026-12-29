@@ -305,7 +305,7 @@ def llm_planner(
     Args:
         provider: The language model.
         system: System prompt.
-        max_tokens: Largest length of a reply, in tokens.
+        max_tokens: Cap on the length of each reply.
 
     Returns:
         The planner.
@@ -363,8 +363,8 @@ def heuristic_planner(rules: Sequence[tuple[str, JsonDict]], *, default_answer: 
     demos and tests without an LLM.
 
     Args:
-        rules: Pairs of a keyword and the decision that it triggers.
-        default_answer: Answer after a tool has run, or if no rule matches.
+        rules: Pairs of a keyword and a decision, in order.
+        default_answer: The planner's final answer.
 
     Returns:
         The planner.

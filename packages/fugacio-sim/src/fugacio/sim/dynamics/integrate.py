@@ -341,12 +341,12 @@ def odeint_final(
     ``theta``.
 
     Args:
-        func: Right-hand side ``func(t, y, theta)``.
-        y0: Initial state, any pytree.
-        t0: Start time (s).
-        t1: End time (s).
-        theta: Parameters of ``func``.
-        method: Name of the integration method.
+        func: Right-hand side ``f(t, y, theta)``.
+        y0: Initial state.
+        t0: Start time.
+        t1: End time.
+        theta: Parameters.
+        method: Fixed-step method of `odeint`.
         steps: Number of steps.
 
     Returns:
