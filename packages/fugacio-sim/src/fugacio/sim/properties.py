@@ -149,29 +149,32 @@ def _composition(n: Array) -> Array:
     return jnp.where(total > 0.0, n / jnp.where(total > 0, total, 1.0), jnp.ones_like(n) / n.size)
 
 
+def _split_property(stream: Stream, vapor_n: Array, pkg: PropertyPackage, prop: str) -> Array:
+    """Evaluate a molar property of a stream whose vapor holds ``vapor_n`` (mol/s)."""
+    nl = stream.n - vapor_n
+    beta = jnp.sum(vapor_n) / jnp.maximum(stream.total, 1e-300)
+    fn = getattr(pkg, prop)
+
+    def liquid(_: None) -> Array:
+        return fn(stream.t, stream.p, _composition(nl), phase="liquid")
+
+    def vapor(_: None) -> Array:
+        return fn(stream.t, stream.p, _composition(vapor_n), phase="vapor")
+
+    def both(_: None) -> Array:
+        return (1.0 - beta) * liquid(None) + beta * vapor(None)
+
+    index = jnp.where(beta <= 0.0, 0, jnp.where(beta >= 1.0, 2, 1)).astype(jnp.int32)
+    return jax.lax.switch(index, [liquid, both, vapor], None)
+
+
 @partial(jax.jit, static_argnames=("prop",))
 def _stream_property(stream: Stream, pkg: PropertyPackage, prop: str) -> Array:
     """Evaluate a preserved phase split or resolve an unspecified PT state."""
     z = _composition(stream.n)
 
     def resolved(_: None) -> Array:
-        nv = jnp.asarray(stream.vapor_n)
-        nl = stream.n - nv
-        nt = jnp.maximum(stream.total, 1e-300)
-        beta = jnp.sum(nv) / nt
-        fn = getattr(pkg, prop)
-
-        def liquid(_: None) -> Array:
-            return fn(stream.t, stream.p, _composition(nl), phase="liquid")
-
-        def vapor(_: None) -> Array:
-            return fn(stream.t, stream.p, _composition(nv), phase="vapor")
-
-        def both(_: None) -> Array:
-            return (1.0 - beta) * liquid(None) + beta * vapor(None)
-
-        index = jnp.where(beta <= 0.0, 0, jnp.where(beta >= 1.0, 2, 1)).astype(jnp.int32)
-        return jax.lax.switch(index, [liquid, both, vapor], None)
+        return _split_property(stream, jnp.asarray(stream.vapor_n), pkg, prop)
 
     def unspecified(_: None) -> Array:
         return getattr(pkg, "mixture_" + prop)(stream.t, stream.p, z)

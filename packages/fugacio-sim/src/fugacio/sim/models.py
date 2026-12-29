@@ -46,7 +46,8 @@ from fugacio.thermo import (
 
 ArrayLike = Array | float
 
-_CUBICS: dict[str, CubicEOS] = {"pr": PR, "srk": SRK, "rk": RK, "vdw": VDW}
+#: Cubic equations of state by the method name that selects them.
+CUBICS: dict[str, CubicEOS] = {"pr": PR, "srk": SRK, "rk": RK, "vdw": VDW}
 
 #: Method names accepted by `package_for`.
 METHODS: tuple[str, ...] = (
@@ -122,12 +123,12 @@ def _build(names: tuple[str, ...], key: str, options: dict[str, Any]) -> Propert
 
     comps = list(names)
     tc, pc, omega, _, cp = _resolve(names)
-    if key in _CUBICS:
+    if key in CUBICS:
         opts = take(frozenset({"kij", "use_database_kij"}))
         kij = opts.get("kij")
         if kij is None and opts.get("use_database_kij", False):
             kij = kij_from_database(comps)
-        return default_package(comps, eos=_CUBICS[key], kij=kij)
+        return default_package(comps, eos=CUBICS[key], kij=kij)
     if key in ("nrtl", "uniquac", "unifac", "dortmund"):
         extra = {"nrtl": {"strict", "alpha_default"}, "uniquac": {"strict"}}.get(key, set())
         opts = take(_GAMMA_PHI_OPTIONS | frozenset(extra))

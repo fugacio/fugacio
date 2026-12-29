@@ -19,6 +19,7 @@ from fugacio.sim import (
 from fugacio.sim.cases import CaseRunner, CaseValidationError, ProcessCase
 from fugacio.sim.economics import bare_module_cost, tray_quantity_factor
 from fugacio.sim.stream import Stream
+from fugacio.thermo import SRK
 from fugacio.thermo.reactions import Reaction
 
 
@@ -208,3 +209,25 @@ def test_equipment_costs_match_the_correlations():
     run = solve(document)
     assert not run["checks"]["economics"]["accepted"]
     assert not run["equipment"]["drum"]["in_range"]
+
+
+def test_gamma_phi_options_reach_the_package():
+    names = ["ethanol", "water"]
+    options = {"vapor": "eos", "eos": "srk", "phi_saturation": True, "alpha_default": 0.4}
+    document = case(
+        names,
+        {"kind": "heater", "outlets": ["product"], "settings": {"t_out": q(340, "K")}},
+        t=330,
+        p=1e5,
+        z=[0.5, 0.5],
+        property_package={"method": "nrtl", "options": options},
+    )
+    package = CaseRunner(ProcessCase.from_dict(document)).package
+    direct = package_for(names, "nrtl", **{**options, "eos": SRK})
+    assert package.eos is SRK
+    assert float(package.ln_phi(340.0, 1e5, jnp.array([0.5, 0.5]), phase="vapor")[0]) == float(
+        direct.ln_phi(340.0, 1e5, jnp.array([0.5, 0.5]), phase="vapor")[0]
+    )
+    options["eos"] = "pr78"
+    with pytest.raises(CaseValidationError, match=r'options\.eos: unknown value "pr78"'):
+        ProcessCase.from_dict(document)

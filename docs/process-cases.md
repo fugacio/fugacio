@@ -109,6 +109,8 @@ The file is data, not code. Fugacio rejects unknown fields, duplicate keys, valu
 
 Each stream has one source and at most one destination, so use a splitter to send a stream two ways. Recycles are fine.
 
+A case has one property package, and each of its streams has at most one liquid phase. For a [decanter](phase-equilibrium.md), a different package on each side of an exchanger, or a unit of your own, write a [flowsheet](flowsheeting.md) in Python.
+
 ### Metrics
 
 A metric is an expression with a display unit. It can refer to a stream, a unit, a column stage, a parameter, or another metric:
@@ -247,7 +249,7 @@ simultaneous = CaseRunner(case, options=SolverOptions(backend="eo"))
 
 The default backend, `sequential`, works through the units and iterates on the recycles. The `eo` backend solves all the connections together. They reach the same answer, and neither one silently falls back to the other. [Process runtime](process-runtime.md) explains the difference.
 
-Each command starts a new process and compiles its solvers again. To keep the compiled code between commands, set a cache folder once:
+The command line keeps its compiled solvers in your user cache directory, so only the first run of a new kind of case waits for them. To keep them elsewhere, set a folder once, or set `off` to keep none:
 
 ```bash
 export FUGACIO_JAX_CACHE="$PWD/.jax_cache"

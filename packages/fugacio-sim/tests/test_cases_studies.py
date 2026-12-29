@@ -401,3 +401,33 @@ def test_cli_names_a_file_that_it_cannot_read(tmp_path, capsys):
     broken.write_bytes(b"\xff\xfe{")
     assert main(["validate", str(broken)]) == 1
     assert "UTF-8" in json.loads(capsys.readouterr().err)["error"]
+
+
+def test_cli_keeps_compiled_kernels_where_it_is_told(tmp_path, monkeypatch):
+    from fugacio.sim import compilation
+    from fugacio.sim.cases import cli
+
+    used = []
+    monkeypatch.setattr(cli, "enable_compilation_cache", used.append)
+    monkeypatch.setattr(cli, "default_cache_directory", lambda: "default")
+    monkeypatch.setattr(cli.jax, "config", _Config())
+    for directory in (None, "chosen", "off"):
+        cli._enable_cache(directory)
+    assert used == ["default", "chosen"]
+    monkeypatch.setattr(cli.jax.config, "jax_compilation_cache_dir", "already set")
+    cli._enable_cache(None)
+    assert used == ["default", "chosen"]
+    monkeypatch.setattr(compilation.sys, "platform", "linux")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    directory = compilation.default_cache_directory()
+    assert directory.parent == tmp_path / "fugacio"
+    assert directory == compilation.default_cache_directory()
+
+
+class _Config:
+    """Stands in for JAX's configuration, which the test must not change."""
+
+    jax_compilation_cache_dir = None
+
+    def update(self, name, value):
+        assert (name, value) == ("jax_logging_level", "CRITICAL")

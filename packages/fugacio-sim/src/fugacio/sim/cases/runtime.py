@@ -120,6 +120,37 @@ def _compiled_template(template: UnitDefinition, column_solver: str) -> Any:
     return kernel
 
 
+_TRANSFERS = ("heat", "work", "heating", "cooling")
+
+
+@jax.jit
+def _closure(streams: tuple[Stream, ...], outlets: tuple[Stream, ...], tol: Any) -> SolveReport:
+    """Compare the streams of a solution with what the unit makes of its inlets."""
+    terms: list[Any] = []
+    for actual, expected in zip(streams, outlets, strict=True):
+        flow = jnp.maximum(jnp.sum(jnp.abs(expected.n)), 1)
+        vapor = jnp.asarray(actual.vapor_n) - jnp.asarray(expected.vapor_n)
+        terms.extend(
+            (
+                (actual.n - expected.n) / flow,
+                jnp.atleast_1d((actual.t - expected.t) / 100),
+                jnp.atleast_1d((actual.p - expected.p) / jnp.maximum(expected.p, 1e5)),
+                vapor / flow,
+            )
+        )
+    return residual_report(jnp.concatenate(terms), tol)
+
+
+@jax.jit
+def _plant_totals(transfers: dict[str, Any]) -> dict[str, Any]:
+    """Add up the heat and work of the units, keeping the directions of work apart."""
+    return {
+        **{k: jnp.sum(v) for k, v in transfers.items()},
+        "electricity": jnp.sum(jnp.maximum(transfers["work"], 0)),
+        "recovered_power": jnp.sum(jnp.maximum(-transfers["work"], 0)),
+    }
+
+
 def _typed_arrays(tree: Any) -> Any:
     """Keep dtypes while removing weak scalar types from numerical call boundaries."""
     return jax.tree_util.tree_map(
@@ -466,30 +497,13 @@ class CaseRunner:
             )
             units[d.name] = result
             reports["unit:" + d.name] = result.report
-            terms: list[Any] = []
-            for name, expected in zip(d.outlets, result.outlets, strict=True):
-                actual = streams[name]
-                terms.extend(
-                    (
-                        (actual.n - expected.n) / jnp.maximum(jnp.sum(jnp.abs(expected.n)), 1),
-                        jnp.atleast_1d((actual.t - expected.t) / 100),
-                        jnp.atleast_1d((actual.p - expected.p) / jnp.maximum(expected.p, 1e5)),
-                        (jnp.asarray(actual.vapor_n) - jnp.asarray(expected.vapor_n))
-                        / jnp.maximum(jnp.sum(jnp.abs(expected.n)), 1),
-                    )
-                )
-            reports["closure:" + d.name] = residual_report(
-                jnp.concatenate(terms), max(self.options.tolerance * 10, 1e-7)
+            reports["closure:" + d.name] = _closure(
+                tuple(streams[name] for name in d.outlets),
+                tuple(result.outlets),
+                max(self.options.tolerance * 10, 1e-7),
             )
-        plant = {
-            k: sum((getattr(u, k) for u in units.values()), jnp.asarray(0.0))
-            for k in ("heat", "work", "heating", "cooling")
-        }
-        plant.update(
-            electricity=sum((jnp.maximum(u.work, 0) for u in units.values()), jnp.asarray(0.0)),
-            recovered_power=sum(
-                (jnp.maximum(-u.work, 0) for u in units.values()), jnp.asarray(0.0)
-            ),
+        plant = _plant_totals(
+            {k: jnp.stack([getattr(u, k) for u in units.values()]) for k in _TRANSFERS}
         )
         evaluation = CaseEvaluation(streams, units, parameters, reports, plant, {}, {})
         costs, equipment = evaluate_economics(evaluation, self.document, package, self.parameters)
