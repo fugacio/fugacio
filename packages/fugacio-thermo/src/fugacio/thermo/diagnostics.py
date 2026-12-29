@@ -166,7 +166,11 @@ class ConvergenceError(RuntimeError):
     """A failed calculation, with its machine-readable report attached."""
 
     def __init__(
-        self, report: SolveReport, context: str = "calculation", labels: tuple[str, ...] = ()
+        self,
+        report: SolveReport,
+        context: str = "calculation",
+        labels: tuple[str, ...] = (),
+        hint: str = "",
     ) -> None:
         self.report = report
         self.context = context
@@ -180,11 +184,15 @@ class ConvergenceError(RuntimeError):
             *([f"{count} iteration{'s' * (count != 1)}"] if count > 0 else []),
             f"scaled residual {float(report.residual_norm):.3g}" + f" in {where}" * (index >= 0),
         ]
-        super().__init__(f"{context} failed: it {status.meaning} ({', '.join(details)})")
+        message = f"{context} failed: it {status.meaning} ({', '.join(details)})"
+        super().__init__(f"{message}. {hint}" if hint else message)
 
 
 def require_converged(
-    report: SolveReport, context: str = "calculation", labels: tuple[str, ...] = ()
+    report: SolveReport,
+    context: str = "calculation",
+    labels: tuple[str, ...] = (),
+    hint: str = "",
 ) -> None:
     """Raise for a concrete failed report; leave traced reports to compiled callers.
 
@@ -196,6 +204,7 @@ def require_converged(
         report: Report of the solve.
         context: What was solved, for the error message.
         labels: Names of the equations, for the error message.
+        hint: A closing sentence for the error message.
 
     Raises:
         ConvergenceError: If a concrete report indicates failure.
@@ -203,7 +212,7 @@ def require_converged(
     if isinstance(report.status, jax.core.Tracer):
         return
     if not bool(report.converged):
-        raise ConvergenceError(report, context, labels)
+        raise ConvergenceError(report, context, labels, hint)
 
 
 def residual_report(
