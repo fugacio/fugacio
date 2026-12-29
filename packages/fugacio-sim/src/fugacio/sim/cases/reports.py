@@ -9,6 +9,7 @@ from typing import Any
 
 from fugacio.sim.cases.results import CaseRun, verify_artifact
 from fugacio.thermo.components import get
+from fugacio.thermo.diagnostics import SolveStatus
 
 _BAR = re.compile(r"(?<!\\)\|")
 
@@ -50,17 +51,9 @@ def _number(value: Any) -> str:
     return f"{value:.8g}" if finite else "unavailable"
 
 
-#: What a failed solve's status means to a reader of the report.
-_STATUS_TEXT = {
-    "max_iterations": "didn't converge",
-    "nonfinite": "has no finite solution",
-    "singular": "has a singular system of equations",
-    "stalled": "stopped before it converged",
-    "invalid_input": "can't work with this input",
-    "infeasible": "can't meet its specification",
-    "out_of_domain": "is outside the range of the property model",
-    "trivial": "found no separate phases",
-    "invalid_stream": "has no valid state",
+#: What the status of a failed solve or a bad stream means to a reader of the report.
+_STATUS_TEXT = {status.name.lower(): status.meaning for status in SolveStatus} | {
+    "invalid_stream": "has no valid state"
 }
 
 
