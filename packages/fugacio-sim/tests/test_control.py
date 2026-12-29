@@ -27,6 +27,8 @@ from fugacio.sim import (
 )
 from fugacio.sim.control import (
     PID,
+    StateSpace,
+    bode,
     dc_gain,
     dead_band,
     first_order_ss,
@@ -296,3 +298,117 @@ def test_imc_smaller_tau_c_is_more_aggressive() -> None:
     fast = imc_tuning(model, tau_c=0.5, controller="PI")
     slow = imc_tuning(model, tau_c=10.0, controller="PI")
     assert float(fast.kc) > float(slow.kc)
+
+
+def test_fit_fopdt_works_in_any_units_and_differentiates() -> None:
+    t = jnp.linspace(0.0, 1.0, 200)
+
+    @jax.jit
+    def fit(y: jax.Array, scale: jax.Array) -> FOPDTModel:
+        return fit_fopdt(t * scale, y)
+
+    for gain, scale in ((-2.5, 60.0), (1e-6, 3600.0), (1e6, 1e-3)):
+        model = fit(3.0 + fopdt_step(t, gain, 0.13, 0.052), scale)
+        assert float(model.gain) == pytest.approx(gain, rel=1e-6)
+        assert float(model.tau) == pytest.approx(0.13 * scale, rel=1e-6)
+        assert float(model.dead_time) == pytest.approx(0.052 * scale, rel=1e-6)
+    assert bool(jnp.isnan(fit(jnp.ones(200), 1.0).tau))
+
+    # Moving along the model family moves the fit by the same amount.
+    truth = jnp.array([2.0, 0.13, 0.052])
+    data, tangents = jax.jvp(lambda th: fopdt_step(t, *th), (truth,), (jnp.array([1.0, 0.5, 0.2]),))
+    _, moved = jax.jvp(lambda y: jnp.stack(fit(y, 1.0)), (data,), (tangents,))
+    assert jnp.allclose(moved, jnp.array([1.0, 0.5, 0.2]), atol=1e-6)
+    pulled = jax.grad(lambda y: fit(y, 1.0).tau)(data)
+    assert float(pulled @ tangents) == pytest.approx(0.5, abs=1e-6)
+
+
+# --------------------------------------------------------------------------- #
+# Damping, sampling, saturation, and scaling
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("zeta", [0.0, 0.99, 0.999, 1.0, 1.001, 1.01, 3.0])
+def test_second_order_step_is_differentiable_in_damping(zeta: float) -> None:
+    def response(z: jax.Array) -> jax.Array:
+        return second_order_step(2.0, 1.0, 1.0, z)
+
+    def rhs(t: jax.Array, y: jax.Array, _: None) -> jax.Array:
+        return jnp.array([y[1], 1.0 - y[0] - 2.0 * zeta * y[1]])
+
+    exact = odeint(rhs, jnp.zeros(2), jnp.array([0.0, 2.0]), method="dopri5", substeps=200)
+    assert float(response(zeta)) == pytest.approx(float(exact[-1, 0]), abs=1e-10)
+    slope = (response(zeta + 1e-5) - response(zeta - 1e-5)) / 2e-5
+    assert float(slope) < -0.05
+    assert float(jax.grad(response)(zeta)) == pytest.approx(float(slope), rel=1e-6)
+
+
+def test_overdamped_step_does_not_overflow() -> None:
+    assert float(second_order_step(1e4, 2.0, 1.0, 5.0)) == pytest.approx(2.0)
+
+
+def test_proportional_controller_has_no_memory_of_saturation() -> None:
+    c = p_only(kc=1.0, u_min=0.0, u_max=1.0)
+    state = c.init_state(0.0)
+    for _ in range(20):
+        _, state = c.step(state, 100.0, 0.0, 0.1)
+    assert float(c.output(state, 0.5, 0.0)) == pytest.approx(0.5)
+
+
+def test_setpoint_weights_start_bumpless_and_leave_no_bias() -> None:
+    c = PID(kc=2.0, tau_i=5.0, tau_d=1.0, beta=0.5, gamma=0.7, direction="direct")
+    assert float(c.output(c.init_state(3.0, u0=0.7), 3.0, 3.0)) == pytest.approx(0.7)
+    # With no error for a long time, a PD controller returns to its bias.
+    pd = PID(kc=1.0, tau_d=2.0, gamma=1.0, u_bias=0.3)
+    state = pd.init_state(0.0)
+    for _ in range(500):
+        u, state = pd.step(state, 1.0, 1.0, 0.05)
+    assert float(u) == pytest.approx(0.3, abs=1e-6)
+
+
+def test_discrete_step_is_stable_at_a_long_sample_time() -> None:
+    # The sample time is 100 filter time constants and 5 tracking time constants.
+    c = PID(kc=1.0, tau_i=10.0, tau_d=0.1, tau_t=0.2, u_min=-5.0, u_max=5.0)
+    state = c.init_state(0.0)
+    for k in range(200):
+        _, state = c.step(state, 1.0, 0.5 * (k % 2), 1.0)
+    assert abs(float(state.x_d)) <= 0.5
+    assert abs(float(state.i)) <= 10.0
+
+
+def test_pid_rejects_an_unknown_direction() -> None:
+    with pytest.raises(ValueError, match="direction"):
+        PID(kc=1.0, direction="revrese")
+    with pytest.raises(ValueError, match="n_filter"):
+        PID(kc=1.0, n_filter=0.0)
+
+
+def test_controllability_does_not_depend_on_units() -> None:
+    # Six slow tanks in series: controllable from the first, observable from the last.
+    a = 1e-4 * (jnp.eye(6, k=-1) - jnp.eye(6))
+    units = 10.0 ** jnp.arange(6)
+    chain = StateSpace(
+        a=units[:, None] * a / units,
+        b=units[:, None] * 1e-4 * jnp.eye(6)[:, :1],
+        c=jnp.eye(6)[5:] / units,
+        d=jnp.zeros((1, 1)),
+    )
+    assert bool(is_controllable(chain))
+    assert bool(is_observable(chain))
+    assert not bool(is_controllable(chain._replace(b=jnp.eye(6)[:, 5:])))
+    assert not bool(is_observable(chain._replace(c=jnp.eye(6)[:1])))
+
+
+def test_bode_phase_is_continuous() -> None:
+    a = 1.0 * (jnp.eye(4, k=-1) - jnp.eye(4))
+    chain = StateSpace(a=a, b=jnp.eye(4)[:, :1], c=jnp.eye(4)[3:], d=jnp.zeros((1, 1)))
+    omega = jnp.logspace(-3, 3, 200)
+    _, phase = bode(chain, omega)
+    assert jnp.allclose(phase, -4.0 * jnp.degrees(jnp.arctan(omega)), atol=1e-6)
+    with pytest.raises(ValueError, match="one input and one output"):
+        bode(chain._replace(d=jnp.zeros((2, 1)), c=jnp.eye(4)[:2]), omega)
+
+
+def test_linearize_checks_its_shapes() -> None:
+    with pytest.raises(ValueError, match="1-D"):
+        linearize(lambda y, u, th: -y, jnp.asarray(1.0), 0.0)
+    with pytest.raises(ValueError, match="derivative of shape"):
+        linearize(lambda y, u, th: y[:1], jnp.ones(2), 0.0)
