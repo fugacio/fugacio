@@ -149,8 +149,9 @@ adiabatic operation, solving the outlet temperature): `equilibrium_reactor` (che
 equilibrium), `cstr(feed, reactions, volume, rate_laws)`, and
 `pfr(feed, reactions, volume, rate_laws)` return a `ReactionResult`, and
 `stoichiometric_reactor` (specified extent or conversion) returns a
-`StoichiometricResult`. `batch_reactor` integrates a closed, constant-volume
-ideal-gas vessel over time and returns a `BatchResult`. `conversion` is a small
+`StoichiometricResult`. `batch_reactor(feed, reactions, time, rate_laws)` integrates
+a closed batch over time, in a rigid vessel of a given `volume` or at a constant
+pressure, and returns a `BatchResult`. `conversion` is a small
 helper on the inlet/outlet streams.
 
 ## Reactive separations
