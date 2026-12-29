@@ -188,6 +188,44 @@ water.total       # 0.483 mol/s
 
 If the feed doesn't have three phases at these conditions, the flash raises an error that names the unit to use. The amounts of condensate and free water are sound, but the traces are rough: water in the gas can be off by a factor of two, because Peng-Robinson has no fitted parameters for water with hydrocarbons. Fugacio doesn't check for ice or hydrates, either of which can form here.
 
+If the feed is a single liquid, a decanter returns it as the first stream and leaves the second one empty.
+
+### Extract with a solvent
+
+A countercurrent extractor is a cascade of mixers and decanters. Here, toluene takes acetone out of water in three stages. The solvent enters at the end where the water leaves:
+
+```python
+from fugacio.sim import Flowsheet, mix
+
+names = ("water", "acetone", "toluene")
+liquids = package_for(names, "dortmund")
+extractor = Flowsheet(model=liquids)
+
+def liquid(z, flow):
+    return Stream.from_fractions(
+        names, jnp.array(z), flow=flow, t=298.15, p=101325.0,
+    )
+
+def stage(water_in, solvent_in, _):
+    return decanter(mix([water_in, solvent_in], model=liquids), model=liquids)
+
+extractor.feed("water_0", liquid([0.95, 0.05, 0.0], 100.0))
+extractor.feed("solvent_3", liquid([0.0, 0.0, 1.0], 30.0))
+for i in (1, 2, 3):
+    extractor.unit(
+        f"stage_{i}", stage,
+        inputs=(f"water_{i - 1}", f"solvent_{i}"),
+        outputs=(f"water_{i}", f"solvent_{i - 1}"),
+    )
+
+streams = extractor.solve()
+streams["solvent_0"].n[1] / 5.0  # 0.889 of the acetone
+```
+
+Fugacio finds the recycles itself. A single stage with the same solvent recovers 61%.
+
+The method matters more here than anywhere else. The parameters of NRTL and UNIQUAC were fitted to vapor-liquid data, which say little about two liquids. For ethyl acetate and water at 25 °C, the curated NRTL parameters predict no split at all, and `decanter` returns one liquid without a warning. UNIFAC gives two, with 1.3% ethyl acetate in the water. So compare at least two methods, and check the solubilities against measurements.
+
 ## Test phase stability
 
 A vapor-liquid flash looks for one vapor and one liquid, from several starting points, and returns a split only if it has a lower Gibbs energy than the feed as one phase. It can't return two liquids. If the mixture really forms them, the answer is the best that one vapor and one liquid can do, but it isn't the equilibrium. A tangent-plane stability test catches that. It asks whether a small amount of some other phase would lower the Gibbs energy:

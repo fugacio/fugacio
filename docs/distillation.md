@@ -100,6 +100,8 @@ A condenser and a reboiler each leave one thing free, so a column with both need
 | `stage_temperature(j, t)` | Temperature of stage `j` |
 | `condenser_duty(q)`, `reboiler_duty(q)` | A duty in watts, negative for heat removed |
 
+To set a purity that leaves out a solvent, fix the flow of the impurity instead. For acetone with 0.5% methanol, not counting the water, that's `component_flow("methanol", "distillate", acetone * 0.005 / 0.995)`, along with a recovery of acetone.
+
 The products are `"distillate"`, `"bottoms"`, and `"draw:0"` for the first side draw. Give a component by its name, or by its position in the stream, counting from 0.
 
 Some pairs can't work, such as a purity that the column can't reach at any reflux or two flows that don't add up. The solve then fails, and the error tells you what the closest column makes.
