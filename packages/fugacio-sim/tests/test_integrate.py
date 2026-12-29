@@ -4,7 +4,7 @@ The integrators are checked the way a numerical-methods text would: against the
 closed-form solution of linear test problems, by measuring the empirical order of
 convergence under step refinement, by confirming a conserved quantity stays
 conserved, and (the point of the whole exercise) by checking that gradients
-through the solve (both the scan-based :func:`odeint` and the continuous-adjoint
+through the solve (both the scan-based :func:`odeint` and the discrete-adjoint
 :func:`integrate`) match the analytic sensitivity and finite differences.
 """
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from fugacio.sim import integrate, odeint, odeint_final
@@ -218,3 +219,109 @@ def test_integrate_adjoint_matches_odeint_reverse_mode() -> None:
 
     k = jnp.asarray(0.9)
     assert float(jax.grad(via_adaptive)(k)) == pytest.approx(float(jax.grad(via_scan)(k)), rel=1e-5)
+
+
+# --------------------------------------------------------------------------- #
+# Stiff steps, failures, and edge cases
+# --------------------------------------------------------------------------- #
+def _cubic_decay(t: jax.Array, y: jax.Array, theta: None) -> jax.Array:
+    return -1e3 * y**3
+
+
+def test_implicit_euler_solves_each_stiff_nonlinear_step() -> None:
+    # Each step has exactly one real root, however long it is.
+    y0, dt = 10.0, 0.2
+    step = odeint_final(_cubic_decay, jnp.array([y0]), 0.0, dt, method="implicit_euler", steps=1)
+    root = next(z.real for z in np.roots([1e3 * dt, 0.0, 1.0, -y0]) if abs(z.imag) < 1e-9)
+    assert float(step[0]) == pytest.approx(root, rel=1e-9)
+    fine = odeint_final(_cubic_decay, jnp.array([y0]), 0.0, dt, method="implicit_euler", steps=1000)
+    assert float(fine[0]) == pytest.approx((1.0 / y0**2 + 2e3 * dt) ** -0.5, rel=5e-3)
+
+
+def test_implicit_step_without_a_solution_is_nan() -> None:
+    # y1 = 1 + 10 (y1^2 + 1) has no real root.
+    grow = jnp.array([1.0])
+    ts = jnp.array([0.0, 1e-3, 10.0, 10.001])
+    path = odeint(lambda t, y, _: y**2 + 1.0, grow, ts, method="implicit_euler")
+    assert bool(jnp.all(jnp.isfinite(path[:2])))
+    assert bool(jnp.all(jnp.isnan(path[2:])))
+
+
+@pytest.mark.parametrize("method", ["implicit_euler", "trapezoidal"])
+def test_implicit_gradients_cover_theta_and_closures(method: str) -> None:
+    def final(k: jax.Array) -> jax.Array:
+        def rhs(t: jax.Array, y: jax.Array, theta: jax.Array) -> jax.Array:
+            return jnp.array([-k * y[0] ** 3, k * y[0] - theta * y[1]])
+
+        ts = jnp.linspace(0.0, 1.0, 5)
+        return odeint(rhs, jnp.array([1.0, 0.0]), ts, 2.0 * k, method=method)[-1, 1]
+
+    slope = (final(jnp.asarray(3.0 + 1e-5)) - final(jnp.asarray(3.0 - 1e-5))) / 2e-5
+    assert float(jax.grad(final)(3.0)) == pytest.approx(float(slope), rel=1e-6)
+    assert float(jax.jacfwd(final)(3.0)) == pytest.approx(float(slope), rel=1e-6)
+
+
+def test_integrate_gives_nan_when_it_cannot_reach_the_end() -> None:
+    def final(k: jax.Array) -> ODEResult:
+        return integrate(lambda t, y, _: -k * y, jnp.array([1.0]), 0.0, 5.0, max_steps=10)
+
+    short = final(jnp.asarray(1.0))
+    assert not bool(short.success)
+    assert bool(jnp.isnan(short.y[0]))
+    assert bool(jnp.isnan(jax.grad(lambda k: final(k).y[0])(1.0)))
+    # y' = y^2 blows up at t = 1.
+    blown = integrate(lambda t, y, _: y**2, 1.0, 0.0, 2.0)
+    assert not bool(blown.success)
+    assert bool(jnp.isnan(blown.y))
+
+
+def test_integrate_succeeds_on_its_last_allowed_step() -> None:
+    n = int(integrate(lambda t, y, _: -y, 1.0, 0.0, 5.0).n_steps)
+    assert bool(integrate(lambda t, y, _: -y, 1.0, 0.0, 5.0, max_steps=n).success)
+
+
+@pytest.mark.parametrize("span", [1e-13, 1e10])
+def test_integrate_handles_any_time_scale(span: float) -> None:
+    res = integrate(lambda t, y, _: -y / span, 1.0, span, 2.0 * span)
+    assert float(res.y) == pytest.approx(float(jnp.exp(-1.0)), rel=1e-5)
+    back = integrate(lambda t, y, _: -y / span, 1.0, 2.0 * span, span)
+    assert float(back.y) == pytest.approx(float(jnp.exp(1.0)), rel=1e-5)
+
+
+def test_integrate_gradient_is_accurate_for_a_process_that_settles() -> None:
+    # Integrating this state backward in time amplifies any error by exp(50).
+    def final(theta: jax.Array) -> jax.Array:
+        def rhs(t: jax.Array, y: jax.Array, _: None) -> jax.Array:
+            return -50.0 * (y - theta[0] * jnp.cos(t))
+
+        return integrate(rhs, theta[3], theta[1], theta[2], rtol=1e-10, atol=1e-13).y
+
+    def exact(theta: jax.Array) -> jax.Array:
+        gain, t0, t1, y0 = theta
+
+        def forced(t: jax.Array) -> jax.Array:
+            return gain * 50.0 * (50.0 * jnp.cos(t) + jnp.sin(t)) / (50.0**2 + 1.0)
+
+        return forced(t1) + (y0 - forced(t0)) * jnp.exp(-50.0 * (t1 - t0))
+
+    for t1 in (0.02, 1.0):
+        theta = jnp.array([2.0, 0.0, t1, 1.0])
+        assert float(final(theta)) == pytest.approx(float(exact(theta)), rel=1e-8)
+        assert jnp.allclose(jax.grad(final)(theta), jax.grad(exact)(theta), atol=1e-6)
+
+
+def test_integrators_reject_malformed_problems() -> None:
+    with pytest.raises(ValueError, match="must match the state"):
+        odeint(lambda t, y, _: y[:1], jnp.ones(2), jnp.array([0.0, 1.0]))
+    with pytest.raises(ValueError, match="must match the state"):
+        integrate(lambda t, y, _: {"a": y["a"]}, {"a": 1.0, "b": 1.0}, 0.0, 1.0)
+    with pytest.raises(ValueError, match="1-D"):
+        odeint(lambda t, y, _: y, 1.0, jnp.ones((2, 2)))
+    with pytest.raises(ValueError, match="positive"):
+        integrate(lambda t, y, _: y, 1.0, 0.0, 1.0, max_steps=0)
+
+
+def test_odeint_accepts_an_integer_state_and_traced_times() -> None:
+    assert float(odeint(lambda t, y, _: -y, 1, jnp.array([0.0, 1.0]), substeps=20)[-1]) < 0.37
+    slope = jax.grad(lambda t1: odeint_final(lambda t, y, _: -y, 1.0, 0.0, t1))(1.0)
+    assert float(slope) == pytest.approx(-float(jnp.exp(-1.0)), rel=1e-6)
