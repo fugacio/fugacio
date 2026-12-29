@@ -37,12 +37,12 @@ from typing import NamedTuple
 import jax.numpy as jnp
 from jax import Array
 
-from fugacio.sim.integration.streams import HeatStream, stack
+from fugacio.sim.integration.streams import HeatStream, require, stack
 
 ArrayLike = Array | float
 
-#: Duty (W) below which a utility target is treated as zero (threshold problem).
-_PINCH_TOL = 1e-6
+#: Fraction of the total stream duty below which a duty is treated as zero.
+_DUTY_TOL = 1e-9
 
 
 class HeatCascade(NamedTuple):
@@ -86,9 +86,13 @@ def heat_cascade(streams: list[HeatStream], dt_min: ArrayLike) -> HeatCascade:
     Returns:
         A `HeatCascade` carrying the minimum utilities, the pinch, and the
         interval data.
+
+    Raises:
+        ValueError: If there are no streams or a concrete ``dt_min`` is negative.
     """
     t_supply, t_target, cp, _ = stack(streams)
     dt = jnp.asarray(dt_min, dtype=float)
+    require(dt >= 0.0, "dt_min can't be negative")
     half = 0.5 * dt
 
     is_hot = t_supply > t_target
@@ -120,7 +124,8 @@ def heat_cascade(streams: list[HeatStream], dt_min: ArrayLike) -> HeatCascade:
     cold_utility = cascade[-1]
     pinch_index = jnp.argmin(infeasible)
     pinch_shifted = edges[pinch_index]
-    has_pinch = (hot_utility > _PINCH_TOL) & (cold_utility > _PINCH_TOL)
+    zero_duty = _DUTY_TOL * jnp.sum(cp * jnp.abs(t_supply - t_target))
+    has_pinch = (hot_utility > zero_duty) & (cold_utility > zero_duty)
 
     return HeatCascade(
         dt_min=dt,
@@ -172,8 +177,7 @@ def pinch_analysis(streams: list[HeatStream], dt_min: ArrayLike) -> PinchResult:
     """
     casc = heat_cascade(streams, dt_min)
     half = 0.5 * casc.dt_min
-    _, _, cp, _ = stack(streams)
-    t_supply, t_target, _, _ = stack(streams)
+    t_supply, t_target, cp, _ = stack(streams)
     is_hot = t_supply > t_target
     total_hot_duty = jnp.sum(jnp.where(is_hot, cp * jnp.abs(t_supply - t_target), 0.0))
     # Heat recovered = hot duty served by the process rather than cold utility.
@@ -199,6 +203,9 @@ def minimum_utilities(streams: list[HeatStream], dt_min: ArrayLike) -> tuple[Arr
 class CompositeSegments(NamedTuple):
     """A composite curve as contiguous temperature segments (one side, hot or cold).
 
+    There are ``k = 2 n - 1`` segments for ``n`` streams in all, whatever the split
+    between hot and cold, and the ones that a side doesn't need have no width.
+
     Attributes:
         t_lo: Lower temperature of each segment (K), shape ``(k,)``.
         t_hi: Upper temperature of each segment (K), shape ``(k,)``.
@@ -220,22 +227,19 @@ class CompositeSegments(NamedTuple):
 def _side_segments(streams: list[HeatStream], *, hot: bool) -> CompositeSegments:
     """Build the composite segments for one side from its member streams.
 
-    The hot/cold classification is structural, so it is read from the concrete
-    temperature leaves via ``float`` (which works even inside a trace, where a
-    staged ``>`` comparison would not); the segment *values* (enthalpies,
-    ``CP``) remain differentiable.
+    The streams of the other side stay in the arrays with no width and no ``CP``, so the
+    shapes don't depend on which streams are hot, and temperatures can be traced.
     """
-    side = [s for s in streams if (float(s.t_supply) > float(s.t_target)) == hot]
-    if not side:
-        zero = jnp.zeros((0,))
-        return CompositeSegments(zero, zero, zero, zero, zero, zero)
-    t_lo_s = jnp.stack([s.t_cold for s in side])
-    t_hi_s = jnp.stack([s.t_hot for s in side])
-    cp_s = jnp.stack([jnp.asarray(s.cp, dtype=float) for s in side])
-    h_s = jnp.stack([jnp.asarray(s.h, dtype=float) for s in side])
+    t_supply, t_target, cp_s, h_s = stack(streams)
+    member = (t_supply > t_target) if hot else (t_supply <= t_target)
+    t_lo_s = jnp.minimum(t_supply, t_target)
+    t_hi_s = jnp.maximum(t_supply, t_target)
+    # A side without streams collapses to one temperature.
+    bottom = jnp.where(jnp.any(member), jnp.min(jnp.where(member, t_lo_s, jnp.inf)), t_lo_s[0])
+    t_lo_s = jnp.where(member, t_lo_s, bottom)
+    t_hi_s = jnp.where(member, t_hi_s, bottom)
+    cp_s = jnp.where(member, cp_s, 0.0)
 
-    # Sorted (fixed-size) breakpoints; duplicate temperatures simply yield
-    # zero-width segments, so the shapes stay static and jit-/grad-traceable.
     temps = jnp.sort(jnp.concatenate([t_lo_s, t_hi_s]))  # ascending
     seg_lo = temps[:-1]
     seg_hi = temps[1:]
@@ -265,10 +269,13 @@ class CompositeCurves(NamedTuple):
     at the pinch.
 
     Attributes:
-        hot_t, hot_h: Hot composite temperature (K) and enthalpy (W) breakpoints.
+        hot_t, hot_h: Hot composite temperature (K) and enthalpy (W) breakpoints,
+            ascending. Points can repeat.
         cold_t, cold_h: Cold composite temperature (K) and enthalpy (W).
-        min_approach: Minimum vertical temperature gap between the curves (K);
-            equals ``dt_min`` at a pinched problem.
+        min_approach: Minimum vertical temperature gap between the curves (K). It's
+            never below ``dt_min``, and it equals ``dt_min`` if the utility targets
+            change with ``dt_min``. It's infinite if the streams can't exchange any
+            heat.
     """
 
     hot_t: Array
@@ -286,9 +293,7 @@ def composite_curves(streams: list[HeatStream], dt_min: ArrayLike) -> CompositeC
         dt_min: Minimum approach temperature (K).
 
     Returns:
-        A `CompositeCurves` with the two curves and the achieved minimum
-        approach (a consistency check: it equals ``dt_min`` for a pinched
-        problem).
+        A `CompositeCurves` with the two curves and the minimum approach between them.
     """
     casc = heat_cascade(streams, dt_min)
     hot = _side_segments(streams, hot=True)
@@ -299,16 +304,20 @@ def composite_curves(streams: list[HeatStream], dt_min: ArrayLike) -> CompositeC
     cold_t = jnp.concatenate([cold.t_lo[:1], cold.t_hi])
     cold_h = jnp.concatenate([cold.h_lo[:1], cold.h_hi]) + casc.cold_utility
 
-    # Minimum vertical approach over the overlapping enthalpy range. The gap
-    # between two piecewise-linear curves is extremized at a breakpoint of
-    # either, so sampling the union of breakpoints (clipped to the overlap) is
-    # exact.
-    overlap_lo = jnp.maximum(hot_h[0], cold_h[0])
+    # The gap between two piecewise-linear curves is extremized at a breakpoint of
+    # either, so sampling the union of breakpoints (clipped to the overlap) is exact.
+    # A curve jumps in temperature where none of its streams is present, so sample a
+    # hair to each side of the breakpoints, on both curves at once.
+    overlap_lo = casc.cold_utility
     overlap_hi = jnp.minimum(hot_h[-1], cold_h[-1])
-    samples = jnp.clip(jnp.concatenate([hot_h, cold_h]), overlap_lo, overlap_hi)
-    hot_temp = jnp.interp(samples, hot_h, hot_t)
-    cold_temp = jnp.interp(samples, cold_h, cold_t)
-    min_approach = jnp.min(hot_temp - cold_temp)
+    hair = 1e-11 * jnp.maximum(hot_h[-1], cold_h[-1])
+    breaks = jnp.concatenate([hot_h, cold_h])
+    samples = jnp.clip(
+        jnp.concatenate([breaks - hair, breaks + hair]), overlap_lo + hair, overlap_hi - hair
+    )
+    gap = jnp.interp(samples, hot_h, hot_t) - jnp.interp(samples, cold_h, cold_t)
+    exchanges_heat = overlap_hi - overlap_lo > 1e3 * hair
+    min_approach = jnp.where(exchanges_heat, jnp.min(gap), jnp.inf)
 
     return CompositeCurves(
         hot_t=hot_t,

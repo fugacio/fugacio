@@ -174,6 +174,7 @@ def _heat_exchanger_network(
     return {
         "dt_min": float(net.dt_min),
         "feasible": bool(net.feasible),
+        "problems": net.problems,
         "achieves_minimum_utilities": bool(net.achieves_mer),
         "hot_utility_w": float(net.hot_utility),
         "cold_utility_w": float(net.cold_utility),
@@ -187,8 +188,10 @@ def _heat_exchanger_network(
                 "cold": e.cold,
                 "duty_w": float(e.duty),
                 "area_m2": float(e.area),
-                "approach_a_k": float(e.dt_a),
-                "approach_b_k": float(e.dt_b),
+                "hot_inlet_k": e.t_hot_in,
+                "hot_outlet_k": e.t_hot_out,
+                "cold_inlet_k": e.t_cold_in,
+                "cold_outlet_k": e.t_cold_out,
             }
             for e in net.exchangers
         ],
