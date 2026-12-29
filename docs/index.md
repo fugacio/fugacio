@@ -65,7 +65,7 @@ def vapor_flow(t):
     vapor, liquid = flash_drum(feed, t, 20e5)
     return vapor.total
 
-vapor_flow(320.0)            # 76.577 mol/s
+vapor_flow(320.0)            # 76.574 mol/s
 jax.grad(vapor_flow)(320.0)  # 0.5719 mol/(s K)
 ```
 

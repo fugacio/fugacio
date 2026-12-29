@@ -42,7 +42,7 @@ def bubble_pressure(package):
     return package.bubble_pressure(320.0, x).value
 
 slopes = jax.grad(bubble_pressure)(pkg)
-slopes.tc  # [-13391, -5293] Pa per K of critical temperature
+slopes.tc  # [-13390, -5292] Pa per K of critical temperature
 slopes.pc  # [0.158, 0.085] Pa per Pa of critical pressure
 ```
 

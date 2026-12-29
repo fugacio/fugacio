@@ -182,7 +182,7 @@ from fugacio.sim import package_for
 pkg = package_for(("water", "n-hexane"))
 result = pkg.stability(300.0, 101325.0, jnp.array([0.5, 0.5]))
 result.stable  # False
-result.tpd     # -2.3996
+result.tpd     # -2.3997
 result.trial   # [1.0, 0.0], so nearly pure water wants to separate
 ```
 

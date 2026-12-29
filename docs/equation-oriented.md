@@ -42,7 +42,7 @@ plant.add(Compressor(
 ))
 
 solution = plant.solve({"p_low": 5e5})
-solution["product"].total  # 26.607 mol/s
+solution["product"].total  # 26.610 mol/s
 solution["recycle"].total  # 16.901 mol/s
 ```
 

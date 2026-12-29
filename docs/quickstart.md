@@ -33,9 +33,9 @@ feed = Stream.from_fractions(
 )
 vapor, liquid = flash_drum(feed, 320.0, 20e5)
 
-vapor.total   # 76.577 mol/s
+vapor.total   # 76.574 mol/s
 vapor.z       # [0.632, 0.294, 0.074]
-liquid.total  # 23.423 mol/s
+liquid.total  # 23.426 mol/s
 liquid.z      # [0.069, 0.319, 0.612]
 ```
 
@@ -145,7 +145,7 @@ plant.unit(
 
 result = plant.solve_with_info({"p_low": 5e5})
 result.converged                        # True
-result.streams["product"].total         # 26.607 mol/s
+result.streams["product"].total         # 26.610 mol/s
 result.streams["recycle"].total         # 16.901 mol/s
 result.units["compressor"].work / 1000  # 74.7 kW
 ```
