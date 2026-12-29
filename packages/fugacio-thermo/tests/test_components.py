@@ -4,8 +4,19 @@ import jax
 import jax.numpy as jnp
 import pytest
 
+from fugacio.thermo import (
+    Reaction,
+    has_nrtl,
+    kij_from_database,
+    nrtl_from_database,
+    saft_parameters_for,
+    uniquac_from_database,
+)
 from fugacio.thermo import components as comp
 from fugacio.thermo.constants import ATM, R
+from fugacio.thermo.data import pr_kij
+from fugacio.thermo.groupcontrib.dortmund import modified_unifac_activity
+from fugacio.thermo.groupcontrib.unifac import unifac_activity
 from fugacio.thermo.ideal import cp_ig, enthalpy_ig, entropy_ig, ideal_gas_coeffs
 
 # Species for which "Antoine reproduces 1 atm at the normal boiling point" does not
@@ -163,3 +174,50 @@ def test_component_arrays_shapes() -> None:
     arr = comp.component_arrays(["methane", "propane", "n-pentane"])
     assert arr["tc"].shape == (3,)
     assert jnp.all(arr["pc"] > 0.0)
+
+
+@pytest.mark.parametrize(
+    ("spelling", "name"),
+    [("CO2", "carbon dioxide"), ("co2", "carbon dioxide"), ("H2O", "water"), ("NH3", "ammonia"),
+     ("CH3OH", "methanol"), ("HF", "hydrogen fluoride"), ("Butane", "n-butane"),
+     ("IPA", "2-propanol"), ("R-134a", "r134a"), ("methyl ethyl ketone", "2-butanone")],
+)  # fmt: skip
+def test_get_accepts_formulas_and_synonyms(spelling: str, name: str) -> None:
+    assert comp.get(spelling).name == name
+
+
+def test_every_name_finds_itself_and_every_synonym_a_component() -> None:
+    assert all(comp.canonical_name(name) == name for name in comp.DATABASE)
+    assert set(comp.SYNONYMS.values()) <= set(comp.DATABASE)
+    assert not set(comp.SYNONYMS) & set(comp.DATABASE)
+
+
+@pytest.mark.parametrize("formula", ["C2H6O", "C4H10", "C7H14O"])
+def test_a_formula_with_isomers_is_refused(formula: str) -> None:
+    # 2-heptanone is the only C7H14O in the database, but not the only one there is.
+    with pytest.raises(KeyError, match="can mean several compounds"):
+        comp.get(formula)
+
+
+def test_an_unknown_name_gets_a_suggestion() -> None:
+    with pytest.raises(KeyError, match="did you mean 'ethanol'"):
+        comp.get("ethnol")
+
+
+def test_parameter_tables_accept_every_spelling_of_a_component() -> None:
+    # A spelling that a table doesn't know would silently give an ideal mixture.
+    names, spelled = ["ethanol", "water"], ["Ethyl alcohol", "H2O"]
+    for build in (nrtl_from_database, uniquac_from_database):
+        assert jnp.array_equal(build(spelled).b, build(names).b)
+        assert float(jnp.max(jnp.abs(build(names).b))) > 0.0
+    assert has_nrtl(spelled)
+    x = jnp.array([0.3, 0.7])
+    for activity in (unifac_activity, modified_unifac_activity):
+        assert jnp.array_equal(activity(spelled, x, 330.0), activity(names, x, 330.0))
+    kij = kij_from_database(["CO2", "CH4"])
+    assert float(kij[0, 1]) == pr_kij("carbon dioxide", "methane") != 0.0
+    assert jnp.array_equal(
+        saft_parameters_for(["CH3OH", "H2O"]).kij, saft_parameters_for(["methanol", "water"]).kij
+    )
+    parsed = Reaction.parse("N2 + 3 H2 = 2 NH3", ("nitrogen", "hydrogen", "ammonia"))
+    assert parsed.nu.tolist() == [-1.0, -3.0, 2.0]

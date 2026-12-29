@@ -264,7 +264,7 @@ def test_decanter_matches_the_liquid_liquid_flash() -> None:
     pkg = package_for(BUTANOL_WATER, "nrtl")
     z = jnp.array([0.7, 0.3])
     feed = Stream.from_fractions(BUTANOL_WATER, z, 10.0, 300.0, ATM)
-    liquid_i, liquid_ii = decanter(feed, pkg, t=300.0)
+    liquid_i, liquid_ii = decanter(feed, model=pkg, t=300.0)
     psi = float(flash_lle_with_info(pkg.activity, 300.0, z).value.psi)
     share = float(liquid_ii.total / feed.total)
     assert min(abs(share - psi), abs(share - (1.0 - psi))) < 1e-6
@@ -275,7 +275,7 @@ def test_three_phase_flash_of_a_two_phase_feed_names_the_right_unit() -> None:
     pkg = package_for(BUTANOL_WATER, "nrtl")
     feed = Stream.from_fractions(BUTANOL_WATER, jnp.array([0.7, 0.3]), 10.0, 300.0, ATM)
     with pytest.raises(ConvergenceError, match="decanter"):
-        three_phase_flash(feed, 300.0, ATM, pkg)
+        three_phase_flash(feed, 300.0, ATM, model=pkg)
 
 
 # --------------------------------------------------------------------------- #

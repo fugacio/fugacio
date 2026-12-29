@@ -3,8 +3,8 @@
 The copilot returns numbers; these helpers turn them into the tables and
 summaries an engineer expects (a stream table, an optimization summary, an
 equipment cost breakdown, and a rendered agent transcript) so a language model
-(or a notebook) can present results cleanly. Everything here is pure Python
-string formatting over already-computed results; no JAX, no I/O.
+(or a notebook) can present results cleanly. Apart from
+`summarize_bubble_point`, everything here formats results that are already computed.
 """
 
 from __future__ import annotations
@@ -12,38 +12,30 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from fugacio.sim import Stream, bubble_pressure
+import jax.numpy as jnp
+
+from fugacio.sim import Stream, package_for
 
 if TYPE_CHECKING:  # avoid any import-order coupling at runtime
     from fugacio.copilot.agent import AgentResult
     from fugacio.copilot.design_agent import DesignAgentResult
     from fugacio.sim import EquipmentCost
 
-Antoine = tuple[float, float, float]
-
 
 def summarize_bubble_point(
-    x1: float,
-    temperature: float,
-    antoine1: Antoine,
-    antoine2: Antoine,
-    a12: float = 0.0,
-    a21: float = 0.0,
+    components: Sequence[str], x: Sequence[float], temperature: float, *, method: str = "pr"
 ) -> str:
-    """Return a one-line natural-language summary of a binary bubble point.
+    """Return a one-line summary of a liquid's bubble point at a temperature (K).
 
-    Args:
-        x1: Liquid mole fraction of component 1.
-        temperature: Temperature (K).
-        antoine1: Antoine coefficients of component 1.
-        antoine2: Antoine coefficients of component 2.
-        a12: Margules coefficient.
-        a21: Margules coefficient.
+    ``x`` holds the liquid mole fractions, and ``method`` is one that
+    `fugacio.sim.package_for` accepts.
     """
-    pressure, y1 = bubble_pressure(x1, temperature, antoine1, antoine2, a12, a21)
+    package = package_for(components, method)
+    pressure, y = package.bubble_pressure(temperature, jnp.asarray(x, dtype=float))
+    vapor = ", ".join(f"{c} {float(v):.4f}" for c, v in zip(components, y, strict=True))
     return (
-        f"At T={temperature:g} and x1={x1:g}, the bubble-point pressure is "
-        f"{float(pressure):.4g} with vapor composition y1={float(y1):.4f}."
+        f"At {temperature:g} K, the bubble-point pressure is {float(pressure):.4g} Pa, "
+        f"and the first vapor is {vapor} (mole fractions)."
     )
 
 

@@ -617,7 +617,7 @@ class CaseRunner:
         )
         valid = jnp.all(jnp.asarray([r.converged for r in evaluation.reports.values()]))
         valid &= jnp.all(jnp.asarray([s.report.converged for s in streams.values()]))
-        return gate_tree(evaluation, valid)
+        return gate_tree(evaluation, valid, external)
 
     def run(self, overrides: dict[str, Any] | None = None, *, check: bool = False) -> Any:
         """Solve and independently audit a case, retaining failures in a run artifact.

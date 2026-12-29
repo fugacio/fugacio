@@ -29,6 +29,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo.components import canonical_name
 from fugacio.thermo.saft._data import ASSOCIATION_SITES, PURE_SAFT_PARAMS, saft_kij
 
 ArrayLike = Array | float
@@ -166,7 +167,7 @@ def saft_parameters_for(
         KeyError: If any component lacks curated PC-SAFT parameters.
         ValueError: If a component's association scheme isn't supported.
     """
-    names = [c.strip().lower() for c in components]
+    names = [canonical_name(c) for c in components]
     missing = [c for c in names if c not in PURE_SAFT_PARAMS]
     if missing:
         available = ", ".join(sorted(PURE_SAFT_PARAMS))

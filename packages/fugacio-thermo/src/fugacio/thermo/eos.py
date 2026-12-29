@@ -100,12 +100,6 @@ def alpha(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, omega: ArrayLike) -> Array
     return _root_alpha(eos, t, tc, omega) ** 2
 
 
-def a_pure(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, pc: ArrayLike, omega: ArrayLike) -> Array:
-    """Attractive parameter ``a(T)`` for one or more pure components (J m^3 / mol^2)."""
-    a_c = eos.omega_a * R**2 * jnp.asarray(tc) ** 2 / pc
-    return a_c * alpha(eos, t, tc, omega)
-
-
 def b_pure(eos: CubicEOS, tc: ArrayLike, pc: ArrayLike) -> Array:
     """Repulsive (co-volume) parameter ``b`` for one or more pure components (m^3/mol)."""
     return eos.omega_b * R * jnp.asarray(tc) / pc
@@ -123,6 +117,7 @@ def _cubic_coeffs(
     return p2, p1, p0
 
 
+@partial(jax.jit, static_argnums=(2, 3, 4))
 def _real_root(big_a: Array, big_b: Array, u: float, w: float, largest: bool) -> Array:
     """Analytically select a real root of the compressibility cubic.
 

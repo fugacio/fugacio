@@ -3,7 +3,7 @@
     "ethanol",
     "water"
   ],
-  "description": "Ethanol-water heater with a measured NRTL fit and an independently reevaluated publication holdout.",
+  "description": "Ethanol-water heater with a measured NRTL fit. The qualification holds out temperatures inside the fitted range, so it covers interpolation from 307 K to 335 K only. At 363 K to 424 K, a fit to the same publication misses the 5% limit on bubble pressure.",
   "economics": {
     "cooling_price": {
       "unit": "USD/GJ",
@@ -75,67 +75,65 @@
   },
   "property_package": {
     "measured_fit": {
-      "schema_version": 1,
-      "evidence": "measured_fit",
+      "alpha": 0.3,
       "components": [
         "ethanol",
         "water"
       ],
-      "alpha": 0.3,
-      "reference_temperature": 317.23422222222223,
-      "theta": [
-        -0.07121679028105667,
-        1.6999317306529695,
-        -1.1640644184422277,
-        1.4529370735295302
+      "composition_range": [
+        0.063,
+        0.971
       ],
-      "training_ids": [
-        "01675f52a12919126e6b",
-        "041e9a84a8b8d3fd03a3",
-        "079e3e334eec6d7d6b61",
-        "082eefa259471b793a9d",
-        "08ba009088d26568abf8",
-        "09c460e8b81296162c63",
-        "0a2260f766885c159f42",
-        "123dc1fed252ab850b68",
-        "209ec504b0333b34b2a0",
-        "20e7353f4f7410f74fae",
-        "2849de3402ad0e0c493b",
-        "2cef85772579997d0729",
-        "313542d42774b5ff9e63",
-        "350a960ab07b33ef92c7",
-        "36006198a40b7b547eb6",
-        "365d03a6886f7135e56e",
-        "3a4fe81c78484353024d",
-        "3b366e2c370b1742fa83",
-        "5497546cafaa5d0e0b48",
-        "55dfc02f231dfbc59846",
-        "5824ca2d6782c795a494",
-        "596be5ca56229c4477e5",
-        "598d12ba6b163aa30ac0",
-        "5b771d5a7bca2749cdab",
-        "66a65796fc8252c9637f",
-        "6d0f82e64e4c84520c44",
-        "6f4966470dd2897740af",
-        "737df7512f12429671ce",
-        "84d4dcb45db3ea001419",
-        "a5f1ea2d30fba20fde07",
-        "b662a982b69d90e695f4",
-        "bd31df773f2391e0f1e2",
-        "c0b3d2cb9b8562e62b29",
-        "c0f2f860efe06db177a1",
-        "c6cbb6eaec52b6435fb9",
-        "cee84b3fcdd389d77898",
-        "cf3dc9537249b73b0a47",
-        "d3f2cdb1b5134c585a2f",
-        "e3086834031fca1fb0db",
-        "ea4d83055341761f4085",
-        "f3bafd4f2a3464d5fe50",
-        "fa9c4d5c65f7065ccf2b",
-        "fad2c430eafa2499f05c",
-        "fb1cbf541987ae8a343c",
-        "fb7390db396287392a93"
+      "diagnostics": {
+        "condition_number": 278.4922248193543,
+        "converged": true,
+        "covariance": [
+          [
+            0.0004866498304991176,
+            -0.0009897409714414275,
+            0.001974996172847357,
+            -0.010015158065419012
+          ],
+          [
+            -0.000989740971441433,
+            0.0022550984183297355,
+            -0.008529208832038974,
+            0.03186618528901817
+          ],
+          [
+            0.0019749961728471673,
+            -0.008529208832038645,
+            0.3960702952910202,
+            -0.7131224880792826
+          ],
+          [
+            -0.010015158065419054,
+            0.031866185289018266,
+            -0.7131224880792826,
+            1.512258320056589
+          ]
+        ],
+        "degrees_of_freedom": 54,
+        "gradient_norm": 1.3236058158949682e-06,
+        "iterations": 6,
+        "jacobian_rank": 4,
+        "reason": "objective_tolerance",
+        "standard_errors": [
+          0.02206014121666309,
+          0.04748787654054175,
+          0.6293411596987919,
+          1.229739126829991
+        ],
+        "uncertainty_note": "Local linearized covariance, scaled by residual variance; conditional on exact inputs and declared residual weights. Not a model-error bound.",
+        "weighted_rmse": 0.3464884264770677
+      },
+      "evidence": "measured_fit",
+      "pressure_range": [
+        13150.0,
+        32860.0
       ],
+      "reference_temperature": 317.9941379310345,
+      "schema_version": 1,
       "sources": [
         [
           "10.1016/j.fluid.2011.06.009",
@@ -146,138 +144,68 @@
         307.44,
         335.16
       ],
-      "pressure_range": [
-        13150.0,
-        32860.0
+      "theta": [
+        -0.10034160380034476,
+        1.7654948439217248,
+        -1.3481764772020635,
+        2.3875774960789147
       ],
-      "composition_range": [
-        0.063,
-        0.971
+      "training_ids": [
+        "01675f52a12919126e6b",
+        "041e9a84a8b8d3fd03a3",
+        "079e3e334eec6d7d6b61",
+        "0a2260f766885c159f42",
+        "123dc1fed252ab850b68",
+        "209ec504b0333b34b2a0",
+        "2849de3402ad0e0c493b",
+        "2cef85772579997d0729",
+        "313542d42774b5ff9e63",
+        "350a960ab07b33ef92c7",
+        "36006198a40b7b547eb6",
+        "365d03a6886f7135e56e",
+        "3a4fe81c78484353024d",
+        "5497546cafaa5d0e0b48",
+        "55dfc02f231dfbc59846",
+        "5824ca2d6782c795a494",
+        "596be5ca56229c4477e5",
+        "598d12ba6b163aa30ac0",
+        "5b771d5a7bca2749cdab",
+        "737df7512f12429671ce",
+        "84d4dcb45db3ea001419",
+        "b662a982b69d90e695f4",
+        "c0f2f860efe06db177a1",
+        "c6cbb6eaec52b6435fb9",
+        "cf3dc9537249b73b0a47",
+        "d3f2cdb1b5134c585a2f",
+        "fa9c4d5c65f7065ccf2b",
+        "fad2c430eafa2499f05c",
+        "fb7390db396287392a93"
       ],
-      "diagnostics": {
-        "converged": true,
-        "reason": "objective_tolerance",
-        "iterations": 7,
-        "weighted_rmse": 0.35367966781368576,
-        "gradient_norm": 9.054757623694343e-07,
-        "jacobian_rank": 4,
-        "condition_number": 299.900863184075,
-        "degrees_of_freedom": 86,
-        "covariance": [
-          [
-            0.0003090268603807566,
-            -0.0005702947398505795,
-            0.0009501630886658894,
-            -0.004539468483435375
-          ],
-          [
-            -0.0005702947398505854,
-            0.0011556769384595278,
-            -0.003680339317823741,
-            0.013064314944232356
-          ],
-          [
-            0.0009501630886660863,
-            -0.003680339317824211,
-            0.38415836689503735,
-            -0.6072154131716585
-          ],
-          [
-            -0.004539468483435663,
-            0.013064314944233022,
-            -0.6072154131716507,
-            1.0816213709332192
-          ]
-        ],
-        "standard_errors": [
-          0.017579159831481044,
-          0.03399524876301875,
-          0.6198051039601379,
-          1.0400102744363726
-        ],
-        "uncertainty_note": "Local linearized covariance, scaled by residual variance; conditional on exact inputs and declared residual weights. Not a model-error bound."
-      },
       "weights": {
+        "excess_enthalpy": 100.0,
         "pressure_relative": 0.02,
-        "vapor_fraction": 0.02,
-        "excess_enthalpy": 100.0
+        "vapor_fraction": 0.02
       }
     },
     "method": "nrtl",
     "qualification": {
       "holdout_ids": [
-        "006d2fd4035a38767079",
-        "045240963d4722881dba",
-        "04fd9cf9185971256e44",
-        "1748e27e046a3a023d2e",
-        "175bcb5dcfa61bf582ac",
-        "1bcf87625c0ddcf8756f",
-        "1ca9d608291f52e26be5",
-        "1ce56e39fc375537b4f9",
-        "1f99d1add982f237aa44",
-        "2a9420ecb89e8f5f4aa7",
-        "30c2245fe150c092ae1a",
-        "37e89d852913b0393221",
-        "38f04c1eea5889094090",
-        "3f9dccf3497ad08c8d89",
-        "41b3409b3b063ad1fc6b",
-        "43ba2bf03cd3cf4a8717",
-        "49932a5e26249361db1c",
-        "51f4672a1c06c149ad30",
-        "543c873589842557a747",
-        "557a092f33f9065787af",
-        "55926821eda2cc37e9e8",
-        "592694994583294723a0",
-        "5988f075c488f7bc9adc",
-        "5f30a4b7aa24ec151896",
-        "609d382760085ec82243",
-        "6620a4c1f3a92f486642",
-        "689291618b9c106fcae9",
-        "6a3e56f1eca36c56a217",
-        "6d10172fbd41fc9af1c8",
-        "724b7baa33ce5f979a25",
-        "7b1d71e4a09ea604563d",
-        "7c7b45c22a3515756160",
-        "7e9702e1a5f67d79e331",
-        "7edc11272c35b0d8e6d5",
-        "7ffdb96390db2b4edab2",
-        "8362151957efde1281ed",
-        "8526bc6129c408785610",
-        "86409e32e9e5b8a83141",
-        "90131f39922bf772b248",
-        "913f2442eddcfe451d67",
-        "979eedd2778347803a99",
-        "994e9a638fc68435b06d",
-        "9e718b962d32b76ca154",
-        "a0d21ce8d1f872e8c211",
-        "a628d599eeda0b1e0cf4",
-        "a6e0de615aa9369b0c58",
-        "a6f70997e7ce4496f132",
-        "a8a6b1a3b27416e35974",
-        "a9cce3d799c7c69e00f7",
-        "ab74011ca028cd3bc138",
-        "b25040c60d6c21ac7fb0",
-        "b4b83e86c26423309c89",
-        "c21840048da995a53d7b",
-        "c2a88e26b686695d4acb",
-        "c3d532448c0a057d8c8c",
-        "cd3da62f20b6a33b7dc1",
-        "cf3e5b3f93cc35ebc44d",
-        "d2542c859ec38ec78d8f",
-        "d315fb529df699791e67",
-        "dcca1d9edccfb1213636",
-        "dda0bad973992bf03d70",
-        "e053a9dabba0dc0c064e",
-        "e45917e0ba2ce87ee93b",
-        "e5ab209ec5c3ef5e7278",
-        "ec04c588131b54211764",
-        "f335c4fe59e24bc13a88",
-        "f4171900addf35c93078",
-        "f8a6817f6e6e374a0cdb",
-        "f8e8258c970208cb19ff",
-        "f9d6e99040c72876161d",
-        "fa883e78383f5d9d6d0e",
-        "fab91449267eb97853d2"
+        "082eefa259471b793a9d",
+        "08ba009088d26568abf8",
+        "09c460e8b81296162c63",
+        "20e7353f4f7410f74fae",
+        "3b366e2c370b1742fa83",
+        "66a65796fc8252c9637f",
+        "6d0f82e64e4c84520c44",
+        "6f4966470dd2897740af",
+        "a5f1ea2d30fba20fde07",
+        "bd31df773f2391e0f1e2",
+        "c0b3d2cb9b8562e62b29",
+        "cee84b3fcdd389d77898",
+        "e3086834031fca1fb0db",
+        "ea4d83055341761f4085",
+        "f3bafd4f2a3464d5fe50",
+        "fb1cbf541987ae8a343c"
       ]
     }
   },
