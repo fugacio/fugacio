@@ -97,10 +97,10 @@ for method in ("nrtl", "unifac", "pr"):
 ```text
 nrtl    359.7 K, 44% ethanol in the vapor
 unifac  358.9 K, 45% ethanol in the vapor
-pr      326.4 K, 87% ethanol in the vapor
+pr      328.1 K, 86% ethanol in the vapor
 ```
 
-NRTL uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson has no fitted parameter for this pair, and it's wrong by 33 K. Any unit operation that needs properties takes a method name or a package through its `model` argument:
+NRTL uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson has no fitted parameter for this pair, and it's wrong by 32 K. Any unit operation that needs properties takes a method name or a package through its `model` argument:
 
 ```python
 from fugacio.sim import heater

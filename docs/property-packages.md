@@ -48,7 +48,7 @@ feed = Stream.from_fractions(
     ("ethanol", "water"), jnp.array([0.1, 0.9]), flow=100.0, t=300.0, p=1.5e5,
 )
 heater(feed, t_out=350.0, model=nrtl).duty / 1e3  # 385.5 kW
-heater(feed, t_out=350.0).duty / 1e3              # 780.0 kW
+heater(feed, t_out=350.0).duty / 1e3              # 784.4 kW
 ```
 
 NRTL keeps the feed liquid, as it should. Peng-Robinson, the default, has no fitted parameter for this pair. It boils part of the feed, which doubles the duty.

@@ -159,7 +159,7 @@ The corpus above helped to shape the package, so it isn't a fresh test. This com
 
 What the table doesn't show:
 
-- **The interaction parameter does most of the work.** Peng-Robinson uses a [fitted one](property-packages.md#options-and-missing-data) for methane and CO2. With `use_database_kij=False`, the RMS error rises from 0.5% to 14.6%. When the methods were picked, the default was zero, so this row isn't the first result for the pair. For methanol and water, the parameter cuts the error of Peng-Robinson from 63% to 4.7%. The database has none for n-heptane and toluene, whose molecules are similar enough not to need one.
+- **The interaction parameter does most of the work.** Peng-Robinson uses a [fitted one](property-packages.md#options-and-missing-data) for methane and CO2. With `use_database_kij=False`, the RMS error rises from 0.5% to 14.6%. When the methods were picked, the default was zero, so this row isn't the first result for the pair. For methanol and water, the parameter cuts the error of Peng-Robinson from about 60% to about 6%. The database has none for n-heptane and toluene, whose molecules are similar enough not to need one.
 - **The paper on n-hexane and ethanol is doubtful.** All four activity models miss it in the same way, and its vapor is implausibly rich in the dilute component. One paper can't settle it.
 - **Sixteen points for 2-propanol and water have no result**, because they're above a component's critical temperature.
 - **Three papers are left out.** One gives a pressure above that of both pure components by a factor of about two, one gives pressures slightly above both, and one labels methane and CO2 the wrong way round.
