@@ -269,8 +269,10 @@ def example_case(name: str = "heater") -> ProcessCase:
         )
         document.update(
             description=(
-                "Ethanol-water heater with a measured NRTL fit and an "
-                "independently reevaluated publication holdout."
+                "Ethanol-water heater with a measured NRTL fit. The qualification holds "
+                "out temperatures inside the fitted range, so it covers interpolation "
+                "from 307 K to 335 K only. At 363 K to 424 K, a fit to the same "
+                "publication misses the 5% limit on bubble pressure."
             ),
             components=["ethanol", "water"],
             property_package={

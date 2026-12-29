@@ -47,14 +47,16 @@
       ],
       "evidence": "measured_comparison",
       "id": "cyclohexane/methanol/cloud_point",
+      "isoactivity_error": 9.94253290809155e-13,
       "limits": {
         "cloud_composition_rmse": 0.05
       },
+      "liquid_stability_scope": "101-point liquid simplex grid; no global proof.",
       "metrics": {
-        "cloud_composition_rmse": 0.15689468312245325
+        "cloud_composition_rmse": 0.1568946831216157
       },
       "model": "curated_nrtl",
-      "nontrivial_binodal": true,
+      "nontrivial_physical_binodal": true,
       "observations": 11,
       "property": "cloud_point",
       "sources": [
@@ -78,8 +80,8 @@
         "vapor_fraction_rmse": 0.05
       },
       "metrics": {
-        "pressure_relative_rmse": 0.019123887653470575,
-        "vapor_fraction_rmse": 0.03416645195900152
+        "pressure_relative_rmse": 0.022825420314458104,
+        "vapor_fraction_rmse": 0.023989429871756583
       },
       "model": "curated_nrtl",
       "observations": 117,
@@ -321,14 +323,16 @@
       ],
       "evidence": "measured_comparison",
       "id": "n-hexane/methanol/cloud_point",
+      "isoactivity_error": null,
       "limits": {
         "cloud_composition_rmse": 0.05
       },
+      "liquid_stability_scope": "101-point liquid simplex grid; no global proof.",
       "metrics": {
-        "cloud_composition_rmse": 0.16762325102772221
+        "cloud_composition_rmse": null
       },
       "model": "curated_nrtl",
-      "nontrivial_binodal": false,
+      "nontrivial_physical_binodal": false,
       "observations": 14,
       "property": "cloud_point",
       "sources": [
@@ -387,14 +391,19 @@
       ],
       "evidence": "measured_comparison",
       "id": "sulfolane/water/excess_enthalpy",
+      "limits": {
+        "excess_enthalpy_rmse": 150.0
+      },
+      "metrics": {
+        "excess_enthalpy_rmse": 681.4977606157394
+      },
       "model": "curated_nrtl",
       "observations": 20,
       "property": "excess_enthalpy",
-      "reason": "\"no curated NRTL parameters for pairs: [('sulfolane', 'water')]\"",
       "sources": [
         "10.1021/je034254m"
       ],
-      "status": "unsupported",
+      "status": "unqualified",
       "temperature_range_k": [
         413.15,
         413.15
@@ -407,14 +416,19 @@
       ],
       "evidence": "measured_comparison",
       "id": "sulfolane/water/vle",
+      "limits": {
+        "pressure_relative_rmse": 0.05
+      },
+      "metrics": {
+        "pressure_relative_rmse": 0.22573639075953558
+      },
       "model": "curated_nrtl",
       "observations": 32,
       "property": "vle",
-      "reason": "\"no curated NRTL parameters for pairs: [('sulfolane', 'water')]\"",
       "sources": [
         "10.1021/je034254m"
       ],
-      "status": "unsupported",
+      "status": "unqualified",
       "temperature_range_k": [
         413.18,
         413.18
@@ -431,7 +445,7 @@
         "pressure_relative_rmse": 0.05
       },
       "metrics": {
-        "pressure_relative_rmse": 0.02130623784070762
+        "pressure_relative_rmse": 0.006956750709406505
       },
       "model": "curated_nrtl",
       "observations": 22,
@@ -467,6 +481,10 @@
     }
   ],
   "description": "Initial measured qualification. Previously qualified cases must continue passing the fixed physical limits. Gaps remain unqualified or unsupported until evidence improves.",
+  "recorded_fits": {
+    "ethanol-water-interpolation-holdout": true,
+    "ethanol-water-publication-holdout": false
+  },
   "required_qualified": [
     "ethanol/water/vle",
     "toluene/benzene/vle"
