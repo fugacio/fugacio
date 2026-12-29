@@ -524,14 +524,25 @@ class EOFlowsheet:
         }
 
     # -- compiled plan (cached per structure) ------------------------------ #
+    def _named(self, params: Mapping[str, Any] | None) -> tuple[EOFlowsheet, dict[str, Any]]:
+        """This flowsheet with every literal specification moved into the parameters."""
+        values = dict(params or {})
+        blocks = []
+        for i, block in enumerate(self.blocks):
+            named, literals = block.name_literals(f"@{i}.")
+            blocks.append(named)
+            values.update({k: jnp.asarray(v, dtype=float) for k, v in literals.items()})
+        twin = replace(self, blocks=blocks)
+        twin._plans = self._plans
+        return twin, values
+
     def _structural_key(self, sweeps: int, tol: float, max_iter: int) -> tuple[Any, ...]:
         """A hashable key capturing everything the compiled residual depends on.
 
-        Block ``repr`` captures every literal field (so a changed inline spec
-        rebuilds); feeds contribute only their names/components/shapes (their
-        *values* are dynamic inputs to the JIT, so changing them is free); specs
-        contribute their manipulated key and measure identity, and their targets
-        are dynamic inputs too.
+        Block ``repr`` captures the structure, since literal specifications have
+        become named parameters (see `_named`). Feeds contribute only their names,
+        components, and shapes, and design specs their manipulated key and measure
+        identity. Every value is a dynamic input, so changing one doesn't compile.
         """
         feeds_sig = tuple(
             (name, self.feeds[name].components, tuple(self.feeds[name].n.shape))
@@ -682,7 +693,7 @@ class EOFlowsheet:
         """
         import numpy as np
 
-        params = dict(params or {})
+        self, params = self._named(params)
         plan = self._get_plan(params, 0, 1e-10, 60)
         pkg = resolve_package(self._components(), self.model)
         ctx = replace(plan.ctx, model=pkg)
@@ -793,7 +804,7 @@ class EOFlowsheet:
             ValueError: If ``check_dof`` is true and the flowsheet isn't square.
             ConvergenceError: If a concrete solve fails and ``check`` is true.
         """
-        params = dict(params or {})
+        self, params = self._named(params)
         plan = self._get_plan(params, sweeps, tol, max_iter)
         pkg = resolve_package(self._components(), self.model)
 
