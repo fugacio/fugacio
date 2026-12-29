@@ -150,7 +150,7 @@ def test_infeasible_exchanger_fails_its_flowsheet_by_name() -> None:
     fs.feed("cold", cold)
     fs.unit(
         "exchanger",
-        lambda h, c, th: heat_exchanger(h, c, t_cold_out=450.0),
+        lambda h, c, th: heat_exchanger(h, c, t_cold_out=450.0, check=False),
         inputs=("hot", "cold"),
         outputs=("hot_out", "cold_out"),
     )

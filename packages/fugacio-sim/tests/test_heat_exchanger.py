@@ -4,7 +4,8 @@ The exchanger is checked for (1) an exact shared energy balance on both sides,
 (2) the equivalence of its specifications (a duty found from ``UA`` reproduces
 the ``UA`` a temperature spec required), (3) the minimum-approach spec landing
 on the pinch, (4) a condensing steam side showing the saturation plateau in its
-temperature curve, (5) the second-law cap on an infeasible request, and (6) the
+temperature curve, (5) the second-law cap on an infeasible request, a duty for
+every size when both sides change phase, and (6) the
 implicit gradient of the ``UA``-specified duty against a finite difference.
 """
 
@@ -20,6 +21,7 @@ import pytest
 from fugacio.sim import Stream, heat_exchanger, package_for
 from fugacio.sim.heat_exchanger import _curves
 from fugacio.sim.properties import enthalpy_flow
+from fugacio.thermo.diagnostics import ConvergenceError, SolveStatus
 
 C = ("methane", "ethane", "propane")
 
@@ -37,9 +39,9 @@ def test_energy_audit_never_differentiates_its_property_calls(monkeypatch, compi
             q,
             jnp.array([hot.t, hot.t - q]),
             jnp.array([cold.t + q, cold.t]),
-            q / (hot.t - cold.t - q),
             hot.p - dp_h,
             cold.p - dp_c,
+            jnp.zeros(()),
         )
 
     def outlet(pkg, stream, temperature, pressure, duty, t_init):
@@ -189,13 +191,65 @@ def test_min_approach_spec_lands_on_the_pinch() -> None:
     )
 
 
-def test_infeasible_temperature_spec_is_capped_by_the_second_law() -> None:
+def test_infeasible_temperature_spec_raises_or_is_capped_by_the_second_law() -> None:
     # The cold stream cannot be heated above the hot inlet; the duty saturates.
-    res = heat_exchanger(_hot(), _cold(), t_cold_out=450.0)
+    with pytest.raises(ConvergenceError, match="infeasible"):
+        heat_exchanger(_hot(), _cold(), t_cold_out=450.0)
+    res = heat_exchanger(_hot(), _cold(), t_cold_out=450.0, check=False)
+    assert int(res.report.status) == SolveStatus.INFEASIBLE
     assert float(res.cold_out.t) <= 400.0 + 1e-6
     assert float(res.cold_out.t) > 390.0
     assert float(res.min_approach) >= -1e-6
     assert not jnp.isfinite(res.ua) or float(res.ua) > 0.0
+    # Compiled code can't raise, so a failure gives NaN with a report.
+    compiled = jax.jit(lambda t: heat_exchanger(_hot(), _cold(), t_cold_out=t))(450.0)
+    assert int(compiled.report.status) == SolveStatus.INFEASIBLE
+    assert jnp.isnan(compiled.duty) and jnp.isnan(compiled.cold_out.t)
+
+
+def _condensing_pair() -> tuple[Stream, Stream]:
+    """Pentane and hexane that condense against the same pair boiling."""
+    comps = ("n-pentane", "n-hexane")
+    hot = Stream.from_fractions(comps, jnp.array([0.5, 0.5]), 10.0, 420.0, 3e5)
+    cold = Stream.from_fractions(comps, jnp.array([0.2, 0.8]), 10.0, 300.0, 3e5)
+    return hot, cold
+
+
+@pytest.mark.parametrize("flow", ["counter", "parallel"])
+def test_every_size_has_a_duty_when_both_sides_change_phase(flow) -> None:
+    # The curves cross inside the exchanger at the second-law duty, so the size
+    # specification must find its root on the near side of an infinite area.
+    hot, cold = _condensing_pair()
+    results = [
+        heat_exchanger(hot, cold, ua=ua, flow=flow, zones=10) for ua in (0.0, 10.0, 5e3, 1e5, 1e9)
+    ]
+    duties = [float(r.duty) for r in results]
+    assert duties[0] == 0.0
+    assert duties == sorted(duties)
+    assert duties[1] == pytest.approx(10.0 * 120.0, rel=0.01)
+    assert all(bool(r.converged) and float(r.min_approach) > -1e-6 for r in results)
+    # The size that a duty needs is the size that gives the duty.
+    sized = heat_exchanger(hot, cold, duty=duties[2], flow=flow, zones=10)
+    assert float(sized.ua) == pytest.approx(5e3, rel=1e-6)
+    # An oversized exchanger pinches: ten thousand times the area changes nothing.
+    assert duties[4] == pytest.approx(duties[3], rel=1e-2)
+    pinched = heat_exchanger(hot, cold, min_approach=0.0, flow=flow, zones=10)
+    assert float(pinched.duty) == pytest.approx(duties[4], rel=1e-6)
+
+
+def test_extreme_specifications_are_met_or_rejected() -> None:
+    hot, cold = _hot(), _cold()
+    huge = heat_exchanger(hot, cold, ua=1e12)
+    cap = heat_exchanger(hot, cold, min_approach=0.0)
+    assert float(huge.duty) == pytest.approx(float(cap.duty), rel=1e-6)
+    assert float(huge.ua) == 1e12
+    assert float(heat_exchanger(hot, cold, duty=0.0).ua) == 0.0
+    for spec in ({"ua": -5.0}, {"min_approach": 200.0}, {"min_approach": -3.0}, {"duty": -10.0}):
+        with pytest.raises(ConvergenceError, match="infeasible"):
+            heat_exchanger(hot, cold, **spec)
+    # Heat doesn't flow from the colder stream to the hotter one.
+    with pytest.raises(ConvergenceError, match="infeasible"):
+        heat_exchanger(cold, hot, ua=1e3)
 
 
 def test_condensing_steam_side_shows_a_saturation_plateau() -> None:
