@@ -12,6 +12,7 @@ from scipy.optimize import brentq
 from fugacio.sim import ReactionSet, ReferenceRate, Stream, reaction_reactor
 from fugacio.sim.properties import resolve_package
 from fugacio.thermo import Reaction
+from fugacio.thermo.diagnostics import ConvergenceError
 
 NAMES = ("n-butane", "isobutane")
 
@@ -119,6 +120,28 @@ def test_liquid_density_controls_concentration_rate():
     r = reaction_reactor(inlet, rx, kind="cstr", volume=0.05)
     assert r.converged and r.phase_error == 0
     assert r.extent[0] > 1.0
+
+
+@pytest.mark.parametrize("phase", ["liquid", "vapor"])
+def test_detailed_balance_stops_concentration_rates_at_equilibrium(phase):
+    rx = system(phase)
+    law = replace(rx.rate_laws[0], k_reverse=jnp.array(0.0), detailed_balance=True)
+    rx = replace(rx, rate_laws=(law,))
+    inlet = feed(280.0, 8e5) if phase == "liquid" else feed()
+    slow, fast = (
+        reaction_reactor(inlet, rx, kind="cstr", volume=v, t_out=inlet.t) for v in (1e-3, 1e6)
+    )
+    limit = reaction_reactor(inlet, rx, kind="equilibrium", t_out=inlet.t)
+    assert fast.extent[0] == pytest.approx(float(limit.extent[0]), rel=1e-4)
+    # Far from equilibrium, only the forward rate counts.
+    one_way = replace(rx, rate_laws=(replace(law, detailed_balance=False),))
+    forward = reaction_reactor(inlet, one_way, kind="cstr", volume=1e-3, t_out=inlet.t)
+    assert 0.5 < slow.extent[0] / forward.extent[0] < 1.0
+
+
+def test_contents_in_the_wrong_phase_are_named():
+    with pytest.raises(ConvergenceError, match="aren't all liquid at 400 K and 2 bar; lower the"):
+        reaction_reactor(feed(), system("liquid"), kind="cstr", volume=1.0)
 
 
 def test_wrong_phase_and_failed_nonlinear_solves_poison_derivatives():
