@@ -23,7 +23,13 @@ from fugacio.sim.graph import ProcessGraph, ProcessUnit, ResidualGraph, stream_v
 from fugacio.sim.numerics import newton_iterations
 from fugacio.sim.properties import Model, _resolve, resolve_package
 from fugacio.sim.stream import Stream
-from fugacio.thermo.diagnostics import SolveReport, SolveStatus, require_converged, with_status
+from fugacio.thermo.diagnostics import (
+    ConvergenceError,
+    SolveReport,
+    SolveStatus,
+    require_converged,
+    with_status,
+)
 from fugacio.thermo.implicit import gate_derivative
 from fugacio.thermo.sparsity import SparsityPattern
 
@@ -427,8 +433,17 @@ class EOFlowsheet:
         resolved = set(feeds)
         for _ in range(sweeps):
             for blk in self.blocks:
-                known.update(blk.forward(known, params, ctx))
-                if all(name in resolved for name in blk.inlets):
+                settled = all(name in resolved for name in blk.inlets)
+                try:
+                    known.update(blk.forward(known, params, ctx))
+                except ConvergenceError:
+                    continue  # Keep the guess for its outlets, and let Newton judge.
+                except ValueError:
+                    # The inlets are the caller's only if nothing about them was guessed.
+                    if settled and not self.specs:
+                        raise
+                    continue
+                if settled:
                     resolved.update(blk.outlets)
             if all(name in resolved for name in internal):
                 break
@@ -442,6 +457,17 @@ class EOFlowsheet:
         for blk in self.blocks:
             out.update(blk.aux_init(streams, params, ctx))
         return out
+
+    def _failed_block(
+        self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
+    ) -> str:
+        """Say which block's own calculation fails at a state, or nothing if none does."""
+        for block in self.blocks:
+            try:
+                block.forward(streams, params, ctx)
+            except (ConvergenceError, ValueError) as exc:
+                return f" (block {block.outlets[0]!r}: {exc})"
+        return ""
 
     # -- residual assembly ------------------------------------------------- #
     def _assemble_streams(
@@ -531,7 +557,7 @@ class EOFlowsheet:
         for i, block in enumerate(self.blocks):
             named, literals = block.name_literals(f"@{i}.")
             blocks.append(named)
-            values.update({k: jnp.asarray(v, dtype=float) for k, v in literals.items()})
+            values.update(jax.tree_util.tree_map(lambda v: jnp.asarray(v, dtype=float), literals))
         twin = replace(self, blocks=blocks)
         twin._plans = self._plans
         return twin, values
@@ -608,7 +634,9 @@ class EOFlowsheet:
                 sorted({c for columns in pattern.rows[row : row + count] for c in columns})
             )
 
-            def local(v: Array, theta: Any, index: int = index, indices: Any = indices) -> Array:
+            def local(
+                v: Array, theta: Any, index: int = index, indices: Any = indices, count: int = count
+            ) -> Array:
                 x = jnp.zeros(size, dtype=v.dtype).at[jnp.asarray(indices, dtype=int)].set(v)
                 u = unravel(x)
                 current_ctx = replace(ctx, model=theta["pkg"])
@@ -618,7 +646,12 @@ class EOFlowsheet:
                     params[spec.manipulated] = u["d"][spec.manipulated] * spec.scale()
                 if index < len(blocks):
                     aux = {k: u["a"][k] * aux_scales[k] for k in aux_scales}
-                    return blocks[index].residuals(streams, aux, params, current_ctx)
+                    try:
+                        return blocks[index].residuals(streams, aux, params, current_ctx)
+                    except (ConvergenceError, ValueError):
+                        # Newton chose this point, so let it back away from it. If it
+                        # can't, `_failed_block` finds the unit and its message.
+                        return jnp.full(count, jnp.nan)
                 return specs[index - len(blocks)].residual(streams, theta)
 
             block_equations.append((indices, count, local))
@@ -865,9 +898,10 @@ class EOFlowsheet:
             plan.seed[:] = [jax.lax.stop_gradient(x_star)]
         x_star = gate_derivative(x_star, solve_report.converged)
         if check:
-            require_converged(
-                solve_report, "equation-oriented flowsheet", self.equation_labels(plan.ctx)
-            )
+            context = "equation-oriented flowsheet"
+            if not _is_traced(solve_report, streams) and not bool(solve_report.converged):
+                context += self._failed_block(streams, solved_params, ctx)
+            require_converged(solve_report, context, self.equation_labels(plan.ctx))
             x_star = jnp.where(solve_report.converged, x_star, jnp.nan)
         u = plan.unravel(x_star)
         streams = self._assemble_streams(self.feeds, ctx, plan.internal, u)
@@ -897,9 +931,6 @@ def _auto_scales(feeds: Mapping[str, Stream]) -> Scales:
         flow=flow,
         temperature=max(t_avg, 1.0),
         pressure=max(p_avg, 1.0e3),
-        enthalpy_flow=flow * 1.0e4,
-        enthalpy_molar=1.0e4,
-        entropy_molar=10.0,
     )
 
 

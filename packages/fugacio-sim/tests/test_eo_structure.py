@@ -7,7 +7,7 @@ import pytest
 from jax.flatten_util import ravel_pytree
 
 from fugacio.sim import Stream
-from fugacio.sim.eo import EOFlowsheet, Heater
+from fugacio.sim.eo import EOFlowsheet, Heater, Splitter
 
 
 def train(count=6, mode="sparse"):
@@ -85,7 +85,7 @@ def test_duplicate_auxiliaries_and_freed_variables_are_rejected():
 
 def test_empty_outputs_and_invalid_dependency_contract_are_rejected():
     fs = train(1)
-    fs.blocks = [Heater(("feed",), (), t_out=350.0)]
+    fs.blocks = [Splitter(("feed",), (), fractions=1.0)]
     with pytest.raises(ValueError, match="at least one outlet"):
         fs.diagnose_structure()
 
