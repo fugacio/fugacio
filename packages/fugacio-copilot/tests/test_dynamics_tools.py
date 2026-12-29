@@ -106,3 +106,30 @@ def test_no_rule_is_recommended_when_none_reaches_the_setpoint() -> None:
     out = call_tool("recommend_pid_tuning", SLOW | {"output_max": 0.3})
     assert out["recommended_rule"] is None
     assert "No recommendation" in summarize_pid_tuning(out)
+
+
+def test_simulation_resolves_the_derivative_filter() -> None:
+    # The filter's time constant is 0.06 s, and the horizon 78 s. A run with a step three
+    # times shorter gives an IAE of 3.007 and an overshoot of 0.137.
+    gains = {"kc": 1.5, "tau_i": 5.0, "tau_d": 0.6}
+    out = call_tool("closed_loop_response", SLOW | gains)["metrics"]
+    assert out["settled"] is True
+    assert out["iae"] == pytest.approx(3.007, rel=5e-3)
+    assert out["overshoot_fraction"] == pytest.approx(0.137, abs=0.01)
+
+
+def test_lambda_tuned_loop_matches_its_analytic_error() -> None:
+    # With tau_i = tau, the open loop is K kc exp(-L s) / (tau s), and without overshoot the
+    # integral of the error is tau / (K kc), whatever the dead time and the horizon.
+    loop = {"gain": 2.0, "tau": 5.0, "dead_time": 0.05, "kc": 5.0, "tau_i": 5.0}
+    for t_final in (30.0, 400.0):
+        out = call_tool("closed_loop_response", loop | {"t_final": t_final})["metrics"]
+        assert out["iae"] == pytest.approx(0.5, rel=2e-3)
+
+
+def test_rules_without_a_dead_time_are_skipped_with_a_reason() -> None:
+    out = call_tool("recommend_pid_tuning", {"gain": 2.0, "tau": 5.0, "dead_time": 0.0})
+    assert out["recommended_rule"] == "imc"
+    assert {entry["rule"] for entry in out["skipped"]} == {"ziegler_nichols", "cohen_coon", "amigo"}
+    with pytest.raises(ValueError, match="use imc"):
+        call_tool("tune_pid", {"gain": 2.0, "tau": 5.0, "dead_time": 0.0, "rule": "amigo"})
