@@ -124,7 +124,7 @@ preheat.spec("duty", lambda s: s["hot"].t, target=360.0, init=1e5)
 
 solution = preheat.solve({})
 solution["hot"].t               # 360.0 K
-solution.specs["duty"] / 1e3    # 745.4 kW
+solution.specs["duty"] / 1e3    # 744.6 kW
 ```
 
 Several specifications converge together with the plant, without a loop around it.

@@ -491,7 +491,6 @@ class DynamicCSTR(DynamicUnit):
             list(self.rate_laws) if isinstance(self.rate_laws, (list, tuple)) else [self.rate_laws]
         )
         hf, _gf, coeffs = reaction_arrays(list(self.components))
-        a, b, cc, d, e = coeffs
         q = _control(controls, "q", self.q)
         jacket_t = _control(controls, "jacket_t", self.jacket_t)
         v = jnp.asarray(self.volume)
@@ -499,7 +498,7 @@ class DynamicCSTR(DynamicUnit):
         inflow = _sum_inlets(inlets, self.components)
         # Mix the inlets relative to the reactor's temperature, which a missing or empty
         # inlet then leaves unchanged.
-        cp = cp_ig(state.t, a, b, cc, d, e)
+        cp = cp_ig(state.t, *coeffs)
         flow = jnp.sum(inflow * cp)
         excess = sum((jnp.sum(s.n * cp) * (s.t - state.t) for s in inlets), jnp.asarray(0.0))
         rise = excess / jnp.where(flow > 0.0, flow, 1.0)
@@ -509,9 +508,7 @@ class DynamicCSTR(DynamicUnit):
         gen = rates @ nu
         dc = (inflow - q * state.c) / v + gen
 
-        dh = jnp.stack(
-            [delta_h_rxn(nu[j], state.t, hf, a, b, cc, d, e) for j in range(nu.shape[0])]
-        )
+        dh = jnp.stack([delta_h_rxn(nu[j], state.t, hf, *coeffs) for j in range(nu.shape[0])])
         heat_release = -v * jnp.sum(rates * dh)
         jacket = jnp.asarray(self.ua) * (jacket_t - state.t)
         c_th = jnp.asarray(self.rho_cp) * v

@@ -126,8 +126,8 @@ exchanger = heat_exchanger(
     steam, cold, t_cold_out=370.0, zones=6,
     model_hot=package_for(("water",), "iapws"),
 )
-exchanger.duty / 1e3        # 398.9 kW
-exchanger.ua / 1e3          # 7.113 kW/K
+exchanger.duty / 1e3        # 398.7 kW
+exchanger.ua / 1e3          # 7.110 kW/K
 exchanger.min_approach      # 40.9 K
 exchanger.hot_out.t         # 406.67 K, where the steam condenses
 ```

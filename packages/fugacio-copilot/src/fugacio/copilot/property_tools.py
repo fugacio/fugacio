@@ -20,7 +20,6 @@ from fugacio.copilot.registry import (
 )
 from fugacio.thermo import (
     PR,
-    SolveStatus,
     bubble_pressure_eos_with_info,
     component_arrays,
     gas_diffusivity,
@@ -35,9 +34,9 @@ from fugacio.thermo import (
     liquid_mixture_viscosity,
     mixture_surface_tension,
     names,
-    psat_eos_with_info,
     require_converged,
     vapor_density,
+    vapor_pressures_for,
 )
 
 
@@ -63,14 +62,18 @@ def _component_properties(component: str) -> JsonDict:
 
 def _saturation_pressure(component: str, temperature: float) -> JsonDict:
     c = get(distinct([component])[0])
-    solved = psat_eos_with_info(PR, temperature, c.tc, c.pc, c.omega)
-    if int(solved.report.status) == int(SolveStatus.OUT_OF_DOMAIN):
+    if not 0.0 < temperature < c.tc:
         raise ValueError(
-            f"{c.name} has no saturation pressure at {temperature} K: that is at or above "
+            f"{c.name} has no saturation pressure at {temperature} K: that isn't between zero and "
             f"its critical temperature ({c.tc:.2f} K)"
         )
-    require_converged(solved.report, f"saturation pressure of {c.name}")
-    return {"component": c.name, "temperature_k": temperature, "psat_pa": float(solved.value)}
+    source = vapor_pressures_for([c.name])
+    return {
+        "component": c.name,
+        "temperature_k": temperature,
+        "psat_pa": float(source.pressure(temperature)[0]),
+        "source": source.sources[0],
+    }
 
 
 def _physical_properties(
