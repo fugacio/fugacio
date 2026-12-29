@@ -28,19 +28,40 @@ def _constant(value: str) -> Any:
 
 
 def canonical_json(value: Any) -> str:
-    """Canonical UTF-8-compatible JSON used for artifact identities."""
+    """Canonical UTF-8-compatible JSON used for artifact identities.
+
+    Args:
+        value: Data that JSON can represent.
+
+    Returns:
+        The text.
+    """
     return json.dumps(
         value, sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=False
     )
 
 
 def digest(value: Any) -> str:
-    """SHA-256 identity over canonical JSON, independent of mapping insertion order."""
+    """SHA-256 identity over canonical JSON, independent of mapping insertion order.
+
+    Args:
+        value: Data that JSON can represent.
+
+    Returns:
+        The hash, in hexadecimal.
+    """
     return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def loads(raw: str) -> Any:
-    """Decode strict JSON, rejecting duplicate keys, nonfinite values, and oversized inputs."""
+    """Decode strict JSON, rejecting duplicate keys, nonfinite values, and oversized inputs.
+
+    Args:
+        raw: The text.
+
+    Returns:
+        The data.
+    """
     if len(raw.encode("utf-8")) > MAX_JSON_BYTES:
         raise CaseValidationError("json", "document exceeds 16 MiB")
     try:
@@ -55,7 +76,14 @@ def loads(raw: str) -> Any:
 
 
 def read_json(path: str | Path) -> Any:
-    """Read a bounded UTF-8 document."""
+    """Read a bounded UTF-8 document.
+
+    Args:
+        path: Path of the file.
+
+    Returns:
+        The data.
+    """
     with Path(path).open("rb") as handle:
         raw = handle.read(MAX_JSON_BYTES + 1)
     if len(raw) > MAX_JSON_BYTES:
@@ -79,7 +107,12 @@ def _create_temporary(directory: Path) -> tuple[int, Path]:
 
 
 def write_json(path: str | Path, value: Any) -> None:
-    """Atomically replace a JSON file after validating its complete serialized contents."""
+    """Atomically replace a JSON file after validating its complete serialized contents.
+
+    Args:
+        path: Path of the file.
+        value: Data to write.
+    """
     raw = json.dumps(value, indent=2, sort_keys=True, allow_nan=False, ensure_ascii=False) + "\n"
     if len(raw.encode("utf-8")) > MAX_JSON_BYTES:
         raw = canonical_json(value) + "\n"

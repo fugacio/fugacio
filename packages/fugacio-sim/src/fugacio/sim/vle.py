@@ -25,6 +25,15 @@ def antoine_psat(temperature: ArrayLike, a: ArrayLike, b: ArrayLike, c: ArrayLik
 
     Pressure and temperature units follow whatever convention the Antoine
     constants were fit in; Fugacio doesn't impose one here.
+
+    Args:
+        temperature: Temperature, in the units of the coefficients.
+        a: Coefficient ``a``.
+        b: Coefficient ``b``.
+        c: Coefficient ``c``.
+
+    Returns:
+        Vapor pressure, in the units of the coefficients.
     """
     return jnp.power(10.0, a - b / (jnp.asarray(temperature) + c))
 
@@ -42,6 +51,14 @@ def bubble_pressure(
     Uses modified Raoult's law ``p_i = x_i * gamma_i * Psat_i`` with two-parameter
     Margules activity coefficients. Setting ``a12 = a21 = 0`` recovers ideal
     (Raoult's law) behavior.
+
+    Args:
+        x1: Mole fraction of component 1 in the liquid.
+        temperature: Temperature, in the units of the coefficients.
+        antoine1: Antoine coefficients ``(a, b, c)`` of component 1.
+        antoine2: Antoine coefficients ``(a, b, c)`` of component 2.
+        a12: Margules parameter ``A12``.
+        a21: Margules parameter ``A21``.
 
     Returns:
         ``(pressure, y1)``, where ``y1`` is the vapor mole fraction of component 1.

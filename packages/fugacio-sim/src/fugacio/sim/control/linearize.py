@@ -111,17 +111,38 @@ def linearize(
 
 
 def poles(ss: StateSpace) -> Array:
-    """Eigenvalues of ``A`` (the system poles)."""
+    """Eigenvalues of ``A`` (the system poles).
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        The poles (1/s), shape ``(n,)``.
+    """
     return jnp.linalg.eigvals(ss.a)
 
 
 def is_stable(ss: StateSpace) -> Array:
-    """Whether every pole has strictly negative real part (asymptotic stability)."""
+    """Whether every pole has strictly negative real part (asymptotic stability).
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        Whether it is.
+    """
     return jnp.all(jnp.real(poles(ss)) < 0.0)
 
 
 def dc_gain(ss: StateSpace) -> Array:
-    """Steady-state gain ``-C A^{-1} B + D`` (the response to a unit step at ``t -> inf``)."""
+    """Steady-state gain ``-C A^{-1} B + D`` (the response to a unit step at ``t -> inf``).
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        The gain, shape ``(p, m)``.
+    """
     return -ss.c @ jnp.linalg.solve(ss.a, ss.b) + ss.d
 
 
@@ -130,6 +151,13 @@ def frequency_response(ss: StateSpace, omega: Array) -> Array:
 
     Returns an array of shape ``(len(omega), p, m)`` of complex transfer-function
     values.
+
+    Args:
+        ss: The linear system.
+        omega: Frequencies (rad/s).
+
+    Returns:
+        The response at each frequency.
     """
     omega = jnp.asarray(omega, dtype=float)
     n = ss.a.shape[0]
@@ -151,6 +179,13 @@ def bode(ss: StateSpace, omega: Array) -> tuple[Array, Array]:
     ``omega`` (rad/s) must increase. The phase is unwrapped, so it doesn't jump by 360
     degrees between neighboring frequencies. It starts between -180 and 180 degrees.
 
+    Args:
+        ss: The linear system.
+        omega: Frequencies (rad/s).
+
+    Returns:
+        ``(magnitude, phase)`` in dB and degrees.
+
     Raises:
         ValueError: If the system has more than one input or output.
     """
@@ -163,7 +198,14 @@ def bode(ss: StateSpace, omega: Array) -> tuple[Array, Array]:
 
 
 def controllability(ss: StateSpace) -> Array:
-    """Controllability matrix ``[B, A B, ..., A^{n-1} B]``."""
+    """Controllability matrix ``[B, A B, ..., A^{n-1} B]``.
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        The matrix, shape ``(n, n m)``.
+    """
     n = ss.a.shape[0]
     cols = [ss.b]
     blk = ss.b
@@ -174,7 +216,14 @@ def controllability(ss: StateSpace) -> Array:
 
 
 def observability(ss: StateSpace) -> Array:
-    """Observability matrix ``[C; C A; ...; C A^{n-1}]``."""
+    """Observability matrix ``[C; C A; ...; C A^{n-1}]``.
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        The matrix, shape ``(n p, n)``.
+    """
     n = ss.a.shape[0]
     rows = [ss.c]
     blk = ss.c
@@ -185,12 +234,26 @@ def observability(ss: StateSpace) -> Array:
 
 
 def is_controllable(ss: StateSpace) -> Array:
-    """Whether the controllability matrix has full state rank."""
+    """Whether the controllability matrix has full state rank.
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        Whether it is.
+    """
     return _full_rank(controllability(_unit_rate(ss)))
 
 
 def is_observable(ss: StateSpace) -> Array:
-    """Whether the observability matrix has full state rank."""
+    """Whether the observability matrix has full state rank.
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        Whether it is.
+    """
     return _full_rank(observability(_unit_rate(ss)).T)
 
 

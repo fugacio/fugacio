@@ -182,6 +182,18 @@ def estimate_dynamics(
     ``ts``. ``observe`` maps the trajectory pytree to the measured quantity
     (defaults to the trajectory itself); ``weights`` optionally scales residuals.
 
+    Args:
+        dynamics: Right-hand side ``dynamics(t, y, theta)``.
+        y0: Initial state, any pytree.
+        ts: Times of the measurements (s), shape ``(m,)``.
+        data: Measurements, with the shape that ``observe`` returns.
+        theta0: First estimate of the parameters.
+        observe: Function from the trajectory to the measured quantity.
+        weights: Weights of the residuals.
+        integrator: Name of the integration method.
+        substeps: Steps between two measurements.
+        max_iter: Largest number of iterations.
+
     Returns:
         A `DynamicEstimateResult`. A failed fit doesn't raise, so check
         ``result.converged``.

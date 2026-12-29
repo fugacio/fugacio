@@ -104,6 +104,15 @@ def pxy_diagram(model: _BinaryModel, t: ArrayLike, *, n: int = 51, eps: float = 
     The grid is clipped to ``[eps, 1 - eps]`` to avoid the pure-component limits.
     Both curves come from a single bubble-pressure sweep: plot ``(x1, p)`` for the
     liquid line and ``(y1, p)`` for the vapor line.
+
+    Args:
+        model: Property package of two components.
+        t: Temperature (K).
+        n: Number of compositions.
+        eps: Distance of the grid from the pure components, as a mole fraction.
+
+    Returns:
+        The compositions, and the bubble and dew pressures (Pa).
     """
     x1 = jnp.linspace(eps, 1.0 - eps, n)
 
@@ -130,6 +139,17 @@ def txy_diagram(
     and returns the equilibrium vapor, giving both the liquid line ``(x1, t)`` and
     the vapor line ``(y1, t)`` from one sweep. Widen the bracket for very light or
     very heavy pairs.
+
+    Args:
+        model: Property package of two components.
+        p: Pressure (Pa).
+        n: Number of compositions.
+        eps: Distance of the grid from the pure components, as a mole fraction.
+        t_min: Lower end of the temperature search (K).
+        t_max: Upper end of the temperature search (K).
+
+    Returns:
+        The compositions, and the bubble and dew temperatures (K).
     """
     x1 = jnp.linspace(eps, 1.0 - eps, n)
 
@@ -155,6 +175,17 @@ def azeotrope_pressure(
     Brackets the root of ``y_1(x_1) - x_1`` from the bubble-pressure relation. The
     returned ``x1`` and ``p`` are differentiable with respect to the model
     parameters, and NaN when the bracket holds no azeotrope.
+
+    Args:
+        model: Property package of two components.
+        t: Temperature (K).
+        x_lo: Lower end of the search, a mole fraction of component 1.
+        x_hi: Upper end of the search, a mole fraction of component 1.
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The composition, the pressure (Pa), and a report.
     """
 
     def resid(x1: Array, m: _BinaryModel) -> Array:
@@ -186,6 +217,19 @@ def azeotrope_temperature(
 
     As `azeotrope_pressure` but at constant pressure: each residual
     evaluation solves a bubble temperature (bracketed in ``[t_min, t_max]``).
+
+    Args:
+        model: Property package of two components.
+        p: Pressure (Pa).
+        x_lo: Lower end of the search, a mole fraction of component 1.
+        x_hi: Upper end of the search, a mole fraction of component 1.
+        t_min: Lower end of the temperature search (K).
+        t_max: Upper end of the temperature search (K).
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The composition, the temperature (K), and a report.
     """
 
     def resid(x1: Array, m: _BinaryModel) -> Array:

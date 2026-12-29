@@ -144,6 +144,15 @@ def dlqr(
     ``sum_k x_k^T Q x_k + u_k^T R u_k`` subject to ``x_{k+1} = A x_k + B u_k``,
     with ``X`` the `dare` solution (the cost-to-go ``x_0^T X x_0``) and
     ``K = (R + B^T X B)^{-1} B^T X A``.
+
+    Args:
+        a: State matrix, shape ``(n, n)``.
+        b: Input matrix, shape ``(n, m)``.
+        q: Weight on the state, shape ``(n, n)``.
+        r: Weight on the input, shape ``(m, m)``.
+
+    Returns:
+        ``(K, X)``: the gain, for ``u = -K x``, and the cost-to-go.
     """
     a = jnp.asarray(a, dtype=float)
     b = jnp.asarray(b, dtype=float)
@@ -187,6 +196,15 @@ def care(
     Hamiltonian ``Z = [[A, -G], [-Q, -A^T]]`` (with ``G = B R^{-1} B^T``), followed
     by Roberts' least-squares extraction. Differentiable in every input matrix. The
     result is NaN if there's no stabilizing solution.
+
+    Args:
+        a: State matrix, shape ``(n, n)``.
+        b: Input matrix, shape ``(n, m)``.
+        q: Weight on the state, shape ``(n, n)``.
+        r: Weight on the input, shape ``(m, m)``.
+
+    Returns:
+        The solution, shape ``(n, n)``.
     """
     a = jnp.asarray(a, dtype=float)
     b = jnp.asarray(b, dtype=float)
@@ -216,6 +234,15 @@ def lqr(
     Returns ``(K, X)`` for the optimal feedback ``u = -K x`` minimizing
     ``\int x^T Q x + u^T R u`` subject to ``x' = A x + B u``, with ``X`` the
     `care` solution and ``K = R^{-1} B^T X``.
+
+    Args:
+        a: State matrix, shape ``(n, n)``.
+        b: Input matrix, shape ``(n, m)``.
+        q: Weight on the state, shape ``(n, n)``.
+        r: Weight on the input, shape ``(m, m)``.
+
+    Returns:
+        ``(K, X)``: the gain, for ``u = -K x``, and the cost-to-go.
     """
     a = jnp.asarray(a, dtype=float)
     b = jnp.asarray(b, dtype=float)
@@ -245,6 +272,15 @@ def kalman_gain(
     Estimation is control run backwards: ``P`` is `dare` applied to the dual
     pair ``(A^T, C^T, Qn, Rn)``, so this shares the doubling solver and its
     differentiability.
+
+    Args:
+        a: State matrix, shape ``(n, n)``.
+        c: Output matrix, shape ``(p, n)``.
+        qn: Covariance of the process noise, shape ``(n, n)``.
+        rn: Covariance of the measurement noise, shape ``(p, p)``.
+
+    Returns:
+        ``(L, P)``: the gain and the prior covariance.
     """
     a = jnp.asarray(a, dtype=float)
     c = jnp.asarray(c, dtype=float)
@@ -261,6 +297,16 @@ def riccati_residual_discrete(a: Array, b: Array, q: ArrayLike, r: ArrayLike, x:
 
     Useful as a self-contained correctness oracle: a valid DARE solution drives
     this matrix to zero with no external reference.
+
+    Args:
+        a: State matrix, shape ``(n, n)``.
+        b: Input matrix, shape ``(n, m)``.
+        q: Weight on the state, shape ``(n, n)``.
+        r: Weight on the input, shape ``(m, m)``.
+        x: Candidate solution, shape ``(n, n)``.
+
+    Returns:
+        The residual, shape ``(n, n)``.
     """
     a = jnp.asarray(a, dtype=float)
     b = jnp.asarray(b, dtype=float)
@@ -273,7 +319,18 @@ def riccati_residual_discrete(a: Array, b: Array, q: ArrayLike, r: ArrayLike, x:
 
 
 def riccati_residual_continuous(a: Array, b: Array, q: ArrayLike, r: ArrayLike, x: Array) -> Array:
-    """Residual ``A^T X + X A - X B R^{-1} B^T X + Q`` of the continuous ARE (zero at solution)."""
+    """Residual ``A^T X + X A - X B R^{-1} B^T X + Q`` of the continuous ARE (zero at solution).
+
+    Args:
+        a: State matrix, shape ``(n, n)``.
+        b: Input matrix, shape ``(n, m)``.
+        q: Weight on the state, shape ``(n, n)``.
+        r: Weight on the input, shape ``(m, m)``.
+        x: Candidate solution, shape ``(n, n)``.
+
+    Returns:
+        The residual, shape ``(n, n)``.
+    """
     a = jnp.asarray(a, dtype=float)
     b = jnp.asarray(b, dtype=float)
     q = _weight(q, a.shape[0], "q")

@@ -68,6 +68,19 @@ def cp_ig(
     """Ideal-gas molar heat capacity ``Cp`` (J/mol/K).
 
     The last axis of ``g`` and ``theta`` runs over the vibrations of a component.
+
+    Args:
+        t: Temperature (K).
+        a: Constant term of ``Cp/R``.
+        b: Coefficient of ``T`` (1/K).
+        c: Coefficient of ``T**2`` (1/K^2).
+        d: Coefficient of ``T**-2`` (K^2).
+        e: Coefficient of ``T**3`` (1/K^3).
+        g: Weights of the molecular vibrations, last axis.
+        theta: Characteristic temperatures (K) of the vibrations, last axis.
+
+    Returns:
+        Heat capacity (J/mol/K).
     """
     t, g = jnp.asarray(t), jnp.asarray(g)
     x = jnp.asarray(theta) / t[..., None]
@@ -90,6 +103,20 @@ def enthalpy_ig(
     """Ideal-gas molar enthalpy relative to ``t_ref`` (J/mol).
 
     Analytic integral ``integral_{t_ref}^{t} Cp dT``.
+
+    Args:
+        t: Temperature (K).
+        a: Constant term of ``Cp/R``.
+        b: Coefficient of ``T`` (1/K).
+        c: Coefficient of ``T**2`` (1/K^2).
+        d: Coefficient of ``T**-2`` (K^2).
+        e: Coefficient of ``T**3`` (1/K^3).
+        g: Weights of the molecular vibrations, last axis.
+        theta: Characteristic temperatures (K) of the vibrations, last axis.
+        t_ref: Reference temperature (K).
+
+    Returns:
+        Enthalpy (J/mol).
     """
     t, g, theta = jnp.asarray(t), jnp.asarray(g), jnp.asarray(theta)
     occupation = -1.0 / jnp.expm1(-theta / t[..., None]) + 1.0 / jnp.expm1(-theta / t_ref)
@@ -121,6 +148,22 @@ def entropy_ig(
 
     Analytic integral ``integral Cp/T dT`` minus the pressure term
     ``R * ln(P / p_ref)``.
+
+    Args:
+        t: Temperature (K).
+        p: Pressure (Pa).
+        a: Constant term of ``Cp/R``.
+        b: Coefficient of ``T`` (1/K).
+        c: Coefficient of ``T**2`` (1/K^2).
+        d: Coefficient of ``T**-2`` (K^2).
+        e: Coefficient of ``T**3`` (1/K^3).
+        g: Weights of the molecular vibrations, last axis.
+        theta: Characteristic temperatures (K) of the vibrations, last axis.
+        t_ref: Reference temperature (K).
+        p_ref: Reference pressure (Pa).
+
+    Returns:
+        Entropy (J/mol/K).
     """
     t, g, theta = jnp.asarray(t), jnp.asarray(g), jnp.asarray(theta)
 
@@ -147,7 +190,18 @@ def gibbs_ig(
     t_ref: float = T_REF,
     p_ref: float = P_REF,
 ) -> Array:
-    """Ideal-gas molar Gibbs energy ``G = H - T*S`` relative to the reference state."""
+    """Ideal-gas molar Gibbs energy ``G = H - T*S`` relative to the reference state.
+
+    Args:
+        t: Temperature (K).
+        p: Pressure (Pa).
+        *coefficients: The seven arrays of `CpCoefficients`, unpacked.
+        t_ref: Reference temperature (K).
+        p_ref: Reference pressure (Pa).
+
+    Returns:
+        Gibbs energy (J/mol).
+    """
     h = enthalpy_ig(t, *coefficients, t_ref=t_ref)
     s = entropy_ig(t, p, *coefficients, t_ref=t_ref, p_ref=p_ref)
     return h - jnp.asarray(t) * s
@@ -161,6 +215,15 @@ def enthalpy_ig_mixture(
     Ideal-gas enthalpy is independent of pressure and of mixing, so the mixture
     value is just the mole-fraction average of the component enthalpies. The
     ``coefficients`` are aligned with ``x`` (see `ideal_gas_coeffs`).
+
+    Args:
+        t: Temperature (K).
+        x: Mole fractions, shape ``(n,)``.
+        *coefficients: The seven arrays of `CpCoefficients`, unpacked.
+        t_ref: Reference temperature (K).
+
+    Returns:
+        Enthalpy (J/mol).
     """
     return jnp.sum(jnp.asarray(x) * enthalpy_ig(t, *coefficients, t_ref=t_ref))
 
@@ -177,6 +240,17 @@ def entropy_ig_mixture(
 
     Includes the ideal entropy of mixing ``-R sum_i x_i ln x_i`` (equivalently,
     each component is evaluated at its partial pressure ``x_i P``).
+
+    Args:
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        *coefficients: The seven arrays of `CpCoefficients`, unpacked.
+        t_ref: Reference temperature (K).
+        p_ref: Reference pressure (Pa).
+
+    Returns:
+        Entropy (J/mol/K).
     """
     x = jnp.asarray(x)
     pure = jnp.sum(x * entropy_ig(t, p, *coefficients, t_ref=t_ref, p_ref=p_ref))
@@ -192,7 +266,19 @@ def gibbs_ig_mixture(
     t_ref: float = T_REF,
     p_ref: float = P_REF,
 ) -> Array:
-    """Ideal-gas molar Gibbs energy of a mixture ``G = H - T S`` (J/mol)."""
+    """Ideal-gas molar Gibbs energy of a mixture ``G = H - T S`` (J/mol).
+
+    Args:
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        *coefficients: The seven arrays of `CpCoefficients`, unpacked.
+        t_ref: Reference temperature (K).
+        p_ref: Reference pressure (Pa).
+
+    Returns:
+        Gibbs energy (J/mol).
+    """
     h = enthalpy_ig_mixture(t, x, *coefficients, t_ref=t_ref)
     s = entropy_ig_mixture(t, p, x, *coefficients, t_ref=t_ref, p_ref=p_ref)
     return h - jnp.asarray(t) * s
@@ -200,6 +286,12 @@ def gibbs_ig_mixture(
 
 def ideal_gas_coeffs(components: list[Component]) -> CpCoefficients:
     """Stack the ``Cp`` coefficients of several components.
+
+    Args:
+        components: Component names, or `Component` records.
+
+    Returns:
+        The seven arrays, each with one entry (or row) per component.
 
     Raises:
         ValueError: if any component lacks ideal-gas heat-capacity data.

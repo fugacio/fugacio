@@ -210,6 +210,9 @@ def in_published_range(
         t: Temperature (K), from the triple point to ``fluid.t_max``.
         p: Pressure (Pa), up to ``fluid.p_max``; omit it to check the temperature
             alone.
+
+    Returns:
+        Whether it does.
     """
     t = jnp.asarray(t, dtype=float)
     inside = (t >= (1.0 - _RANGE_SLACK) * fluid.t_triple) & (t <= fluid.t_max)
@@ -332,12 +335,23 @@ def reference_fluid(name: str) -> HelmholtzFluid:
 
 
 def reference_fluid_names() -> tuple[str, ...]:
-    """Names of every fluid with a vendored reference EOS, sorted."""
+    """Names of every fluid with a vendored reference EOS, sorted.
+
+    Returns:
+        The names.
+    """
     return tuple(sorted(FLUID_DATA))
 
 
 def has_reference_fluid(name: str) -> bool:
-    """Whether `reference_fluid` knows the named fluid."""
+    """Whether `reference_fluid` knows the named fluid.
+
+    Args:
+        name: Fluid name or alias.
+
+    Returns:
+        Whether it does.
+    """
     key = name.strip().lower()
     return ALIASES.get(key, key) in _CANONICAL
 

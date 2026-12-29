@@ -89,6 +89,13 @@ def nan_unless_converged(value: Any, report: SolveReport) -> Any:
     This is the value-only contract of Fugacio's public equilibrium calls: a
     failed solve never returns a finite number, or a finite derivative. A failed
     result that the caller goes on to discard contributes a gradient of zero.
+
+    Args:
+        value: Any pytree of arrays.
+        report: Report of the solve.
+
+    Returns:
+        ``value``, or NaN in every floating leaf.
     """
     ok = report.converged
 
@@ -102,7 +109,16 @@ def nan_unless_converged(value: Any, report: SolveReport) -> Any:
 
 
 def with_status(report: SolveReport, failed: Array, status: SolveStatus | Array) -> SolveReport:
-    """Override a report's status with ``status`` (a code or a status array) where ``failed``."""
+    """Override a report's status with ``status`` (a code or a status array) where ``failed``.
+
+    Args:
+        report: Report of the solve.
+        failed: Where the check failed.
+        status: The status to report there.
+
+    Returns:
+        The updated report.
+    """
     return report._replace(status=jnp.where(failed, status, report.status))
 
 
@@ -112,6 +128,12 @@ def canonical_report(report: SolveReport) -> SolveReport:
     Reports assembled on different code paths can differ in integer width or
     JAX weak typing; `jax.lax.cond` and `jax.lax.switch` require identical
     branch outputs, so branches return canonical reports.
+
+    Args:
+        report: Report of the solve.
+
+    Returns:
+        The same report with fixed dtypes.
     """
     return SolveReport(
         status=jnp.asarray(report.status, dtype=jnp.int32),
@@ -148,6 +170,11 @@ def require_converged(
     Differentiable solver values use nonfinite derivatives on failed solves;
     compiled callers should also inspect the returned report explicitly.
 
+    Args:
+        report: Report of the solve.
+        context: What was solved, for the error message.
+        labels: Names of the equations, for the error message.
+
     Raises:
         ConvergenceError: If a concrete report indicates failure.
     """
@@ -165,7 +192,18 @@ def residual_report(
     step_norm: Array | float = 0.0,
     failure: SolveStatus = SolveStatus.MAX_ITERATIONS,
 ) -> SolveReport:
-    """Grade a scaled residual independently of an iteration's stopping rule."""
+    """Grade a scaled residual independently of an iteration's stopping rule.
+
+    Args:
+        residual: Scaled residuals, of any shape.
+        tol: Largest residual of a converged solve.
+        iterations: Number of iterations made.
+        step_norm: Size of the last step.
+        failure: Status of a finite residual above ``tol``.
+
+    Returns:
+        The report.
+    """
     flat = jnp.ravel(jnp.asarray(residual, dtype=float))
     norm = jnp.max(jnp.abs(flat), initial=0.0)
     finite = jnp.all(jnp.isfinite(flat))

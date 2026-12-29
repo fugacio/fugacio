@@ -33,34 +33,78 @@ LIQUID_INLET = "the liquid-pump model requires a liquid inlet; use a compressor 
 
 
 def pressure_not_raised(p_in: ArrayLike, p_out: ArrayLike) -> Array:
-    """Valves, expanders, separators, and mixers can't raise pressure."""
+    """Valves, expanders, separators, and mixers can't raise pressure.
+
+    Args:
+        p_in: Inlet pressure (Pa).
+        p_out: Outlet pressure (Pa).
+
+    Returns:
+        Whether the limit holds.
+    """
     return jnp.asarray(p_out) <= jnp.asarray(p_in) + PRESSURE_TOLERANCE
 
 
 def pressure_not_lowered(p_in: ArrayLike, p_out: ArrayLike) -> Array:
-    """Pumps and compressors can't lower pressure."""
+    """Pumps and compressors can't lower pressure.
+
+    Args:
+        p_in: Inlet pressure (Pa).
+        p_out: Outlet pressure (Pa).
+
+    Returns:
+        Whether the limit holds.
+    """
     return jnp.asarray(p_out) >= jnp.asarray(p_in) - PRESSURE_TOLERANCE
 
 
 def split_fractions_valid(fractions: ArrayLike) -> Array:
-    """Conservative split: fractions in ``[0, 1]`` summing to one."""
+    """Conservative split: fractions in ``[0, 1]`` summing to one.
+
+    Args:
+        fractions: Fraction of the feed in each outlet.
+
+    Returns:
+        Whether the limit holds.
+    """
     f = jnp.asarray(fractions)
     return jnp.all((f >= 0) & (f <= 1)) & (jnp.abs(jnp.sum(f) - 1.0) <= FRACTION_TOLERANCE)
 
 
 def recoveries_valid(recoveries: ArrayLike) -> Array:
-    """Per-component recoveries in ``[0, 1]`` (the complement leaves the other outlet)."""
+    """Per-component recoveries in ``[0, 1]`` (the complement leaves the other outlet).
+
+    Args:
+        recoveries: Fraction of each component in one outlet.
+
+    Returns:
+        Whether the limit holds.
+    """
     r = jnp.asarray(recoveries)
     return jnp.all((r >= 0) & (r <= 1))
 
 
 def liquid_inlet(vapor_fraction: ArrayLike) -> Array:
-    """A liquid-only machine's inlet is (within roundoff) all liquid."""
+    """A liquid-only machine's inlet is (within roundoff) all liquid.
+
+    Args:
+        vapor_fraction: Molar vapor fraction of the inlet.
+
+    Returns:
+        Whether the limit holds.
+    """
     return jnp.asarray(vapor_fraction) <= LIQUID_INLET_VAPOR_FRACTION
 
 
 def require(ok: Array, message: str) -> Array:
     """Raise `ValueError` for a concrete violated rule; return the flag for tracing.
+
+    Args:
+        ok: Whether the rule holds.
+        message: The error message.
+
+    Returns:
+        ``ok``.
 
     Raises:
         ValueError: If ``ok`` is concretely false.

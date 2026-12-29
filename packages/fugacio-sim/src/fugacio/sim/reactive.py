@@ -296,6 +296,18 @@ def reactive_column(
     selects interior stages and a vector explicitly selects each stage. This
     rigorous entry point closes stage energy balances for any reaction
     stoichiometry.
+
+    Args:
+        feeds: Feeds and their stages.
+        n_stages: Number of stages, with the condenser and the reboiler.
+        reactions: The reactions and their rate laws.
+        reaction_volumes: Volume of the reacting phase (m^3): one value for the interior
+            stages, or one
+            per stage.
+        **kwargs: Other arguments of `rigorous_column`.
+
+    Returns:
+        The products, the duties, and the profiles of the column.
     """
     from fugacio.sim.distillation import rigorous_column
 

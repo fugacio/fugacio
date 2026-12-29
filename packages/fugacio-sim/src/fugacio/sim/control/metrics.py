@@ -25,17 +25,44 @@ def _trapz(y: Array, t: Array) -> Array:
 
 
 def iae(t: Array, y: Array, setpoint: ArrayLike) -> Array:
-    """Integral of the absolute error, ``integral |sp - y| dt``."""
+    """Integral of the absolute error, ``integral |sp - y| dt``.
+
+    Args:
+        t: Times (s), shape ``(n,)``.
+        y: The response, shape ``(n,)``.
+        setpoint: The setpoint, in the units of ``y``.
+
+    Returns:
+        The integral, in the units of ``y`` times s.
+    """
     return _trapz(jnp.abs(jnp.asarray(setpoint) - y), t)
 
 
 def ise(t: Array, y: Array, setpoint: ArrayLike) -> Array:
-    """Integral of the squared error, ``integral (sp - y)^2 dt``."""
+    """Integral of the squared error, ``integral (sp - y)^2 dt``.
+
+    Args:
+        t: Times (s), shape ``(n,)``.
+        y: The response, shape ``(n,)``.
+        setpoint: The setpoint, in the units of ``y``.
+
+    Returns:
+        The integral, in the units of ``y`` squared times s.
+    """
     return _trapz((jnp.asarray(setpoint) - y) ** 2, t)
 
 
 def itae(t: Array, y: Array, setpoint: ArrayLike) -> Array:
-    """Integral of time-weighted absolute error, ``integral t |sp - y| dt``."""
+    """Integral of time-weighted absolute error, ``integral t |sp - y| dt``.
+
+    Args:
+        t: Times (s), shape ``(n,)``.
+        y: The response, shape ``(n,)``.
+        setpoint: The setpoint, in the units of ``y``.
+
+    Returns:
+        The integral, in the units of ``y`` times s^2.
+    """
     return _trapz(t * jnp.abs(jnp.asarray(setpoint) - y), t)
 
 
@@ -44,6 +71,14 @@ def overshoot(y: Array, setpoint: ArrayLike, *, y0: ArrayLike | None = None) -> 
 
     ``(y_peak - sp) / (sp - y0)`` for a positive step; ``y0`` defaults to the first
     sample. Returns 0 when the response doesn't exceed the setpoint.
+
+    Args:
+        y: The response, shape ``(n,)``.
+        setpoint: The setpoint, in the units of ``y``.
+        y0: Value before the step. Defaults to the first sample.
+
+    Returns:
+        The overshoot, as a fraction of the step.
     """
     sp = jnp.asarray(setpoint)
     start = y[0] if y0 is None else jnp.asarray(y0)
@@ -55,7 +90,16 @@ def overshoot(y: Array, setpoint: ArrayLike, *, y0: ArrayLike | None = None) -> 
 
 
 def peak_time(t: Array, y: Array, setpoint: ArrayLike) -> Array:
-    """Time of the response extremum in the step direction."""
+    """Time of the response extremum in the step direction.
+
+    Args:
+        t: Times (s), shape ``(n,)``.
+        y: The response, shape ``(n,)``.
+        setpoint: The setpoint, in the units of ``y``.
+
+    Returns:
+        Time (s).
+    """
     sp = jnp.asarray(setpoint)
     direction = jnp.sign(sp - y[0])
     idx = jnp.where(direction >= 0, jnp.argmax(y), jnp.argmin(y))
@@ -65,7 +109,18 @@ def peak_time(t: Array, y: Array, setpoint: ArrayLike) -> Array:
 def rise_time(
     t: Array, y: Array, setpoint: ArrayLike, *, lo: float = 0.1, hi: float = 0.9
 ) -> Array:
-    """Time to rise from ``lo`` to ``hi`` fraction of the step (``nan`` if never reached)."""
+    """Time to rise from ``lo`` to ``hi`` fraction of the step (``nan`` if never reached).
+
+    Args:
+        t: Times (s), shape ``(n,)``.
+        y: The response, shape ``(n,)``.
+        setpoint: The setpoint, in the units of ``y``.
+        lo: First fraction of the step.
+        hi: Second fraction of the step.
+
+    Returns:
+        Time (s).
+    """
     sp = jnp.asarray(setpoint)
     start = y[0]
     span = sp - start
@@ -80,6 +135,15 @@ def settling_time(t: Array, y: Array, setpoint: ArrayLike, *, tol: float = 0.02)
 
     Returns the time after which ``|y - sp| <= tol * |sp - y0|`` holds for the rest
     of the record (``t[-1]`` if it never settles within the record).
+
+    Args:
+        t: Times (s), shape ``(n,)``.
+        y: The response, shape ``(n,)``.
+        setpoint: The setpoint, in the units of ``y``.
+        tol: Half-width of the band, as a fraction of the step.
+
+    Returns:
+        Time (s).
     """
     sp = jnp.asarray(setpoint)
     span = jnp.abs(sp - y[0]) + 1e-30
@@ -92,7 +156,15 @@ def settling_time(t: Array, y: Array, setpoint: ArrayLike, *, tol: float = 0.02)
 
 
 def steady_state_error(y: Array, setpoint: ArrayLike) -> Array:
-    """Offset of the final value from the setpoint, ``sp - y[-1]``."""
+    """Offset of the final value from the setpoint, ``sp - y[-1]``.
+
+    Args:
+        y: The response, shape ``(n,)``.
+        setpoint: The setpoint, in the units of ``y``.
+
+    Returns:
+        The offset, in the units of ``y``.
+    """
     return jnp.asarray(setpoint) - y[-1]
 
 
@@ -129,7 +201,17 @@ class StepInfo(NamedTuple):
 
 
 def step_info(t: Array, y: Array, setpoint: ArrayLike, *, settle_tol: float = 0.02) -> StepInfo:
-    """Compute the standard step-response metrics for a trajectory ``(t, y)``."""
+    """Compute the standard step-response metrics for a trajectory ``(t, y)``.
+
+    Args:
+        t: Times (s), shape ``(n,)``.
+        y: The response, shape ``(n,)``.
+        setpoint: The setpoint, in the units of ``y``.
+        settle_tol: Half-width of the settling band, as a fraction of the step.
+
+    Returns:
+        The metrics.
+    """
     return StepInfo(
         overshoot=overshoot(y, setpoint),
         peak_time=peak_time(t, y, setpoint),

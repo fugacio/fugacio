@@ -107,8 +107,8 @@ def fit_saft_kij(
         x: Liquid mole fractions of component 0 at each point, shape ``(k,)``;
             the second component is ``1 - x``.
         p_exp: Measured bubble pressures (Pa), shape ``(k,)``.
-        tc: Critical temperatures of the two components, K (for Wilson seeding).
-        pc: Critical pressures of the two components, Pa (for Wilson seeding).
+        tc: Critical temperatures (K) of the two components, for first estimates.
+        pc: Critical pressures (Pa) of the two components, for first estimates.
         omega: Acentric factors of the two components (for Wilson seeding).
         max_iter: Levenberg-Marquardt iteration cap.
 

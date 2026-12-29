@@ -57,6 +57,12 @@ def share_kernels(function: Callable[..., Any]) -> Callable[..., Any]:
     XLA copies a compiled function, such as the root of a cubic equation of state, into
     each of its uses. A large solver compiles and runs faster when it doesn't. Put this
     decorator inside `jax.jit`. It has no effect on versions of JAX without the setting.
+
+    Args:
+        function: The function to compile.
+
+    Returns:
+        The compiled function.
     """
 
     @wraps(function)

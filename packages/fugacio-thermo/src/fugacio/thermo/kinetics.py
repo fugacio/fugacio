@@ -47,6 +47,9 @@ def arrhenius(t: ArrayLike, a: ArrayLike, ea: ArrayLike) -> Array:
         t: Temperature (K).
         a: Pre-exponential factor (same units as the returned ``k``).
         ea: Activation energy (J/mol).
+
+    Returns:
+        Rate constant, in the units of ``a``.
     """
     return jnp.asarray(a) * jnp.exp(-jnp.asarray(ea) / (R * jnp.asarray(t)))
 
@@ -59,6 +62,15 @@ def arrhenius_ref(
     Numerically better conditioned than `arrhenius` for regression, because
     ``k_ref`` is the rate constant at ``t_ref`` (an O(1)-scaled quantity) rather
     than the extrapolated intercept ``A``.
+
+    Args:
+        t: Temperature (K).
+        k_ref: Rate constant at ``t_ref``.
+        ea: Activation energy (J/mol).
+        t_ref: Reference temperature (K).
+
+    Returns:
+        Rate constant, in the units of ``k_ref``.
     """
     t = jnp.asarray(t)
     return jnp.asarray(k_ref) * jnp.exp(-jnp.asarray(ea) / R * (1.0 / t - 1.0 / t_ref))

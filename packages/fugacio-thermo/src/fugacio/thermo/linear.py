@@ -120,6 +120,15 @@ def dense_jacobian(
     directions with a compiled loop. Nested unit solves then needn't acquire
     another tangent batch dimension. The resulting matrix and solve remain
     dense; this option bounds derivative working storage, not matrix storage.
+
+    Args:
+        residual: Square system ``residual(x, theta)``.
+        x: Point of evaluation, shape ``(n,)``.
+        theta: Parameters of the residual.
+        vectorize: Whether to evaluate all directions at once, which takes more memory.
+
+    Returns:
+        The factored Jacobian.
     """
     if vectorize:
         matrix = jax.jacfwd(lambda u: residual(u, theta))(x).reshape(x.size, x.size)

@@ -315,6 +315,19 @@ def stoichiometric_reactor(
     feed temperature) the duty follows; with ``duty`` (zero is adiabatic) the
     outlet temperature follows from a PH flash.
 
+    Args:
+        feed: Inlet stream.
+        reactions: One reaction, or a sequence of them.
+        extent: Extent of each reaction (mol/s).
+        conversion: Fraction of the limiting reactant that reacts.
+        t_out: Outlet temperature (K).
+        duty: Heat added (W).
+        dp: Pressure drop (Pa).
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        The outlet, the extents (mol/s), and the heat (W).
+
     Raises:
         ValueError: For conflicting or missing specifications, a conversion
             outside ``[0, 1]``, a negative outlet flow, or a reference-fluid package.
@@ -487,6 +500,9 @@ def conversion(feed: Stream, outlet: Stream, component: int | str) -> Array:
         feed: Reactor feed.
         outlet: Reactor outlet on the same components.
         component: Name or index of the component.
+
+    Returns:
+        Fraction of the component that reacted.
     """
     i = component_index(feed.components, component)
     return (feed.n[i] - outlet.n[i]) / feed.n[i]

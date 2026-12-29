@@ -339,6 +339,18 @@ def odeint_final(
     A convenience wrapper over `odeint` for the common case of a single
     interval with ``steps`` uniform steps; differentiable in ``y0``, ``t0``, ``t1``, and
     ``theta``.
+
+    Args:
+        func: Right-hand side ``func(t, y, theta)``.
+        y0: Initial state, any pytree.
+        t0: Start time (s).
+        t1: End time (s).
+        theta: Parameters of ``func``.
+        method: Name of the integration method.
+        steps: Number of steps.
+
+    Returns:
+        The state at ``t1``.
     """
     ts = jnp.stack([jnp.asarray(t0, dtype=float), jnp.asarray(t1, dtype=float)])
     traj = odeint(func, y0, ts, theta, method=method, substeps=steps)

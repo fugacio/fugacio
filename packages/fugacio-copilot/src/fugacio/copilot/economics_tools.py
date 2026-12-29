@@ -51,6 +51,16 @@ def priced(
 ) -> EquipmentCost:
     """Cost one item, refusing one that the correlation doesn't cover.
 
+    Args:
+        kind: Kind of equipment.
+        size: Size, in the unit of the correlation for ``kind``.
+        pressure_barg: Pressure (barg).
+        material: Material of construction.
+        diameter: Diameter (m), for a vessel.
+
+    Returns:
+        The cost and the factors behind it.
+
     Raises:
         ValueError: If the size, pressure, or material is outside the correlation.
     """
@@ -147,7 +157,11 @@ def _net_present_value(cash_flows: list[float], discount_rate: float = 0.1) -> J
 
 
 def economics_tool_specs() -> list[ToolSpec]:
-    """Tools for equipment costs, utilities, and investment figures."""
+    """Tools for equipment costs, utilities, and investment figures.
+
+    Returns:
+        The tools.
+    """
     rate = "a year, as a fraction (default 0.1, which is 10%)"
     coverage = "; ".join(f"{kind}: {text}" for kind, text in _COVERAGE.items())
     return [

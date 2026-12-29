@@ -66,7 +66,22 @@ def flash_pt_saft(
     tol: float = 1e-12,
     max_iter: int = 300,
 ) -> FlashResult:
-    """Isothermal flash value; NaN when `flash_pt_saft_with_info` reports failure."""
+    """Isothermal flash value; NaN when `flash_pt_saft_with_info` reports failure.
+
+    Args:
+        params: PC-SAFT parameters.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K), for the first estimate only.
+        pc: Critical pressures (Pa), for the first estimate only.
+        omega: Acentric factors, for the first estimate only.
+        tol: Largest residual in ``ln K``.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The vapor fraction, the phase compositions, and the K-values.
+    """
     solved = flash_pt_saft_with_info(params, t, p, z, tc, pc, omega, tol=tol, max_iter=max_iter)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -89,6 +104,20 @@ def flash_pt_saft_with_info(
     Rachford-Rice material balance, seeded from Wilson K-values (`solve_flash`). The converged
     ``(beta, x, y)`` is differentiable in ``(T, P, z)`` and the PC-SAFT
     parameters through implicit differentiation of the fixed point.
+
+    Args:
+        params: PC-SAFT parameters.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K), for the first estimate only.
+        pc: Critical pressures (Pa), for the first estimate only.
+        omega: Acentric factors, for the first estimate only.
+        tol: Largest residual in ``ln K``.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The split and its report.
     """
     z = jnp.asarray(z, dtype=float)
     k0 = wilson_k(t, p, tc, pc, omega)
@@ -112,7 +141,18 @@ def flash_pt_saft_with_info(
 def fugacity_and_z(
     params: SaftParameters, t: Array, p: Array, x: Array, phase: str
 ) -> tuple[Array, Array]:
-    """``(ln phi, Z)`` on a density branch, for the shared saturation solver."""
+    """``(ln phi, Z)`` on a density branch, for the shared saturation solver.
+
+    Args:
+        params: PC-SAFT parameters.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        phase: ``"liquid"`` or ``"vapor"``.
+
+    Returns:
+        ``(ln phi, Z)``.
+    """
     rho = molar_density(params, t, p, x, phase=phase)
     return ln_fugacity_coefficients_at(params, rho, t, p, x), p / (rho * R * t)
 
@@ -145,6 +185,17 @@ def bubble_pressure_saft_with_info(
 
     The method and the failure reports are those of
     `fugacio.thermo.equilibrium.bubble_pressure_eos_with_info`.
+
+    Args:
+        params: PC-SAFT parameters.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K), for the first estimate only.
+        pc: Critical pressures (Pa), for the first estimate only.
+        omega: Acentric factors, for the first estimate only.
+
+    Returns:
+        The pressure (Pa) and the incipient composition, with a report.
     """
     return _saturation_pressure(params, t, x, tc, pc, omega, bubble=True)
 
@@ -152,7 +203,19 @@ def bubble_pressure_saft_with_info(
 def bubble_pressure_saft(
     params: SaftParameters, t: ArrayLike, x: Array, tc: Array, pc: Array, omega: Array
 ) -> SaturationResult:
-    """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure."""
+    """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure.
+
+    Args:
+        params: PC-SAFT parameters.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K), for the first estimate only.
+        pc: Critical pressures (Pa), for the first estimate only.
+        omega: Acentric factors, for the first estimate only.
+
+    Returns:
+        The pressure (Pa) and the incipient composition.
+    """
     solved = bubble_pressure_saft_with_info(params, t, x, tc, pc, omega)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -164,6 +227,17 @@ def dew_pressure_saft_with_info(
 
     The method and the failure reports are those of
     `fugacio.thermo.equilibrium.dew_pressure_eos_with_info`.
+
+    Args:
+        params: PC-SAFT parameters.
+        t: Temperature (K).
+        y: Vapor mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K), for the first estimate only.
+        pc: Critical pressures (Pa), for the first estimate only.
+        omega: Acentric factors, for the first estimate only.
+
+    Returns:
+        The pressure (Pa) and the incipient composition, with a report.
     """
     return _saturation_pressure(params, t, y, tc, pc, omega, bubble=False)
 
@@ -171,7 +245,19 @@ def dew_pressure_saft_with_info(
 def dew_pressure_saft(
     params: SaftParameters, t: ArrayLike, y: Array, tc: Array, pc: Array, omega: Array
 ) -> SaturationResult:
-    """Dew pressure and incipient liquid ``(P, x)``; NaN on failure."""
+    """Dew pressure and incipient liquid ``(P, x)``; NaN on failure.
+
+    Args:
+        params: PC-SAFT parameters.
+        t: Temperature (K).
+        y: Vapor mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K), for the first estimate only.
+        pc: Critical pressures (Pa), for the first estimate only.
+        omega: Acentric factors, for the first estimate only.
+
+    Returns:
+        The pressure (Pa) and the incipient composition.
+    """
     solved = dew_pressure_saft_with_info(params, t, y, tc, pc, omega)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -210,7 +296,16 @@ def psat_saft_with_info(params: SaftParameters, t: ArrayLike, p_guess: ArrayLike
 
 
 def psat_saft(params: SaftParameters, t: ArrayLike, p_guess: ArrayLike) -> Array:
-    """Saturation pressure (Pa); NaN when `psat_saft_with_info` reports failure."""
+    """Saturation pressure (Pa); NaN when `psat_saft_with_info` reports failure.
+
+    Args:
+        params: PC-SAFT parameters.
+        t: Temperature (K).
+        p_guess: First estimate of the pressure (Pa).
+
+    Returns:
+        Vapor pressure (Pa).
+    """
     solved = psat_saft_with_info(params, t, p_guess)
     return nan_unless_converged(solved.value, solved.report)
 

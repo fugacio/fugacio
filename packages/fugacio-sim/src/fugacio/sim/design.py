@@ -250,6 +250,18 @@ def controller(
 
     Reads as control language: drive ``controlled`` to ``set_point`` by moving
     ``manipulated`` within ``[lo, hi]``. Combine several with `solve_design`.
+
+    Args:
+        simulate: The simulation, which `solve_design` takes as well.
+        manipulated: Name of the parameter to move.
+        controlled: Function that reads the controlled value from the simulation.
+        set_point: Value to reach.
+        lo: Lowest value of the parameter.
+        hi: Highest value of the parameter.
+        name: Name of the specification.
+
+    Returns:
+        The specification.
     """
     return DesignSpec(
         manipulated=manipulated,

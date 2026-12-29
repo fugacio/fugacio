@@ -414,7 +414,11 @@ def _tune_mpc_weights(
 # Registry
 # --------------------------------------------------------------------------- #
 def mpc_tool_specs() -> list[ToolSpec]:
-    """Tools for LQR, Kalman filters, and model predictive control."""
+    """Tools for LQR, Kalman filters, and model predictive control.
+
+    Returns:
+        The tools.
+    """
 
     def matrix(description: str) -> JsonDict:
         return {

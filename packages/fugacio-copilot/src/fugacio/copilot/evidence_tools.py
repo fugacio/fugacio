@@ -26,7 +26,11 @@ from fugacio.thermo.provenance import PackageEvidence, assess_applicability, dat
 
 
 def measured_corpus() -> dict[str, Any]:
-    """List measured systems and exact source coverage, without claiming model qualification."""
+    """List measured systems and exact source coverage, without claiming model qualification.
+
+    Returns:
+        The systems and their sources, as plain data.
+    """
     observations = load_corpus()
     pairs = sorted({o.components for o in observations})
     return {
@@ -51,7 +55,17 @@ def inspect_thermodynamic_evidence(
     temperature: float = 298.15,
     pressure: float = 101325.0,
 ) -> dict[str, Any]:
-    """Inspect missing/curated/predictive interactions without fabricating a missing model."""
+    """Inspect missing/curated/predictive interactions without fabricating a missing model.
+
+    Args:
+        components: Component names.
+        method: Name of the property method.
+        temperature: Temperature (K).
+        pressure: Pressure (Pa).
+
+    Returns:
+        The evidence, as plain data.
+    """
     evidence = database_evidence(
         tuple(distinct(components)), method, use_database_kij=method == "pcsaft"
     )
@@ -72,7 +86,20 @@ def checked_flash(
     method: str = "pr",
     parameter_policy: str = "strict",
 ) -> dict[str, Any]:
-    """Return a flash only after numerical, physical, and applicability criteria pass."""
+    """Return a flash only after numerical, physical, and applicability criteria pass.
+
+    Args:
+        components: Component names.
+        z: Mole fractions, in the order of ``components``.
+        temperature: Temperature (K).
+        pressure: Pressure (Pa).
+        method: Name of the property method.
+        parameter_policy: ``"strict"`` refuses missing parameters, and ``"allow_ideal"``
+            assumes zeros.
+
+    Returns:
+        The state and its report, as plain data.
+    """
     names = distinct(components)
     z_arr = fractions(names, z, "z")
     pkg = package_for(names, method, parameter_policy=parameter_policy)
@@ -90,7 +117,15 @@ def checked_flash(
 
 
 def fit_measured_binary(components: list[str], holdout_source: str) -> dict[str, Any]:
-    """Fit measured binary NRTL and validate against an explicitly held-out publication."""
+    """Fit measured binary NRTL and validate against an explicitly held-out publication.
+
+    Args:
+        components: Component names.
+        holdout_source: DOI of the publication to hold out.
+
+    Returns:
+        The fit and its validation, as plain data.
+    """
     from fugacio.thermo.components import get
 
     names = {get(c).name for c in components}
@@ -103,7 +138,11 @@ def fit_measured_binary(components: list[str], holdout_source: str) -> dict[str,
 
 
 def evidence_tool_specs() -> list[ToolSpec]:
-    """Tools for inspecting sources, checking states, and fitting measured data."""
+    """Tools for inspecting sources, checking states, and fitting measured data.
+
+    Returns:
+        The tools.
+    """
     components = {"components": component_list()}
     return [
         ToolSpec(

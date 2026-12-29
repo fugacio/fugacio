@@ -37,7 +37,15 @@ ArrayLike = Array | float
 
 
 def volume_fractions(x: Array, volume: Array) -> Array:
-    """Volume (segment) fractions ``phi_i = x_i v_i / sum_j x_j v_j``."""
+    """Volume (segment) fractions ``phi_i = x_i v_i / sum_j x_j v_j``.
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        volume: Molecular sizes, of which only the ratios matter, shape ``(n,)``.
+
+    Returns:
+        The volume fractions, shape ``(n,)``.
+    """
     x = jnp.asarray(x)
     volume = jnp.asarray(volume)
     weighted = x * volume
@@ -65,7 +73,17 @@ def regular_solution_ln_gamma(x: Array, volume: Array, delta: Array, t: ArrayLik
 
 
 def regular_solution_gamma(x: Array, volume: Array, delta: Array, t: ArrayLike) -> Array:
-    """Activity coefficients from regular-solution theory."""
+    """Activity coefficients from regular-solution theory.
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        volume: Molar volumes of the pure liquids (m^3/mol), shape ``(n,)``.
+        delta: Solubility parameters (Pa^0.5), shape ``(n,)``.
+        t: Temperature (K).
+
+    Returns:
+        The activity coefficients, shape ``(n,)``.
+    """
     return jnp.exp(regular_solution_ln_gamma(x, volume, delta, t))
 
 
@@ -88,7 +106,15 @@ def flory_huggins_ln_gamma(x: Array, volume: Array) -> Array:
 
 
 def flory_huggins_gamma(x: Array, volume: Array) -> Array:
-    """Activity coefficients from the athermal Flory-Huggins model."""
+    """Activity coefficients from the athermal Flory-Huggins model.
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        volume: Molecular sizes, of which only the ratios matter, shape ``(n,)``.
+
+    Returns:
+        The activity coefficients, shape ``(n,)``.
+    """
     return jnp.exp(flory_huggins_ln_gamma(x, volume))
 
 
@@ -98,5 +124,14 @@ def hildebrand_ln_gamma(x: Array, volume: Array, delta: Array, t: ArrayLike) -> 
     The sum of `regular_solution_ln_gamma` (enthalpic) and
     `flory_huggins_ln_gamma` (combinatorial/entropic), giving a model that
     handles both energetic and size-asymmetry effects with pure-component data.
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        volume: Molar volumes of the pure liquids (m^3/mol), shape ``(n,)``.
+        delta: Solubility parameters (Pa^0.5), shape ``(n,)``.
+        t: Temperature (K).
+
+    Returns:
+        ``ln gamma_i``, shape ``(n,)``.
     """
     return regular_solution_ln_gamma(x, volume, delta, t) + flory_huggins_ln_gamma(x, volume)

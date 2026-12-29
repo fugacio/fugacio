@@ -109,7 +109,15 @@ class CaseValidationError(ValueError):
 
 
 def number(value: Any, path: str) -> float:
-    """Read a finite JSON number, rejecting booleans and implicit string casts."""
+    """Read a finite JSON number, rejecting booleans and implicit string casts.
+
+    Args:
+        value: The JSON value.
+        path: Where the value sits in the document, for error messages.
+
+    Returns:
+        The number.
+    """
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise CaseValidationError(path, "expected a finite number")
     result = float(value)
@@ -119,7 +127,17 @@ def number(value: Any, path: str) -> float:
 
 
 def integer(value: Any, path: str, minimum: int = 0, maximum: int = 10000) -> int:
-    """Read a bounded JSON integer without truncating floats."""
+    """Read a bounded JSON integer without truncating floats.
+
+    Args:
+        value: The JSON value.
+        path: Where the value sits in the document, for error messages.
+        minimum: Smallest value.
+        maximum: Largest value.
+
+    Returns:
+        The integer.
+    """
     if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
         raise CaseValidationError(path, f"expected an integer in [{minimum}, {maximum}]")
     return value
@@ -128,7 +146,17 @@ def integer(value: Any, path: str, minimum: int = 0, maximum: int = 10000) -> in
 def object_fields(
     value: Any, path: str, *, allowed: set[str], required: set[str] | None = None
 ) -> dict[str, Any]:
-    """Reject unknown or missing fields, retaining a useful nested error path."""
+    """Reject unknown or missing fields, retaining a useful nested error path.
+
+    Args:
+        value: The JSON object.
+        path: Where the value sits in the document, for error messages.
+        allowed: Names that it may have.
+        required: Names that it must have.
+
+    Returns:
+        The object.
+    """
     if not isinstance(value, dict) or not all(isinstance(k, str) for k in value):
         raise CaseValidationError(path, "expected an object")
     unknown = set(value) - allowed
@@ -141,7 +169,15 @@ def object_fields(
 
 
 def unit_for(symbol: str, path: str = "unit") -> Unit:
-    """Resolve a unit exactly; a misspelling never becomes a dimensionless value."""
+    """Resolve a unit exactly; a misspelling never becomes a dimensionless value.
+
+    Args:
+        symbol: Symbol of the unit.
+        path: Where the value sits in the document, for error messages.
+
+    Returns:
+        The unit.
+    """
     if not isinstance(symbol, str) or symbol not in UNITS:
         raise CaseValidationError(path, f"unknown unit {symbol!r}; choose from {sorted(UNITS)}")
     return UNITS[symbol]
@@ -158,6 +194,15 @@ def quantity(
 
     Dimensional literals require ``{"value": ..., "unit": ...}``. Temperature
     differences reject affine absolute-temperature units.
+
+    Args:
+        value: A mapping with ``"value"`` and ``"unit"``, or a bare number.
+        dimension: Dimension that it must have.
+        path: Where the value sits in the document, for error messages.
+        difference: Whether a temperature is a difference.
+
+    Returns:
+        The value in SI units.
     """
     if isinstance(value, int | float) and not isinstance(value, bool):
         if dimension != DIMENSIONLESS:
@@ -177,11 +222,28 @@ def quantity(
 
 
 def display_value(value: float, symbol: str) -> float:
-    """Convert an SI result to a requested display unit."""
+    """Convert an SI result to a requested display unit.
+
+    Args:
+        value: The value in SI units.
+        symbol: Symbol of the unit to show.
+
+    Returns:
+        The value in that unit.
+    """
     unit = unit_for(symbol)
     return (value - unit.offset) / unit.factor
 
 
 def multiply_dimensions(left: Dimension, right: Dimension, sign: int = 1) -> Dimension:
-    """Combine dimensions for multiplication or division."""
+    """Combine dimensions for multiplication or division.
+
+    Args:
+        left: First dimension.
+        right: Second dimension.
+        sign: 1 to multiply, or -1 to divide.
+
+    Returns:
+        The combined dimension.
+    """
     return tuple(a + sign * b for a, b in zip(left, right, strict=True))  # type: ignore[return-value]

@@ -111,6 +111,21 @@ def residual_properties(
     from. The Gibbs residual equals ``R T sum_i x_i ln(phi_i)``, the
     partial-molar identity tying this module to
     `fugacio.thermo.eos.ln_phi_mixture`.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        The residual Gibbs energy (J/mol), enthalpy (J/mol), and entropy (J/mol/K).
     """
     t = jnp.asarray(t, dtype=float)
     p = jnp.asarray(p, dtype=float)
@@ -138,7 +153,23 @@ def residual_gibbs(
     phase: str = "vapor",
     kij: Array | None = None,
 ) -> Array:
-    """Residual molar Gibbs energy ``G - G_ig`` at fixed ``T, P`` (J/mol)."""
+    """Residual molar Gibbs energy ``G - G_ig`` at fixed ``T, P`` (J/mol).
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        ``G - G_ig`` (J/mol).
+    """
     return residual_properties(eos, t, p, x, tc, pc, omega, phase=phase, kij=kij).gibbs
 
 
@@ -154,7 +185,23 @@ def residual_enthalpy(
     phase: str = "vapor",
     kij: Array | None = None,
 ) -> Array:
-    """Residual molar enthalpy ``H - H_ig`` at fixed ``T, P`` (J/mol)."""
+    """Residual molar enthalpy ``H - H_ig`` at fixed ``T, P`` (J/mol).
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        ``H - H_ig`` (J/mol).
+    """
     return residual_properties(eos, t, p, x, tc, pc, omega, phase=phase, kij=kij).enthalpy
 
 
@@ -170,7 +217,23 @@ def residual_entropy(
     phase: str = "vapor",
     kij: Array | None = None,
 ) -> Array:
-    """Residual molar entropy ``S - S_ig`` at fixed ``T, P`` (J/mol/K)."""
+    """Residual molar entropy ``S - S_ig`` at fixed ``T, P`` (J/mol/K).
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        ``S - S_ig`` (J/mol/K).
+    """
     return residual_properties(eos, t, p, x, tc, pc, omega, phase=phase, kij=kij).entropy
 
 
@@ -191,6 +254,21 @@ def residual_cp(
     Obtained as ``(d H_res / dT)_P`` by automatic differentiation of
     `residual_enthalpy`, so it needs no separately derived second-derivative
     formula and stays consistent with the enthalpy departure.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        ``Cp - Cp_ig`` (J/mol/K).
     """
     t = jnp.asarray(t, dtype=float)
 
