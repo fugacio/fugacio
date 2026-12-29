@@ -47,7 +47,6 @@ you pass `parameter_policy="allow_ideal"`.
   rigorous T-Q curves on both sides, zone-wise LMTD, and one closing spec
   (`duty`, `t_hot_out`, `t_cold_out`, `min_approach`, or `ua`); each side may
   use its own property package.
-- `bubble_pressure` / `antoine_psat`: lightweight modified-Raoult helpers.
 
 Every unit is one compiled kernel with the property package and every
 operating value as dynamic arguments, so it compiles once per package structure
