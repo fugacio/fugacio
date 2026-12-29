@@ -11,6 +11,7 @@ temperature, or pressure.
 
 from __future__ import annotations
 
+import operator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -55,6 +56,20 @@ def _check_state(z: Array, flow: ArrayLike, t: ArrayLike, p: ArrayLike) -> None:
         valid = value >= 0 if smallest == "nonnegative" else value > 0
         if not np.all(np.isfinite(value) & valid):
             raise ValueError(f"the stream's {label} must be {smallest}; got {value}")
+
+
+def component_index(component: str | int, components: tuple[str, ...]) -> int:
+    """Position of a component given by its name or its index.
+
+    Raises:
+        ValueError: If the name isn't in ``components`` or the index is out of range.
+    """
+    if isinstance(component, str):
+        if component in components:
+            return components.index(component)
+    elif 0 <= operator.index(component) < len(components):
+        return operator.index(component)
+    raise ValueError(f"no component {component!r}; choose one of {', '.join(components)}")
 
 
 @dataclass(frozen=True)
