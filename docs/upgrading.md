@@ -21,7 +21,9 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | `batch_reactor(feed, reactions, rate_laws, volume, time)` | `batch_reactor(feed, reactions, time, rate_laws, volume=volume)` |
 | `batch_reactor(..., adiabatic=True)` | `batch_reactor(..., duty=0.0)` |
 | `pfr(..., tol=, max_iter=)` | Remove the arguments; they had no effect |
-| `EOFlowsheet` reactor blocks with a default `duty` of 0 | The same default, but you can now give `t_out` alone; giving both raises `ValueError` |
+| `eo.StoichiometricReactor(nu=nu, key=(0,), conversion=x)`, adiabatic by default | `eo.StoichiometricReactor(reactions=reactions, conversion=x, key="name")`, at the feed's temperature by default. Pass `duty=0.0` for an adiabatic one |
+| Default outlet pressures, flash conditions, split fractions, and stage counts in `fugacio.sim.eo` blocks | Give them; they're required |
+| `eo.Scales(enthalpy_flow=, enthalpy_molar=, entropy_molar=)` | Remove the arguments |
 | `Flowsheet.solve_with_info(...)` passing any keyword on to the solver | Only `method`, `tol`, and `max_iter`; a misspelled option raises `TypeError` |
 | `KeyError` for a parameter missing from an `EOFlowsheet` solve | `ValueError`, naming the parameter |
 | `ConvergenceError` from `Stream.from_fractions` for bad fractions | `ValueError`, which also covers a negative flow, temperature, or pressure |
@@ -29,10 +31,17 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | `purity(product, i, x)`, `component_flow(product, i, flow)` | `purity(i, product, x)`, `component_flow(i, product, flow)`, in the same order as `recovery`. The component `i` can also be a name |
 | `sweeps=` and `homotopy=` on `rigorous_column` | Remove them; the solver now does what they were for by itself |
 | `conversion(feed, outlet, component_index=0)` | `conversion(feed, outlet, component)`, with a name or an index |
+| `decanter(feed, pkg, t=t)`, `three_phase_flash(feed, t, p, pkg)`, `reactive_flash(feed, reactions, t, p, pkg)` | Pass the package as `model=pkg`; without it, `reactive_flash` uses Peng-Robinson |
+| `solve_with_info` on a flowsheet raising `ConvergenceError` for a failed unit | It returns the report with that unit's name; `solve` still raises |
 | `t_init=` on heaters, valves, mixers, exchangers, and other energy-balanced units | Remove it; the solver never needed it. `cstr` keeps its own, which picks a steady state |
 | `minimize(..., inner_iter=)`, and the same for `argmin` | Remove the argument |
 | `minimize(..., method="gradient-descent")` | `method="bfgs"`, the default, or `method="newton"` |
 | `argmin_with_info(...)` | `minimize(...)`, whose `x` you can now differentiate |
+| `fugacio.sim.bubble_pressure(...)` for two components with Antoine coefficients | `package_for(components, method).bubble_pressure(t, x)` |
+| `fugacio.sim.antoine_psat` | `fugacio.thermo.antoine_psat` |
+| `azeotrope_pressure(..., tol=, max_iter=)`, and the same for `azeotrope_temperature` | Remove the arguments |
+| Diagrams and `residue_curve` with any object that has bubble-point methods | Pass a property package |
+| `result.solver_info()["dense_fallback"]`, `LinearReport.used_dense_fallback` | Remove them; the column's linear solver no longer needs a fallback |
 | `fugacio.sim.mpc.qp` | `fugacio.sim.qp`; `fugacio.sim.mpc` still exports `solve_qp` |
 | `--overrides` on `fugacio study` commands | Put the overrides in the study file; the option always failed |
 
@@ -42,6 +51,12 @@ Some results change too:
 - `cstr` returns the steady state that a tank reaches when it starts up from the feed. Pass `t_init` to start from another temperature.
 - The points of a `pfr` profile are no longer evenly spaced. Use `result.coordinate`.
 - `rigorous_column` converges from a cold start for far more columns, such as those with two sharp purities, light gases, or a strongly nonideal liquid. If you tuned a `guess` or `max_iter` to get there, you can probably remove it. `max_iter` now caps the total number of linear solves.
+- `stoichiometric_reactor` takes several reactions, with extents or conversions. A reaction that doesn't conserve its elements raises `ValueError`.
+- `splitter` and `component_separator` raise `ConvergenceError` for an invalid feed, as the other units do.
+- The efficiency of an `eo.Turbine` is 0.85 by default, as in `turbine`. It was 0.75.
+- `gilliland_stages` uses Molokanov's correlation, so stage counts shift by a few percent. Below the minimum reflux ratio it returns NaN, and at the minimum, infinity.
+- `shortcut_column` raises `ValueError` if the light key isn't the more volatile one, or if the products don't add up to the feed.
+- Binary diagrams run from 0 to 1 by default. Azeotrope searches find heterogeneous azeotropes too, and mark them with `heterogeneous`.
 - `heater` takes any `vapor_fraction` for a mixture, not only 0 and 1.
 - `heat_exchanger` with `ua`, `area`, or `min_approach` now works when the curves pinch inside the exchanger. It used to fail or return half of the largest possible duty.
 - `minimize`, `argmin`, and `least_squares` use new methods that scale the problem themselves. Remove any scaling that you added to help them. Their `tol` is now relative.
@@ -61,6 +76,8 @@ Some results change too:
 | `liquid_reference_fugacity(eos, t, p, tc, pc, omega)` | `ln_liquid_reference_fugacity(vapor_pressure, t, p, omega)`, which returns the logarithm; get the first argument from `vapor_pressures_for(components)` |
 | `reference_domain(t, composition, tc, eos, pc, omega)` | `reference_domain(t, composition, vapor_pressure)` |
 | `heterogeneous_azeotrope(..., eos=)` | Remove the argument |
+| `eos.a_pure(eos, t, tc, pc, omega)` | `eos.omega_a * (R * tc)**2 / pc * alpha(eos, t, tc, omega)` |
+| `diffcheck.max_jacobian_error(f, x)` | Compare `jax.jacobian(f)(x)` with `diffcheck.finite_difference_jacobian(f, x)` |
 
 - Ideal-gas heat capacities of the common gases and solvents follow the TRC tables within 0.4% from cryogenic temperatures to 1500 K. They were up to four times too low in the cold.
 - NRTL, UNIQUAC, and UNIFAC packages use measured vapor pressures. They used to take them from Peng-Robinson, which is off by up to 10% for water and alcohols. The ethanol and water azeotrope at 1 atm moves from 96% to 88% ethanol, and the measured value is 89%.
@@ -68,6 +85,7 @@ Some results change too:
 - If you call `gamma_phi_package` yourself, pass `vapor_pressure=vapor_pressures_for(names)`. Without it, the vapor pressures are estimates. Refit any parameters of your own against the new ones.
 - About 90 other wrong values in the component database are fixed, mostly liquid viscosities and surface tensions.
 - UNIFAC covers 362 components instead of 97, and the NRTL table 299 pairs instead of 186. A UNIFAC mixture whose groups have no interaction parameters now raises `KeyError`.
+- Components can also be given by formula or synonym. A formula that several isomers share raises an error.
 - A phase that doesn't exist at a temperature and pressure gives NaN, and so does a reference fluid outside its published range. Both used to give a plausible number.
 - A pure liquid property above the critical temperature is NaN. In a mixture, a dissolved gas counts as its own liquid at a lower temperature.
 - `equilibrium` handles reactions that run to completion and feeds that lack a reactant. Dependent reactions, and reactions that don't conserve their elements, raise `ValueError`.
@@ -101,6 +119,22 @@ Some results change too:
 
 - Compressors, trays, and fired heaters no longer count their purchased cost twice, and a fired heater costs about a fifth as much as before. An unknown material raises `KeyError`, and `EquipmentCost.in_range` tells you whether the correlation covers the size and pressure.
 - `synthesize_network` designs only networks that respect every stream's supply and target. It reports what's wrong in `problems`.
+
+### Saved cases and the command line
+
+| Before | After |
+| --- | --- |
+| `"flow": "co"` on an exchanger | `"flow": "parallel"` |
+| `within_size_range` in an equipment record | `in_range`, which covers the pressure too |
+| One `tray` item for a stack of trays | The same item with `"quantity": n` |
+| `"method": "SLSQP"` and a numeric `status` in an optimization record | `"SQP"` and a name, such as `"converged"` |
+| `fallback_policy` in a column's `linear_system` record | Remove it |
+| `render_report` and `render_artifact` from `fugacio.sim.cases.results` | Import them from `fugacio.sim.cases.reports` |
+
+- `fugacio` keeps compiled kernels in your user cache directory, so later commands start faster. Use `--jax-cache off` to turn that off.
+- Exit code 2 now only means that a run failed its checks. A mistyped command gives 1.
+- Optimization studies report the shadow price of each constraint.
+- A column feed below the pressure of its stage, and a separator outlet above its inlet pressure, fail the operating limits.
 
 ### Copilot
 

@@ -18,8 +18,10 @@ import pytest
 
 from fugacio.sim import (
     ColumnFeed,
+    SideDraw,
     Stream,
     absorber,
+    boilup_ratio,
     bottoms_rate,
     distillate_rate,
     enthalpy_flow,
@@ -228,6 +230,18 @@ def test_sharp_splits_converge_from_a_cold_start() -> None:
         _check_balances(res, [feed])
 
 
+def test_a_tall_column_separates_an_equimolar_feed_completely() -> None:
+    # Traces decide where the separation takes place among the 64 stages, so the balances
+    # must close to many digits before the column settles.
+    feed = _bt_feed()
+    column = rigorous_column(
+        [ColumnFeed(feed, 32)], 64, p=ATM, specs=[reflux_ratio(2.5), distillate_rate(50.0)]
+    )
+    assert float(column.distillate.z[0]) > 1 - 1e-6
+    assert float(column.bottoms.z[1]) > 1 - 1e-6
+    assert int(column.report.iterations) < 20
+
+
 def test_a_light_gas_column_with_a_partial_condenser_starts_from_wilson_k_values() -> None:
     # At 27 bar, the equation of state has one root for most trial compositions.
     names = ("methane", "ethane", "propane", "n-butane")
@@ -309,6 +323,35 @@ def test_a_condenser_temperature_sets_what_leaves_with_a_noncondensable_gas() ->
 def test_impossible_specifications_are_rejected_before_the_solve(specs, message) -> None:
     with pytest.raises(ValueError, match=message):
         rigorous_column([ColumnFeed(_bt_feed(), 6)], 12, p=ATM, specs=specs)
+
+
+@pytest.mark.parametrize(
+    ("t_feed", "reflux", "boilup", "draw", "distillate", "bottoms"),
+    [
+        (320.0, 3.0, 2.0, 0.5, 2.326122, 3.039946),
+        (320.0, 3.0, 2.0, 1.5, 1.403075, 1.537280),
+        # A superheated feed carries more vapor than the reflux of this column condenses.
+        (355.0, 0.6, 3.6, 0.5, None, None),
+    ],
+)
+def test_a_large_side_draw_leaves_a_column_to_start_from(
+    t_feed, reflux, boilup, draw, distillate, bottoms
+) -> None:
+    names = ("propane", "n-butane", "n-pentane")
+    feed = Stream.from_fractions(names, jnp.array([0.4, 0.35, 0.25]), 10.0, t_feed, 7e5)
+    column = rigorous_column(
+        [ColumnFeed(feed, 4)],
+        8,
+        p=8e5,
+        specs=[reflux_ratio(reflux), boilup_ratio(boilup)],
+        side_draws=[SideDraw(6, "liquid", draw)],
+    )
+    taken = column.side_draws[0].total
+    total = column.distillate.total + column.bottoms.total + taken
+    assert float(total) == pytest.approx(10.0, rel=1e-7)
+    if distillate is not None:
+        assert float(column.distillate.total) == pytest.approx(distillate, rel=1e-5)
+        assert float(column.bottoms.total) == pytest.approx(bottoms, rel=1e-5)
 
 
 def test_components_missing_from_the_feed_change_nothing() -> None:

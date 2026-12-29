@@ -2,9 +2,9 @@
 
 The block representation stores a nearest-neighbor chain and a small dense
 border. Coloring assembles its Jacobian without a stage-sized autodiff batch.
-Block elimination pivots within each diagonal block; a residual check selects
-a pivoted dense fallback when that elimination isn't adequate. The
-fallback changes the linear algorithm, never the nonlinear equations.
+Orthogonal elimination works through the chain once, so its cost is proportional
+to the number of blocks, and it's as stable as a dense QR factorization. Each
+solution is checked against the original equations.
 """
 
 from __future__ import annotations
@@ -16,16 +16,20 @@ from typing import Any, NamedTuple, Protocol
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.linalg import lu_factor, lu_solve
+from jax.scipy.linalg import solve_triangular
 
 
 class LinearReport(NamedTuple):
-    """Independent linear residual and information about the actual algorithm."""
+    """Independent check of a linear solution.
+
+    ``backward_error`` compares the residual with the sizes of the matrix and the
+    solution. ``relative_residual`` compares it with the right-hand side, apart from the
+    unavoidable rounding of each equation's own terms.
+    """
 
     accepted: Array
     backward_error: Array
     relative_residual: Array
-    used_dense_fallback: Array
 
     def to_dict(self) -> dict[str, Any]:
         """Return concrete JSON data, retaining a nonfinite residual as null."""
@@ -37,7 +41,6 @@ class LinearReport(NamedTuple):
             "accepted": bool(self.accepted),
             "backward_error": error if math.isfinite(error) else None,
             "relative_residual": residual if math.isfinite(residual) else None,
-            "used_dense_fallback": bool(self.used_dense_fallback),
         }
 
 
@@ -67,13 +70,20 @@ class Jacobian(Protocol):
 JacobianFn = Callable[[Array, Any], Jacobian]
 
 
-def _residual_errors(
+def residual_errors(
     matvec: Callable[[Array], Array],
     magnitude_matvec: Callable[[Array], Array],
     x: Array,
     rhs: Array,
 ) -> tuple[Array, Array]:
-    ax = matvec(x)
+    """Backward error and relative residual of ``A x = rhs``, as in `LinearReport`.
+
+    Args:
+        matvec: Multiplies ``A`` by a vector or by several columns.
+        magnitude_matvec: The same for the matrix of absolute values.
+        x: Solution to check.
+        rhs: Right-hand side, or several columns.
+    """
     # Normwise errors for each RHS. Tiny individual equations or exactly zero
     # solution components mustn't impose componentwise relative accuracy on a
     # pivoted solve. Both scales are homogeneous in RHS/metric units.
@@ -81,12 +91,15 @@ def _residual_errors(
     matrix_norm = jnp.max(magnitude_matvec(jnp.ones_like(x)), axis=0)
     rhs_norm = jnp.max(jnp.abs(rhs), axis=0)
     scale = jnp.maximum(matrix_norm * jnp.max(jnp.abs(x), axis=0) + rhs_norm, tiny)
-    residual = jnp.max(jnp.abs(ax - rhs), axis=0)
+    error = jnp.abs(matvec(x) - rhs)
     # A backward-stable result can still leave an unusably large Newton
     # residual when the solution contains very large components. Also require
-    # accuracy relative to each RHS as a whole. Zero individual RHS entries
-    # don't impose spurious componentwise relative-accuracy requirements.
-    return jnp.max(residual / scale), jnp.max(residual / jnp.maximum(rhs_norm, tiny))
+    # accuracy relative to each RHS as a whole. An equation whose terms cancel
+    # can't be satisfied to better than the rounding of those terms, so that
+    # part of its residual doesn't count.
+    rounding = 32 * jnp.finfo(rhs.dtype).eps * (magnitude_matvec(jnp.abs(x)) + jnp.abs(rhs))
+    residual = jnp.max(jnp.maximum(error - rounding, 0.0), axis=0)
+    return jnp.max(jnp.max(error, axis=0) / scale), jnp.max(residual / jnp.maximum(rhs_norm, tiny))
 
 
 def _tolerance(dtype: Any) -> float:
@@ -131,45 +144,16 @@ def dense_jacobian(
 
 
 class _ChainFactor(NamedTuple):
-    lu: Array
-    pivots: Array
-    upper_reduced: Array
-    lower: Array
+    """QR factors of a bordered chain, one step per block, and those of its border."""
 
-    def solve(self, rhs: Array) -> Array:
-        def forward(previous: Array, item: tuple[Array, ...]) -> tuple[Array, Array]:
-            lu, pivots, lower, b = item
-            value = lu_solve((lu, pivots), b - lower @ previous)
-            return value, value
-
-        _, reduced = jax.lax.scan(
-            forward,
-            jnp.zeros_like(rhs[0]),
-            (self.lu, self.pivots, self.lower, rhs),
-        )
-
-        def backward(following: Array, item: tuple[Array, Array]) -> tuple[Array, Array]:
-            upper, value = item
-            x = value - upper @ following
-            return x, x
-
-        _, values = jax.lax.scan(
-            backward, jnp.zeros_like(rhs[0]), (self.upper_reduced, reduced), reverse=True
-        )
-        return values
-
-
-def _chain_factor(lower: Array, diagonal: Array, upper: Array) -> _ChainFactor:
-    def eliminate(previous: Array, item: tuple[Array, ...]) -> tuple[Array, tuple[Array, ...]]:
-        lo, diag, up = item
-        lu, pivots = lu_factor(diag - lo @ previous)
-        reduced = lu_solve((lu, pivots), up)
-        return reduced, (lu, pivots, reduced)
-
-    _, (lu, pivots, reduced) = jax.lax.scan(
-        eliminate, jnp.zeros_like(diagonal[0]), (lower, diagonal, upper)
-    )
-    return _ChainFactor(lu, pivots, reduced, lower)
+    q: Array
+    r: Array
+    next: Array  # the coefficients of the next two blocks
+    after: Array
+    tail: Array  # the combination of border rows that acts on all later blocks
+    border: Array
+    q_border: Array
+    r_border: Array
 
 
 class BorderedBlockJacobian(NamedTuple):
@@ -256,60 +240,108 @@ class BorderedBlockJacobian(NamedTuple):
         out = out.at[size:, :size].set(self.border_rows.reshape(self.corner.shape[0], size))
         return out.at[size:, size:].set(self.corner)
 
-    def _factor(self) -> tuple[_ChainFactor, Array, tuple[Array, Array] | None]:
-        n, b, _ = self.diagonal.shape
-        k = self.corner.shape[0]
-        factor = _chain_factor(self.lower, self.diagonal, self.upper)
-        inverse_border = factor.solve(self.border_columns) if k else self.border_columns
-        schur = None
-        if k:
-            rows = self.border_rows.reshape(k, n * b)
-            schur = lu_factor(self.corner - rows @ inverse_border.reshape(n * b, k))
-        return factor, inverse_border, schur
+    def _rows_ahead(self, offset: int) -> Array:
+        """Border rows by block, with those of the block ``offset`` steps ahead."""
+        n, b, k = self.border_columns.shape
+        rows = jnp.swapaxes(self.border_rows, 0, 1)
+        return jnp.concatenate((rows, jnp.zeros((offset, k, b), rows.dtype)))[offset : offset + n]
 
-    def _block_solve(
-        self, rhs: Array, factors: tuple[_ChainFactor, Array, tuple[Array, Array] | None]
-    ) -> Array:
-        n, b, _ = self.diagonal.shape
-        k = self.corner.shape[0]
-        factor, inverse_border, schur = factors
+    def _factor(self) -> _ChainFactor:
+        """Eliminate the blocks in order with Householder reflections.
+
+        A block's unknowns occur in its own equations, in those of its neighbors, and in
+        the border rows. Each step reduces all of the equations that still hold them, so
+        no pivot can be small unless the matrix is nearly singular. The reflections mix
+        border rows into the others. The mixture stays compact: it's the product of a few
+        coefficients (``tail``) and the original rows.
+        """
+        _, b, k = self.border_columns.shape
+
+        def eliminate(
+            active: tuple[Array, ...], step: tuple[Array, ...]
+        ) -> tuple[tuple[Array, ...], tuple[Array, ...]]:
+            here, following, tail, border = active
+            lower, diagonal, upper, columns, rows = step
+            none = jnp.zeros((b, k), here.dtype)
+            stack = jnp.block(
+                [
+                    [here, following, tail @ rows, tail, border],
+                    [lower, diagonal, upper, none, columns],
+                ]
+            )
+            q, r = jnp.linalg.qr(stack[:, :b], mode="complete")
+            rest = q.T @ stack[:, b:]
+            parts = jnp.split(rest, (b, 2 * b, 2 * b + k), axis=1)
+            top = tuple(part[:b] for part in parts)
+            return tuple(part[b:] for part in parts), (q, r[:b], *top)
+
+        def ahead(blocks: Array) -> Array:
+            return jnp.concatenate((blocks[1:], jnp.zeros_like(blocks[:1])))
+
+        first, second = self._rows_ahead(0)[0], self._rows_ahead(1)[0]
+        start: tuple[Array, ...] = (
+            jnp.concatenate((self.diagonal[0], first)),
+            jnp.concatenate((self.upper[0], second)),
+            jnp.eye(b + k, k, -b, dtype=first.dtype),
+            jnp.concatenate((self.border_columns[0], self.corner)),
+        )
+        blocks = (self.lower, self.diagonal, self.upper, self.border_columns)
+        steps = (*(ahead(block) for block in blocks), self._rows_ahead(2))
+        (_, _, _, left), factors = jax.lax.scan(eliminate, start, steps)
+        border = tuple(jnp.linalg.qr(left)) if k else (left, self.corner)
+        return _ChainFactor(*factors, *border)
+
+    def _block_solve(self, rhs: Array, factor: _ChainFactor) -> Array:
+        n, b, k = self.border_columns.shape
         core = rhs[: n * b].reshape(n, b, -1)
-        q = factor.solve(core)
+
+        def reduce(active: Array, step: tuple[Array, Array]) -> tuple[Array, Array]:
+            q, entering = step
+            rotated = q.T @ jnp.concatenate((active, entering))
+            return rotated[b:], rotated[:b]
+
+        start = jnp.concatenate((core[0], rhs[n * b :].reshape(k, core.shape[2])))
+        entering = jnp.concatenate((core[1:], jnp.zeros_like(core[:1])))
+        left, reduced = jax.lax.scan(reduce, start, (factor.q, entering))
+        edge = left[:0]
         if k:
-            rows = self.border_rows.reshape(k, n * b)
-            assert schur is not None
-            edge = lu_solve(schur, rhs[n * b :].reshape(k, -1) - rows @ q.reshape(n * b, -1))
-            q = q - inverse_border @ edge
-        else:
-            edge = jnp.empty((0, core.shape[2]), dtype=rhs.dtype)
-        return jnp.concatenate((q.reshape(n * b, -1), edge)).reshape(rhs.shape)
+            edge = solve_triangular(factor.r_border, factor.q_border.T @ left)
+
+        def substitute(
+            known: tuple[Array, Array, Array], step: tuple[Array, ...]
+        ) -> tuple[tuple[Array, Array, Array], Array]:
+            following, after, later = known
+            r, to_next, to_after, tail, border, rows, value = step
+            value = value - to_next @ following - to_after @ after - tail @ later - border @ edge
+            x = solve_triangular(r, value)
+            return (x, following, later + rows @ after), x
+
+        none = jnp.zeros_like(core[0])
+        _, values = jax.lax.scan(
+            substitute,
+            (none, none, jnp.zeros((k, core.shape[2]), rhs.dtype)),
+            (*factor[1:6], self._rows_ahead(2), reduced),
+            reverse=True,
+        )
+        return jnp.concatenate((values.reshape(n * b, -1), edge)).reshape(rhs.shape)
 
     def _checked_solve(self, rhs: Array, solver: _ScaledSolver) -> tuple[Array, LinearReport]:
-        candidate = solver.solve(rhs)
-        tol = _tolerance(rhs.dtype)
+        value = solver.solve(rhs)
+        value = value + solver.solve(rhs - self.matvec(value))
         magnitude = jax.tree_util.tree_map(jnp.abs, self)
-        initial_error, initial_residual = _residual_errors(
-            self.matvec, magnitude.matvec, candidate, rhs
-        )
-        fallback = (
-            ~jnp.all(jnp.isfinite(candidate)) | ~(initial_error <= tol) | ~(initial_residual <= tol)
-        )
-        value = jax.lax.cond(fallback, lambda _: solver.solve_dense(rhs), lambda _: candidate, None)
-        error, residual = _residual_errors(self.matvec, magnitude.matvec, value, rhs)
+        error, residual = residual_errors(self.matvec, magnitude.matvec, value, rhs)
+        tol = _tolerance(rhs.dtype)
         accepted = jnp.all(jnp.isfinite(value)) & (error <= tol) & (residual <= tol)
-        return jnp.where(accepted, value, jnp.nan), LinearReport(
-            accepted, error, residual, fallback
-        )
+        return jnp.where(accepted, value, jnp.nan), LinearReport(accepted, error, residual)
 
     def solve_with_info(self, rhs: Array) -> LinearResult:
         """Solve with implicit gradients and independently checked linear residuals.
 
         The factorization works on equations that are divided by the sum of their
-        coefficients' magnitudes, so equations in very different units don't disturb the
-        choice of pivots. The residual check uses the original ones.
-        The transposed solve has its own factorization and residual check.
-        Neither the block pivot choices nor dense fallback choices are
-        differentiated. Singular or unresolved equations return NaNs.
+        coefficients' magnitudes, so equations in very different units count equally. One
+        step of iterative refinement and the residual check use the original ones.
+        The transposed solve has its own factorization and residual check. The
+        factorization isn't differentiated. Singular or unresolved equations return NaNs.
         """
         if rhs.ndim not in (1, 2) or rhs.shape[0] != self.shape[0]:
             raise ValueError("right-hand side must have shape (size,) or (size, nrhs)")
@@ -348,17 +380,12 @@ class _ScaledSolver(NamedTuple):
     """Factors of a scaled matrix, with the scales of its equations and its solution."""
 
     matrix: BorderedBlockJacobian
-    factors: tuple[_ChainFactor, Array, tuple[Array, Array] | None]
+    factor: _ChainFactor
     rows: Array
     columns: Array
 
     def solve(self, rhs: Array) -> Array:
-        return self._unscaled(self.matrix._block_solve((rhs.T * self.rows).T, self.factors))
-
-    def solve_dense(self, rhs: Array) -> Array:
-        return self._unscaled(jnp.linalg.solve(self.matrix.to_dense(), (rhs.T * self.rows).T))
-
-    def _unscaled(self, solution: Array) -> Array:
+        solution = self.matrix._block_solve((rhs.T * self.rows).T, self.factor)
         return (solution.T * self.columns).T
 
 

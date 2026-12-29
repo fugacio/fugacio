@@ -45,6 +45,16 @@ The cache is keyed by the JAX version, the backend, and the exact program, so it
 - **Keep the structure fixed in a loop.** Sweep operating values where you can. Each new stage count, feed stage, or component list compiles a new column.
 - **Reuse the objects.** One `Flowsheet` or `CaseRunner` keeps its caches for as long as it lives.
 
+## Run several studies at once
+
+JAX's dense linear algebra comes from OpenBLAS, through SciPy. It starts more threads for matrices with a few dozen rows. If all cores are already busy, the threads wait for each other, and a solve that takes microseconds can take milliseconds. Before you start several processes on one machine, limit each of them to one thread:
+
+```bash
+export OPENBLAS_NUM_THREADS=1
+```
+
+Columns and sparse flowsheets rarely need it, because they work with small blocks. Predictive controllers and dense optimizations benefit most.
+
 ## Choose solver options
 
 The defaults suit almost every case. Saved cases take their options through `SolverOptions`, which each run records:
@@ -77,14 +87,14 @@ structure = runner.diagnose_structure()
 In a column with \(C\) components, each stage has \(b = 2C + 1\) unknowns, and its equations involve only that stage and its neighbors. The condenser and reboiler specifications add a border of at most \(k = 2\) unknowns. The block solver uses this structure in two ways:
 
 - **Assembly.** Stages that don't interact are differentiated together, so the Jacobian needs at most \(3b + k\) forward directions and \(k\) reverse directions, however many stages there are.
-- **Elimination.** Storage grows linearly with the number of stages.
+- **Elimination.** Orthogonal elimination goes through the stages once, so time and storage grow linearly with their number. It's as stable as a dense QR factorization, even in a tall column that makes nearly pure products.
 
 | Column | Unknowns | Forward directions | Reverse directions |
 | --- | ---: | ---: | ---: |
 | 3 components, 16 stages | 114 | 23 | 2 |
 | 3 components, 64 stages | 450 | 23 | 2 |
 
-Every linear solve is checked against the original matrix, by its backward error and by its residual relative to each right-hand side. If the block result fails either check, Fugacio tries a pivoted dense solve and checks that too. If both fail, the sensitivities are nonfinite. The dense fallback needs quadratic storage, so a badly conditioned column can use far more memory than its size suggests.
+Every linear solve is checked against the original matrix, by its backward error and by its residual relative to each right-hand side. If a solve fails either check, its result is nonfinite, and the column reports a failure.
 
 `result.solver_info()` describes the strategy and the direction counts.
 
