@@ -26,6 +26,7 @@ from jax import Array
 from jax.flatten_util import ravel_pytree
 from jax.interpreters import ad
 
+from fugacio.sim.compilation import make_room
 from fugacio.sim.graph import (
     CompiledGraph,
     Partition,
@@ -710,6 +711,7 @@ class Flowsheet:
         if tol <= 0 or max_iter < 0:
             raise ValueError("tol must be positive and max_iter must be nonnegative")
         parameters = (theta, self.feeds)
+        make_room()
 
         def forward(parameters: Any, guesses: Any) -> Any:
             return self._solve_primal(

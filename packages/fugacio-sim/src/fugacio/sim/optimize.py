@@ -44,6 +44,7 @@ import numpy as np
 from jax import Array
 from jax.flatten_util import ravel_pytree
 
+from fugacio.sim.compilation import make_room
 from fugacio.sim.qp import solve_qp_canonical
 from fugacio.thermo._iteration import is_traced, lift_captures, primal_call, while_loop
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, require_converged
@@ -516,6 +517,7 @@ def minimize(
         raise ValueError("tol must be positive and max_iter must be nonnegative")
     flat0, unravel = ravel_pytree(x0)
     flat0 = jnp.asarray(flat0, dtype=float)
+    make_room()
     n = flat0.size
     lower, upper = _bounds_to_flat(bounds, unravel, n)
 

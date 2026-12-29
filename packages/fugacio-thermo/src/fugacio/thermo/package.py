@@ -2092,7 +2092,11 @@ def vapor_fraction_flash(
             evaluate, guess, lower, upper, tol=1e-9, max_iter=200
         )
         errors = jnp.stack([excess, solved.report.residual_norm])
-        return t, jnp.log(solved.value.k), residual_report(errors, 1e-6, iterations=count)
+        report = residual_report(errors, 1e-6, iterations=count)
+        # Above the critical point, a liquid turns into a vapor without a split between.
+        single = (solved.value.beta <= 0.0) | (solved.value.beta >= 1.0)
+        missing = ~report.converged & solved.report.converged & single
+        return t, jnp.log(solved.value.k), with_status(report, missing, SolveStatus.TRIVIAL)
 
     solves: dict[str, Callable[[None], tuple[Array, Array, SolveReport]]]
     solves = {"bubble": end(True), "between": between, "dew": end(False)}
