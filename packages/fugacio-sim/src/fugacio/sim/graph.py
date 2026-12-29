@@ -314,10 +314,9 @@ def call_unit(
         trial: Whether a solver chose the inlets. An operating limit that they violate,
             which is otherwise the caller's mistake, is then a failure as well.
     """
-    concrete = not is_traced(tuple(inputs))
-    if concrete and not all(
-        bool(jnp.all(jnp.isfinite(v))) for s in inputs for v in (s.n, s.t, s.p)
-    ):
+    # A transformation can vary some of a stream's values and leave the others known.
+    known = [v for s in inputs for v in (s.n, s.t, s.p) if not isinstance(v, jax.core.Tracer)]
+    if not all(bool(jnp.all(jnp.isfinite(v))) for v in known):
         report = residual_report(jnp.full(1, jnp.nan))
         failure = UnitFailure(report, "calculation with an inlet that isn't finite")
     else:
