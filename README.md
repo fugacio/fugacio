@@ -93,7 +93,8 @@ Fugacio is pre-alpha software, and interfaces still change between minor release
 - **Interaction parameters don't cover every pair.** Peng-Robinson and SRK have them for 161
   pairs and take the rest as zero, and a run's report names those. NRTL and UNIQUAC raise an
   error for a pair without parameters.
-- **Not included:** electrolytes, solids, petroleum assays, and multistream exchangers.
+- **Not included:** electrolytes, solids such as ice and hydrates, petroleum assays, and
+  multistream exchangers.
 - **Compilation is slow.** The first gradient through a plant with a recycle can take
   minutes and several gigabytes. [Performance](https://fugacio.com/performance/) explains
   how to keep it down.
