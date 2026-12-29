@@ -278,3 +278,15 @@ def test_cli_reports_every_artifact_kind_with_readable_files(tmp_path, capsys):
     sweep = json.loads(capsys.readouterr().out)
     assert main(["inspect", sweep["artifact_id"], "--workspace", str(workspace), "--report"]) == 0
     assert capsys.readouterr().out.startswith("# Sweep artifact")
+
+
+def test_cli_describes_every_command_and_offers_overrides_only_to_run(capsys):
+    for argv in (["--help"], ["--version"], ["sweep", "--help"], ["run", "--help"]):
+        with pytest.raises(SystemExit) as stopped:
+            main(argv)
+        assert stopped.value.code == 0
+    text = capsys.readouterr().out
+    assert "solve a case, audit it, and save the run" in text
+    assert text.count("--overrides OVERRIDES") == 2  # the usage and the option of `run`
+    with pytest.raises(SystemExit):
+        main(["sweep", "case.json", "request.json", "--overrides", "values.json"])
