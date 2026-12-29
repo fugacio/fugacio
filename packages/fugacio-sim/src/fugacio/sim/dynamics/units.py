@@ -54,6 +54,10 @@ ArrayLike = Array | float
 Controls = Mapping[str, Array]
 
 
+#: Weir constant of Francis' formula, ``Q = 1.84 L h^1.5`` (m^0.5/s).
+_WEIR = 1.84
+
+
 class UnitStep(NamedTuple):
     """What a dynamic unit returns from `DynamicUnit.evaluate`.
 
@@ -192,10 +196,15 @@ class LevelTank(DynamicUnit):
     step in which a pump runs it dry can overdraw it by up to that step's flow, which
     leaves a slightly negative state. The material balance still closes.
 
+    A tank with a ``height`` (m) overflows above it, over a weir of ``weir_length`` (m), and
+    then has a second outlet for the overflow. The head over the weir settles within
+    seconds in a small tank, so keep the integration step short, or use an implicit
+    method. Without a ``height``, the level can rise without limit.
+
     Manipulated variables: ``"flow"`` (mol/s, pump mode), which defaults to
     ``flow_setpoint``, or ``"opening"`` (0 to 1, valve mode), which defaults to 0, so a
     valve that nothing drives stays shut. Measurements: ``level`` (m), ``volume`` (m^3),
-    ``holdup`` (mol), and ``outlet_flow`` (mol/s, reported only).
+    ``holdup`` (mol), and ``outlet_flow`` and ``overflow`` (mol/s, reported only).
     """
 
     name: str
@@ -207,6 +216,8 @@ class LevelTank(DynamicUnit):
     valve_cv: ArrayLike = 1.0
     flow_setpoint: ArrayLike = 0.0
     n0: Array | None = field(default=None)
+    height: ArrayLike | None = None
+    weir_length: ArrayLike = 1.0
     feedthrough: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
@@ -258,22 +269,24 @@ class LevelTank(DynamicUnit):
             f_out = jnp.asarray(self.valve_cv) * opening * _root(level) / v_molar
         f_out = jnp.where(total > 0.0, jnp.clip(f_out, 0.0, None), 0.0)
 
-        out = f_out * _composition(n)
-        dn = _sum_inlets(inlets, self.components) - out
-        liquid = Stream(
-            n=out,
-            t=jnp.asarray(self.t),
-            p=jnp.asarray(self.p),
-            components=self.components,
-            vapor_n=jnp.zeros_like(out),
-        )
+        flows = [f_out * _composition(n)]
+        if self.height is not None:
+            # Francis' formula for a sharp-crested weir, in SI units.
+            head = level - jnp.asarray(self.height)
+            spill = _WEIR * jnp.asarray(self.weir_length) * jnp.clip(head, 0.0, None) * _root(head)
+            flows.append(spill / v_molar * _composition(n))
+        dn = _sum_inlets(inlets, self.components) - sum(flows)
+        t, p = jnp.asarray(self.t), jnp.asarray(self.p)
+        outlets = tuple(Stream(f, t, p, self.components, jnp.zeros_like(f)) for f in flows)
         meas = {
             "level": level,
             "volume": volume,
             "holdup": total,
             "outlet_flow": f_out,
         }
-        return UnitStep(dstate=dn, outlets=(liquid,), measurements=meas)
+        if self.height is not None:
+            meas["overflow"] = jnp.sum(flows[1])
+        return UnitStep(dstate=dn, outlets=outlets, measurements=meas)
 
 
 # --------------------------------------------------------------------------- #
