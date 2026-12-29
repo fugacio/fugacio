@@ -144,7 +144,7 @@ These records remain under the archive's own terms, not Fugacio's license. They'
 
 ## Ten systems outside the package's data
 
-The corpus above helped to shape the package, so it isn't a fresh test. This comparison is. It picked ten systems and a method for each one before looking at any result, and it uses every table of those systems that the search of the archive returned. For the eight pairs of vapor and liquid, it calculates the bubble pressure at the measured temperature and liquid composition:
+The corpus above helped to shape the package, so it isn't a fresh test. This comparison is. The ten systems, and a method for each one, were picked before looking at any result. (Two of the first choices had no suitable table in the archive, so n-heptane with toluene and n-hexane with ethanol took their places.) It uses every table of those systems that a search of the archive returned, apart from three papers with evident mistakes. For the eight pairs of vapor and liquid, it calculates the bubble pressure at the measured temperature and liquid composition:
 
 | Pair | Method | Points | Papers | Temperature, K | Median error | RMS error | RMS error in y |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -159,7 +159,7 @@ The corpus above helped to shape the package, so it isn't a fresh test. This com
 
 What the table doesn't show:
 
-- **Set the interaction parameter.** Without `use_database_kij=True`, Peng-Robinson takes `kij` as 0, and the RMS error for methane and CO2 is 14.6%, not 0.5%. For methanol and water, it's 63%, not 4.7%.
+- **Set the interaction parameter.** The method picked for methane and CO2 was Peng-Robinson as it comes, and the row shows it with the database's parameter instead. Without `use_database_kij=True`, Peng-Robinson takes `kij` as 0, and the RMS error for methane and CO2 is 14.6%, not 0.5%. For methanol and water, it's 63%, not 4.7%.
 - **The paper on n-hexane and ethanol is doubtful.** All four activity models miss it in the same way, and its vapor is implausibly rich in the dilute component. One paper can't settle it.
 - **Sixteen points for 2-propanol and water have no result**, because they're above a component's critical temperature.
 - **Three papers are left out.** One gives a pressure above that of both pure components by a factor of about two, one gives pressures slightly above both, and one labels methane and CO2 the wrong way round.

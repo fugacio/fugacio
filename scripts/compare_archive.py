@@ -3,10 +3,13 @@
     uv run python scripts/compare_archive.py [--cache FOLDER]
 
 The systems and the method for each one were chosen before any comparison was made, and
-every binary table that the archive listed for a pair is used. Two pairs of the first
-list had no such table, so n-heptane with toluene and n-hexane with ethanol took their
-places. The script downloads each paper's file once. The files aren't bundled, because
-they remain under the archive's own terms.
+every binary table that the archive listed for a pair is used, apart from those in
+``EXCLUDED``. Two pairs of the first list had no such table, so n-heptane with toluene and
+n-hexane with ethanol took their places. Methane with CO2 was meant for Peng-Robinson
+without an interaction parameter, which misses by 14.6%.
+
+The script downloads each paper's file once. The files aren't bundled, because they remain under
+the archive's own terms.
 """
 
 from __future__ import annotations
