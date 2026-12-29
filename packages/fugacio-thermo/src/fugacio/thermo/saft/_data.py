@@ -23,6 +23,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from fugacio.thermo.components import canonical_name
+
 #: Number of (acceptor, donor) association sites for each supported Huang-Radosz
 #: scheme. The model bonds only acceptor-donor pairs, so a self-bonding ``1A``
 #: (carboxylic-acid dimerization) scheme can't be represented and isn't listed.
@@ -136,13 +138,14 @@ def saft_kij(name_i: str, name_j: str) -> float | None:
     Returns:
         The curated ``k_ij`` if the pair is tabulated, else ``None``.
     """
+    name_i, name_j = canonical_name(name_i), canonical_name(name_j)
     key = (name_i, name_j) if name_i <= name_j else (name_j, name_i)
     return SAFT_KIJ.get(key)
 
 
 def has_saft_params(name: str) -> bool:
     """Whether curated PC-SAFT parameters exist for a component name."""
-    return name.strip().lower() in PURE_SAFT_PARAMS
+    return canonical_name(name) in PURE_SAFT_PARAMS
 
 
 __all__ = [
