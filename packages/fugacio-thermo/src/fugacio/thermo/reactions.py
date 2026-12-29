@@ -32,12 +32,14 @@ referenced to 1 bar (see `fugacio.thermo.reaction_equilibrium`).
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from fugacio.thermo.components import get
@@ -69,8 +71,14 @@ def stoichiometry(
 
     Returns:
         The stoichiometric coefficient array ``nu`` of shape ``(len(components),)``.
+
+    Raises:
+        ValueError: if a reactant or product isn't in ``components``.
     """
     index = {name: i for i, name in enumerate(components)}
+    unknown = [name for name in (*reactants, *products) if name not in index]
+    if unknown:
+        raise ValueError(f"unknown species {unknown}; the components are {list(components)}")
     nu = [0.0] * len(components)
     for name, coef in reactants.items():
         nu[index[name]] -= float(coef)
@@ -179,6 +187,65 @@ class ReactionProperties(NamedTuple):
     k: Array
 
 
+def element_matrix(components: Sequence[str]) -> tuple[tuple[str, ...], list[list[float]]]:
+    """Return elemental incidence, rejecting incomplete or ambiguous formulas."""
+    compositions = []
+    for name in components:
+        formula = get(name).formula
+        tokens = re.findall(r"[A-Z][a-z]?|\d+|[()]", formula)
+        if not tokens or "".join(tokens) != formula:
+            raise ValueError(f"unsupported component formula {formula!r}")
+        stack: list[dict[str, float]] = [defaultdict(float)]
+        i = 0
+        while i < len(tokens):
+            token = tokens[i]
+            if token == "(":
+                stack.append(defaultdict(float))
+                i += 1
+                continue
+            if token == ")" and len(stack) > 1:
+                group = stack.pop()
+            elif token[0].isalpha():
+                group = {token: 1.0}
+            else:
+                raise ValueError(f"unsupported component formula {formula!r}")
+            multiplier = 1
+            if i + 1 < len(tokens) and tokens[i + 1].isdigit():
+                multiplier = int(tokens[i + 1])
+                i += 1
+            for element, count in group.items():
+                stack[-1][element] += multiplier * count
+            i += 1
+        if len(stack) != 1:
+            raise ValueError(f"unbalanced component formula {formula!r}")
+        compositions.append(stack[0])
+    elements = tuple(sorted({key for item in compositions for key in item}))
+    return elements, [[item.get(key, 0.0) for item in compositions] for key in elements]
+
+
+def check_elements(components: Sequence[str], nu: Array | np.ndarray) -> None:
+    """Refuse a reaction that creates or destroys an element.
+
+    Args:
+        components: Names from the component database.
+        nu: Stoichiometric coefficients of one reaction. Traced coefficients, which
+            have no values yet, aren't checked.
+
+    Raises:
+        ValueError: If an element isn't conserved.
+    """
+    if isinstance(nu, jax.core.Tracer):
+        return
+    elements, atoms = element_matrix(components)
+    gain = np.asarray(atoms) @ np.asarray(nu, dtype=float)
+    unbalanced = [f"{e} by {g:+g}" for e, g in zip(elements, gain, strict=True) if abs(g) > 1e-9]
+    if unbalanced:
+        raise ValueError(
+            "the reaction must conserve every element, but its products change "
+            f"{', '.join(unbalanced)} mol per mole of reaction"
+        )
+
+
 def _require(value: float | None, name: str, field: str) -> float:
     if value is None:
         raise ValueError(f"component {name!r} has no {field}; reaction thermochemistry needs it")
@@ -270,9 +337,14 @@ def reaction_properties(reaction: Reaction, t: ArrayLike) -> ReactionProperties:
     Resolves the component formation/heat-capacity data from the curated database
     and evaluates `delta_h_rxn`, `delta_s_rxn`, `delta_g_rxn`,
     and `equilibrium_constant`.
+
+    Raises:
+        ValueError: If the reaction doesn't conserve every element, or a component
+            lacks formation or heat-capacity data.
     """
-    hf, gf, (a, b, c, d, e) = reaction_arrays(reaction.components)
     nu = reaction.nu
+    check_elements(reaction.components, nu)
+    hf, gf, (a, b, c, d, e) = reaction_arrays(reaction.components)
     dh = delta_h_rxn(nu, t, hf, a, b, c, d, e)
     ds = delta_s_rxn(nu, t, hf, gf, a, b, c, d, e)
     dg = dh - jnp.asarray(t) * ds
@@ -289,9 +361,11 @@ __all__ = [
     "CpCoeffs",
     "Reaction",
     "ReactionProperties",
+    "check_elements",
     "delta_g_rxn",
     "delta_h_rxn",
     "delta_s_rxn",
+    "element_matrix",
     "equilibrium_constant",
     "equilibrium_constant_of",
     "parse_reaction",
