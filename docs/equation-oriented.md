@@ -42,8 +42,8 @@ plant.add(Compressor(
 ))
 
 solution = plant.solve({"p_low": 5e5})
-solution["product"].total  # 28.483 mol/s
-solution["recycle"].total  # 16.363 mol/s
+solution["product"].total  # 26.610 mol/s
+solution["recycle"].total  # 16.901 mol/s
 ```
 
 Those are the same flows that the sequential solver finds, because both use the same unit models.
@@ -57,7 +57,7 @@ import jax
 def product_flow(p_low):
     return plant.solve({"p_low": p_low})["product"].total
 
-jax.grad(product_flow)(5e5) * 1e5  # 1.897 mol/s for each bar
+jax.grad(product_flow)(5e5) * 1e5  # 1.927 mol/s for each bar
 ```
 
 If it fails, `solve` raises an error that names the equation with the largest residual, and the block whose own calculation failed, if there is one. Blocks have no names of their own, so the label is the block's first outlet, as in `flash_gas:equation[3]`. With `check=False`, you get the best attempt and its `report`.
@@ -158,7 +158,7 @@ preheat.spec("duty", lambda s: s["hot"].t, target=360.0, init=1e5)
 
 solution = preheat.solve({})
 solution["hot"].t               # 360.0 K
-solution.specs["duty"] / 1e3    # 744.6 kW
+solution.specs["duty"] / 1e3    # 713.5 kW
 ```
 
 Several specifications converge together with the plant, without a loop around it.
@@ -195,7 +195,7 @@ def cost(s):
 
 best = optimize_flowsheet_eo(drum, cost, {"t": (310.0, 260.0, 340.0)})
 best.converged      # True
-best.decision["t"]  # 300.1 K
+best.decision["t"]  # 295.6 K
 ```
 
 It offers two methods that reach the same optimum:

@@ -5,8 +5,8 @@
 The systems and the method for each one were chosen before any comparison was made, and
 every binary table that the archive listed for a pair is used, apart from those in
 ``EXCLUDED``. Two pairs of the first list had no such table, so n-heptane with toluene and
-n-hexane with ethanol took their places. Methane with CO2 was meant for Peng-Robinson
-without an interaction parameter, which misses by 14.6%.
+n-hexane with ethanol took their places. Methane with CO2 made Peng-Robinson use the
+database's interaction parameters by default, because without them it missed by 14.6%.
 
 The script downloads each paper's file once. The files aren't bundled, because they remain under
 the archive's own terms.
@@ -32,10 +32,9 @@ from fugacio.thermo.thermoml import Dataset, ThermoMLData, read_thermoml
 
 ARCHIVE = "https://trc.nist.gov/ThermoML/"
 #: Papers with vapor-liquid tables of each pair, and the method that the guides suggest.
-VAPOR_LIQUID: dict[tuple[str, str], tuple[str, dict[str, Any], list[str]]] = {
+VAPOR_LIQUID: dict[tuple[str, str], tuple[str, list[str]]] = {
     ("acetone", "methanol"): (
         "nrtl",
-        {},
         [
             "10.1016/j.fluid.2006.09.007",
             "10.1016/j.fluid.2012.12.006",
@@ -50,7 +49,6 @@ VAPOR_LIQUID: dict[tuple[str, str], tuple[str, dict[str, Any], list[str]]] = {
     ),
     ("methanol", "water"): (
         "nrtl",
-        {},
         [
             "10.1016/j.fluid.2006.06.005",
             "10.1016/j.fluid.2007.07.049",
@@ -68,7 +66,6 @@ VAPOR_LIQUID: dict[tuple[str, str], tuple[str, dict[str, Any], list[str]]] = {
     ),
     ("2-propanol", "water"): (
         "uniquac",
-        {},
         [
             "10.1016/j.fluid.2006.03.021",
             "10.1016/j.fluid.2014.02.006",
@@ -91,7 +88,6 @@ VAPOR_LIQUID: dict[tuple[str, str], tuple[str, dict[str, Any], list[str]]] = {
     ),
     ("ethyl acetate", "ethanol"): (
         "nrtl",
-        {},
         [
             "10.1016/j.fluid.2005.07.010",
             "10.1016/j.fluid.2009.10.002",
@@ -105,21 +101,18 @@ VAPOR_LIQUID: dict[tuple[str, str], tuple[str, dict[str, Any], list[str]]] = {
     ),
     ("ethanol", "benzene"): (
         "nrtl",
-        {},
         [
             "10.1016/j.fluid.2015.09.030",
         ],
     ),
     ("n-hexane", "ethanol"): (
         "nrtl",
-        {},
         [
             "10.1016/j.fluid.2018.07.013",
         ],
     ),
     ("n-heptane", "toluene"): (
         "pr",
-        {},
         [
             "10.1016/j.fluid.2014.12.025",
             "10.1021/acs.jced.7b00145",
@@ -128,7 +121,6 @@ VAPOR_LIQUID: dict[tuple[str, str], tuple[str, dict[str, Any], list[str]]] = {
     ),
     ("methane", "carbon dioxide"): (
         "pr",
-        {"use_database_kij": True},
         [
             "10.1016/j.fluid.2013.11.009",
             "10.1016/j.jct.2019.03.027",
@@ -218,12 +210,18 @@ class Point(NamedTuple):
     y1: float
 
 
+def fetch(url: str) -> bytes:
+    """Download a file. The archive refuses the default name of Python's client."""
+    request = urllib.request.Request(url, headers={"User-Agent": "thermoml-reader/1.0"})
+    with urllib.request.urlopen(request, timeout=90) as reply:
+        return bytes(reply.read())
+
+
 def load(doi: str, cache: Path) -> ThermoMLData:
     path = cache / (doi.replace("/", "_") + ".xml")
     if not path.exists():
         cache.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(ARCHIVE + doi + ".xml", timeout=60) as reply:
-            path.write_bytes(reply.read())
+        path.write_bytes(fetch(ARCHIVE + doi + ".xml"))
         time.sleep(0.25)
     return read_thermoml(path)
 
@@ -270,20 +268,72 @@ def cells(dataset: Dataset, order: dict[int, int]) -> list[dict[str, float]]:
 
 #: CAS numbers by InChIKey, for the files that only have the latter.
 CAS = {
-    "CSCPPACGZOOCGX-UHFFFAOYSA-N": "67-64-1",  # acetone
-    "OKKJLVBELUTLKV-UHFFFAOYSA-N": "67-56-1",  # methanol
-    "XLYOFNOQVPJJNP-UHFFFAOYSA-N": "7732-18-5",  # water
-    "KFZMGEQAYNKOFK-UHFFFAOYSA-N": "67-63-0",  # 2-propanol
-    "XEKOWRVHYACXOJ-UHFFFAOYSA-N": "141-78-6",  # ethyl acetate
-    "LFQSCWFLJHTTHZ-UHFFFAOYSA-N": "64-17-5",  # ethanol
-    "UHOVQNZJYSORNB-UHFFFAOYSA-N": "71-43-2",  # benzene
+    "WSLDOOZREJYCGB-UHFFFAOYSA-N": "107-06-2",  # 1,2-dichloroethane
+    "KAKZBPTYRLMSJV-UHFFFAOYSA-N": "106-99-0",  # 1,3-butadiene
     "LRHPLDYGYMQRHN-UHFFFAOYSA-N": "71-36-3",  # 1-butanol
-    "VNWKTOKETHGBQD-UHFFFAOYSA-N": "74-82-8",  # methane
+    "VXNZUUAINFGPBY-UHFFFAOYSA-N": "106-98-9",  # 1-butene
+    "QPUYECUOLPXSFR-UHFFFAOYSA-N": "90-12-0",  # 1-methylnaphthalene
+    "AMQJEAYHLZJPGS-UHFFFAOYSA-N": "71-41-0",  # 1-pentanol
+    "HNRMPXKDFBEGFZ-UHFFFAOYSA-N": "75-83-2",  # 2,2-dimethylbutane
+    "ZFFMLCVRJBZUDZ-UHFFFAOYSA-N": "79-29-8",  # 2,3-dimethylbutane
+    "AFABGHUZZDYHJO-UHFFFAOYSA-N": "107-83-5",  # 2-methylpentane
+    "XNLICIUVMPYHGG-UHFFFAOYSA-N": "107-87-9",  # 2-pentanone
+    "KFZMGEQAYNKOFK-UHFFFAOYSA-N": "67-63-0",  # 2-propanol
+    "PFEOZHBOMNWTJB-UHFFFAOYSA-N": "96-14-0",  # 3-methylpentane
+    "CSCPPACGZOOCGX-UHFFFAOYSA-N": "67-64-1",  # acetone
+    "HSFWRNGVRCDJHI-UHFFFAOYSA-N": "74-86-2",  # acetylene
+    "QGZKDVFQNNGYKY-UHFFFAOYSA-N": "7664-41-7",  # ammonia
+    "XKRFYHLGVUSROY-UHFFFAOYSA-N": "7440-37-1",  # argon
+    "UHOVQNZJYSORNB-UHFFFAOYSA-N": "71-43-2",  # benzene
     "CURLTUGMZLYLDI-UHFFFAOYSA-N": "124-38-9",  # carbon dioxide
-    "LVGUZGTVOIAKKC-UHFFFAOYSA-N": "811-97-2",  # r134a
+    "UGFAIRIUMAVXCW-UHFFFAOYSA-N": "630-08-0",  # carbon monoxide
+    "JJWKPURADFRFRB-UHFFFAOYSA-N": "463-58-1",  # carbonyl sulfide
+    "XDTMQSROBMDMFD-UHFFFAOYSA-N": "110-82-7",  # cyclohexane
+    "JHIVVAPYMSGYDF-UHFFFAOYSA-N": "108-94-1",  # cyclohexanone
+    "HGCIXCUEYOPUTN-UHFFFAOYSA-N": "110-83-8",  # cyclohexene
+    "RTZKZFJDLAIYFH-UHFFFAOYSA-N": "60-29-7",  # diethyl ether
+    "CZZYITDELCSZES-UHFFFAOYSA-N": "101-81-5",  # diphenylmethane
+    "OTMSDBZUPAUEDD-UHFFFAOYSA-N": "74-84-0",  # ethane
+    "LFQSCWFLJHTTHZ-UHFFFAOYSA-N": "64-17-5",  # ethanol
+    "XEKOWRVHYACXOJ-UHFFFAOYSA-N": "141-78-6",  # ethyl acetate
+    "VGGSQFUCUMXWEO-UHFFFAOYSA-N": "74-85-1",  # ethylene
+    "SWQJXJOGLNCZEY-UHFFFAOYSA-N": "7440-59-7",  # helium
+    "UFHFLCQGNIYNRP-UHFFFAOYSA-N": "1333-74-0",  # hydrogen
+    "RWSOTUBLDIXVET-UHFFFAOYSA-N": "7783-06-4",  # hydrogen sulfide
+    "PHTQWCKDNZKARW-UHFFFAOYSA-N": "123-51-3",  # isoamyl alcohol
+    "NNPPMTNAJDCUHE-UHFFFAOYSA-N": "75-28-5",  # isobutane
+    "NHTMVDHEPJAVLT-UHFFFAOYSA-N": "540-84-1",  # isooctane
+    "QWTDNUCVQCZILF-UHFFFAOYSA-N": "78-78-4",  # isopentane
+    "DNNSSWSSYDEUBZ-UHFFFAOYSA-N": "7439-90-9",  # krypton
+    "RLSSMJSEOOYNOY-UHFFFAOYSA-N": "108-39-4",  # m-cresol
+    "IVSZLXZYQVIEFR-UHFFFAOYSA-N": "108-38-3",  # m-xylene
+    "VNWKTOKETHGBQD-UHFFFAOYSA-N": "74-82-8",  # methane
+    "OKKJLVBELUTLKV-UHFFFAOYSA-N": "67-56-1",  # methanol
+    "KXKVLQRXCPHEJC-UHFFFAOYSA-N": "79-20-9",  # methyl acetate
+    "IJDNQMDRQITEOD-UHFFFAOYSA-N": "106-97-8",  # n-butane
+    "OCKPCBLVNKHBMX-UHFFFAOYSA-N": "104-51-8",  # n-butylbenzene
+    "DIOQZVSQGTUSAI-UHFFFAOYSA-N": "124-18-5",  # n-decane
     "IMNFDUFMRHMDMM-UHFFFAOYSA-N": "142-82-5",  # n-heptane
-    "YXFVVABEGXRONW-UHFFFAOYSA-N": "108-88-3",  # toluene
     "VLKZOEOYAKHREP-UHFFFAOYSA-N": "110-54-3",  # n-hexane
+    "BKIMMITUMNQMOS-UHFFFAOYSA-N": "111-84-2",  # n-nonane
+    "TVMXDCGIABBOFY-UHFFFAOYSA-N": "111-65-9",  # n-octane
+    "OFBQJSOFQDEBGM-UHFFFAOYSA-N": "109-66-0",  # n-pentane
+    "IJGRMHOSHXDMSA-UHFFFAOYSA-N": "7727-37-9",  # nitrogen
+    "GQPLMRYTRLFLPF-UHFFFAOYSA-N": "10024-97-2",  # nitrous oxide
+    "MYMOFIZGZYHOMD-UHFFFAOYSA-N": "7782-44-7",  # oxygen
+    "ATUOYWHBWRKTHZ-UHFFFAOYSA-N": "74-98-6",  # propane
+    "QQONPFPTGQHPMA-UHFFFAOYSA-N": "115-07-1",  # propylene
+    "RFCAUADVODFSLZ-UHFFFAOYSA-N": "76-15-3",  # r115
+    "PXBRQCKWGAHEHS-UHFFFAOYSA-N": "75-71-8",  # r12
+    "AFYPFACVUDMOHA-UHFFFAOYSA-N": "75-72-9",  # r13
+    "LVGUZGTVOIAKKC-UHFFFAOYSA-N": "811-97-2",  # r134a
+    "VOPWNXZWBYDODV-UHFFFAOYSA-N": "75-45-6",  # r22
+    "XPDWGBQVDMORPB-UHFFFAOYSA-N": "75-46-7",  # r23
+    "RWRIWBAIICGTTQ-UHFFFAOYSA-N": "75-10-5",  # r32
+    "RAHZWNYVWXNFOC-UHFFFAOYSA-N": "7446-09-5",  # sulfur dioxide
+    "CXWXQJXEFPUFDZ-UHFFFAOYSA-N": "119-64-2",  # tetralin
+    "YXFVVABEGXRONW-UHFFFAOYSA-N": "108-88-3",  # toluene
+    "XLYOFNOQVPJJNP-UHFFFAOYSA-N": "7732-18-5",  # water
 }
 
 
@@ -323,8 +373,8 @@ def main() -> None:
     cache = parser.parse_args().cache
     print("| Pair | Method | Points | Papers | T, K | Median | RMS | y, RMS |")
     print("| --- | --- | --- | --- | --- | --- | --- | --- |")
-    for names, (method, options, dois) in VAPOR_LIQUID.items():
-        package = package_for(names, method, **options)
+    for names, (method, dois) in VAPOR_LIQUID.items():
+        package = package_for(names, method)
         used = [d for d in dois if d not in EXCLUDED]
         points = [point for doi in used for point in bubble_points(doi, names, cache)]
         t, p, x1, y1 = (np.array([point[i] for point in points]) for i in range(1, 5))
@@ -338,10 +388,9 @@ def main() -> None:
         pressure, vapor = map(np.asarray, jax.jit(jax.vmap(bubble))(t, x1))
         solved = np.isfinite(pressure)
         gap = (vapor - y1)[np.isfinite(vapor - y1)]
-        label = method + (" with database kij" if options else "")
         y_error = f"{np.sqrt(np.mean(gap**2)):.3f}" if gap.size else ""
         print(
-            f"| {' / '.join(names)} | {label} | {solved.sum()} of {len(points)} "
+            f"| {' / '.join(names)} | {method} | {solved.sum()} of {len(points)} "
             f"| {len({q.doi for q in points})} | {t.min():.0f}-{t.max():.0f} "
             f"| {summary(pressure / p - 1.0)} | {y_error} |"
         )

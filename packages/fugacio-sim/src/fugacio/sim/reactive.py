@@ -220,6 +220,11 @@ def reactive_flash(
         ValueError: If the reactions aren't over the feed's components, or ``p`` exceeds
             the feed pressure.
         ConvergenceError: If a concrete solve fails.
+
+    Warns:
+        PhysicalAcceptanceWarning: If an outlet is unstable, as for
+            `fugacio.sim.flash_drum`: the liquid splits into two, which one
+            vapor-liquid flash can't represent, and the extents hold for one liquid.
     """
     system = as_reaction_set(reactions, feed.components)
     pkg = resolve_package(feed.components, model)

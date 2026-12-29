@@ -44,7 +44,7 @@ validation["metrics"]["vapor_fraction_rmse"]     # 0.0393; the limit is 0.05
 
 --8<-- "figures/holdout.html"
 
-This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K. The fit describes its own data to within 1% and still misses the pressure limit here, by a small margin. An earlier version of Fugacio passed this test, but only because its vapor pressures for water were 2% to 6% low, which hid part of the error.
+This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K. The fit describes its own data to within 1% and still misses the pressure limit here, by a small margin.
 
 Don't read much into how small the margin is. Data over 28 K barely determine how the activity coefficients change with temperature: leave out a third of the temperatures, and the refit has an error of 3.5% on the same paper. Fugacio's curated NRTL parameters for this pair pass with 1.9%, so use those outside the fitted range.
 
@@ -155,11 +155,11 @@ The corpus above helped to shape the package, so it isn't a fresh test. This com
 | Ethanol, benzene | NRTL | 21 | 1 | 341-353 | 1.6% | 1.8% | 0.006 |
 | n-hexane, ethanol | NRTL | 19 | 1 | 332-351 | 6.9% | 9.0% | 0.091 |
 | n-heptane, toluene | Peng-Robinson | 40 | 2 | 313-363 | 0.6% | 1.1% | 0.010 |
-| Methane, CO2 | Peng-Robinson with the database's `kij` | 8 | 1 | 233-263 | 0.5% | 0.5% | |
+| Methane, CO2 | Peng-Robinson | 8 | 1 | 233-263 | 0.5% | 0.5% | |
 
 What the table doesn't show:
 
-- **Set the interaction parameter.** The method picked for methane and CO2 was Peng-Robinson as it comes, and the row shows it with the database's parameter instead. Without `use_database_kij=True`, Peng-Robinson takes `kij` as 0, and the RMS error for methane and CO2 is 14.6%, not 0.5%. For methanol and water, it's 63%, not 4.7%.
+- **The comparison changed a default.** Peng-Robinson used to take every `kij` as zero, and the RMS error for methane and CO2 was then 14.6%, not 0.5%. For methanol and water, it was 63%, not 4.7%. Peng-Robinson and SRK now use the database's parameters.
 - **The paper on n-hexane and ethanol is doubtful.** All four activity models miss it in the same way, and its vapor is implausibly rich in the dilute component. One paper can't settle it.
 - **Sixteen points for 2-propanol and water have no result**, because they're above a component's critical temperature.
 - **Three papers are left out.** One gives a pressure above that of both pure components by a factor of about two, one gives pressures slightly above both, and one labels methane and CO2 the wrong way round.
@@ -181,6 +181,27 @@ To repeat the comparison, which downloads the papers' files and prints these tab
 
 ```bash
 uv run python scripts/compare_archive.py
+```
+
+## The interaction parameters of the cubic equations
+
+The database has a \(k_{ij}\) for 161 pairs, from ChemSep. The archive has bubble points for 60 of them. This is the median error in the bubble pressure, and then the median over those pairs:
+
+| Method | \(k_{ij}\) of zero | The database's \(k_{ij}\) | Pairs improved | Pairs worsened |
+| --- | --- | --- | --- | --- |
+| Peng-Robinson | 10.8% | 2.9% | 41 | 7 |
+| SRK | 9.3% | 3.5% | 40 | 8 |
+
+A pair counts as improved or worsened if its error changed by more than one percentage point. The parameters were fitted with Peng-Robinson. If each equation could choose its own, they'd nearly agree: the best values differ by at most 0.02 for 59 of the 60 pairs. That's why SRK uses them too.
+
+Twelve pairs include an alcohol heavy enough for Peng-Robinson's 1978 alpha function, and the archive covers five of them. The parameters were probably fitted with the 1976 form, but the best values for methanol with water and with CO2 are within 0.01 of the database's. Those for 1-pentanol and 2-propanol with n-hexane and for ethanol with propane would be higher by 0.04 to 0.1, each on the evidence of only one or two papers.
+
+Water with CO2 is the one large failure. The database's value suits the gas, and it makes the pressure over the water-rich liquid about 30 times too high. See [the warning about dissolved gases](property-packages.md#options-and-missing-data). For CO2 with methyl acetate and for ethylene with n-heptane, the errors grow from about 2% to 11% and 7%. The other pairs that got worse are light hydrocarbons, where zero was already good and the change is under 5 points.
+
+To repeat this, run the following command. The first run downloads about 700 files:
+
+```bash
+uv run python scripts/compare_kij.py
 ```
 
 ## Reproduce the whole study
