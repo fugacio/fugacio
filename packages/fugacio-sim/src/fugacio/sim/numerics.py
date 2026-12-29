@@ -27,6 +27,7 @@ from scipy.sparse.linalg import splu
 from fugacio.thermo._iteration import is_traced as is_traced
 from fugacio.thermo._iteration import while_loop as while_loop
 from fugacio.thermo.diagnostics import SolveResult, SolveStatus, residual_report, with_status
+from fugacio.thermo.implicit import gate_tree
 from fugacio.thermo.linear import LinearReport, LinearResult, residual_errors
 
 # Factorizations depend on every coefficient and incidence entry. This bounded
@@ -42,6 +43,63 @@ _ONE_AT_A_TIME: dict[str, Any] = (
     if "vmap_method" in signature(jax.pure_callback).parameters
     else {}
 )
+
+
+def clamp(x: Any, lower: Any = None, upper: Any = None) -> Array:
+    """``x`` between two limits, with the derivative of ``x`` where it equals one of them.
+
+    At a limit, `jax.numpy.clip` averages the slopes of both sides, so a valve that's
+    exactly shut or a component that's absent would show half of its true effect.
+
+    Args:
+        x: The value.
+        lower: Lower limit, or ``None``.
+        upper: Upper limit, or ``None``.
+
+    Returns:
+        The value within the limits. NaN stays NaN.
+    """
+    x = jnp.asarray(x)
+    if lower is not None:
+        x = jnp.where(x < lower, lower, x)
+    if upper is not None:
+        x = jnp.where(x > upper, upper, x)
+        if lower is not None:  # Equal limits leave nothing for ``x`` to change.
+            x = jnp.where(jnp.asarray(lower) >= upper, upper, x)
+    return x
+
+
+def smallest(x: Array, axis: int = 0) -> Array:
+    """The minimum along an axis, with the derivative of the first entry that attains it.
+
+    `jax.numpy.min` splits the derivative among equal entries, which is right only if
+    all of them change together.
+
+    Args:
+        x: The values.
+        axis: The axis to search.
+
+    Returns:
+        The smallest value. It's NaN if any value is.
+    """
+    index = jnp.expand_dims(jnp.argmin(x, axis=axis), axis)
+    return jnp.squeeze(jnp.take_along_axis(x, index, axis=axis), axis)
+
+
+def only_if(valid: Any, value: Array, *inputs: Any) -> Array:
+    """``value`` where ``valid`` is true, and NaN with a NaN derivative elsewhere.
+
+    Args:
+        valid: Where the value may be used.
+        value: The value.
+        *inputs: Everything that the value was calculated from. Without it, a branch
+            inside the calculation can turn a NaN derivative back into zero.
+
+    Returns:
+        The value, or NaN.
+    """
+    valid = jnp.asarray(valid)
+    return gate_tree(jnp.where(valid, value, jnp.nan), valid, inputs)
 
 
 def clear_factor_cache() -> None:

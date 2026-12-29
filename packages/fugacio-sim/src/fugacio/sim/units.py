@@ -46,6 +46,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim import unit_limits as limits
+from fugacio.sim.numerics import smallest
 from fugacio.sim.properties import (
     Model,
     _composition,
@@ -989,7 +990,7 @@ def _mix_impl(streams: tuple[Stream, ...], p_out: Array, pkg: Any) -> tuple[Stre
     )
     solved = pkg.flash_ph_with_info(p_out, target, z, t_init=streams[0].t)
     outlet, report = _energy_state(pkg, solved, n_total, p_out, components, False)
-    lowest = jnp.min(jnp.stack([s.p for s in streams]))
+    lowest = smallest(jnp.stack([s.p for s in streams]))
     report = _state_report((outlet,), _checked(limits.pressure_not_raised(lowest, p_out), report))
     return nan_unless_converged(outlet, report), report
 
@@ -1033,7 +1034,7 @@ def mix(
     for s in streams[1:]:
         if s.components != components:
             raise ValueError("all streams must share the same component list to mix")
-    lowest = jnp.min(jnp.stack([jnp.asarray(s.p) for s in streams]))
+    lowest = smallest(jnp.stack([jnp.asarray(s.p, dtype=float) for s in streams]))
     p_out = lowest if p is None else jnp.asarray(p, dtype=float)
     ok = limits.require(
         limits.pressure_not_raised(lowest, p_out), "mixer: " + limits.NO_PRESSURE_RISE
