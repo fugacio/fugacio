@@ -83,9 +83,9 @@ UNMET = "unit u can't meet its specification"
         ("pfr", {**COOLED, "volume": q(1, "m3")}, 0, "unit u "),
         (
             "reactive_flash",
-            {"reaction_set": "isomers", "t": q(10, "K"), "p": q(1, "bar")},
+            {"reaction_set": "isomers", "t": q(4000, "K"), "p": q(1, "bar")},
             0,
-            "can't work with this input",
+            "outside the range of the property model",
         ),
     ],
 )
