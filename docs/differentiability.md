@@ -100,6 +100,10 @@ An optimizer that starts where the drum is all liquid sees a slope of zero and c
 
 **A constraint switches on or off.** The derivative of an optimum jumps when the set of active constraints changes.
 
+**A component is absent.** The entropy of a mixture contains \(x \ln x\), whose slope is infinite at \(x = 0\). Fugacio leaves that term out, so the entropy, the Gibbs energy, and an isentropic flash report a finite slope toward an absent component, and it isn't the real one. Start from a trace, such as 1e-6, if you need to know what adding a new component does. A reaction order below 1 is the same: its rate rises infinitely fast from zero, and the reported slope is 0. Derivatives with respect to the components that are present aren't affected, and neither are fugacities, enthalpies, volumes, or other flashes.
+
+**A correlation reaches the critical point.** The heat of vaporization and the surface tension fall to zero there with an infinite slope. At the critical temperature and above, Fugacio reports the value and slope of the far side: zero.
+
 **The solution isn't unique.** A pure fluid at its boiling point can have any vapor fraction at the same temperature and pressure. Specify enthalpy or vapor fraction instead. [Reliability](reliability.md#keep-a-streams-phase-state) explains how.
 
 ## Check a derivative
