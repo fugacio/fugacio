@@ -21,6 +21,9 @@ The [changelog](changelog.md) lists every release. If you skipped a version, wor
 | `Flowsheet.solve_with_info(...)` passing any keyword on to the solver | Only `method`, `tol`, and `max_iter`; a misspelled option raises `TypeError` |
 | `KeyError` for a parameter missing from an `EOFlowsheet` solve | `ValueError`, naming the parameter |
 | `ConvergenceError` from `Stream.from_fractions` for bad fractions | `ValueError`, which also covers a negative flow, temperature, or pressure |
+| `minimize(..., method="gradient-descent")` | `method="bfgs"`, the default, or `method="newton"` |
+| `argmin_with_info(...)` | `minimize(...)`, whose `x` you can now differentiate |
+| `fugacio.sim.mpc.qp` | `fugacio.sim.qp`; `fugacio.sim.mpc` still exports `solve_qp` |
 | `--overrides` on `fugacio study` commands | Put the overrides in the study file; the option always failed |
 
 Some results change too:
@@ -28,6 +31,9 @@ Some results change too:
 - `batch_reactor` uses a property package, Peng-Robinson by default, instead of the ideal gas. Its result has a report, and it raises if the integration isn't accurate enough. Without a `volume`, it holds the pressure.
 - `cstr` returns the steady state that a tank reaches when it starts up from the feed. Pass `t_init` to start from another temperature.
 - The points of a `pfr` profile are no longer evenly spaced. Use `result.coordinate`.
+- `minimize`, `argmin`, and `least_squares` use new methods that scale the problem themselves. Remove any scaling that you added to help them. Their `tol` is now relative.
+- `argmin` raises when an optimization fails under `jax.grad` too, instead of returning NaN derivatives. Compiled code still gets NaN.
+- `nonlinear_mpc` computes exact curvature by default. Pass `method="bfgs"` if you can't differentiate the model twice.
 - Peng-Robinson and SRK mixtures change slightly far above the critical temperature of a component, above 1390 K for nitrogen in Peng-Robinson, where their enthalpy used to jump.
 
 ## Upgrade to 0.10

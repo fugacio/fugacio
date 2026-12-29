@@ -103,10 +103,15 @@ result = minimize(
     bounds=(0.0, None),
     ineq_constraints=lambda v, theta: jnp.atleast_1d(v[0] + v[1] - 4.0),
 )
-result.x  # [2.0, 2.0]
+result.x                       # [2.0, 2.0]
+result.multipliers.inequality  # [2.0]
 ```
 
-The method follows from the problem: BFGS without bounds, projected gradients with bounds, and an augmented Lagrangian with constraints. For sums of squares, use `least_squares`.
+The multiplier is the shadow price of the constraint: if you raise the limit from 4 to 4.01, the objective falls by about 0.02.
+
+The method is sequential quadratic programming, whatever the constraints. It scales the variables, the objective, and the constraints itself, so you can mix pascals and mole fractions. By default, it learns the curvature from gradients. With `method="newton"`, it computes the curvature, which takes fewer iterations when second derivatives are cheap. A failed search doesn't raise, so check `result.converged` or call `result.check()`.
+
+For sums of squares, such as fitting a model to data, use `least_squares`.
 
 `argmin` returns only the best point, but you can differentiate it. That lets you put an optimization inside a larger calculation:
 

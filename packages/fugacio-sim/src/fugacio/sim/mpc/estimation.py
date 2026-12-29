@@ -35,16 +35,13 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import solve_triangular
 
-from fugacio.sim.mpc.qp import solve_qp_canonical
 from fugacio.sim.mpc.riccati import _weight, kalman_gain
+from fugacio.sim.optimize import least_squares
 from fugacio.thermo.diagnostics import (
     SolveReport,
-    SolveStatus,
     nan_unless_converged,
     require_converged,
-    residual_report,
 )
-from fugacio.thermo.implicit import implicit_solution
 
 ArrayLike = Array | float
 
@@ -366,7 +363,7 @@ def moving_horizon_estimate(
         p0: Arrival-cost covariance ``(n, n)`` on ``x0 - x_prior``.
         state_bounds: Optional ``(lower, upper)`` box on every state in the window. Each
             side is a scalar or has one entry per state, and can be infinite.
-        max_iter: Cap on Gauss-Newton iterations.
+        max_iter: Cap on Levenberg-Marquardt iterations.
 
     Returns:
         An `MHEResult`.
@@ -395,7 +392,7 @@ def moving_horizon_estimate(
     def noise_of(traj: Array) -> Array:
         return traj[1:] - jax.vmap(f)(traj[:-1], us)
 
-    def residual(z: Array) -> Array:
+    def residual(z: Array, _: Any) -> Array:
         """Whitened residuals, whose sum of squares is the cost."""
         traj = z.reshape(horizon, n)
         misfit = ys - jax.vmap(lambda x: jnp.atleast_1d(h(x)))(traj)
@@ -408,101 +405,24 @@ def moving_horizon_estimate(
 
     _, rest = jax.lax.scan(predict, x_prior, us)
     start = jnp.concatenate([x_prior[None, :], rest]).ravel()
-    lower, upper = (-jnp.inf, jnp.inf) if state_bounds is None else state_bounds
-    low, up = (
-        jnp.tile(jnp.broadcast_to(jnp.asarray(side, dtype=float), (n,)), horizon)
-        for side in (lower, upper)
+
+    def every_state(side: Any) -> Array:
+        return jnp.tile(jnp.broadcast_to(jnp.asarray(side, dtype=float), (n,)), horizon)
+
+    solved = least_squares(
+        residual,
+        start,
+        bounds=None
+        if state_bounds is None
+        else (every_state(state_bounds[0]), every_state(state_bounds[1])),
+        tol=1e-9,
+        max_iter=max_iter,
     )
-    # Hoist the traced values that the residual closes over, so that the solution can be
-    # differentiated with respect to them.
-    residual_fn, values = jax.closure_convert(residual, start)
-    z, report = _bounded_least_squares(residual_fn, start, values, low, up, max_iter)
+    report = solved.report
     require_converged(report, "moving-horizon estimate")
-    z = nan_unless_converged(z, report)
+    z = nan_unless_converged(solved.x, report)
     traj = z.reshape(horizon, n)
     return MHEResult(x=traj[-1], trajectory=traj, x0=traj[0], noise=noise_of(traj), report=report)
-
-
-def _bounded_least_squares(
-    residual: Callable[..., Array],
-    start: Array,
-    values: Any,
-    low: Array,
-    up: Array,
-    max_iter: int,
-) -> tuple[Array, SolveReport]:
-    """Minimize ``0.5 ||residual(z, *values)||^2`` over the box ``low <= z <= up``.
-
-    Gauss-Newton with a line search. Each step solves the linearized problem in the box, so
-    it's zero only at a point that satisfies the optimality conditions.
-    """
-    tol = 1e-9
-    size = start.shape[0]
-    fixed, lo, hi = jax.lax.stop_gradient((values, low, up))
-
-    def cost(z: Array) -> Array:
-        return 0.5 * jnp.sum(residual(z, *fixed) ** 2)
-
-    def cond(carry: tuple[Array, Array, Array, Array]) -> Array:
-        z, step, i, stalled = carry
-        return (step > tol) & (i < max_iter) & ~stalled & jnp.all(jnp.isfinite(z))
-
-    def body(carry: tuple[Array, Array, Array, Array]) -> tuple[Array, Array, Array, Array]:
-        z, _, i, _ = carry
-        r, jac = residual(z, *fixed), jax.jacfwd(residual)(z, *fixed)
-        gradient = jac.T @ r
-        qp = solve_qp_canonical(jac.T @ jac, gradient, jnp.eye(size), lo - z, hi - z)
-        dz = jnp.where(qp.converged, qp.x, jnp.nan)
-        slope, c0 = jnp.vdot(gradient, dz), cost(z)
-
-        def search(state: tuple[Array, Array]) -> Array:
-            alpha, trial = state
-            # Allow for roundoff in the cost, or the last steps would be rejected.
-            enough = trial <= c0 + 1e-4 * alpha * slope + 1e-14 * (1.0 + c0)
-            return ~enough & (alpha > 1e-8)
-
-        def shrink(state: tuple[Array, Array]) -> tuple[Array, Array]:
-            alpha = 0.5 * state[0]
-            return alpha, cost(z + alpha * dz)
-
-        alpha, _ = jax.lax.while_loop(search, shrink, (jnp.asarray(1.0), cost(z + dz)))
-        step = jnp.max(jnp.abs(dz) / (1.0 + jnp.abs(z)))
-        return jnp.clip(z + alpha * dz, lo, hi), step, i + 1, alpha <= 1e-8
-
-    z0 = jnp.clip(jax.lax.stop_gradient(start), lo, hi)
-    z, step, iterations, _ = jax.lax.while_loop(
-        cond, body, (z0, jnp.asarray(jnp.inf), jnp.asarray(0), jnp.asarray(False))
-    )
-    # The last full step measures the distance to the optimum in the units of the state.
-    report = residual_report(step[None], tol, iterations=iterations, step_norm=step)
-    report = report._replace(
-        status=jnp.where(jnp.any(lo > hi), SolveStatus.INFEASIBLE, report.status)
-    )
-
-    def objective(zz: Array, args: Any) -> Array:
-        return 0.5 * jnp.sum(residual(zz, *args) ** 2)
-
-    slope = jax.grad(objective)(z, fixed)
-    near = 1e-9 * (1.0 + jnp.abs(z))
-    at_low = jnp.where((z - lo <= near) & (slope > 0.0) | (lo == hi), 1.0, 0.0)
-    at_up = jnp.where((hi - z <= near) & (slope < 0.0) & (lo != hi), 1.0, 0.0)
-
-    def optimality(zz: Array, theta: Any) -> Array:
-        args, lower, upper, pins = theta
-        free = 1.0 - pins[0] - pins[1]
-        lower = jnp.where(jnp.isfinite(lower), lower, 0.0)
-        upper = jnp.where(jnp.isfinite(upper), upper, 0.0)
-        return (
-            free * jax.grad(objective)(zz, args) + pins[0] * (zz - lower) + pins[1] * (zz - upper)
-        )
-
-    solution = implicit_solution(
-        optimality,
-        jax.lax.stop_gradient(z),
-        (values, low, up, jax.lax.stop_gradient((at_low, at_up))),
-        report.converged,
-    )
-    return solution, report
 
 
 __all__ = [

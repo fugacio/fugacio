@@ -35,6 +35,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim.qp import _vector
 from fugacio.thermo.implicit import gate_derivative
 
 ArrayLike = Array | float
@@ -50,14 +51,6 @@ _SIGN_STEPS = 40
 def _symm(m: Array) -> Array:
     """Symmetrize a matrix, suppressing the roundoff asymmetry the recursions accrue."""
     return 0.5 * (m + m.T)
-
-
-def _vector(value: ArrayLike, size: int, name: str) -> Array:
-    """A float vector of ``size`` entries; a scalar broadcasts."""
-    v = jnp.asarray(value, dtype=float)
-    if v.shape not in ((), (1,), (size,)):
-        raise ValueError(f"{name} must be a scalar or have shape ({size},), got shape {v.shape}")
-    return jnp.broadcast_to(v, (size,))
 
 
 def _weight(value: ArrayLike, size: int, name: str) -> Array:

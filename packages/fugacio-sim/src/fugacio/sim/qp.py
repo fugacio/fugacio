@@ -1,12 +1,12 @@
-"""A small, differentiable convex quadratic-program solver for MPC.
+"""A small, differentiable convex quadratic-program solver.
 
 Every linear MPC step is a convex quadratic program (QP), and a *differentiable*
 one lets you take a gradient of a closed-loop performance index straight through
 the controller's optimization, so the MPC weights themselves can be tuned by
-descent.
+descent. Every step of `fugacio.sim.optimize.minimize` is a QP too.
 
-The problems that an MPC horizon produces are small and dense, so the solver is a
-dense primal-dual interior-point method on the canonical form
+These problems are small and dense, so the solver is a dense primal-dual
+interior-point method on the canonical form
 ``min 0.5 z^T P z + q^T z  s.t.  l <= A z <= u``:
 
 * **Equilibration.** The data are first scaled (Ruiz) so that every row and column of
@@ -35,11 +35,18 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import lu_factor, lu_solve
 
-from fugacio.sim.mpc.riccati import _vector
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, require_converged
 from fugacio.thermo.implicit import implicit_solution
 
 ArrayLike = Array | float
+
+
+def _vector(value: ArrayLike, size: int, name: str) -> Array:
+    """A float vector of ``size`` entries; a scalar broadcasts."""
+    v = jnp.asarray(value, dtype=float)
+    if v.shape not in ((), (1,), (size,)):
+        raise ValueError(f"{name} must be a scalar or have shape ({size},), got shape {v.shape}")
+    return jnp.broadcast_to(v, (size,))
 
 
 class QPSolution(NamedTuple):

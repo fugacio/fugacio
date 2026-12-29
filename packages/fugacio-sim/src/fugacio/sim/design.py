@@ -308,7 +308,8 @@ def optimize_flowsheet(
         ineq_constraints: Optional ``g(theta) -> (k,)`` enforced ``<= 0`` (e.g., a
             minimum-purity constraint as ``target - purity``). It doesn't receive the
             streams, so to constrain a result, run ``simulate`` inside it.
-        method: Unconstrained inner method (ignored when bounds/constraints apply).
+        method: Source of the Hessian, ``"bfgs"`` or ``"newton"`` (see
+            `fugacio.sim.optimize.minimize`).
         tol: Optimality tolerance.
         max_iter: Iteration cap.
 
@@ -343,6 +344,7 @@ def optimize_flowsheet(
         ineq_constraints=ineq,
         tol=tol,
         max_iter=max_iter,
+        jit=False,
     )
     theta_star = merge(res.x)
     streams = simulate(theta_star)

@@ -86,7 +86,8 @@ def optimal_control(
         terminal_cost: Optional terminal cost ``terminal_cost(y_f, theta) -> ()``.
         theta: Optional fixed parameter pytree.
         bounds: Optional ``(lower, upper)`` box on the control.
-        method: Unconstrained optimizer used over the control (e.g., ``"bfgs"``).
+        method: Source of the Hessian, ``"bfgs"`` or ``"newton"`` (see
+            `fugacio.sim.optimize.minimize`).
         integrator: ODE integration scheme for the augmented state (e.g., ``"rk4"``).
         substeps: Integration substeps taken between consecutive ``ts`` points.
         max_iter: Maximum number of optimizer iterations.
@@ -242,7 +243,8 @@ def tune_pid(
         objective: Error integral to minimize.
         bounds: Optional ``(lower, upper)`` box on the gains (recommended: keeps
             gains positive).
-        method: Unconstrained optimizer used over the gains (e.g., ``"bfgs"``).
+        method: Source of the Hessian, ``"bfgs"`` or ``"newton"`` (see
+            `fugacio.sim.optimize.minimize`).
         max_iter: Maximum number of optimizer iterations.
 
     Returns:

@@ -19,14 +19,12 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-import jax
 import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim.control.blocks import fopdt_step
 from fugacio.sim.control.pid import PID
 from fugacio.sim.optimize import least_squares
-from fugacio.thermo.implicit import implicit_solution
 
 ArrayLike = Array | float
 
@@ -94,16 +92,8 @@ def fit_fopdt(
         times, response = record
         return fopdt_step(times, *unpack(x)) - response
 
-    def normal_equations(x: Array, record: tuple[Array, Array]) -> Array:
-        return jax.grad(lambda xx: 0.5 * jnp.sum(residual(xx, record) ** 2))(x)
-
-    record = (t / length, frac)
-    max_iter = 200
-    sol = least_squares(
-        residual, jax.lax.stop_gradient(x0), jax.lax.stop_gradient(record), max_iter=max_iter
-    )
-    x = implicit_solution(normal_equations, jax.lax.stop_gradient(sol.x), record, sol.converged)
-    fitted = (span != 0.0) & (sol.converged | (sol.n_iter < max_iter))
+    fit = least_squares(residual, x0, (t / length, frac), max_iter=200)
+    x, fitted = fit.x, (span != 0.0) & fit.converged
     gain, tau, dead_time = unpack(jnp.where(fitted, x, jnp.nan))
     return FOPDTModel(
         gain=gain * span / jnp.asarray(u_step), tau=tau * length, dead_time=dead_time * length
