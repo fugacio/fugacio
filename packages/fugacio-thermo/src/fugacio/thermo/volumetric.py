@@ -30,9 +30,14 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo._property_data import COSTALD_VOLUME, RHO_LIQUID_DIPPR105
-from fugacio.thermo.components import Component, component_arrays, get
+from fugacio.thermo.components import Component, component_arrays, resolve
 from fugacio.thermo.constants import R
-from fugacio.thermo.correlations import dippr105
+from fugacio.thermo.correlations import (
+    dippr105,
+    liquid_mixture_temperatures,
+    only_below,
+    per_component,
+)
 from fugacio.thermo.eos import PR, CubicEOS, molar_volume
 
 ArrayLike = Array | float
@@ -172,10 +177,6 @@ def translated_molar_volume(
 # --- Name-based dispatchers -------------------------------------------------------
 
 
-def _resolve(components: list[str] | list[Component]) -> list[Component]:
-    return [get(c) if isinstance(c, str) else c for c in components]
-
-
 def _zra_of(comp: Component) -> Array:
     if comp.zra is not None:
         return jnp.asarray(comp.zra)
@@ -187,20 +188,30 @@ def liquid_molar_volumes(components: list[str] | list[Component], t: ArrayLike) 
 
     Picks the best available correlation for each component: the transcribed
     DIPPR-105 density fit, then COSTALD, then Rackett (with the curated ``Z_RA``
-    or its acentric-factor estimate). Defined for every database component.
+    or its acentric-factor estimate). NaN at or above a component's critical
+    temperature, where it has no saturated liquid.
+
+    Args:
+        components: Component names or records.
+        t: Temperature (K), one for all components or one for each.
     """
+    resolved = resolve(components)
     values: list[Array] = []
-    for comp in _resolve(components):
+    for comp, t_i in zip(resolved, per_component(resolved, t), strict=True):
         rho_fit = RHO_LIQUID_DIPPR105.get(comp.name)
         costald_fit = COSTALD_VOLUME.get(comp.name)
         if rho_fit is not None:
             c1, c2, c3, c4, _tmin, _tmax = rho_fit
-            values.append(1.0 / dippr105(t, c1, c2, c3, c4))
+            t_limit = min(comp.tc, c3)
+            volume = 1.0 / dippr105(jnp.minimum(t_i, t_limit), c1, c2, c3, c4)
         elif costald_fit is not None:
             vchar, omega_srk = costald_fit
-            values.append(costald_volume(t, comp.tc, vchar, omega_srk))
+            t_limit = comp.tc
+            volume = costald_volume(t_i, comp.tc, vchar, omega_srk)
         else:
-            values.append(rackett_volume(t, comp.tc, comp.pc, _zra_of(comp)))
+            t_limit = comp.tc
+            volume = rackett_volume(t_i, comp.tc, comp.pc, _zra_of(comp))
+        values.append(only_below(t_i, t_limit, volume))
     return jnp.stack(values)
 
 
@@ -215,13 +226,16 @@ def mixture_liquid_volume(
 
     ``method="auto"`` (default) mole-fraction-averages the best available pure
     volumes (`liquid_molar_volumes`), so the pure-component limits match
-    the transcribed DIPPR fits exactly. ``method="costald"`` opts into the
+    the transcribed DIPPR fits exactly. A dissolved gas counts with the volume of
+    its liquid at a lower temperature
+    (`fugacio.thermo.correlations.liquid_mixture_temperatures`). ``method="costald"`` opts into the
     Hankinson-Thomson corresponding-states mixing rules, which capture excess
     volume but require a curated characteristic volume for every component and
     inherit COSTALD's weakness for strongly polar species (e.g., water).
-    ``method="amagat"`` is an explicit alias for the default ideal mixing.
+    ``method="amagat"`` is an explicit alias for the default ideal mixing. The
+    result is NaN above the mixture's estimated critical temperature.
     """
-    resolved = _resolve(components)
+    resolved = resolve(components)
     x = jnp.asarray(x)
     if method == "costald":
         missing = [c.name for c in resolved if c.name not in COSTALD_VOLUME]
@@ -232,7 +246,9 @@ def mixture_liquid_volume(
         omega_srk = jnp.asarray([COSTALD_VOLUME[c.name][1] for c in resolved])
         return costald_mixture_volume(t, x, tc, vchar, omega_srk)
     if method in ("amagat", "auto"):
-        return jnp.sum(x * liquid_molar_volumes(resolved, t))
+        return jnp.sum(
+            x * liquid_molar_volumes(resolved, liquid_mixture_temperatures(resolved, t, x))
+        )
     raise ValueError(f"unknown method {method!r}; expected 'auto', 'costald' or 'amagat'")
 
 
@@ -244,7 +260,7 @@ def liquid_density(
     method: str = "auto",
 ) -> Array:
     """Mass density of a saturated liquid mixture (kg/m^3)."""
-    resolved = _resolve(components)
+    resolved = resolve(components)
     x = jnp.asarray(x)
     mw = jnp.asarray([c.mw for c in resolved])
     v = mixture_liquid_volume(resolved, t, x, method=method)
@@ -261,7 +277,7 @@ def vapor_density(
     kij: Array | None = None,
 ) -> Array:
     """Mass density of a vapor mixture from the cubic EOS (kg/m^3)."""
-    resolved = _resolve(components)
+    resolved = resolve(components)
     y = jnp.asarray(y)
     arr = component_arrays(resolved)
     v = molar_volume(eos, t, p, y, arr["tc"], arr["pc"], arr["omega"], phase="vapor", kij=kij)
@@ -283,7 +299,7 @@ def translated_liquid_volume_for(
     critical constants and ``Z_RA`` values (curated, else estimated) from the
     component database.
     """
-    resolved = _resolve(components)
+    resolved = resolve(components)
     arr = component_arrays(resolved)
     zra = jnp.stack([_zra_of(c) for c in resolved])
     return translated_molar_volume(

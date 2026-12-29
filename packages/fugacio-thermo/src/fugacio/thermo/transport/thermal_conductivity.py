@@ -22,9 +22,15 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo._property_data import K_GAS_DIPPR102, K_LIQUID_DIPPR100
-from fugacio.thermo.components import Component, get
+from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.constants import R
-from fugacio.thermo.correlations import dippr100, dippr102
+from fugacio.thermo.correlations import (
+    dippr100,
+    dippr102,
+    liquid_mixture_temperatures,
+    only_below,
+    per_component,
+)
 from fugacio.thermo.ideal import cp_ig
 from fugacio.thermo.transport.viscosity import gas_viscosities
 
@@ -123,10 +129,6 @@ def dippr9h_mixture(w: Array, k: Array) -> Array:
 # --- Name-based dispatchers -------------------------------------------------------
 
 
-def _resolve(components: list[str] | list[Component]) -> list[Component]:
-    return [get(c) if isinstance(c, str) else c for c in components]
-
-
 def _chung_pure(comp: Component, t: ArrayLike, mu: Array) -> Array:
     if comp.cp_ig is None:
         raise ValueError(
@@ -145,7 +147,7 @@ def gas_thermal_conductivities(components: list[str] | list[Component], t: Array
     Raises:
         ValueError: For a component with neither a fit nor an ideal-gas ``Cp``.
     """
-    resolved = _resolve(components)
+    resolved = resolve(components)
     mu = gas_viscosities(resolved, t)
     values: list[Array] = []
     for i, comp in enumerate(resolved):
@@ -162,21 +164,28 @@ def liquid_thermal_conductivities(components: list[str] | list[Component], t: Ar
     """Per-component saturated-liquid thermal conductivities ``k_i(T)`` (W/m/K).
 
     Curated DIPPR-100 fit where available, Sato-Riedel otherwise (which needs a
-    normal boiling point; components lacking ``tb`` raise).
+    normal boiling point; components lacking ``tb`` raise). NaN at or above a
+    component's critical temperature, where it isn't a liquid.
+
+    Args:
+        components: Component names or records.
+        t: Temperature (K), one for all components or one for each.
     """
+    resolved = resolve(components)
     values: list[Array] = []
-    for comp in _resolve(components):
+    for comp, t_i in zip(resolved, per_component(resolved, t), strict=True):
         fit = K_LIQUID_DIPPR100.get(comp.name)
         if fit is not None:
             c1, c2, c3, c4, c5, _tmin, _tmax = fit
-            values.append(dippr100(t, c1, c2, c3, c4, c5))
+            k = dippr100(t_i, c1, c2, c3, c4, c5)
         elif comp.tb is not None:
-            values.append(sato_riedel_thermal_conductivity(t, comp.tc, comp.tb, comp.mw))
+            k = sato_riedel_thermal_conductivity(t_i, comp.tc, comp.tb, comp.mw)
         else:
             raise ValueError(
                 f"component {comp.name!r} has neither a liquid-conductivity fit nor a "
                 f"boiling point for the Sato-Riedel estimate"
             )
+        values.append(only_below(t_i, comp.tc, k))
     return jnp.stack(values)
 
 
@@ -184,7 +193,7 @@ def gas_mixture_thermal_conductivity(
     components: list[str] | list[Component], t: ArrayLike, y: Array
 ) -> Array:
     """Dilute-gas mixture conductivity by Wassiljewa / Mason-Saxena (W/m/K)."""
-    resolved = _resolve(components)
+    resolved = resolve(components)
     k = gas_thermal_conductivities(resolved, t)
     mu = gas_viscosities(resolved, t)
     mw = jnp.asarray([c.mw for c in resolved])
@@ -194,9 +203,13 @@ def gas_mixture_thermal_conductivity(
 def liquid_mixture_thermal_conductivity(
     components: list[str] | list[Component], t: ArrayLike, x: Array
 ) -> Array:
-    """Liquid mixture conductivity by the DIPPR9H mass-fraction rule (W/m/K)."""
-    resolved = _resolve(components)
-    k = liquid_thermal_conductivities(resolved, t)
+    """Liquid mixture conductivity by the DIPPR9H mass-fraction rule (W/m/K).
+
+    A dissolved gas counts with the conductivity of its liquid at a lower
+    temperature (`fugacio.thermo.correlations.liquid_mixture_temperatures`).
+    """
+    resolved = resolve(components)
+    k = liquid_thermal_conductivities(resolved, liquid_mixture_temperatures(resolved, t, x))
     x = jnp.asarray(x)
     mw = jnp.asarray([c.mw for c in resolved])
     w = x * mw / jnp.sum(x * mw)

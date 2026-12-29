@@ -22,6 +22,7 @@ parameter estimation) without entangling autodiff with database bookkeeping.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 import jax.numpy as jnp
@@ -6440,6 +6441,11 @@ def get(name: str) -> Component:
     return DATABASE[key]
 
 
+def resolve(components: Sequence[str] | Sequence[Component]) -> list[Component]:
+    """Look up every name in ``components``; records pass through unchanged."""
+    return [get(c) if isinstance(c, str) else c for c in components]
+
+
 def names() -> list[str]:
     """Return the sorted list of component names in the database."""
     return sorted(DATABASE)
@@ -6456,7 +6462,7 @@ def component_arrays(components: list[str] | list[Component]) -> dict[str, Array
         1-D arrays aligned with the input order, ready to feed the equation-of-
         state kernels.
     """
-    resolved = [get(c) if isinstance(c, str) else c for c in components]
+    resolved = resolve(components)
     return {
         "tc": jnp.asarray([c.tc for c in resolved]),
         "pc": jnp.asarray([c.pc for c in resolved]),
