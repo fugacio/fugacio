@@ -16,7 +16,16 @@ import pytest
 from fugacio.thermo._property_data import COSTALD_VOLUME, RHO_LIQUID_DIPPR105
 from fugacio.thermo.components import get
 from fugacio.thermo.constants import R
+from fugacio.thermo.correlations import liquid_heat_capacity
 from fugacio.thermo.eos import PR, molar_volume
+from fugacio.thermo.transport import (
+    liquid_mixture_thermal_conductivity,
+    liquid_mixture_viscosity,
+    liquid_thermal_conductivities,
+    liquid_viscosities,
+    mixture_surface_tension,
+    surface_tensions,
+)
 from fugacio.thermo.volumetric import (
     costald_volume,
     liquid_density,
@@ -163,3 +172,67 @@ class TestDifferentiability:
         assert float(jax.jit(f)(x)) == pytest.approx(float(f(x)), rel=1e-12)
         grad = jax.grad(lambda x: f(x))(x)
         assert bool(jnp.all(jnp.isfinite(grad)))
+
+
+class TestDissolvedGas:
+    """A component above its critical temperature has no liquid of its own."""
+
+    def test_pure_properties_are_nan_above_the_critical_temperature(self) -> None:
+        for prop in (
+            liquid_molar_volumes,
+            liquid_viscosities,
+            liquid_thermal_conductivities,
+            liquid_heat_capacity,
+        ):
+            values = prop(["methane", "hydrogen", "n-hexane"], 300.0)
+            assert [math.isnan(float(v)) for v in values] == [True, True, False], prop.__name__
+            slope = jax.jacfwd(lambda t, f=prop: f(["methane"], t)[0])(300.0)
+            assert math.isnan(float(slope))
+            assert math.isnan(float(jax.grad(lambda t, f=prop: f(["methane"], t)[0])(300.0)))
+
+    @pytest.mark.parametrize(
+        ("names", "x", "t", "rho_ref"),
+        # Bubble-point densities from GERG-2008, as implemented in CoolProp (kg/m^3).
+        [
+            (("methane", "propane", "n-pentane"), (0.1, 0.3, 0.6), 320.0, 538.0),
+            (("methane", "n-decane"), (0.5, 0.5), 350.0, 603.6),
+            (("nitrogen", "n-pentane"), (0.05, 0.95), 310.0, 608.0),
+            (("hydrogen", "n-hexane"), (0.05, 0.95), 350.0, 595.9),
+        ],
+    )
+    def test_mixture_density_with_a_dissolved_gas(self, names, x, t, rho_ref) -> None:
+        assert float(liquid_density(list(names), t, jnp.array(x))) == pytest.approx(
+            rho_ref, rel=0.02
+        )
+
+    def test_trace_gas_leaves_the_solvent_unchanged(self) -> None:
+        names, x = ["methane", "n-butane"], jnp.array([1e-9, 1.0 - 1e-9])
+        for mixture, pure in (
+            (liquid_density, lambda n, t: liquid_density(n, t, jnp.ones(1))),
+            (liquid_mixture_viscosity, lambda n, t: liquid_viscosities(n, t)[0]),
+            (
+                liquid_mixture_thermal_conductivity,
+                lambda n, t: liquid_thermal_conductivities(n, t)[0],
+            ),
+            (mixture_surface_tension, lambda n, t: surface_tensions(n, t)[0]),
+        ):
+            want = float(pure(["n-butane"], 300.0))
+            assert float(mixture(names, 300.0, x)) == pytest.approx(want, rel=1e-6)
+
+    def test_mixture_properties_are_continuous_in_temperature(self) -> None:
+        # Methane passes 0.9 and then 1.0 times its critical temperature here.
+        x = jnp.array([0.2, 0.8])
+        ts = jnp.linspace(165.0, 200.0, 141)
+        for mixture in (
+            liquid_density,
+            liquid_mixture_viscosity,
+            liquid_mixture_thermal_conductivity,
+            mixture_surface_tension,
+        ):
+            values = jnp.array([mixture(["methane", "n-butane"], t, x) for t in ts])
+            assert float(jnp.max(jnp.abs(jnp.diff(jnp.log(values))))) < 0.01, mixture.__name__
+
+    def test_a_supercritical_mixture_has_no_liquid(self) -> None:
+        x = jnp.array([0.9, 0.1])
+        assert math.isnan(float(liquid_density(["methane", "n-butane"], 330.0, x)))
+        assert math.isnan(float(liquid_mixture_viscosity(["methane", "n-butane"], 330.0, x)))

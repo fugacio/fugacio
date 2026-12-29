@@ -20,6 +20,8 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo import helmholtz as hh
+from fugacio.thermo import helmholtz_package
+from fugacio.thermo.diagnostics import SolveStatus
 from fugacio.thermo.helmholtz.fluids import ALIASES
 from fugacio.thermo.helmholtz.terms import alpha_derivatives, first_derivatives
 
@@ -402,3 +404,68 @@ def test_co2_density_round_trip() -> None:
     co2 = hh.reference_fluid("carbon dioxide")
     st = hh.state_tp(co2, 320.0, 10e6)
     assert float(hh.pressure(co2, st.rho, 320.0)) == pytest.approx(10e6, rel=1e-9)
+
+
+# --------------------------------------------------------------------------- #
+# Branches that don't exist, and the published range
+# --------------------------------------------------------------------------- #
+
+
+def _all_nan(state) -> bool:
+    fields = (state.rho, state.h, state.s, state.u, state.t, state.p)
+    return all(bool(jnp.isnan(v)) for v in fields)
+
+
+def test_a_phase_that_does_not_exist_is_nan() -> None:
+    # Used to return 6e6 mol/m^3 at a pressure of 1e19 Pa.
+    assert _all_nan(hh.state_tp(WATER, 450.0, 2e6, phase="vapor"))
+    slope = jax.grad(lambda p: hh.state_tp(WATER, 450.0, p, phase="vapor").rho)(2e6)
+    assert bool(jnp.isnan(slope))
+    # The liquid exists there, and so does a slightly supercooled vapor.
+    liquid = hh.state_tp(WATER, 450.0, 2e6, phase="liquid")
+    assert float(hh.pressure(WATER, liquid.rho, 450.0)) == pytest.approx(2e6, rel=1e-6)
+    vapor = hh.state_tp(WATER, 450.0, 1e6, phase="vapor")
+    assert float(hh.pressure(WATER, vapor.rho, 450.0)) == pytest.approx(1e6, rel=1e-9)
+    assert float(vapor.rho) < WATER.rho_critical < float(liquid.rho)
+
+
+def test_supercritical_density_needs_a_supercritical_temperature() -> None:
+    assert bool(jnp.isnan(hh.molar_density(WATER, 300.0, 1e5)))
+    dense = hh.molar_density(WATER, 700.0, 50e6)
+    for phase in ("liquid", "vapor"):
+        same = hh.molar_density(WATER, 700.0, 50e6, phase=phase)
+        assert float(same) == pytest.approx(float(dense), rel=1e-12)
+
+
+@pytest.mark.parametrize(("t", "p"), [(3000.0, 1e5), (200.0, 1e5), (500.0, 2e9)])
+def test_states_outside_the_published_range_are_nan(t: float, p: float) -> None:
+    assert _all_nan(hh.state_tp(WATER, t, p))
+    assert bool(jnp.isnan(jax.grad(lambda x: hh.state_tp(WATER, x, p).h)(t)))
+
+
+def test_inverse_states_outside_the_published_range_are_nan() -> None:
+    assert _all_nan(hh.state_ph(WATER, 1e5, 3e5))
+    assert _all_nan(hh.state_ph(WATER, 100.0, 2e4))  # below the triple point's pressure
+
+
+def test_saturation_stops_at_the_critical_point() -> None:
+    # Used to return a state at 21.93 MPa for a request at 30 MPa.
+    for given in ({"p": 30e6}, {"t": 650.0}, {"t": 250.0}, {"p": 100.0}):
+        assert bool(jnp.isnan(hh.saturation_state(WATER, **given).p))
+    solved = hh.saturation_temperature_with_info(WATER, 30e6)
+    assert int(solved.report.status) == SolveStatus.OUT_OF_DOMAIN
+    assert _all_nan(hh.state_pq(WATER, 30e6, 0.5))
+    assert _all_nan(hh.state_tq(WATER, 400.0, 1.2))
+    edge = hh.saturation_state(WATER, p=WATER.p_triple)
+    assert float(edge.t) == pytest.approx(WATER.t_triple, abs=1e-3)
+
+
+def test_reference_package_reports_the_only_branch_as_stable() -> None:
+    pkg = helmholtz_package(WATER)
+    one = jnp.ones(1)
+    result = pkg.stability(450.0, 2e6, one)
+    assert bool(result.stable) and bool(result.converged)
+    assert int(result.branch) == 0
+    assert bool(jnp.isnan(pkg.volume(450.0, 2e6, one, phase="vapor")))
+    high = pkg.flash_pt_with_info(500.0, 2e9, one)
+    assert int(high.report.status) == SolveStatus.OUT_OF_DOMAIN

@@ -40,7 +40,7 @@ from fugacio.thermo.diagnostics import (
     with_status,
 )
 from fugacio.thermo.eos import PR, CubicEOS, ln_phi_mixture
-from fugacio.thermo.implicit import bracketed_root_with_info, newton_system_with_info
+from fugacio.thermo.implicit import bracketed_root_with_info, gate_tree, newton_system_with_info
 from fugacio.thermo.reactions import Reaction, delta_g_rxn, reaction_arrays
 
 ArrayLike = Array | float
@@ -196,7 +196,8 @@ def equilibrium(
     k = jnp.stack([jnp.exp(_ln_k(nu[j], t, hf, gf, coeffs)) for j in range(nu.shape[0])])
     feasible = jnp.all(n_eq >= -1e-12 * jnp.maximum(jnp.sum(n_feed), 1.0))
     report = with_status(solved.report, ~feasible, SolveStatus.INFEASIBLE)
-    extent, n_eq, y_eq, k = nan_unless_converged((extent, n_eq, y_eq, k), report)
+    values = gate_tree((extent, n_eq, y_eq, k), report.converged, theta)
+    extent, n_eq, y_eq, k = nan_unless_converged(values, report)
     return EquilibriumResult(extent=extent, moles=n_eq, y=y_eq, k=k, report=report)
 
 

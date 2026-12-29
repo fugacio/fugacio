@@ -37,6 +37,7 @@ import math
 import warnings
 from collections.abc import Callable, Iterable
 
+import chemicals as ch
 import numpy as np
 from chemicals import dipole as dip
 from chemicals import interface as itf
@@ -45,6 +46,7 @@ from chemicals import thermal_conductivity as tcm
 from chemicals import vapor_pressure as vap
 from chemicals import viscosity as vis
 from chemicals import volume as vol
+from chemicals.dippr import EQ106
 from chemicals.heat_capacity import Poling as poling_cp
 from chemicals.heat_capacity import TRCCp
 from scipy.optimize import curve_fit
@@ -220,26 +222,36 @@ def liquid_viscosity(cas: str, name: str, tc: float, tb: float | None) -> Row | 
         print(f"  DROP mu_l {name}: implausible {val:.3g} Pa*s")
         return None
 
+    # Each source has its own unit. The Viswanath-Natarajan and Dutt-Prasad tables
+    # are in mPa*s, and the two-term Viswanath-Natarajan table is off by another
+    # factor of ten (its ``A`` needs ``-ln(100)``, as in the `thermo` package).
     sources: list[tuple[Callable[[float], float], float, float]] = []
     ppds = vis.mu_data_VDI_PPDS_7
     if _has(ppds, cas):
         r = ppds.loc[cas]
-        a, b, c, d, e = (float(r[k]) for k in "ABCDE")
-        lo = max(0.95 * c if c > 0 else 0.35 * tc, 0.3 * tc)
-        hi = 0.95 * tc if tb is None else min(1.3 * tb, 0.95 * tc)
-        sources.append((lambda t: vis.PPDS9(t, a, b, c, d, e), lo, hi))
-    vn3 = vis.mu_data_VN3
-    if _has(vn3, cas):
-        r = vn3.loc[cas]
-        a, b, c = float(r["A"]), float(r["B"]), float(r["C"])
-        lo, hi = float(r["Tmin"]), float(r["Tmax"])
-        sources.append((lambda t: vis.Viswanath_Natarajan_3(t, a, b, c), lo, hi))
+        ppds_k = tuple(float(r[k]) for k in "ABCDE")
+        c, d = ppds_k[2], ppds_k[3]
+        tm = ch.Tm(cas)
+        lo = max(0.4 * tc if tm is None else tm, d + 15.0)
+        hi = min(0.9 * tc, c - 1.0) if c > lo + 50.0 else 0.9 * tc
+        sources.append((lambda t: vis.PPDS9(t, *ppds_k), lo, hi))
+    for table in (vis.mu_data_VN3, vis.mu_data_Dutt_Prasad):
+        if _has(table, cas):
+            r = table.loc[cas]
+            coefficients = (float(r["A"]) - 3.0, float(r["B"]), float(r["C"]))
+            sources.append(
+                (
+                    lambda t, k=coefficients: vis.Viswanath_Natarajan_3(t, *k),
+                    float(r["Tmin"]),
+                    float(r["Tmax"]),
+                )
+            )
     vn2 = vis.mu_data_VN2
     if _has(vn2, cas):
         r = vn2.loc[cas]
-        a, b = float(r["A"]), float(r["B"])
+        a2, b2 = float(r["A"]) - math.log(100.0), float(r["B"])
         lo, hi = float(r["Tmin"]), float(r["Tmax"])
-        sources.append((lambda t: vis.Viswanath_Natarajan_2(t, a, b), lo, hi))
+        sources.append((lambda t: vis.Viswanath_Natarajan_2(t, a2, b2), lo, hi))
 
     for fn, lo, hi in sources:
         if not (math.isfinite(lo) and math.isfinite(hi)) or hi - lo < 20.0:
@@ -251,11 +263,11 @@ def liquid_viscosity(cas: str, name: str, tc: float, tb: float | None) -> Row | 
         basis = np.stack([np.ones_like(ts), 1.0 / ts, np.log(ts), ts], axis=1)
         coef, *_ = np.linalg.lstsq(basis, np.log(ys), rcond=None)
         fit = np.exp(basis @ coef)
-        if _max_rel_err(ys, fit) > 0.02:
+        if _max_rel_err(ys, fit) > 0.05:
             continue
-        c1, c2, c3, c4 = (fnum(float(v)) for v in coef)
+        c1, c2, c3, c4 = (fnum(float(v), 8) for v in coef)
         mid_val = eval_dippr101(0.5 * (ts[0] + ts[-1]), (c1, c2, c3, c4, 1.0))
-        if not (1.0e-6 < mid_val < 1.0e2):
+        if not (1.0e-6 < mid_val < 0.1):
             continue
         return (c1, c2, c3, c4, 1.0, fnum(float(ts[0]), 5), fnum(float(ts[-1]), 5))
     return None
@@ -418,18 +430,24 @@ def surface_tension(cas: str, name: str, tc: float, tb: float | None) -> Row | N
     if _has(som, cas):
         r = som.loc[cas]
         tc_s, tt = float(r["Tc"]), float(r["Tt"])
-        a, b, c = float(r["A"]), float(r["B"]), float(r["C"])
-        sources.append((lambda t: itf.Somayajulu(t, tc_s, a, b, c), tt, 0.99 * tc_s))
+        som_k = (tc_s, float(r["A"]), float(r["B"]), float(r["C"]))
+        sources.append((lambda t: itf.Somayajulu(t, *som_k), tt, 0.99 * tc_s))
+    ppds = itf.sigma_data_VDI_PPDS_11
+    if _has(ppds, cas):
+        r = ppds.loc[cas]
+        tc_p, tm = float(r["Tc"]), float(r["Tm"])
+        ppds_k = tuple(float(r[k]) for k in ("A", "B", "C", "D", "E"))
+        sources.append((lambda t: EQ106(t, tc_p, *ppds_k), tm, 0.98 * tc_p))
     jas = itf.sigma_data_Jasper_Lange
     if _has(jas, cas):
         r = jas.loc[cas]
-        a, b = float(r["a"]), float(r["b"])
+        jas_k = (float(r["a"]), float(r["b"]))
         lo = _finite(r["Tmin"], 0.0)
         hi = _finite(r["Tmax"], 0.0)
         if not (lo > 0.0 and hi > lo):
             lo = 0.45 * tc if tb is None else 0.7 * tb
             hi = 0.7 * tc if tb is None else min(1.05 * tb, 0.85 * tc)
-        sources.append((lambda t: itf.Jasper(t, a, b), lo, min(hi, 0.95 * tc)))
+        sources.append((lambda t: itf.Jasper(t, *jas_k), lo, min(hi, 0.95 * tc)))
 
     for fn, lo, hi in sources:
         if hi - lo < 20.0:
@@ -555,17 +573,18 @@ def antoine_backfill(
             return row
     if _has(vap.Psat_data_WagnerMcGarry, cas):
         r = vap.Psat_data_WagnerMcGarry.loc[cas]
-        a, b, c, d = (float(r[k]) for k in "ABCD")
-        tc_s, pc_s, tmin = float(r["Tc"]), float(r["Pc"]), float(r["Tmin"])
+        mcgarry_k = tuple(float(r[k]) for k in ("Tc", "Pc", "A", "B", "C", "D"))
         sources.append(
-            (lambda t: vap.Wagner_original(t, tc_s, pc_s, a, b, c, d), tmin, 0.99 * tc_s)
+            (
+                lambda t: vap.Wagner_original(t, *mcgarry_k),
+                float(r["Tmin"]),
+                0.99 * mcgarry_k[0],
+            )
         )
     if _has(vap.Psat_data_WagnerPoling, cas):
         r = vap.Psat_data_WagnerPoling.loc[cas]
-        a, b, c, d = (float(r[k]) for k in "ABCD")
-        tc_s, pc_s = float(r["Tc"]), float(r["Pc"])
-        tmin, tmax = float(r["Tmin"]), float(r["Tmax"])
-        sources.append((lambda t: vap.Wagner(t, tc_s, pc_s, a, b, c, d), tmin, tmax))
+        poling_k = tuple(float(r[k]) for k in ("Tc", "Pc", "A", "B", "C", "D"))
+        sources.append((lambda t: vap.Wagner(t, *poling_k), float(r["Tmin"]), float(r["Tmax"])))
     if _has(vap.Psat_data_Perrys2_8, cas):
         r = vap.Psat_data_Perrys2_8.loc[cas]
         c1, c2, c3, c4, c5 = (_finite(r[f"C{i}"]) for i in range(1, 6))

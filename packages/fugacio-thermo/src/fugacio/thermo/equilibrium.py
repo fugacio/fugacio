@@ -30,6 +30,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._saturation import SaturationSeed, solve_saturation
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveResult,
@@ -284,7 +285,8 @@ def flash_pt_with_info(
     beta = classify_trivial(z, k, beta, k0, z_single)
     x, y = phase_compositions(z, k, beta)
     report = with_status(solved.report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
-    return FlashSolveResult(FlashResult(beta=beta, x=x, y=y, k=k), report)
+    value = gate_tree(FlashResult(beta=beta, x=x, y=y, k=k), report.converged, theta)
+    return FlashSolveResult(value, report)
 
 
 # --------------------------------------------------------------------------- #
@@ -410,48 +412,87 @@ def psat_eos(
     return nan_unless_converged(solved.value, solved.report)
 
 
-def psat_seeds(eos: CubicEOS, t: ArrayLike, tc: Array, pc: Array, omega: Array) -> Array:
-    """Finite, detached pure-component pressures for initializing mixture solves.
-
-    Converged EOS saturation pressures where they exist, and the Wilson
-    extrapolation elsewhere (for example, supercritical components).
-    """
-
-    def one(a: Array, b: Array, c: Array) -> Array:
-        solved = psat_eos_with_info(eos, t, a, b, c)
-        return jnp.where(solved.report.converged, solved.value, wilson_psat(t, a, b, c))
-
-    return jax.lax.stop_gradient(
-        jax.vmap(one)(jnp.asarray(tc), jnp.asarray(pc), jnp.asarray(omega))
-    )
-
-
 # --------------------------------------------------------------------------- #
-# Mixture saturation pressures
+# Mixture saturation points
 # --------------------------------------------------------------------------- #
 
 
-def _trivial_saturation(
-    eos: CubicEOS,
-    t: ArrayLike,
-    p: Array,
-    liquid: Array,
-    vapor: Array,
+def saturation_seed(
+    given: ArrayLike,
+    feed: Array,
     tc: Array,
     pc: Array,
     omega: Array,
-    kij: Array,
-) -> Array:
-    """Whether a converged saturation point is the trivial one-root solution.
+    *,
+    bubble: bool,
+    pressure: bool,
+    bracket: tuple[ArrayLike, ArrayLike] | None = None,
+) -> SaturationSeed:
+    """Wilson's estimate of a saturation point, to start `solve_saturation`.
 
-    At a genuine bubble or dew point the phases differ in density even when
-    their compositions coincide (an azeotrope). A trivial solution has equal
-    compositions on a single EOS root.
+    Args:
+        given: The given temperature (K) or pressure (Pa).
+        feed: Mole fractions of the saturated phase.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        bubble: Whether ``feed`` is a liquid at its bubble point, rather than a
+            vapor at its dew point.
+        pressure: Whether to estimate the pressure, rather than the temperature.
+        bracket: Temperature range (K) to search; only for a temperature.
     """
-    _, z_l = ln_phi_mixture(eos, t, p, liquid, tc, pc, omega, phase="liquid", kij=kij)
-    _, z_v = ln_phi_mixture(eos, t, p, vapor, tc, pc, omega, phase="vapor", kij=kij)
-    same_density = jnp.abs(z_v - z_l) <= 1e-6 * jnp.maximum(jnp.abs(z_v), 1e-12)
-    return jax.lax.stop_gradient(same_density & (jnp.max(jnp.abs(vapor - liquid)) <= 1e-6))
+
+    def excess(t: Array, p: ArrayLike) -> Array:
+        """``ln sum K x`` of a liquid or ``-ln sum y / K`` of a vapor; it rises with ``t``."""
+        k = wilson_k(t, p, tc, pc, omega)
+        return jnp.log(jnp.sum(feed * k)) if bubble else -jnp.log(jnp.sum(feed / k))
+
+    if pressure:
+        t = jnp.asarray(given, dtype=float)
+        p = 1e5 * jnp.exp(excess(t, 1e5))
+        return SaturationSeed(
+            p, wilson_k(t, p, tc, pc, omega), jnp.minimum(1e3, 0.1 * p), jnp.asarray(5e8)
+        )
+    assert bracket is not None
+    p = jnp.asarray(given, dtype=float)
+    lower, upper = (jnp.asarray(end, dtype=float) for end in bracket)
+
+    def halve(_: int, ends: tuple[Array, Array]) -> tuple[Array, Array]:
+        middle = 0.5 * (ends[0] + ends[1])
+        above = excess(middle, p) > 0.0
+        return jnp.where(above, ends[0], middle), jnp.where(above, middle, ends[1])
+
+    left, right = jax.lax.fori_loop(0, 40, halve, (lower, upper))
+    t = 0.5 * (left + right)
+    return SaturationSeed(t, wilson_k(t, p, tc, pc, omega), lower, upper)
+
+
+def _eos_saturation_pressure(
+    eos: CubicEOS,
+    t: ArrayLike,
+    feed: Array,
+    tc: Array,
+    pc: Array,
+    omega: Array,
+    kij: Array | None,
+    *,
+    bubble: bool,
+) -> SaturationSolveResult:
+    t = jnp.asarray(t, dtype=float)
+    feed, tc, pc, omega = (jnp.asarray(v, dtype=float) for v in (feed, tc, pc, omega))
+
+    def fugacity(params: Any, t_: Array, p_: Array, w: Array, phase: str) -> tuple[Array, Array]:
+        tc_, pc_, omega_, kij_ = params
+        return ln_phi_mixture(eos, t_, p_, w, tc_, pc_, omega_, phase=phase, kij=kij_)
+
+    seed = saturation_seed(t, feed, tc, pc, omega, bubble=bubble, pressure=True)
+    params = (tc, pc, omega, kij)
+    p, other, report = solve_saturation(
+        fugacity, params, t, feed, seed, bubble=bubble, pressure=True
+    )
+    report = with_status(report, ~input_report(t, 1.0, feed), SolveStatus.INVALID_INPUT)
+    value = gate_tree(SaturationResult(p, other), report.converged, (params, t, feed))
+    return SaturationSolveResult(value, report)
 
 
 def bubble_pressure_eos_with_info(
@@ -463,45 +504,16 @@ def bubble_pressure_eos_with_info(
     omega: Array,
     *,
     kij: Array | None = None,
-    tol: float = 1e-12,
-    max_iter: int = 300,
 ) -> SaturationSolveResult:
     """Bubble-point pressure and incipient vapor composition at fixed ``T``, ``x``.
 
-    Solved as a coupled fixed point in ``(ln P, y)`` from Raoult's-law seeds. A
-    trivial solution (above the cricondenbar, where the iteration collapses onto
-    ``y = x`` on one root) is reported as ``TRIVIAL``.
+    Successive substitution and Newton's method from Wilson's estimate, with a
+    search for the two-phase envelope if they don't reach a genuine bubble point.
+    Above the mixture's critical temperature, no bubble point exists: the report
+    is ``TRIVIAL`` where the liquid and vapor become identical, or ``INFEASIBLE``
+    where the envelope has only dew points.
     """
-    x = jnp.asarray(x)
-    tc = jnp.asarray(tc)
-    pc = jnp.asarray(pc)
-    omega = jnp.asarray(omega)
-    n = x.shape[0]
-    kij_arr = jnp.zeros((n, n)) if kij is None else jnp.asarray(kij)
-    psats = psat_seeds(eos, t, tc, pc, omega)
-    p0 = jnp.sum(x * psats)
-    y0 = x * psats / p0
-    state0 = jnp.concatenate([jnp.log(p0)[None], y0])
-    theta = (jnp.asarray(t), x, tc, pc, omega, kij_arr)
-
-    def g(state: Array, theta: Any) -> Array:
-        t_, x_, tc_, pc_, omega_, kij_ = theta
-        p = jnp.exp(state[0])
-        y = state[1:]
-        ln_phi_l, _ = ln_phi_mixture(eos, t_, p, x_, tc_, pc_, omega_, phase="liquid", kij=kij_)
-        ln_phi_v, _ = ln_phi_mixture(eos, t_, p, y, tc_, pc_, omega_, phase="vapor", kij=kij_)
-        k = jnp.exp(ln_phi_l - ln_phi_v)
-        y_unnorm = k * x_
-        s = jnp.sum(y_unnorm)
-        return jnp.concatenate([(state[0] + jnp.log(s))[None], y_unnorm / s])
-
-    solved = fixed_point_with_info(g, state0, theta, tol, max_iter)
-    p, y = jnp.exp(solved.value[0]), solved.value[1:]
-    trivial = _trivial_saturation(eos, t, p, x, y, tc, pc, omega, kij_arr)
-    report = with_status(solved.report, trivial, SolveStatus.TRIVIAL)
-    report = with_status(report, ~input_report(t, 1.0, x), SolveStatus.INVALID_INPUT)
-    value = gate_tree(SaturationResult(p, y), report.converged)
-    return SaturationSolveResult(value, report)
+    return _eos_saturation_pressure(eos, t, x, tc, pc, omega, kij, bubble=True)
 
 
 def bubble_pressure_eos(
@@ -513,13 +525,9 @@ def bubble_pressure_eos(
     omega: Array,
     *,
     kij: Array | None = None,
-    tol: float = 1e-12,
-    max_iter: int = 300,
 ) -> SaturationResult:
     """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure."""
-    solved = bubble_pressure_eos_with_info(
-        eos, t, x, tc, pc, omega, kij=kij, tol=tol, max_iter=max_iter
-    )
+    solved = bubble_pressure_eos_with_info(eos, t, x, tc, pc, omega, kij=kij)
     return nan_unless_converged(solved.value, solved.report)
 
 
@@ -532,44 +540,14 @@ def dew_pressure_eos_with_info(
     omega: Array,
     *,
     kij: Array | None = None,
-    tol: float = 1e-12,
-    max_iter: int = 300,
 ) -> SaturationSolveResult:
     """Dew-point pressure and incipient liquid composition at fixed ``T``, ``y``.
 
-    Coupled fixed point in ``(ln P, x)``. A trivial one-root solution is
-    reported as ``TRIVIAL``.
+    The dew-point counterpart of `bubble_pressure_eos_with_info`. Between the
+    critical temperature and the cricondentherm, a mixture has two dew
+    pressures, and this is the lower one.
     """
-    y = jnp.asarray(y)
-    tc = jnp.asarray(tc)
-    pc = jnp.asarray(pc)
-    omega = jnp.asarray(omega)
-    n = y.shape[0]
-    kij_arr = jnp.zeros((n, n)) if kij is None else jnp.asarray(kij)
-    psats = psat_seeds(eos, t, tc, pc, omega)
-    p0 = 1.0 / jnp.sum(y / psats)
-    x0 = y * p0 / psats
-    state0 = jnp.concatenate([jnp.log(p0)[None], x0])
-    theta = (jnp.asarray(t), y, tc, pc, omega, kij_arr)
-
-    def g(state: Array, theta: Any) -> Array:
-        t_, y_, tc_, pc_, omega_, kij_ = theta
-        p = jnp.exp(state[0])
-        x = state[1:]
-        ln_phi_l, _ = ln_phi_mixture(eos, t_, p, x, tc_, pc_, omega_, phase="liquid", kij=kij_)
-        ln_phi_v, _ = ln_phi_mixture(eos, t_, p, y_, tc_, pc_, omega_, phase="vapor", kij=kij_)
-        k = jnp.exp(ln_phi_l - ln_phi_v)
-        x_unnorm = y_ / k
-        s = jnp.sum(x_unnorm)
-        return jnp.concatenate([(state[0] - jnp.log(s))[None], x_unnorm / s])
-
-    solved = fixed_point_with_info(g, state0, theta, tol, max_iter)
-    p, x = jnp.exp(solved.value[0]), solved.value[1:]
-    trivial = _trivial_saturation(eos, t, p, x, y, tc, pc, omega, kij_arr)
-    report = with_status(solved.report, trivial, SolveStatus.TRIVIAL)
-    report = with_status(report, ~input_report(t, 1.0, y), SolveStatus.INVALID_INPUT)
-    value = gate_tree(SaturationResult(p, x), report.converged)
-    return SaturationSolveResult(value, report)
+    return _eos_saturation_pressure(eos, t, y, tc, pc, omega, kij, bubble=False)
 
 
 def dew_pressure_eos(
@@ -581,11 +559,7 @@ def dew_pressure_eos(
     omega: Array,
     *,
     kij: Array | None = None,
-    tol: float = 1e-12,
-    max_iter: int = 300,
 ) -> SaturationResult:
     """Dew pressure and incipient liquid ``(P, x)``; NaN on failure."""
-    solved = dew_pressure_eos_with_info(
-        eos, t, y, tc, pc, omega, kij=kij, tol=tol, max_iter=max_iter
-    )
+    solved = dew_pressure_eos_with_info(eos, t, y, tc, pc, omega, kij=kij)
     return nan_unless_converged(solved.value, solved.report)

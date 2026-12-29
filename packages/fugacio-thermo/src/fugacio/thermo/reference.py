@@ -31,7 +31,7 @@ from jax import Array
 
 from fugacio.thermo.constants import BAR, R
 from fugacio.thermo.eos import CubicEOS, ln_phi_pure, molar_volume
-from fugacio.thermo.equilibrium import psat_eos_with_info
+from fugacio.thermo.equilibrium import psat_eos, psat_eos_with_info
 
 ArrayLike = Array | float
 
@@ -64,8 +64,9 @@ def saturation_pressures(eos: CubicEOS, t: ArrayLike, tc: Array, pc: Array, omeg
     Clapeyron ``dPsat/dT`` derivatives, and a component above its critical
     temperature (or whose solve failed) is NaN.
     """
-    psat, converged = saturation_pressures_with_info(eos, t, tc, pc, omega)
-    return jnp.where(converged, psat, jnp.nan)
+    return jax.vmap(lambda a, b, c: psat_eos(eos, t, a, b, c))(
+        jnp.asarray(tc), jnp.asarray(pc), jnp.asarray(omega)
+    )
 
 
 def antoine_psat(t: ArrayLike, a: ArrayLike, b: ArrayLike, c: ArrayLike) -> Array:

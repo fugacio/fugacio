@@ -145,25 +145,29 @@ def _real_root(big_a: Array, big_b: Array, u: float, w: float, largest: bool) ->
 
     z_cardano = cbrt(-half_q + sqrt_disc) + cbrt(-half_q - sqrt_disc) - shift
 
-    # Three real roots (disc <= 0): trigonometric method.
+    # Three real roots (disc <= 0): the largest by the trigonometric method.
     p_neg = jnp.minimum(p_dep, -1e-300)
     amp = 2.0 * jnp.sqrt(-p_neg / 3.0)
     cos_arg = jnp.clip((3.0 * q_dep) / (2.0 * p_neg) * jnp.sqrt(-3.0 / p_neg), -1.0, 1.0)
-    theta = jnp.arccos(cos_arg)
-    roots = jnp.stack(
-        [
-            amp * jnp.cos(theta / 3.0) - shift,
-            amp * jnp.cos(theta / 3.0 - 2.0 * jnp.pi / 3.0) - shift,
-            amp * jnp.cos(theta / 3.0 - 4.0 * jnp.pi / 3.0) - shift,
-        ]
-    )
-    if largest:
-        z_trig = jnp.max(roots, axis=0)
-    else:
-        above_b = jnp.where(roots > big_b, roots, jnp.inf)
-        z_trig = jnp.min(above_b, axis=0)
+    z_trig = amp * jnp.cos(jnp.arccos(cos_arg) / 3.0) - shift
+    first = jnp.where(disc > 0.0, z_cardano, z_trig)
 
-    z = jnp.where(disc > 0.0, z_cardano, z_trig)
+    # The other two follow from the quadratic that's left after dividing the first
+    # one out. At a low pressure, the liquid root is of the order of ``B``: both
+    # ``disc`` and a closed form that subtracts terms of order one lose it.
+    divisor = jnp.where(first == 0.0, 1.0, first)
+    product = -p0 / divisor
+    half_sum = 0.5 * (p1 - product) / divisor
+    spread = half_sum**2 - product
+    second = half_sum + jnp.copysign(jnp.sqrt(jnp.maximum(spread, 0.0)), half_sum)
+    third = product / jnp.where(second == 0.0, 1.0, second)
+    roots = jnp.stack([first, second, third])
+    real = jnp.stack([jnp.isfinite(first), spread >= 0.0, spread >= 0.0])
+    if largest:
+        z = jnp.max(jnp.where(real, roots, -jnp.inf), axis=0)
+    else:
+        z = jnp.min(jnp.where(real & (roots > big_b), roots, jnp.inf), axis=0)
+        z = jnp.where(jnp.isfinite(z), z, first)
 
     # Two Newton polish steps on the exact cubic to tighten the analytic root.
     for _ in range(2):

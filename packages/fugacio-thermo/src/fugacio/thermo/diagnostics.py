@@ -14,6 +14,8 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._gating import gate_tree
+
 
 class SolveStatus(IntEnum):
     """Stable, machine-readable termination codes.
@@ -85,18 +87,18 @@ def nan_unless_converged(value: Any, report: SolveReport) -> Any:
     """Replace every leaf of ``value`` with NaN when ``report`` didn't converge.
 
     This is the value-only contract of Fugacio's public equilibrium calls: a
-    failed solve never returns a finite number. The selection is on the primal,
-    so a zero cotangent through a discarded failure stays zero in reverse mode.
+    failed solve never returns a finite number, or a finite derivative. A failed
+    result that the caller goes on to discard contributes a gradient of zero.
     """
     ok = report.converged
 
-    def gate(leaf: Any) -> Any:
+    def mask(leaf: Any) -> Any:
         leaf = jnp.asarray(leaf)
         if not jnp.issubdtype(leaf.dtype, jnp.inexact):
             return leaf
         return jnp.where(ok, leaf, jnp.nan)
 
-    return jax.tree_util.tree_map(gate, value)
+    return gate_tree(jax.tree_util.tree_map(mask, value), ok, value)
 
 
 def with_status(report: SolveReport, failed: Array, status: SolveStatus | Array) -> SolveReport:
