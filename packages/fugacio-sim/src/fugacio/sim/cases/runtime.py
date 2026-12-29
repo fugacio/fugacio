@@ -284,6 +284,8 @@ class CaseRunner:
         for feed in self.feeds:
             stream = feed.build(self.case.components, self.defaults, self.package)
             self._flow.feed(feed.name, stream)
+        #: Why each unit that refused its latest input did so.
+        self.refusals: dict[str, str] = {}
         for definition in self.units:
 
             def make_unit(d: Any) -> Any:
@@ -316,9 +318,11 @@ class CaseRunner:
                         package,
                         _typed_arrays(guess),
                     )
+                    self.refusals.pop(d.name, None)
                     try:
                         return compiled(*args)
-                    except ValueError:
+                    except ValueError as error:
+                        self.refusals[d.name] = str(error)
                         return _rejected(compiled, args)
 
                 self._unit_kernels[d.name] = kernel
