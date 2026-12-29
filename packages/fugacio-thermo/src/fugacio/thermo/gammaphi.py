@@ -204,7 +204,7 @@ def bubble_pressure_gamma_with_info(
     report = _domain_report(solved.report, t, x, tc, eos, pc, omega)
     report = with_status(report, ~input_report(t, 1.0, x), SolveStatus.INVALID_INPUT)
     value = SaturationResult(jnp.exp(solved.value[0]), solved.value[1:])
-    return SaturationSolveResult(gate_tree(value, report.converged), report)
+    return SaturationSolveResult(gate_tree(value, report.converged, theta), report)
 
 
 def bubble_pressure_gamma(
@@ -272,7 +272,7 @@ def dew_pressure_gamma_with_info(
     report = _domain_report(solved.report, t, y, tc, eos, pc, omega)
     report = with_status(report, ~input_report(t, 1.0, y), SolveStatus.INVALID_INPUT)
     value = SaturationResult(jnp.exp(solved.value[0]), solved.value[1:])
-    return SaturationSolveResult(gate_tree(value, report.converged), report)
+    return SaturationSolveResult(gate_tree(value, report.converged, theta), report)
 
 
 def dew_pressure_gamma(
@@ -375,7 +375,8 @@ def bubble_temperature_gamma_with_info(
     )
     report = _domain_report(solved.report, t_star, x, tc, eos, pc, omega)
     report = with_status(report, ~input_report(1.0, p, x), SolveStatus.INVALID_INPUT)
-    return SaturationSolveResult(gate_tree(SaturationResult(t_star, y), report.converged), report)
+    value = SaturationResult(t_star, y)
+    return SaturationSolveResult(gate_tree(value, report.converged, params), report)
 
 
 def bubble_temperature_gamma(
@@ -451,7 +452,8 @@ def dew_temperature_gamma_with_info(
     x = liquid_at(t_star, params)
     report = _domain_report(solved.report, t_star, y, tc, eos, pc, omega)
     report = with_status(report, ~input_report(1.0, p, y), SolveStatus.INVALID_INPUT)
-    return SaturationSolveResult(gate_tree(SaturationResult(t_star, x), report.converged), report)
+    value = SaturationResult(t_star, x)
+    return SaturationSolveResult(gate_tree(value, report.converged, params), report)
 
 
 def dew_temperature_gamma(
@@ -532,4 +534,5 @@ def flash_pt_gamma_with_info(
     x, y = phase_compositions(z, k, beta)
     report = _domain_report(solved.report, t, z, tc, eos, pc, omega)
     report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
-    return FlashSolveResult(FlashResult(beta=beta, x=x, y=y, k=k), report)
+    value = gate_tree(FlashResult(beta=beta, x=x, y=y, k=k), report.converged, theta)
+    return FlashSolveResult(value, report)

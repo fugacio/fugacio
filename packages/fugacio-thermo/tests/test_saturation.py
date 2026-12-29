@@ -1,0 +1,160 @@
+"""Bubble and dew points over the whole two-phase envelope of asymmetric mixtures."""
+
+import jax
+import jax.numpy as jnp
+import pytest
+
+from fugacio.thermo import (
+    component_arrays,
+    cubic_package,
+    get,
+    ideal_gas_coeffs,
+    saft_package,
+    saft_parameters_for,
+)
+from fugacio.thermo.diagnostics import SolveStatus
+
+
+def _package(names, build=cubic_package, *params):
+    a = component_arrays(list(names))
+    cp = ideal_gas_coeffs([get(c) for c in names])
+    return build(*params, a["tc"], a["pc"], a["omega"], cp)
+
+
+METHANE_BUTANE = _package(("methane", "n-butane"))
+
+
+def _imbalance(pkg, t, p, liquid, vapor):
+    """Largest log-fugacity difference between two phases."""
+    present = liquid > 0
+    difference = (
+        jnp.log(jnp.where(present, liquid, 1.0))
+        + pkg.ln_phi(t, p, liquid, phase="liquid")
+        - jnp.log(jnp.where(present, vapor, 1.0))
+        - pkg.ln_phi(t, p, vapor, phase="vapor")
+    )
+    return float(jnp.max(jnp.abs(jnp.where(present, difference, 0.0))))
+
+
+@pytest.mark.parametrize(
+    ("x1", "expected"),
+    # The first is an easy one. The solve used to collapse onto one phase for the rest.
+    [(0.30, 66.405), (0.33, 72.685), (0.50, 106.796), (0.60, 122.641), (0.68, 128.856)],
+)
+def test_bubble_pressures_up_to_the_critical_region(x1, expected):
+    x = jnp.array([x1, 1.0 - x1])
+    solved = METHANE_BUTANE.bubble_pressure_with_info(330.0, x)
+    assert bool(solved.report.converged)
+    p, y = solved.value
+    assert float(p) / 1e5 == pytest.approx(expected, abs=2e-3)
+    assert _imbalance(METHANE_BUTANE, 330.0, p, x, y) < 1e-9
+    # A flash finds the same edge: two phases just below it, and one above it.
+    below = METHANE_BUTANE.flash_pt(330.0, 0.995 * p, x)
+    above = METHANE_BUTANE.flash_pt(330.0, 1.005 * p, x)
+    assert 0.0 < float(below.beta) < 0.5
+    assert float(above.beta) in (0.0, 1.0)
+
+
+def test_dew_pressures_up_to_the_cricondentherm():
+    for y1, expected in ((0.3, 8.8997), (0.7, 25.6244), (0.8, 52.9898)):
+        y = jnp.array([y1, 1.0 - y1])
+        solved = METHANE_BUTANE.dew_pressure_with_info(330.0, y)
+        assert bool(solved.report.converged)
+        assert float(solved.value.value) / 1e5 == pytest.approx(expected, abs=2e-3)
+        assert _imbalance(METHANE_BUTANE, 330.0, *solved.value, y) < 1e-9
+
+
+@pytest.mark.parametrize("p", [1e5, 20e5, 50e5, 100e5, 120e5])
+def test_bubble_temperatures_invert_the_pressure(p):
+    x = jnp.array([0.6, 0.4])
+    solved = METHANE_BUTANE.bubble_temperature_with_info(p, x)
+    assert bool(solved.report.converged)
+    t, y = solved.value
+    back = METHANE_BUTANE.bubble_pressure(t, x)
+    assert float(back.value) == pytest.approx(p, rel=1e-8)
+    assert float(jnp.max(jnp.abs(back.composition - y))) < 1e-7
+
+
+@pytest.mark.parametrize(("p", "expected"), [(1e5, 249.939), (50e5, 364.183), (100e5, 365.994)])
+def test_dew_temperatures_through_the_retrograde_region(p, expected):
+    y = jnp.array([0.6, 0.4])
+    solved = METHANE_BUTANE.dew_temperature_with_info(p, y)
+    assert bool(solved.report.converged)
+    assert float(solved.value.value) == pytest.approx(expected, abs=2e-3)
+    assert _imbalance(METHANE_BUTANE, solved.value.value, p, solved.value.composition, y) < 1e-9
+
+
+def test_a_point_that_does_not_exist_is_reported():
+    hot = METHANE_BUTANE.bubble_pressure_with_info(430.0, jnp.array([0.6, 0.4]))
+    assert int(hot.report.status) == SolveStatus.TRIVIAL
+    # Past the critical composition, both edges of the envelope are dew points.
+    gas = jnp.array([0.8, 0.2])
+    upper = METHANE_BUTANE.bubble_pressure_with_info(330.0, gas)
+    assert int(upper.report.status) == SolveStatus.INFEASIBLE
+    assert bool(METHANE_BUTANE.dew_pressure_with_info(330.0, gas).report.converged)
+
+
+@pytest.mark.parametrize(
+    ("names", "t", "x"),
+    [
+        (("methane", "n-decane"), 605.0, [0.1486, 0.8514]),  # just below critical
+        (("methane", "hydrogen sulfide"), 223.0, [0.7973, 0.2027]),
+        (("propane", "propylene"), 360.0, [0.5, 0.5]),  # close-boiling and hot
+        (("ethane", "propane"), 300.0, [1e-8, 1.0 - 1e-8]),
+        (("ethane", "propane", "n-butane"), 300.0, [0.0, 0.4, 0.6]),
+    ],
+)
+def test_difficult_mixtures_converge_on_both_sides(names, t, x):
+    pkg = _package(names)
+    x = jnp.array(x)
+    bubble, dew = pkg.bubble_pressure_with_info(t, x), pkg.dew_pressure_with_info(t, x)
+    assert bool(bubble.report.converged) and bool(dew.report.converged)
+    assert _imbalance(pkg, t, bubble.value.value, x, bubble.value.composition) < 1e-8
+    assert _imbalance(pkg, t, dew.value.value, dew.value.composition, x) < 1e-8
+    assert float(dew.value.value) < float(bubble.value.value)
+
+
+def test_a_dew_pressure_far_below_the_estimate():
+    # About 7e-5 Pa, where the liquid root of the cubic is 1e-9 and used to be lost.
+    pkg = _package(("methane", "n-decane"))
+    y = jnp.array([0.89, 0.11])
+    solved = pkg.dew_pressure_with_info(189.0, y)
+    assert bool(solved.report.converged)
+    assert float(solved.value.value) < 1e-2
+    assert _imbalance(pkg, 189.0, *solved.value, y) < 1e-8
+
+
+def test_a_temperature_bracket_without_a_solution_fails():
+    x = jnp.array([0.5, 0.5])
+    pkg = _package(("propane", "n-butane"))
+    t = float(pkg.bubble_temperature(5e5, x).value)
+    inside = pkg.bubble_temperature(5e5, x, t_min=t - 5.0, t_max=t + 5.0)
+    assert float(inside.value) == pytest.approx(t, abs=1e-8)
+    outside = pkg.bubble_temperature_with_info(5e5, x, t_min=t + 5.0, t_max=t + 50.0)
+    assert not bool(outside.report.converged)
+
+
+def test_a_point_found_by_the_search_is_differentiable():
+    x = jnp.array([0.5, 0.5])
+
+    def pressure(t):
+        return METHANE_BUTANE.bubble_pressure(t, x).value
+
+    def temperature(p):
+        return METHANE_BUTANE.bubble_temperature(p, x).value
+
+    slope = float(jax.grad(pressure)(330.0))
+    central = float(pressure(330.01) - pressure(329.99)) / 0.02
+    assert slope == pytest.approx(central, rel=1e-6)
+    assert float(jax.jacfwd(pressure)(330.0)) == pytest.approx(slope, rel=1e-10)
+    assert float(jax.grad(temperature)(pressure(330.0))) == pytest.approx(1.0 / slope, rel=1e-6)
+
+
+def test_pcsaft_bubble_point_of_an_asymmetric_mixture():
+    names = ("methane", "n-butane")
+    pkg = _package(names, saft_package, saft_parameters_for(list(names)))
+    x = jnp.array([0.5, 0.5])
+    solved = pkg.bubble_pressure_with_info(330.0, x)
+    assert bool(solved.report.converged)
+    assert _imbalance(pkg, 330.0, solved.value.value, x, solved.value.composition) < 1e-8
+    assert float(solved.value.value) == pytest.approx(107e5, rel=0.1)

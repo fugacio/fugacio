@@ -141,3 +141,13 @@ def test_stability_detects_two_phase_and_single_phase() -> None:
     stable = pkg.stability(300.0, 5e5, pure)
     assert bool(stable.stable)
     assert bool(stable.converged)
+
+
+def test_flash_converges_close_to_a_critical_point() -> None:
+    # Plain substitution needs thousands of steps here, and used to give up.
+    arr = comp.component_arrays(["methane", "n-butane"])
+    z = jnp.array([0.68, 0.32])
+    solved = eq.flash_pt_with_info(PR, 330.0, 128.2e5, z, arr["tc"], arr["pc"], arr["omega"])
+    assert bool(solved.report.converged)
+    assert int(solved.report.iterations) < 200
+    assert 0.0 < float(solved.value.beta) < 1.0

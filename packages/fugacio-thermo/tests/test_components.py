@@ -5,6 +5,7 @@ import pytest
 
 from fugacio.thermo import components as comp
 from fugacio.thermo.constants import ATM, R
+from fugacio.thermo.ideal import cp_ig
 
 # Species for which "Antoine reproduces 1 atm at the normal boiling point" does not
 # physically hold, so they are excluded from that consistency check:
@@ -61,13 +62,36 @@ def test_all_components_have_positive_critical_constants() -> None:
         assert c.tc > 0.0 and c.pc > 0.0 and c.mw > 0.0
 
 
+def _cp(name: str, t: float) -> float:
+    cp = comp.get(name).cp_ig
+    assert cp is not None
+    return float(cp_ig(t, cp.a, cp.b, cp.c, cp.d, cp.e))
+
+
 def test_known_cp_values() -> None:
-    cases = {"nitrogen": 29.1, "carbon dioxide": 37.1, "water": 33.6, "methane": 35.1}
+    cases = {"nitrogen": 29.1, "carbon dioxide": 37.1, "water": 33.6, "methane": 35.7}
     for name, expected in cases.items():
-        cp = comp.get(name).cp_ig
-        assert cp is not None
-        value = R * (cp.a + cp.b * 298.15 + cp.c * 298.15**2 + cp.d / 298.15**2)
-        assert value == pytest.approx(expected, abs=1.0)
+        assert _cp(name, 298.15) == pytest.approx(expected, abs=1.0)
+
+
+@pytest.mark.parametrize(
+    ("name", "t", "expected"),
+    # Reference values (J/mol/K): TRC Thermodynamic Tables and NIST WebBook.
+    [
+        ("oxygen", 90.0, 29.1),  # an air separation plant; it used to give 7
+        ("nitrogen", 80.0, 29.1),
+        ("carbon dioxide", 200.0, 32.3),
+        ("methane", 110.0, 33.3),
+        ("ethanol", 298.15, 65.3),
+        ("cis-2-butene", 298.15, 80.2),  # swapped with trans-2-butene in the source
+        ("trans-2-butene", 298.15, 87.7),
+        ("3-methylpentane", 298.15, 140.1),  # in calories in the source
+        ("formic acid", 298.15, 45.7),
+        ("water", 1000.0, 41.3),
+    ],
+)
+def test_ideal_gas_heat_capacity_reference_values(name: str, t: float, expected: float) -> None:
+    assert _cp(name, t) == pytest.approx(expected, rel=0.03)
 
 
 def test_get_is_case_insensitive() -> None:

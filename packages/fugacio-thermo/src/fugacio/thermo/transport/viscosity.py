@@ -26,8 +26,14 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo._property_data import MU_GAS_DIPPR102, MU_LIQUID_DIPPR101
-from fugacio.thermo.components import Component, get
-from fugacio.thermo.correlations import dippr101, dippr102
+from fugacio.thermo.components import Component, resolve
+from fugacio.thermo.correlations import (
+    dippr101,
+    dippr102,
+    liquid_mixture_temperatures,
+    only_below,
+    per_component,
+)
 
 ArrayLike = Array | float
 
@@ -151,10 +157,6 @@ def grunberg_nissan_viscosity(x: Array, mu: Array, g: Array | None = None) -> Ar
 # --- Name-based dispatchers -------------------------------------------------------
 
 
-def _resolve(components: list[str] | list[Component]) -> list[Component]:
-    return [get(c) if isinstance(c, str) else c for c in components]
-
-
 #: Chung association factors ``kappa`` for strongly hydrogen-bonded species
 #: (Chung et al. 1988, Table I). Everything else defaults to zero.
 CHUNG_KAPPA: dict[str, float] = {
@@ -185,7 +187,7 @@ def gas_viscosities(components: list[str] | list[Component], t: ArrayLike) -> Ar
     Curated DIPPR-102 fit where available, Chung corresponding states otherwise.
     """
     values: list[Array] = []
-    for comp in _resolve(components):
+    for comp in resolve(components):
         fit = MU_GAS_DIPPR102.get(comp.name)
         if fit is not None:
             c1, c2, c3, c4, _tmin, _tmax = fit
@@ -198,22 +200,29 @@ def gas_viscosities(components: list[str] | list[Component], t: ArrayLike) -> Ar
 def liquid_viscosities(components: list[str] | list[Component], t: ArrayLike) -> Array:
     """Per-component saturated-liquid viscosities ``eta_i(T)`` (Pa*s).
 
-    Curated DIPPR-101 fit where available, Letsou-Stiel otherwise.
+    Curated DIPPR-101 fit where available, Letsou-Stiel otherwise. NaN at or above
+    a component's critical temperature, where it isn't a liquid.
+
+    Args:
+        components: Component names or records.
+        t: Temperature (K), one for all components or one for each.
     """
+    resolved = resolve(components)
     values: list[Array] = []
-    for comp in _resolve(components):
+    for comp, t_i in zip(resolved, per_component(resolved, t), strict=True):
         fit = MU_LIQUID_DIPPR101.get(comp.name)
         if fit is not None:
             c1, c2, c3, c4, c5, _tmin, _tmax = fit
-            values.append(dippr101(t, c1, c2, c3, c4, c5))
+            mu = dippr101(t_i, c1, c2, c3, c4, c5)
         else:
-            values.append(letsou_stiel_viscosity(t, comp.tc, comp.pc, comp.omega, comp.mw))
+            mu = letsou_stiel_viscosity(t_i, comp.tc, comp.pc, comp.omega, comp.mw)
+        values.append(only_below(t_i, comp.tc, mu))
     return jnp.stack(values)
 
 
 def gas_mixture_viscosity(components: list[str] | list[Component], t: ArrayLike, y: Array) -> Array:
     """Dilute-gas mixture viscosity by Wilke's rule (Pa*s)."""
-    resolved = _resolve(components)
+    resolved = resolve(components)
     mu = gas_viscosities(resolved, t)
     mw = jnp.asarray([c.mw for c in resolved])
     return wilke_mixture_viscosity(jnp.asarray(y), mu, mw)
@@ -222,6 +231,11 @@ def gas_mixture_viscosity(components: list[str] | list[Component], t: ArrayLike,
 def liquid_mixture_viscosity(
     components: list[str] | list[Component], t: ArrayLike, x: Array
 ) -> Array:
-    """Liquid mixture viscosity by the Grunberg-Nissan rule (Pa*s)."""
-    mu = liquid_viscosities(components, t)
+    """Liquid mixture viscosity by the Grunberg-Nissan rule (Pa*s).
+
+    A dissolved gas counts with the viscosity of its liquid at a lower temperature
+    (`fugacio.thermo.correlations.liquid_mixture_temperatures`).
+    """
+    resolved = resolve(components)
+    mu = liquid_viscosities(resolved, liquid_mixture_temperatures(resolved, t, x))
     return grunberg_nissan_viscosity(jnp.asarray(x), mu)

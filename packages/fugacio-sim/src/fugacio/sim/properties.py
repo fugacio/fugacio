@@ -242,7 +242,12 @@ def _names(stream: Stream) -> list[str]:
 
 
 def liquid_density(stream: Stream) -> Array:
-    """Saturated-liquid mass density at the stream's ``T`` and composition (kg/m^3)."""
+    """Saturated-liquid mass density at the stream's ``T`` and composition (kg/m^3).
+
+    A dissolved gas counts with the volume of its liquid at a lower temperature
+    (`fugacio.thermo.correlations.liquid_mixture_temperatures`). The result is NaN
+    if the mixture itself is above its estimated critical temperature.
+    """
     return _liquid_density(_names(stream), stream.t, _composition(stream.n))
 
 

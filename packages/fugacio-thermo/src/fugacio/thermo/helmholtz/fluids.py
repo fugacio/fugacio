@@ -194,6 +194,28 @@ ALIASES: dict[str, str] = {
 _CANONICAL: dict[str, str] = {name.lower(): name for name in FLUID_DATA}
 
 
+#: Relative slack on the lower temperature limit. The published triple-point
+#: temperature and pressure are rounded separately, so the saturation temperature
+#: at the triple-point pressure can fall just below the limit.
+_RANGE_SLACK = 1e-4
+
+
+def in_published_range(
+    fluid: HelmholtzFluid, t: Array | float, p: Array | float | None = None
+) -> Array:
+    """Whether a state lies within the published limits of an equation of state.
+
+    Args:
+        fluid: Reference EOS.
+        t: Temperature (K), from the triple point to ``fluid.t_max``.
+        p: Pressure (Pa), up to ``fluid.p_max``; omit it to check the temperature
+            alone.
+    """
+    t = jnp.asarray(t, dtype=float)
+    inside = (t >= (1.0 - _RANGE_SLACK) * fluid.t_triple) & (t <= fluid.t_max)
+    return inside if p is None else inside & (jnp.asarray(p, dtype=float) <= fluid.p_max)
+
+
 def _array(values: object) -> Array:
     return jnp.asarray(values, dtype=float).reshape(-1)
 

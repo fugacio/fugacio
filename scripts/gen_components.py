@@ -766,7 +766,7 @@ def emit(name: str, formula: str, cas: str) -> str | None:
     if cp is not None:
         a, b, c, e, tmn, tmx = cp
         lines.append(
-            f"        cp_ig=_cpp({a:.6g}, {b:.6g}, {c:.6g}, {e:.6g}, "
+            f"        cp_ig=_cp({a:.6g}, {b:.6g}, {c:.6g}, {e:.6g}, "
             f"{fnum(tmn, 1)}, {fnum(tmx, 1)}),"
         )
     if hf is not None:
