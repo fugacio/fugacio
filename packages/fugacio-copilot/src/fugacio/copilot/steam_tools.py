@@ -187,7 +187,7 @@ def _steam_turbine(
     inlet_pressure_pa: float,
     inlet_temperature_k: float,
     outlet_pressure_pa: float,
-    isentropic_efficiency: float = 0.75,
+    efficiency: float = 0.75,
 ) -> JsonDict:
     """Steam-turbine expansion through IAPWS-95 with an isentropic efficiency."""
     water = helmholtz.reference_fluid("water")
@@ -210,7 +210,7 @@ def _steam_turbine(
         p_in=inlet_pressure_pa,
         t_in=inlet_temperature_k,
         p_out=outlet_pressure_pa,
-        isentropic_efficiency=isentropic_efficiency,
+        efficiency=efficiency,
     )
     return {
         "power_w": float(result.power),
@@ -310,7 +310,7 @@ def steam_tool_specs() -> list[ToolSpec]:
                     "outlet_pressure_pa": pressure("Outlet pressure, below the inlet's"),
                 },
                 {
-                    "isentropic_efficiency": number(
+                    "efficiency": number(
                         "Isentropic efficiency (0 to 1, default 0.75)",
                         exclusiveMinimum=0,
                         maximum=1,

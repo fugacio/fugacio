@@ -192,7 +192,7 @@ If the feed is a single liquid, a decanter returns it as the first stream and le
 
 ### Extract with a solvent
 
-A countercurrent extractor is a cascade of mixers and decanters. Here, toluene takes acetone out of water in three stages. The solvent enters at the end where the water leaves:
+A countercurrent extractor is a cascade of mixers and decanters. Here, toluene takes acetone out of water in three stages, held at 25 °C. The solvent enters at the end where the water leaves:
 
 ```python
 from fugacio.sim import Flowsheet, mix
@@ -207,7 +207,8 @@ def liquid(z, flow):
     )
 
 def stage(water_in, solvent_in, _):
-    return decanter(mix([water_in, solvent_in], model=liquids), model=liquids)
+    mixed = mix([water_in, solvent_in], t=298.15, model=liquids)
+    return decanter(mixed, model=liquids)
 
 extractor.feed("water_0", liquid([0.95, 0.05, 0.0], 100.0))
 extractor.feed("solvent_3", liquid([0.0, 0.0, 1.0], 30.0))

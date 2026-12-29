@@ -70,7 +70,7 @@ def test_cooling_water_flow_matches_cp_estimate() -> None:
 
 def test_steam_turbine_against_steam_table_case() -> None:
     """Classic Rankine expansion: 40 bar / 450 C to 1 bar at eta = 1 and 0.75."""
-    ideal = steam_turbine(1.0, p_in=40e5, t_in=723.15, p_out=1e5, isentropic_efficiency=1.0)
+    ideal = steam_turbine(1.0, p_in=40e5, t_in=723.15, p_out=1e5, efficiency=1.0)
     # Steam tables: h_in ~ 3330.3 kJ/kg and s_in ~ 6.9363 kJ/kg/K; isentropic
     # outlet at 1 bar is wet (q ~ 0.930, h_s ~ 2517.6 kJ/kg), so the ideal
     # specific work is ~ 812.7 kJ/kg. With 1 kg/s the power equals it in W.
@@ -78,7 +78,7 @@ def test_steam_turbine_against_steam_table_case() -> None:
     assert bool(ideal.two_phase)
     assert float(ideal.q_out) == pytest.approx(0.930, abs=0.01)
 
-    real = steam_turbine(1.0, p_in=40e5, t_in=723.15, p_out=1e5, isentropic_efficiency=0.75)
+    real = steam_turbine(1.0, p_in=40e5, t_in=723.15, p_out=1e5, efficiency=0.75)
     assert float(real.power) == pytest.approx(0.75 * float(ideal.power), rel=1e-12)
     assert float(real.h_out) > float(ideal.h_out)
     assert float(real.t_out) >= float(ideal.t_out) - 1e-6
