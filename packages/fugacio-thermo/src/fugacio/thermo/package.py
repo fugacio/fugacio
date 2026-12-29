@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol, runtime_checkable
 
 import jax
@@ -58,7 +58,7 @@ from jax import Array, lax
 
 from fugacio.thermo._saturation import SaturationSeed, solve_saturation
 from fugacio.thermo.activity.models import ActivityModel
-from fugacio.thermo.constants import R
+from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.departure import residual_properties
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -88,6 +88,7 @@ from fugacio.thermo.gammaphi import (
     dew_pressure_gamma_with_info,
     dew_temperature_gamma_with_info,
     flash_pt_gamma_with_info,
+    reference_domain,
 )
 from fugacio.thermo.helmholtz.fluids import HelmholtzFluid, in_published_range
 from fugacio.thermo.helmholtz.props import ln_fugacity_coefficient as _hf_ln_phi
@@ -114,9 +115,8 @@ from fugacio.thermo.implicit import (
 )
 from fugacio.thermo.provenance import PackageEvidence
 from fugacio.thermo.reference import (
-    liquid_reference_fugacity,
+    ln_liquid_reference_fugacity,
     pure_liquid_volumes,
-    saturation_pressures_with_info,
 )
 from fugacio.thermo.saft.equilibrium import (
     flash_pt_saft_with_info,
@@ -132,6 +132,7 @@ from fugacio.thermo.stability import (
     feed_potentials,
     tpd_search,
 )
+from fugacio.thermo.vapor_pressure import VaporPressure, ambrose_walton
 
 ArrayLike = Array | float
 LnPhiFn = Callable[[Array], Array]
@@ -796,19 +797,9 @@ class _PackageBase:
         return nan_unless_converged(solved.value, solved.report)
 
     # -- derived: two-phase-aware bulk properties -------------------------- #
-    def at_temperature(self, t: ArrayLike) -> Any:
-        """This package with everything that depends only on temperature worked out.
-
-        A search that needs no derivative evaluates the result at ``t`` alone, so a
-        package can solve once for what every phase property at ``t`` would otherwise
-        solve for again. The default has nothing to prepare.
-        """
-        return self
-
     def _bulk_state(self, t: Array, p: Array, z: Array, prop: str) -> _BulkState:
         """Flash ``z``, and blend the molar property ``prop`` of the phases, detached."""
-        pkg = self.at_temperature(t)
-        solved = pkg.flash_pt_with_info(t, p, z)
+        solved = self.flash_pt_with_info(t, p, z)
         flash = solved.value
         beta = flash.beta
         regime = jnp.where(
@@ -818,7 +809,7 @@ class _PackageBase:
         flash = flash._replace(
             x=jnp.where(regime == 0, z, flash.x), y=jnp.where(regime == 2, z, flash.y)
         )
-        fn = getattr(pkg, prop)
+        fn = getattr(self, prop)
         liquid = fn(t, p, jnp.where(regime == 1, flash.x, z), phase="liquid")
         vapor = fn(t, p, jnp.where(regime == 1, flash.y, z), phase="vapor")
         blend = (1.0 - beta) * liquid + beta * vapor
@@ -971,7 +962,7 @@ class _PackageBase:
         report = residual_report(
             jnp.concatenate([closure, jnp.stack(checks)]), _ENERGY_TOLERANCE, iterations=count
         )
-        valid = pkg.at_temperature(t).in_domain(t, p_, z_)
+        valid = pkg.in_domain(t, p_, z_)
         report = with_status(report, ~valid, SolveStatus.OUT_OF_DOMAIN)
 
         known = jnp.concatenate([t[None], beta[None], jnp.log(flash.k)])
@@ -1018,10 +1009,9 @@ class _PackageBase:
 
         def step(carry: Any, _: None) -> tuple[Any, None]:
             t = carry[0]
-            pkg = self.at_temperature(t)
-            fn = getattr(pkg, prop)
+            fn = getattr(self, prop)
             liquid, vapor = (fn(t, p, z, phase=phase) for phase in ("liquid", "vapor"))
-            gap = pkg.ln_phi(t, p, z, phase="liquid")[0] - pkg.ln_phi(t, p, z, phase="vapor")[0]
+            gap = self.ln_phi(t, p, z, phase="liquid")[0] - self.ln_phi(t, p, z, phase="vapor")[0]
             per_kelvin = (vapor - liquid) / (R * t) * (1.0 / t if prop == "enthalpy" else 1.0)
             return (t - gap / per_kelvin, t, gap, liquid, vapor), None
 
@@ -1277,20 +1267,6 @@ def excess_entropy(activity: ActivityModel, x: Array, t: ArrayLike) -> Array:
     return (excess_enthalpy(activity, x, t_arr) - g_e) / t_arr
 
 
-def _pure_saturated_liquid_residuals(
-    eos: CubicEOS, t: Array, psat: Array, tc: Array, pc: Array, omega: Array
-) -> tuple[Array, Array]:
-    """Per-component residual ``(h, s)`` of each *pure* saturated liquid from the EOS."""
-
-    def one(ps: Array, a: Array, b: Array, c: Array) -> tuple[Array, Array]:
-        res = residual_properties(
-            eos, t, ps, jnp.ones(1), a[None], b[None], c[None], phase="liquid"
-        )
-        return res.enthalpy, res.entropy
-
-    return jax.vmap(one)(psat, tc, pc, omega)
-
-
 @dataclass(frozen=True)
 class GammaPhiPackage(_PackageBase):
     """Gamma-phi property package: activity-coefficient liquid, ideal or EOS vapor.
@@ -1302,14 +1278,17 @@ class GammaPhiPackage(_PackageBase):
 
         h^L(T, P, x) = sum_i x_i h_i^{L,pure}(T, P) + h^E(T, x)
 
-    with each pure-liquid enthalpy taken from the cubic EOS at that component's
-    saturation point (plus the small ``v_i^L (P - Psat_i)`` pressure term that
-    partners the Poynting factor) and the excess enthalpy from `excess_enthalpy`
-    (autodiff Gibbs-Helmholtz on the activity model). The liquid entropy follows
-    the same construction with the ideal entropy of mixing and ``s^E``.
+    where the pure liquid follows from its reference fugacity by the Gibbs-Helmholtz
+    relation, ``h_i^{L,pure} = h_i^ig - R T**2 d(ln f_i^{0,L})/dT``, and the excess
+    enthalpy from the activity model by the same relation (`excess_enthalpy`). The
+    entropy is built the same way, so the fugacities, enthalpies, and entropies always
+    agree. With an ideal vapor, the heat of vaporization is then the Clapeyron value
+    ``R T**2 d(ln Psat)/dT``, which is a few percent high at 1 atm because a real
+    vapor takes up less space.
 
-    The saturation-based reference exists only below each component's critical
-    temperature: a state with a present supercritical component is out of the
+    ``Psat`` is a measured vapor pressure (`fugacio.thermo.vapor_pressure`), as in the
+    data that activity-model parameters are fitted to. It exists only below each
+    component's critical temperature: a state with a present supercritical component is out of the
     package's domain (every checked calculation reports ``OUT_OF_DOMAIN``).
 
     Attributes:
@@ -1318,6 +1297,7 @@ class GammaPhiPackage(_PackageBase):
         pc: Critical pressures (Pa).
         omega: Acentric factors.
         cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+        vapor_pressure: Vapor pressures of the components.
         kij: Binary interaction matrix for an EOS vapor (``None`` means zeros).
         eos: Cubic EOS used for the saturation reference and, if selected, the vapor.
         vapor: ``"ideal"`` (phi^V = 1) or ``"eos"`` (static).
@@ -1325,8 +1305,6 @@ class GammaPhiPackage(_PackageBase):
         phi_saturation: Include the saturation fugacity coefficient (static).
         component_names: Component names, in the order of the arrays.
         evidence: Where the parameters come from and the range they cover.
-        saturation: Saturation pressures and whether each exists, set only by
-            `at_temperature`.
     """
 
     activity: ActivityModel
@@ -1334,6 +1312,7 @@ class GammaPhiPackage(_PackageBase):
     pc: Array
     omega: Array
     cp: CpCoeffs
+    vapor_pressure: VaporPressure
     kij: Array | None = None
     eos: CubicEOS = PR
     vapor: str = "ideal"
@@ -1342,7 +1321,6 @@ class GammaPhiPackage(_PackageBase):
 
     component_names: tuple[str, ...] = ()
     evidence: PackageEvidence = field(default_factory=PackageEvidence)
-    saturation: tuple[Array, Array] | None = None
 
     @property
     def n_components(self) -> int:
@@ -1363,38 +1341,29 @@ class GammaPhiPackage(_PackageBase):
             self.kij is not None,
         )
 
-    def _psat(self, t: ArrayLike) -> Array:
-        """Finite saturation pressures (extrapolated for supercritical components)."""
-        return self._references(t)[0]
-
-    def _references(self, t: ArrayLike) -> tuple[Array, Array]:
-        if self.saturation is not None:
-            return self.saturation
-        return saturation_pressures_with_info(self.eos, t, self.tc, self.pc, self.omega)
-
-    def at_temperature(self, t: ArrayLike) -> GammaPhiPackage:
-        """This package with its saturation pressures at ``t`` already solved for."""
-        return replace(self, saturation=lax.stop_gradient(self._references(t)))
+    def _ln_reference(self, t: ArrayLike, p: ArrayLike) -> Array:
+        """``ln f_i^{0,L}(T, P)`` of the pure liquids."""
+        return ln_liquid_reference_fugacity(
+            self.vapor_pressure,
+            t,
+            p,
+            self.omega,
+            eos=self.eos,
+            poynting=self.poynting,
+            phi_saturation=self.phi_saturation,
+        )
 
     def _liquid_reference(self, t: ArrayLike, p: ArrayLike) -> Array:
         """Composition-independent ``ln f^{0,L} - ln P`` of the liquid branch."""
-        f_ref, _ = liquid_reference_fugacity(
-            self.eos,
-            t,
-            p,
-            self.tc,
-            self.pc,
-            self.omega,
-            poynting=self.poynting,
-            phi_saturation=self.phi_saturation,
-            psat=self._psat(t),
-        )
-        return jnp.log(f_ref) - jnp.log(jnp.asarray(p))
+        return self._ln_reference(t, p) - jnp.log(jnp.asarray(p))
+
+    def _reference_slope(self, t: Array, p: ArrayLike) -> tuple[Array, Array]:
+        """``ln f_i^{0,L}`` and its temperature derivative (1/K)."""
+        return jax.jvp(lambda v: self._ln_reference(v, p), (t,), (jnp.ones_like(t),))
 
     def in_domain(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
-        """Every present component must have a saturation reference at ``T``."""
-        _, exists = self._references(t)
-        return lax.stop_gradient(jnp.all(jnp.where(jnp.asarray(z) > 0, exists, True)))
+        """Every present component must have a vapor pressure at ``T``."""
+        return reference_domain(t, z, self.vapor_pressure)
 
     def ln_phi(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Effective ``ln phi``: ``ln gamma + ln f^{0,L} - ln P`` (liquid) or the vapor model."""
@@ -1437,12 +1406,8 @@ class GammaPhiPackage(_PackageBase):
                     ).enthalpy
                 )
             return h
-        psat = self._psat(t_arr)
-        h_res, _ = _pure_saturated_liquid_residuals(
-            self.eos, t_arr, psat, self.tc, self.pc, self.omega
-        )
-        v_l = pure_liquid_volumes(self.eos, t_arr, psat, self.tc, self.pc, self.omega)
-        h_pure = enthalpy_ig(t_arr, *self.cp) + h_res + v_l * (jnp.asarray(p) - psat)
+        _, slope = self._reference_slope(t_arr, p)
+        h_pure = enthalpy_ig(t_arr, *self.cp) - R * t_arr**2 * slope
         return jnp.sum(x * h_pure) + excess_enthalpy(self.activity, x, t_arr)
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
@@ -1467,11 +1432,8 @@ class GammaPhiPackage(_PackageBase):
                     ).entropy
                 )
             return s
-        psat = self._psat(t_arr)
-        _, s_res = _pure_saturated_liquid_residuals(
-            self.eos, t_arr, psat, self.tc, self.pc, self.omega
-        )
-        s_pure = entropy_ig(t_arr, psat, *self.cp) + s_res
+        ln_f, slope = self._reference_slope(t_arr, p)
+        s_pure = entropy_ig(t_arr, P_REF, *self.cp) - R * (ln_f - jnp.log(P_REF) + t_arr * slope)
         x_ln_x = jnp.where(x > 0.0, x * jnp.log(jnp.where(x > 0.0, x, 1.0)), 0.0)
         return jnp.sum(x * s_pure) - R * jnp.sum(x_ln_x) + excess_entropy(self.activity, x, t_arr)
 
@@ -1480,7 +1442,7 @@ class GammaPhiPackage(_PackageBase):
         x = jnp.asarray(x)
         t_arr = jnp.asarray(t, dtype=float)
         if not is_vapor(phase):
-            psat = self._psat(t_arr)
+            psat = self.vapor_pressure.pressure(t_arr)
             v_l = pure_liquid_volumes(self.eos, t_arr, psat, self.tc, self.pc, self.omega)
             return jnp.sum(x * v_l)
         if self.vapor == "ideal":
@@ -1496,6 +1458,7 @@ class GammaPhiPackage(_PackageBase):
             "vapor": self.vapor,
             "poynting": self.poynting,
             "phi_saturation": self.phi_saturation,
+            "vapor_pressure": self.vapor_pressure,
         }
 
     def flash_pt_with_info(
@@ -1512,14 +1475,13 @@ class GammaPhiPackage(_PackageBase):
             self.omega,
             tol=tol,
             max_iter=max_iter,
-            saturation=self.saturation,
             **self._kw(),
         )
 
     def k_seed(self, t: ArrayLike, p: ArrayLike, x: Array) -> Array:
         """``gamma_i(x) Psat_i / P``: the modified Raoult K-values (ideal vapor)."""
         gamma = jnp.exp(self.activity.ln_gamma(x, t))
-        return gamma * self._psat(t) / jnp.asarray(p, dtype=float)
+        return gamma * self.vapor_pressure.pressure(t) / jnp.asarray(p, dtype=float)
 
     def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
         """Bubble pressure and incipient vapor at fixed ``T``, ``x``, with a report."""
@@ -1578,7 +1540,7 @@ class GammaPhiPackage(_PackageBase):
 
 jax.tree_util.register_dataclass(
     GammaPhiPackage,
-    data_fields=["activity", "tc", "pc", "omega", "cp", "kij", "saturation"],
+    data_fields=["activity", "tc", "pc", "omega", "cp", "vapor_pressure", "kij"],
     meta_fields=["eos", "vapor", "poynting", "phi_saturation", "component_names", "evidence"],
 )
 
@@ -1921,8 +1883,13 @@ def gamma_phi_package(
     vapor: str = "ideal",
     poynting: bool = False,
     phi_saturation: bool = False,
+    vapor_pressure: VaporPressure | None = None,
 ) -> GammaPhiPackage:
     """Construct a `GammaPhiPackage` from an activity model and component constants.
+
+    Pass ``vapor_pressure=vapor_pressures_for(names)`` for database components. Without
+    it, the vapor pressures are the Ambrose-Walton estimate from ``tc``, ``pc``, and
+    ``omega``.
 
     Raises:
         ValueError: If ``vapor`` isn't ``"ideal"`` or ``"eos"``.
@@ -1935,6 +1902,9 @@ def gamma_phi_package(
         pc=jnp.asarray(pc, dtype=float),
         omega=jnp.asarray(omega, dtype=float),
         cp=tuple(jnp.asarray(c, dtype=float) for c in cp),
+        vapor_pressure=(
+            ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
+        ),
         kij=None if kij is None else jnp.asarray(kij, dtype=float),
         eos=eos,
         vapor=vapor,

@@ -17,10 +17,12 @@ pure saturation point), the saturation pressure ``Psat_i`` and the Poynting fact
 
 correcting the liquid fugacity from ``Psat_i`` up to the system pressure ``P``. At
 low pressure ``phi_i^sat -> 1`` and ``Poynting -> 1``, recovering the familiar
-modified Raoult's law ``p_i = x_i gamma_i Psat_i``. This module supplies each
-piece: saturation pressures (from the EOS or an Antoine fit), the Poynting
-factor, and Henry's-law constants for non-condensable gases, all differentiable
-in temperature, pressure, and the underlying parameters.
+modified Raoult's law ``p_i = x_i gamma_i Psat_i``. ``Psat_i`` is a measured vapor
+pressure (`fugacio.thermo.vapor_pressure`), because the parameters of an activity
+model were fitted along with one. A cubic EOS supplies only the two corrections.
+This module also has the saturation pressures of the EOS itself and Henry's-law
+constants for non-condensable gases, all differentiable in temperature, pressure, and
+the underlying parameters.
 """
 
 from __future__ import annotations
@@ -30,8 +32,9 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo.constants import BAR, R
-from fugacio.thermo.eos import CubicEOS, ln_phi_pure, molar_volume
+from fugacio.thermo.eos import PR, CubicEOS, ln_phi_pure, molar_volume
 from fugacio.thermo.equilibrium import psat_eos, psat_eos_with_info
+from fugacio.thermo.vapor_pressure import VaporPressure
 
 ArrayLike = Array | float
 
@@ -114,42 +117,47 @@ def pure_liquid_volumes(
     return jax.vmap(one)(psat, tc, pc, omega)
 
 
-def liquid_reference_fugacity(
-    eos: CubicEOS,
+def ln_liquid_reference_fugacity(
+    vapor_pressure: VaporPressure,
     t: ArrayLike,
     p: ArrayLike,
-    tc: Array,
-    pc: Array,
     omega: Array,
     *,
+    eos: CubicEOS = PR,
     poynting: bool = True,
     phi_saturation: bool = True,
-    psat: Array | None = None,
-) -> tuple[Array, Array]:
-    """Pure-liquid reference fugacity ``f_i^{0,L}(T, P)`` (Pa) for every component.
+) -> Array:
+    """``ln f_i^{0,L}(T, P)`` (of Pa) of every pure liquid: the one source of its properties.
 
-    Assembles ``phi^sat * Psat * Poynting``. Disable ``phi_saturation`` and
-    ``poynting`` (both default on) to recover the plain ``Psat`` reference of
-    elementary modified Raoult's law. Pass ``psat`` to reuse saturation pressures at
-    ``t`` instead of solving for them again.
+    Assembles ``phi^sat * Psat * Poynting``. The pure liquid's enthalpy and entropy are
+    temperature derivatives of this function (see
+    `fugacio.thermo.package.GammaPhiPackage`). Disable ``phi_saturation`` and
+    ``poynting`` to recover the plain ``Psat`` reference of modified Raoult's law.
 
-    Returns:
-        ``(f_ref, psat)``: the reference fugacities and the saturation pressures
-        used to build them (the latter is handy for K-value initialization).
-        Supercritical components carry extrapolated values; gamma-phi callers
-        reject states in which such a component is present.
+    Supercritical components carry extrapolated values; gamma-phi callers reject
+    states in which such a component is present.
+
+    Args:
+        vapor_pressure: Vapor pressures and critical constants of the components.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        omega: Acentric factors, for the two corrections.
+        eos: Cubic EOS that supplies the corrections.
+        poynting: Include the Poynting factor.
+        phi_saturation: Include the saturation fugacity coefficient.
     """
-    if psat is None:
-        psat, _ = saturation_pressures_with_info(eos, t, tc, pc, omega)
-    f_ref = psat
+    ln_f = vapor_pressure.ln_pressure(t)
+    if not (poynting or phi_saturation):
+        return ln_f
+    psat, tc, pc = jnp.exp(ln_f), vapor_pressure.tc, vapor_pressure.pc
+    omega = jnp.asarray(omega, dtype=float)
     if phi_saturation:
-        f_ref = f_ref * jax.vmap(
-            lambda ps, a, b, c: saturation_fugacity_coefficient(eos, t, ps, a, b, c)
-        )(psat, jnp.asarray(tc), jnp.asarray(pc), jnp.asarray(omega))
+        ln_phi = jax.vmap(lambda ps, a, b, c: ln_phi_pure(eos, t, ps, a, b, c, phase="vapor")[0])
+        ln_f = ln_f + ln_phi(psat, tc, pc, omega)
     if poynting:
         v_l = pure_liquid_volumes(eos, t, psat, tc, pc, omega)
-        f_ref = f_ref * poynting_factor(v_l, p, psat, t)
-    return f_ref, psat
+        ln_f = ln_f + v_l * (jnp.asarray(p) - psat) / (R * jnp.asarray(t))
+    return ln_f
 
 
 def henry_constant(t: ArrayLike, a: ArrayLike, b: ArrayLike, c: ArrayLike, d: ArrayLike) -> Array:

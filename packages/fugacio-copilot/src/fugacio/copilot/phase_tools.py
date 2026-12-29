@@ -218,6 +218,7 @@ def _three_phase_flash(
         vapor=model.vapor,
         poynting=model.poynting,
         phi_saturation=model.phi_saturation,
+        vapor_pressure=model.vapor_pressure,
     )
     result: JsonDict = {"components": names, "method": method}
     if int(solved.report.status) == int(SolveStatus.INFEASIBLE):

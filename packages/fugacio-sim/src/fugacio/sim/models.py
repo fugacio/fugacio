@@ -42,6 +42,7 @@ from fugacio.thermo import (
     saft_parameters_for,
     unifac_activity,
     uniquac_from_database,
+    vapor_pressures_for,
 )
 
 ArrayLike = Array | float
@@ -105,6 +106,11 @@ def helmholtz_package_for(component: str) -> HelmholtzPackage:
 _GAMMA_PHI_OPTIONS = frozenset({"eos", "kij", "vapor", "poynting", "phi_saturation"})
 
 
+def _vapor_pressure_sources(names: tuple[str, ...]) -> str:
+    sources = vapor_pressures_for(names).sources
+    return "; ".join(f"{name}, {source}" for name, source in zip(names, sources, strict=True))
+
+
 def _build(names: tuple[str, ...], key: str, options: dict[str, Any]) -> PropertyPackage:
     """The package for ``names`` by method ``key``, consuming its ``options``.
 
@@ -143,7 +149,10 @@ def _build(names: tuple[str, ...], key: str, options: dict[str, Any]) -> Propert
         else:
             activity = UnifacModel(components=names, dortmund=key == "dortmund")
         return replace(
-            gamma_phi_package(activity, tc, pc, omega, cp, **opts), component_names=names
+            gamma_phi_package(
+                activity, tc, pc, omega, cp, vapor_pressure=vapor_pressures_for(comps), **opts
+            ),
+            component_names=names,
         )
     if key == "pcsaft":
         opts = take(frozenset({"kij", "use_database_kij"}))
@@ -224,12 +233,15 @@ def package_for(
         if not measured_fit.diagnostics.converged:
             raise ValueError("unconverged or unidentifiable measured fit")
         if options:
-            raise ValueError(
-                "measured fits retain the exact ideal-vapor PR reference used in fitting"
-            )
+            raise ValueError("measured fits retain the exact ideal-vapor reference used in fitting")
         activity = measured_fit.model((names[0], names[1]))
         tc, pc, omega, _, cp = _resolve(names)
-        fitted = replace(gamma_phi_package(activity, tc, pc, omega, cp), component_names=names)
+        fitted = replace(
+            gamma_phi_package(
+                activity, tc, pc, omega, cp, vapor_pressure=vapor_pressures_for(names)
+            ),
+            component_names=names,
+        )
         xr = measured_fit.composition_range
         if names != measured_fit.components:
             xr = (1 - xr[1], 1 - xr[0])
@@ -238,7 +250,7 @@ def package_for(
             names,
             (PairEvidence((names[0], names[1]), "measured_fit", "NIST ThermoML regression"),),
             (
-                "Ideal vapor; PR saturation pressure; no Poynting or saturation-phi correction.",
+                "Ideal vapor; measured vapor pressures; no Poynting or saturation-phi correction.",
                 "Observed training bounds; independent qualification must be inspected separately.",
             ),
             measured_fit.sources,
@@ -269,7 +281,7 @@ def package_for(
             assumptions=(
                 *evidence.assumptions,
                 f"Vapor model: {options.get('vapor', 'ideal')}; "
-                "PR saturation reference unless eos overridden.",
+                f"vapor pressures: {_vapor_pressure_sources(names)}.",
                 f"Poynting correction: {bool(options.get('poynting', False))}; "
                 f"saturation fugacity correction: {bool(options.get('phi_saturation', False))}.",
             ),

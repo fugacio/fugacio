@@ -32,14 +32,13 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from fugacio.thermo.components import Component, component_arrays, get
+from fugacio.thermo.components import Component, get
 from fugacio.thermo.constants import P_REF, T_REF, R
-from fugacio.thermo.eos import PR, CubicEOS
 from fugacio.thermo.groupcontrib._dortmund_data import DO_COMPONENT_GROUPS
 from fugacio.thermo.groupcontrib.unifac import COMPONENT_GROUPS
 from fugacio.thermo.ideal import cp_ig, ideal_gas_coeffs
 from fugacio.thermo.reactions import Reaction
-from fugacio.thermo.reference import saturation_pressures
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 ArrayLike = Array | float
 
@@ -241,18 +240,15 @@ def modified_raoult_bubble_pressure(
     x: Sequence[float],
     t: float,
     gamma: Sequence[float],
-    *,
-    eos: CubicEOS = PR,
 ) -> float:
     """Independent modified-Raoult bubble pressure ``P = sum_i x_i gamma_i Psat_i`` (Pa).
 
     Combines a *reference* set of activity coefficients ``gamma`` (e.g., from
-    `thermo_nrtl_gamma`) with Fugacio's own EOS saturation pressures, giving
+    `thermo_nrtl_gamma`) with Fugacio's own vapor pressures, giving
     a check on the gamma-phi bubble-point assembly that is independent of Fugacio's
     activity kernel.
     """
-    arr = component_arrays(list(components))
-    psat = saturation_pressures(eos, t, arr["tc"], arr["pc"], arr["omega"])
+    psat = vapor_pressures_for(components).pressure(t)
     x_arr = jnp.asarray([float(v) for v in x])
     gamma_arr = jnp.asarray([float(g) for g in gamma])
     return float(jnp.sum(x_arr * gamma_arr * psat))
