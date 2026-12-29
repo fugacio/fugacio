@@ -45,7 +45,7 @@ def test_every_component_boils_at_its_normal_boiling_point() -> None:
 
 def test_every_curve_ends_at_its_critical_point() -> None:
     at_critical = jnp.diagonal(jax.vmap(ALL.pressure)(ALL.tc))
-    assert at_critical == pytest.approx(ALL.pc, rel=1e-10)
+    assert jnp.allclose(at_critical, ALL.pc, rtol=1e-10)
 
 
 def test_every_curve_is_smooth_and_increasing_far_outside_its_range() -> None:
@@ -63,8 +63,8 @@ def test_extrapolation_continues_the_value_and_the_slope(end: str) -> None:
     value = jax.vmap(ALL.ln_pressure)
     slope = jax.vmap(jax.jacfwd(ALL.ln_pressure))
     below, above = edge * (1.0 - 1e-9), edge * (1.0 + 1e-9)
-    assert jnp.diagonal(value(below)) == pytest.approx(jnp.diagonal(value(above)), abs=1e-6)
-    assert jnp.diagonal(slope(below)) == pytest.approx(jnp.diagonal(slope(above)), rel=1e-3)
+    assert jnp.allclose(jnp.diagonal(value(below)), jnp.diagonal(value(above)), rtol=0, atol=1e-6)
+    assert jnp.allclose(jnp.diagonal(slope(below)), jnp.diagonal(slope(above)), rtol=1e-3)
 
 
 @pytest.mark.parametrize("name", ["ethanol", "water", "n-hexane"])
