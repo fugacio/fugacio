@@ -246,6 +246,12 @@ def tear_solve_with_info(
     return TearResult(unravel(value), report)
 
 
+def _nan_unless(ok: Array, value: Any, inputs: Any) -> Any:
+    """Mask a rejected result, and give it NaN derivatives in every input."""
+    masked = jax.tree_util.tree_map(lambda x: jnp.where(ok, x, jnp.nan), value)
+    return gate_tree(masked, ok, inputs)
+
+
 def tear_solve(
     g: Callable[[Any, Any], Any],
     tear0: Any,
@@ -282,9 +288,7 @@ def tear_solve(
     )
     if check:
         require_converged(result.report, "recycle")
-        return jax.tree_util.tree_map(
-            lambda x: jnp.where(result.report.converged, x, jnp.nan), result.value
-        )
+        return _nan_unless(result.report.converged, result.value, theta)
     return result.value
 
 
@@ -772,9 +776,10 @@ class Flowsheet:
         if not check:
             return result.streams
         result.check()
-        return jax.tree_util.tree_map(
-            lambda x: jnp.where(result.accepted, x, jnp.nan), result.streams
+        streams: dict[str, Stream] = _nan_unless(
+            result.accepted, result.streams, (theta, self.feeds)
         )
+        return streams
 
     def solve_path(
         self,

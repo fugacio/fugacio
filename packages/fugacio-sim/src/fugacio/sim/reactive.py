@@ -174,6 +174,7 @@ def _reactive_flash_impl(
             vapor, liquid, phases.beta, extent, duty, generation, report, phase_report
         ),
         report.converged,
+        (feed, t, p, system, pkg),
     )
 
 

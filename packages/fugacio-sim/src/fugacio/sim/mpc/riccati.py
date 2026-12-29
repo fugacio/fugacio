@@ -122,14 +122,17 @@ def dare(
     (_, x), _ = jax.lax.scan(evaluate, (a - b @ gain, stage), None, length=_DOUBLINGS)
     # The doubled transition matrix vanishes only if the closed loop is stable.
     stable = jnp.max(jnp.abs(decay)) < 1e-6
-    return _nan_unless_solved(x, riccati_residual_discrete(a, b, q, r, x), q, stable)
+    return _nan_unless_solved(x, riccati_residual_discrete(a, b, q, r, x), (a, b, q, r), stable)
 
 
-def _nan_unless_solved(x: Array, residual: Array, q: Array, stable: Array | bool = True) -> Array:
-    """``x`` if it solves its Riccati equation, else NaN with NaN derivatives."""
-    scale = jnp.max(jnp.abs(x)) + jnp.max(jnp.abs(q))
+def _nan_unless_solved(
+    x: Array, residual: Array, problem: tuple[Array, ...], stable: Array | bool = True
+) -> Array:
+    """``x`` if it solves the Riccati equation of ``(a, b, q, r)``, else NaN in value and slope."""
+    scale = jnp.max(jnp.abs(x)) + jnp.max(jnp.abs(problem[2]))
     ok = jax.lax.stop_gradient(stable & (jnp.max(jnp.abs(residual)) <= 1e-6 * scale))
-    return jnp.where(ok, gate_derivative(x, ok), jnp.nan)
+    # Mask before gating: a mask on top would discard the gate's derivative.
+    return gate_derivative(jnp.where(ok, x, jnp.nan), ok, problem)
 
 
 def dlqr(
@@ -202,7 +205,7 @@ def care(
     lhs = jnp.concatenate([w12, w22 + eye], axis=0)
     rhs = -jnp.concatenate([w11 + eye, w21], axis=0)
     x = _symm(jnp.linalg.lstsq(lhs, rhs)[0])
-    return _nan_unless_solved(x, riccati_residual_continuous(a, b, q, r, x), q)
+    return _nan_unless_solved(x, riccati_residual_continuous(a, b, q, r, x), (a, b, q, r))
 
 
 def lqr(
