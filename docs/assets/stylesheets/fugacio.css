@@ -537,6 +537,7 @@ html .md-footer-meta.md-typeset a:is(:hover, :focus) {
 
 .fg-plot-frame {
   position: relative;
+  container-type: inline-size;
 }
 
 .fg-svg {
@@ -699,11 +700,18 @@ html .md-footer-meta.md-typeset a:is(:hover, :focus) {
 .fg-tip i.third { background-color: var(--fg-third); }
 .fg-tip i.ink { background-color: var(--fg-ink); }
 
-@media screen and (max-width: 44em) {
-  /* Figures scale down with the column, so scale their text back up. */
-  .fg-svg { font-size: 17px; }
-  .fg-svg .title { font-size: 19px; }
-  .fg-svg :is(.tick, .mono) { font-size: 16px; }
+/* A figure is 560 units wide and scales with its frame, so a narrow frame needs larger
+ * text in those units. The layouts leave room for the largest size. */
+@container (max-width: 600px) {
+  .fg-svg { font-size: 16px; }
+  .fg-svg .title { font-size: 18px; }
+  .fg-svg :is(.tick, .mono) { font-size: 15px; }
+}
+
+@container (max-width: 440px) {
+  .fg-svg { font-size: 21px; }
+  .fg-svg .title { font-size: 23px; }
+  .fg-svg :is(.tick, .mono) { font-size: 19px; }
 }
 
 /* ---------- API reference ---------- */
