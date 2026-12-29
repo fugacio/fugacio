@@ -247,7 +247,7 @@ UNIT_TYPES: dict[str, UnitType] = {
         description=(
             "Rigorous MESH column with complete products and stage profiles. Give p for a "
             "uniform pressure, or p_top and p_bottom for a linear profile. The efficiency is "
-            "one number or a list with one per stage. A side draw's fraction is its flow "
+            "one number or a list with one per stage. A side draw's ratio is its flow "
             "divided by the flow of that phase to the next stage."
         ),
     ),

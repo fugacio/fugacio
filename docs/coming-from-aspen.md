@@ -39,7 +39,7 @@ Flowsheeting tools have counterparts too:
 | Aspen Energy Analyzer | [`pinch_analysis`, `synthesize_network`](heat-integration.md) |
 | Equation-oriented mode | [`EOFlowsheet`](equation-oriented.md) |
 
-Fugacio has no electrolytes, solids, petroleum assays, or multistream exchangers.
+Fugacio has no electrolytes, solids, petroleum assays, or multistream exchangers. `three_phase_flash` and `decanter` need an activity model, and those don't cover light gases. So there's no three-phase flash for natural gas, condensate, and water.
 
 ## Property methods
 
