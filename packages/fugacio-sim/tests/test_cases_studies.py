@@ -277,7 +277,7 @@ def test_cli_reports_every_artifact_kind_with_readable_files(tmp_path, capsys):
     main(["sweep", str(case), str(request), "--workspace", str(workspace)])
     sweep = json.loads(capsys.readouterr().out)
     assert main(["inspect", sweep["artifact_id"], "--workspace", str(workspace), "--report"]) == 0
-    assert capsys.readouterr().out.startswith("# Sweep artifact")
+    assert capsys.readouterr().out.startswith("# Sweep\n")
 
 
 def test_cli_describes_every_command_and_offers_overrides_only_to_run(capsys):

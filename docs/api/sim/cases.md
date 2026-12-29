@@ -14,6 +14,8 @@ Guide: [Saved process cases](../../process-cases.md)
 
 ::: fugacio.sim.cases.results
 
+::: fugacio.sim.cases.reports
+
 ::: fugacio.sim.cases.workspace
 
 ::: fugacio.sim.cases.studies

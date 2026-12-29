@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 
 from fugacio.sim.cases.jsonio import canonical_json, digest, loads, read_json, write_json
@@ -197,6 +199,14 @@ def resolve_value(value: Any, parameters: dict[str, Any]) -> Any:
     return jnp.asarray(value, dtype=float)
 
 
+@partial(jax.jit, static_argnums=0)
+def _ph_stream(components: tuple[str, ...], z: Any, flow: Any, p: Any, h: Any, package: Any) -> Any:
+    """Flash a feed to its enthalpy; a failure gives a NaN stream, which a run reports."""
+    from fugacio.sim.stream import Stream
+
+    return Stream.from_ph(components, z, flow, p, h, model=package)
+
+
 @dataclass(frozen=True)
 class FeedDefinition:
     """Compiled feed specifications, retaining explicit branch selection."""
@@ -217,9 +227,8 @@ class FeedDefinition:
         flow = resolve_value(self.flow, parameters)
         p = resolve_value(self.pressure, parameters)
         if self.enthalpy is not None:
-            return Stream.from_ph(
-                components, z, flow, p, resolve_value(self.enthalpy, parameters), model=package
-            )
+            h = resolve_value(self.enthalpy, parameters)
+            return _ph_stream(components, z, flow, p, h, package)
         return Stream.from_fractions(
             components, z, flow, resolve_value(self.temperature, parameters), p, phase=self.phase
         )
