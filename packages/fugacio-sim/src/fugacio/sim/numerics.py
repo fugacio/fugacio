@@ -3,8 +3,8 @@
 Unit physics stays in compiled JAX kernels. Concrete process iterations run on
 the host; an enclosing JIT stages the same iteration with ``lax.while_loop``.
 Sparse LU runs on the CPU and differentiates its matrix equation, including
-transpose solves and higher derivatives. No process-sized dense fallback is
-allocated when a sparse factorization fails.
+transpose solves and higher derivatives. If a sparse factorization fails, so does
+the solve: nothing allocates a dense matrix of the size of the process.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from scipy.sparse.linalg import splu
 from fugacio.thermo._iteration import is_traced as is_traced
 from fugacio.thermo._iteration import while_loop as while_loop
 from fugacio.thermo.diagnostics import SolveResult, SolveStatus, residual_report, with_status
-from fugacio.thermo.linear import LinearReport, LinearResult
+from fugacio.thermo.linear import LinearReport, LinearResult, residual_errors
 
 # Factorizations depend on every coefficient and incidence entry. This bounded
 # numerical cache only avoids repeating CPU LU for the same linearization's
@@ -207,26 +207,22 @@ class SparseJacobian:
             matrix: SparseJacobian, b: Array, transpose: bool = False
         ) -> tuple[Array, LinearReport]:
             value = numerical._factor_solve(b, transpose=transpose)
-            residual = jnp.max(jnp.abs(matrix.matvec(value) - b), axis=0)
-            tiny = jnp.finfo(b.dtype).tiny
             # COO duplicates must be summed before taking absolute values;
             # cancellation otherwise understates the reported backward error.
-            coefficients, unique_rows, _ = matrix._entries()
-            row_sums = (
-                jnp.zeros(matrix.size, dtype=b.dtype)
-                .at[jnp.asarray(unique_rows, dtype=int)]
-                .add(jnp.abs(coefficients))
-            )
-            norm = jnp.max(row_sums)
-            bnorm = jnp.max(jnp.abs(b), axis=0)
-            xnorm = jnp.max(jnp.abs(value), axis=0)
-            backward = jnp.max(residual / jnp.maximum(norm * xnorm + bnorm, tiny))
-            relative = jnp.max(residual / jnp.maximum(bnorm, tiny))
+            coefficients, unique_rows, unique_columns = matrix._entries()
+            rows = jnp.asarray(unique_rows, dtype=int)
+            columns = jnp.asarray(unique_columns, dtype=int)
+
+            def magnitude(x: Array) -> Array:
+                terms = (jnp.abs(coefficients) * x[columns].T).T
+                return jnp.zeros_like(x).at[rows].add(terms)
+
+            backward, relative = residual_errors(matrix.matvec, magnitude, value, b)
             tolerance = max(1e-9, 100 * float(jnp.finfo(b.dtype).eps))
             accepted = (
                 jnp.all(jnp.isfinite(value)) & (backward <= tolerance) & (relative <= tolerance)
             )
-            report = LinearReport(accepted, backward, relative, jnp.asarray(False))
+            report = LinearReport(accepted, backward, relative)
             return jnp.where(accepted, value, jnp.nan), report
 
         value, report = jax.lax.custom_linear_solve(
