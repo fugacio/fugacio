@@ -60,7 +60,7 @@ The curves come closest at the *pinch*. It divides the problem in two: above it,
 - Don't cool with a utility above it.
 - Don't heat with a utility below it.
 
-`composite_curves` returns the two curves in the figure. `grand_composite_curve` returns the net heat flow at each temperature, which shows where a cheaper utility, such as low-pressure steam, would do. Some problems have no pinch, because they need only heating or only cooling. `has_pinch` tells you, and the pinch temperatures are then NaN.
+`composite_curves` returns the two curves in the figure. `grand_composite_curve` returns the net heat flow at each temperature, which shows where a cheaper utility, such as low-pressure steam, would do. Some problems have no pinch, because they need only heating or only cooling. `has_pinch` tells you, and the pinch temperatures are then NaN. The utilities of such a *threshold problem* don't depend on the approach until it's large enough for a pinch to appear. That's often the best approach to choose, because a smaller one takes more area and saves nothing.
 
 The targets are differentiable. How much more steam does each extra degree of approach cost?
 
@@ -68,7 +68,7 @@ The targets are differentiable. How much more steam does each extra degree of ap
 import jax
 from fugacio.sim import minimum_utilities
 
-jax.grad(lambda dt: minimum_utilities(streams, dt)[0])(10.0)  # 0.5 W/K
+jax.grad(lambda dt: minimum_utilities(streams, dt)[0])(10.0)  # 4.5 W/K
 ```
 
 ## Choose the approach temperature

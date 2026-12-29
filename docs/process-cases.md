@@ -39,8 +39,8 @@ runner = CaseRunner(case)
 baseline = runner.run(check=True)
 
 metrics = baseline.to_dict()["metrics"]
-metrics["separator_temperature"]["value"]  # 262.66 K
-metrics["butane_recovery"]["value"]        # 51.92 %
+metrics["separator_temperature"]["value"]  # 262.61 K
+metrics["butane_recovery"]["value"]        # 51.00 %
 ```
 
 `run(check=True)` raises `CaseAcceptanceError` if any check fails, and the error carries the complete run. Without `check=True`, a failed run is returned for you to look at.
@@ -88,20 +88,47 @@ The best way to start is to export an example and change it. A case has these pa
 | `reaction_sets` | Reactions and kinetics, for [reactive processes](reactive-workflows.md) |
 | `economics` | Prices, operating hours, and capital assumptions |
 
-Every quantity with a dimension states its unit, and a setting can refer to a parameter by name. The drum in the example looks like this:
+This is a complete case, which flashes a feed at a pressure that you can vary:
 
 ```json
 {
-  "name": "separator",
-  "kind": "flash",
-  "inlets": ["letdown"],
-  "outlets": ["gas", "condensate"],
-  "settings": {
-    "p": {"parameter": "letdown_pressure"},
-    "duty": {"value": 0, "unit": "W"}
+  "schema_version": 1,
+  "name": "drum",
+  "components": ["propane", "n-pentane"],
+  "property_package": {"method": "pr"},
+  "parameters": {
+    "pressure": {"value": 5, "unit": "bar", "lower": 3, "upper": 9}
+  },
+  "feeds": {
+    "feed": {
+      "flow": {"value": 100, "unit": "kmol/h"},
+      "z": [0.5, 0.5],
+      "pressure": {"value": 10, "unit": "bar"},
+      "temperature": {"value": 60, "unit": "degC"}
+    }
+  },
+  "units": [
+    {
+      "name": "drum",
+      "kind": "flash",
+      "inlets": ["feed"],
+      "outlets": ["vapor", "liquid"],
+      "settings": {
+        "p": {"parameter": "pressure"},
+        "duty": {"value": 0, "unit": "W"}
+      }
+    }
+  ],
+  "metrics": {
+    "vapor_flow": {
+      "expression": {"stream": "vapor", "property": "flow"},
+      "unit": "kmol/h"
+    }
   }
 }
 ```
+
+Every quantity with a dimension states its unit, and a setting can refer to a parameter by name. `z` holds the mole fractions of the feed, in the order of `components`. The bounds of a parameter are in its own unit.
 
 [Case units and settings](case-units.md) lists every kind of unit, its settings, and the accepted units of measure.
 
@@ -131,6 +158,20 @@ A metric is an expression with a display unit. It can refer to a stream, a unit,
   }
 }
 ```
+
+These are the results to choose from:
+
+| Part | Expression | Results |
+| --- | --- | --- |
+| Stream | `{"stream": NAME, "property": ...}` | `temperature`, `pressure`, `flow`, `mass_flow`, `vapor_fraction`, `enthalpy_flow`, `molar_enthalpy`, and with a `component`, `mole_fraction` and `component_flow` |
+| Any unit | `{"unit": NAME, "property": ...}` | `heat`, `work` |
+| Column | The same | `condenser_duty`, `reboiler_duty`, `reflux_ratio`, `boilup_ratio` |
+| Heat exchanger | The same | `duty`, `ua`, `area`, `lmtd`, `min_approach`, `approach_hot_end`, `approach_cold_end` |
+| Compressor, turbine | The same | `ideal_work` |
+| Column stage | `{"unit": NAME, "profile": ..., "stage": 1}` | `t`, `p`, `liquid_flow`, `vapor_flow`, and with a `component`, `x`, `y`, and `k` |
+| Plant | `{"plant": ...}` | `heat`, `work`, `heating`, `cooling`, `electricity`, `recovered_power`, and with `economics`, `annual_cost`, `annual_utility_cost`, `annualized_capital`, and `installed_capital` |
+
+Stage 1 is the condenser, so `{"unit": "column", "profile": "t", "stage": 1}` is its temperature. Reactors have [a few more](reactive-workflows.md).
 
 Expressions can also use arithmetic: `add`, `subtract`, `multiply`, `divide`, `negate`, `abs`, `square`, `min`, and `max`. Dimensions are checked, so you can't add a pressure to a flow.
 

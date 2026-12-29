@@ -13,7 +13,7 @@ description: Every unit kind a saved process case can use, with its settings, po
 
 ## Units
 
-Write a dimensional number as `{"value": 16, "unit": "bar"}`. A bare number is allowed only for a dimensionless quantity.
+Write a dimensional number as `{"value": 16, "unit": "bar"}`. A bare number is allowed only for a dimensionless quantity, or for the `lower` and `upper` bounds of a parameter, which take the parameter's own unit.
 
 <!-- generated: case-quantities -->
 
@@ -21,7 +21,7 @@ Use a temperature difference unit for an interval, such as an approach temperatu
 
 ## Unit kinds
 
-Limits are in the SI unit shown, whatever unit your file uses. Any number can also be a parameter of the case, written as `{"parameter": "reflux"}`.
+Limits are in the SI unit shown, whatever unit your file uses. Any of these numbers can also be a parameter of the case, written as `{"parameter": "reflux"}`. Counts and positions, such as `n_stages` and `feed_stages`, can't, because they change the equations. To compare them, run a copy of the case for each.
 
 <!-- generated: case-units -->
 

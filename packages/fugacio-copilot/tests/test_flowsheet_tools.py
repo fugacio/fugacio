@@ -56,6 +56,33 @@ def test_rigorous_distillation_reports_profiles_and_converges() -> None:
     assert result["condenser_duty_w"] < 0.0 < result["reboiler_duty_w"]
 
 
+def test_rigorous_distillation_withdraws_a_side_product() -> None:
+    feed = [30.0, 40.0, 30.0]
+    result = call_tool(
+        "rigorous_distillation",
+        {
+            "components": ["propane", "n-butane", "n-pentane"],
+            "z": [0.3, 0.4, 0.3],
+            "feed_flow": 100.0,
+            "feed_temperature": 340.0,
+            "pressure": 10e5,
+            "n_stages": 14,
+            "feed_stage": 7,
+            "reflux": 4.0,
+            "distillate_rate": 30.0,
+            "side_draw_stage": 10,
+            "side_draw_rate": 20.0,
+        },
+    )
+    side = result["side_draw"]
+    assert side["flow_mol_s"] == pytest.approx(20.0, rel=1e-6)
+    products = [result["distillate"], side, result["bottoms"]]
+    for i, fed in enumerate(feed):
+        total = sum(p["flow_mol_s"] * p["composition"][i] for p in products)
+        assert total == pytest.approx(fed, rel=1e-6)
+    assert side["temperature_k"] == pytest.approx(result["stage_temperatures_k"][9], rel=1e-9)
+
+
 def test_optimize_column_reflux_imposes_purity_spec() -> None:
     result = call_tool(
         "optimize_column_reflux",

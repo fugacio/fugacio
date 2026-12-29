@@ -40,12 +40,12 @@ def depropanizer(target):
     )
 
 column = depropanizer(0.95)
-column.reflux_ratio         # 3.007
-column.reboiler_duty / 1e6  # 2.513 MW
+column.reflux_ratio         # 2.898
+column.reboiler_duty / 1e6  # 2.417 MW
 
 # The extra reboiler duty for each additional 1% of purity
 slope = jax.grad(lambda target: depropanizer(target).reboiler_duty)(0.95)
-slope * 0.01 / 1e3          # 69.3 kW
+slope * 0.01 / 1e3          # 68.6 kW
 ```
 
 The first run takes about a minute, because JAX compiles the column and its derivative.
@@ -91,9 +91,11 @@ Fugacio is pre-alpha software, and interfaces still change between minor release
   systems. NRTL parameters exist for only some of them, and two property cases have passed:
   see [Measured qualification](https://fugacio.com/qualification/). Check a model against
   data for your own system before you rely on it.
-- **A cubic equation of state has no binary interaction parameters unless you ask**, with
-  `use_database_kij=True`. NRTL and UNIQUAC raise an error for a pair without parameters.
-- **Not included:** electrolytes, solids, petroleum assays, and multistream exchangers.
+- **Interaction parameters don't cover every pair.** Peng-Robinson and SRK have them for 161
+  pairs and take the rest as zero, and a run's report names those. NRTL and UNIQUAC raise an
+  error for a pair without parameters.
+- **Not included:** electrolytes, solids such as ice and hydrates, petroleum assays, and
+  multistream exchangers.
 - **Compilation is slow.** The first gradient through a plant with a recycle can take
   minutes and several gigabytes. [Performance](https://fugacio.com/performance/) explains
   how to keep it down.

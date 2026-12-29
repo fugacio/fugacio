@@ -14,6 +14,10 @@ Hindmarsh's **pinch design method**:
    extra utilities and then needs the fewest units.
 4. Serve what's left of each stream with a heater or a cooler.
 
+A threshold problem has no pinch at ``dt_min``. It's designed from the end that needs no
+utility and, if that misses the target, at the largest approach that needs no more utility.
+A pinch appears there, and a network that keeps the larger approach keeps ``dt_min`` too.
+
 The method doesn't split streams, and some problems can't reach the minimum utilities
 without a split. The network then uses more utility than the target, and
 ``achieves_mer`` is false. `verify_network` checks every result from the outside: the
@@ -160,16 +164,32 @@ def _exchanger_area(duty: float, h_hot: float, h_cold: float, dt_a: float, dt_b:
     return duty * (1.0 / h_hot + 1.0 / h_cold) / float(lmtd(dt_a, dt_b))
 
 
+def _threshold_approach(streams: list[HeatStream], dt: float, duty_tol: float) -> float | None:
+    """Smallest approach above ``dt`` (K) that needs more utility, or None if none does."""
+    base = float(heat_cascade(streams, dt).hot_utility)
+
+    def needs_more(approach: float) -> bool:
+        return float(heat_cascade(streams, approach).hot_utility) > base + 0.1 * duty_tol
+
+    temps = [float(t) for s in streams for t in (s.t_supply, s.t_target)]
+    low, high = dt, max(temps) - min(temps)
+    if high <= dt or not needs_more(high):
+        return None
+    while high - low > 1e-10 * high:
+        middle = 0.5 * (low + high)
+        low, high = (low, middle) if needs_more(middle) else (middle, high)
+    return high
+
+
 def _regions(
-    streams: list[HeatStream], labels: list[str], dt: float, duty_tol: float
+    streams: list[HeatStream], labels: list[str], dt: float, duty_tol: float, *, pinched: bool
 ) -> list[_Region]:
-    """Split the streams at the pinch, or return the whole problem if it has none.
+    """Split the streams at the pinch, or return the whole problem if it isn't ``pinched``.
 
     A threshold problem starts from the end that needs no utility: the hot end when it
     only needs cooling, and the cold end when it only needs heating.
     """
     casc = heat_cascade(streams, dt)
-    pinched = bool(casc.has_pinch)
     pinch = float(casc.pinch_shifted_temperature)
     sides = (True, False) if pinched else (float(casc.hot_utility) > float(casc.cold_utility),)
     regions = []
@@ -315,6 +335,42 @@ def synthesize_network(
     t_cu, t_cu_out = (float(t) for t in water_ends)
     duty_tol = 1e-9 * sum(float(s.duty) for s in streams)
 
+    steam = _Side("HU", float("inf"), hot_utility_h, 0.0, t_hu)
+    water = _Side("CU", float("inf"), cold_utility_h, 0.0, t_cu)
+
+    def design(approach: float, *, pinched: bool) -> HeatExchangerNetwork:
+        exchangers = _design(
+            _regions(streams, labels, approach, duty_tol, pinched=pinched),
+            approach,
+            duty_tol,
+            (steam, t_hu_out),
+            (water, t_cu_out),
+        )
+        return verify_network(HeatExchangerNetwork(exchangers, dt), streams)
+
+    pinched = bool(heat_cascade(streams, dt).has_pinch)
+    network = design(dt, pinched=pinched)
+    if pinched or network.achieves_mer:
+        return network
+    threshold = _threshold_approach(streams, dt, duty_tol)
+    if threshold is None:
+        return network
+    return min(network, design(threshold, pinched=True), key=lambda net: net.hot_utility)
+
+
+def _design(
+    regions: list[_Region],
+    dt: float,
+    duty_tol: float,
+    hot_utility: tuple[_Side, float],
+    cold_utility: tuple[_Side, float],
+) -> list[Exchanger]:
+    """The process exchangers of each region, and the heaters and coolers for the rest.
+
+    Each utility comes with its outlet temperature (K).
+    """
+    (steam, t_hu_out), (water, t_cu_out) = hot_utility, cold_utility
+    t_hu, t_cu = steam.cursor, water.cursor
     exchangers: list[Exchanger] = []
 
     def add(kind: str, hot: _Side, cold: _Side, duty: float, temperatures: _Ends) -> None:
@@ -322,10 +378,8 @@ def synthesize_network(
         area = _exchanger_area(duty, hot.h, cold.h, t_hot_in - t_cold_out, t_hot_out - t_cold_in)
         exchangers.append(Exchanger(kind, hot.name, cold.name, duty, *temperatures, area))
 
-    steam = _Side("HU", float("inf"), hot_utility_h, 0.0, t_hu)
-    water = _Side("CU", float("inf"), cold_utility_h, 0.0, t_cu)
     leftovers: list[tuple[bool, _Side, float, float]] = []
-    for region in _regions(streams, labels, dt, duty_tol):
+    for region in regions:
         matches, rest = _best_matches(region, dt, duty_tol)
         for h, c, duty in matches:
             hot = sorted((h.cursor, _advance(h, duty, above=region.above).cursor))
@@ -339,7 +393,7 @@ def synthesize_network(
             add("cooler", s, water, s.duty, (high, low, t_cu, t_cu_out))
         else:
             add("heater", steam, s, s.duty, (t_hu, t_hu_out, low, high))
-    return verify_network(HeatExchangerNetwork(exchangers, dt), streams)
+    return exchangers
 
 
 def _path_problems(label: str, stream: HeatStream, visits: list[tuple[float, float]]) -> list[str]:
