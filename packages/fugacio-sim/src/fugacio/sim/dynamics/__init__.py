@@ -24,7 +24,6 @@ from __future__ import annotations
 from fugacio.sim.dynamics.flowsheet import (
     DynamicFlowsheet,
     DynamicResult,
-    simulate,
 )
 from fugacio.sim.dynamics.integrate import (
     FIXED_METHODS,
@@ -71,6 +70,5 @@ __all__ = [
     "odeint",
     "odeint_final",
     "optimal_control",
-    "simulate",
     "tune_pid",
 ]

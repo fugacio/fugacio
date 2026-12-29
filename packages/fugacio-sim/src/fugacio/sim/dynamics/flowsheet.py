@@ -370,10 +370,15 @@ class DynamicFlowsheet:
 
         Raises:
             ValueError: If a source, an actuator, or a measurement doesn't exist, an
-                actuator has two drivers, or a recycle has no holdup to break it.
+                actuator has two drivers, a recycle has no holdup to break it, or ``y0``
+                doesn't match the plant.
         """
         ts = jnp.asarray(ts, dtype=float)
-        state0 = self.initial_state(ts[0], theta) if y0 is None else y0
+        state0 = self.initial_state(ts[0], theta)
+        if y0 is not None:
+            if set(y0) != set(state0):
+                raise ValueError(f"y0 must have the keys {sorted(state0)}, got {sorted(y0)}")
+            state0 = y0
         traj = odeint(self.rhs, state0, ts, theta, method=method, substeps=substeps)
 
         def snapshot(
@@ -386,22 +391,4 @@ class DynamicFlowsheet:
         return DynamicResult(ts=ts, states=traj, measurements=meas_traj, controls=controls_traj)
 
 
-def simulate(
-    rhs: Callable[[Array, Any, Any], Any],
-    y0: Any,
-    ts: Array,
-    theta: Any = None,
-    *,
-    method: str = "rk4",
-    substeps: int = 4,
-) -> Any:
-    """Integrate a bare ``rhs(t, y, theta)`` over ``ts`` (a thin `odeint` alias).
-
-    For ad-hoc dynamic models that aren't expressed as a `DynamicFlowsheet`.
-    Returns the state trajectory pytree (leading time axis), differentiable in
-    ``y0`` and ``theta``.
-    """
-    return odeint(rhs, y0, ts, theta, method=method, substeps=substeps)
-
-
-__all__ = ["DynamicFlowsheet", "DynamicResult", "simulate"]
+__all__ = ["DynamicFlowsheet", "DynamicResult"]

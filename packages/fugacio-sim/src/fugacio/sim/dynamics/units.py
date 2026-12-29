@@ -188,7 +188,9 @@ class LevelTank(DynamicUnit):
     inferred from the holdup volume and the tank cross-sectional ``area`` using the
     real liquid density.
 
-    An empty tank has no level, and nothing leaves it until more flows in.
+    An empty tank has no level, and nothing leaves it until more flows in. The integration
+    step in which a pump runs it dry can overdraw it by up to that step's flow, which
+    leaves a slightly negative state. The material balance still closes.
 
     Manipulated variables: ``"flow"`` (mol/s, pump mode), which defaults to
     ``flow_setpoint``, or ``"opening"`` (0 to 1, valve mode), which defaults to 0, so a

@@ -117,7 +117,10 @@ def simulate_closed_loop(
         setpoint trajectories.
     """
     x0 = jnp.asarray(x0, dtype=float)
-    obs = measure if measure is not None else (lambda x: x)
+
+    def obs(x: Array) -> Array:
+        return jnp.atleast_1d(x if measure is None else measure(x))
+
     sp = _as_setpoints(setpoints)
     n_steps = sp.shape[0]
     p = obs(x0).shape[0]
@@ -190,7 +193,16 @@ def closed_loop_cost(
 
     Each weight may be a scalar, a per-channel vector, or a full matrix. This is the
     natural objective for `tune_mpc`.
+
+    Raises:
+        ValueError: If there isn't one setpoint per output, as when only some of the
+            outputs are controlled. Score such a loop with a function of your own.
     """
+    if loop.setpoints.shape != loop.measurements.shape:
+        raise ValueError(
+            f"the setpoints have shape {loop.setpoints.shape}, but the outputs have shape "
+            f"{loop.measurements.shape}"
+        )
     err = loop.outputs[1:] - loop.setpoints
     cost = _quad(error_weight, err)
     u_ref_a = jnp.asarray(u_ref, dtype=float)

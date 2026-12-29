@@ -35,6 +35,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import lu_factor, lu_solve
 
+from fugacio.sim.mpc.riccati import _vector
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, require_converged
 from fugacio.thermo.implicit import implicit_solution
 
@@ -493,14 +494,6 @@ def _report(
     status = jnp.where(crossed, SolveStatus.INFEASIBLE, status)
     status = jnp.where(nonconvex, SolveStatus.INVALID_INPUT, status)
     return jax.lax.stop_gradient(SolveReport(status, iterations, worst, step, jnp.argmax(error)))
-
-
-def _vector(value: ArrayLike, size: int, name: str) -> Array:
-    """A float vector of ``size`` entries; a scalar broadcasts."""
-    v = jnp.asarray(value, dtype=float)
-    if v.shape not in ((), (size,)) and not (v.shape == (1,)):
-        raise ValueError(f"{name} must be a scalar or have shape ({size},), got shape {v.shape}")
-    return jnp.broadcast_to(v, (size,))
 
 
 def _rows(

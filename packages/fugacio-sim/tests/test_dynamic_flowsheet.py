@@ -197,3 +197,16 @@ def test_wiring_mistakes_are_named() -> None:
     fs = plant().control(pid, measurement=level, setpoint=1.0, actuator=("T", "flow"))
     with pytest.raises(ValueError, match="driven more than once"):
         fs.manipulate("T", "flow", lambda t, theta: jnp.asarray(1.0)).simulate(ts)
+    with pytest.raises(ValueError, match="y0 must have the keys"):
+        plant().simulate(ts, y0={"U": jnp.ones(1)})
+
+
+def test_a_tank_that_runs_dry_conserves_material() -> None:
+    names = ("water", "ethanol")
+    fs = DynamicFlowsheet()
+    fs.add(LevelTank(name="T", components=names, n0=jnp.array([10.0, 5.0]), flow_setpoint=1.0))
+    fs.add(LevelTank(name="U", components=names, n0=jnp.zeros(2)), inputs=["T"])
+    res = fs.simulate(ts=jnp.linspace(0.0, 30.0, 31))
+    assert jnp.allclose(res.states["T"] + res.states["U"], jnp.array([10.0, 5.0]))
+    assert float(res.measurement("T", "level")[-1]) == 0.0
+    assert float(res.measurement("U", "holdup")[-1]) == pytest.approx(15.0, abs=0.25)

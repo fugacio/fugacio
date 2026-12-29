@@ -36,7 +36,7 @@ from jax import Array
 from jax.scipy.linalg import solve_triangular
 
 from fugacio.sim.mpc.qp import solve_qp_canonical
-from fugacio.sim.mpc.riccati import kalman_gain
+from fugacio.sim.mpc.riccati import _weight, kalman_gain
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveStatus,
@@ -59,16 +59,6 @@ class GaussianState(NamedTuple):
 
     mean: Array
     cov: Array
-
-
-def _as_matrix(m: ArrayLike, dim: int) -> Array:
-    """Coerce a scalar / 1-D / 2-D covariance-like input to a ``(dim, dim)`` matrix."""
-    a = jnp.asarray(m, dtype=float)
-    if a.ndim == 0:
-        return a * jnp.eye(dim)
-    if a.ndim == 1:
-        return jnp.diag(a)
-    return a
 
 
 def _joseph_update(
@@ -101,8 +91,8 @@ class KalmanFilter:
     a: Array
     b: Array
     c: Array
-    q: Array
-    r: Array
+    q: ArrayLike
+    r: ArrayLike
     d: Array | None = None
 
     def predict(self, state: GaussianState, u: ArrayLike = 0.0) -> GaussianState:
@@ -110,7 +100,7 @@ class KalmanFilter:
         a = jnp.asarray(self.a, dtype=float)
         bu = jnp.asarray(self.b, dtype=float) @ jnp.atleast_1d(jnp.asarray(u, dtype=float))
         mean = a @ state.mean + bu
-        cov = a @ state.cov @ a.T + _as_matrix(self.q, a.shape[0])
+        cov = a @ state.cov @ a.T + _weight(self.q, a.shape[0], "q")
         return GaussianState(mean=mean, cov=0.5 * (cov + cov.T))
 
     def update(self, state: GaussianState, y: ArrayLike, u: ArrayLike = 0.0) -> GaussianState:
@@ -124,7 +114,7 @@ class KalmanFilter:
         )
         y_pred = c @ state.mean + feed
         post, _ = _joseph_update(
-            state.mean, state.cov, c, _as_matrix(self.r, c.shape[0]), y, y_pred
+            state.mean, state.cov, c, _weight(self.r, c.shape[0], "r"), y, y_pred
         )
         return post
 
@@ -155,8 +145,8 @@ class KalmanFilter:
         gain, _ = kalman_gain(
             jnp.asarray(self.a, float),
             jnp.asarray(self.c, float),
-            _as_matrix(self.q, self.a.shape[0]),
-            _as_matrix(self.r, self.c.shape[0]),
+            _weight(self.q, self.a.shape[0], "q"),
+            _weight(self.r, self.c.shape[0], "r"),
         )
         return gain
 
@@ -177,15 +167,15 @@ class ExtendedKalmanFilter:
 
     f: Callable[[Array, Array], Array]
     h: Callable[[Array], Array]
-    q: Array
-    r: Array
+    q: ArrayLike
+    r: ArrayLike
 
     def predict(self, state: GaussianState, u: ArrayLike = 0.0) -> GaussianState:
         """Time update: push the belief through ``f`` and propagate covariance via ``df/dx``."""
         u = jnp.atleast_1d(jnp.asarray(u, dtype=float))
         mean = self.f(state.mean, u)
         a = jax.jacobian(lambda x: self.f(x, u))(state.mean).reshape(mean.shape[0], -1)
-        cov = a @ state.cov @ a.T + _as_matrix(self.q, mean.shape[0])
+        cov = a @ state.cov @ a.T + _weight(self.q, mean.shape[0], "q")
         return GaussianState(mean=mean, cov=0.5 * (cov + cov.T))
 
     def update(self, state: GaussianState, y: ArrayLike) -> GaussianState:
@@ -196,7 +186,7 @@ class ExtendedKalmanFilter:
             y_pred.shape[0], -1
         )
         post, _ = _joseph_update(
-            state.mean, state.cov, c, _as_matrix(self.r, y_pred.shape[0]), y, y_pred
+            state.mean, state.cov, c, _weight(self.r, y_pred.shape[0], "r"), y, y_pred
         )
         return post
 
@@ -234,8 +224,8 @@ class UnscentedKalmanFilter:
 
     f: Callable[[Array, Array], Array]
     h: Callable[[Array], Array]
-    q: Array
-    r: Array
+    q: ArrayLike
+    r: ArrayLike
     alpha: float = field(default=1e-3)
     beta: float = field(default=2.0)
     kappa: float = field(default=0.0)
@@ -250,7 +240,14 @@ class UnscentedKalmanFilter:
 
     def _sigma_points(self, mean: Array, cov: Array, lam: float) -> Array:
         n = mean.shape[0]
-        sqrt = jnp.linalg.cholesky((n + lam) * (cov + 1e-12 * jnp.eye(n)))
+        # Factor the correlations, so that the shift which keeps a semidefinite covariance
+        # factorable is small next to every state's own spread.
+        var = jnp.diag(cov)
+        spread = jnp.where(var > 0.0, jnp.sqrt(jnp.where(var > 0.0, var, 1.0)), 0.0)
+        unit = jnp.where(spread > 0.0, spread, 1.0)
+        correlation = cov / unit[:, None] / unit
+        correlation = jnp.where(jnp.eye(n, dtype=bool), 1.0 + 1e-12, correlation)
+        sqrt = jnp.sqrt(n + lam) * spread[:, None] * jnp.linalg.cholesky(correlation)
         pts = [mean]
         for i in range(n):
             pts.append(mean + sqrt[:, i])
@@ -267,7 +264,7 @@ class UnscentedKalmanFilter:
         prop = jax.vmap(lambda x: self.f(x, u))(sig)
         mean = wm @ prop
         dev = prop - mean
-        cov = jnp.einsum("i,ij,ik->jk", wc, dev, dev) + _as_matrix(self.q, n)
+        cov = jnp.einsum("i,ij,ik->jk", wc, dev, dev) + _weight(self.q, n, "q")
         return GaussianState(mean=mean, cov=0.5 * (cov + cov.T))
 
     def update(self, state: GaussianState, y: ArrayLike) -> GaussianState:
@@ -280,7 +277,7 @@ class UnscentedKalmanFilter:
         y_mean = wm @ ypts
         dy = ypts - y_mean
         dx = sig - state.mean
-        p_yy = jnp.einsum("i,ij,ik->jk", wc, dy, dy) + _as_matrix(self.r, y_mean.shape[0])
+        p_yy = jnp.einsum("i,ij,ik->jk", wc, dy, dy) + _weight(self.r, y_mean.shape[0], "r")
         p_xy = jnp.einsum("i,ij,ik->jk", wc, dx, dy)
         gain = jnp.linalg.solve(p_yy.T, p_xy.T).T
         mean = state.mean + gain @ (y - y_mean)
@@ -388,12 +385,12 @@ def moving_horizon_estimate(
         )
     n, horizon = x_prior.shape[0], ys.shape[0]
 
-    def whitener(cov: ArrayLike, dim: int) -> Array:
+    def whitener(cov: ArrayLike, dim: int, name: str) -> Array:
         """``W`` with ``W^T W`` equal to the inverse covariance."""
-        root = jnp.linalg.cholesky(_as_matrix(cov, dim))
+        root = jnp.linalg.cholesky(_weight(cov, dim, name))
         return solve_triangular(root, jnp.eye(dim), lower=True)
 
-    w_q, w_r, w_p = whitener(q, n), whitener(r, ys.shape[1]), whitener(p0, n)
+    w_q, w_r, w_p = whitener(q, n, "q"), whitener(r, ys.shape[1], "r"), whitener(p0, n, "p0")
 
     def noise_of(traj: Array) -> Array:
         return traj[1:] - jax.vmap(f)(traj[:-1], us)

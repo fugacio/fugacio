@@ -52,14 +52,22 @@ def _symm(m: Array) -> Array:
     return 0.5 * (m + m.T)
 
 
-def _as_matrix(m: ArrayLike) -> Array:
-    """Coerce a scalar / 1-D / 2-D input to a 2-D float matrix."""
-    a = jnp.asarray(m, dtype=float)
-    if a.ndim == 0:
-        return a.reshape(1, 1)
-    if a.ndim == 1:
-        return jnp.diag(a)
-    return a
+def _vector(value: ArrayLike, size: int, name: str) -> Array:
+    """A float vector of ``size`` entries; a scalar broadcasts."""
+    v = jnp.asarray(value, dtype=float)
+    if v.shape not in ((), (1,), (size,)):
+        raise ValueError(f"{name} must be a scalar or have shape ({size},), got shape {v.shape}")
+    return jnp.broadcast_to(v, (size,))
+
+
+def _weight(value: ArrayLike, size: int, name: str) -> Array:
+    """A ``(size, size)`` weight from a scalar, a diagonal, or a full matrix."""
+    w = jnp.asarray(value, dtype=float)
+    if w.ndim < 2:
+        return jnp.diag(_vector(w, size, name))
+    if w.shape != (size, size):
+        raise ValueError(f"{name} must have shape ({size}, {size}), got shape {w.shape}")
+    return w
 
 
 # --------------------------------------------------------------------------- #
@@ -68,8 +76,8 @@ def _as_matrix(m: ArrayLike) -> Array:
 def dare(
     a: Array,
     b: Array,
-    q: Array,
-    r: Array,
+    q: ArrayLike,
+    r: ArrayLike,
 ) -> Array:
     """Stabilizing solution ``X`` of the discrete algebraic Riccati equation.
 
@@ -91,8 +99,8 @@ def dare(
     a = jnp.asarray(a, dtype=float)
     b = jnp.asarray(b, dtype=float)
     n = a.shape[0]
-    q = _as_matrix(q)
-    r = _as_matrix(r)
+    q = _weight(q, n, "q")
+    r = _weight(r, b.shape[1], "r")
     eye = jnp.eye(n)
     g0 = b @ jnp.linalg.solve(r, b.T)  # B R^{-1} B^T
 
@@ -134,8 +142,8 @@ def _nan_unless_solved(x: Array, residual: Array, q: Array, stable: Array | bool
 def dlqr(
     a: Array,
     b: Array,
-    q: Array,
-    r: Array,
+    q: ArrayLike,
+    r: ArrayLike,
 ) -> tuple[Array, Array]:
     """Discrete infinite-horizon LQR gain and cost-to-go.
 
@@ -146,7 +154,7 @@ def dlqr(
     """
     a = jnp.asarray(a, dtype=float)
     b = jnp.asarray(b, dtype=float)
-    r = _as_matrix(r)
+    r = _weight(r, b.shape[1], "r")
     x = dare(a, b, q, r)
     k = jnp.linalg.solve(r + b.T @ x @ b, b.T @ x @ a)
     return k, x
@@ -176,8 +184,8 @@ def _matrix_sign(z: Array) -> Array:
 def care(
     a: Array,
     b: Array,
-    q: Array,
-    r: Array,
+    q: ArrayLike,
+    r: ArrayLike,
 ) -> Array:
     """Stabilizing solution ``X`` of the continuous algebraic Riccati equation.
 
@@ -190,8 +198,8 @@ def care(
     a = jnp.asarray(a, dtype=float)
     b = jnp.asarray(b, dtype=float)
     n = a.shape[0]
-    q = _as_matrix(q)
-    r = _as_matrix(r)
+    q = _weight(q, n, "q")
+    r = _weight(r, b.shape[1], "r")
     g = b @ jnp.linalg.solve(r, b.T)
     ham = jnp.block([[a, -g], [-q, -a.T]])
     w = _matrix_sign(ham)
@@ -207,8 +215,8 @@ def care(
 def lqr(
     a: Array,
     b: Array,
-    q: Array,
-    r: Array,
+    q: ArrayLike,
+    r: ArrayLike,
 ) -> tuple[Array, Array]:
     r"""Continuous infinite-horizon LQR gain and cost-to-go.
 
@@ -218,7 +226,7 @@ def lqr(
     """
     a = jnp.asarray(a, dtype=float)
     b = jnp.asarray(b, dtype=float)
-    r = _as_matrix(r)
+    r = _weight(r, b.shape[1], "r")
     x = care(a, b, q, r)
     k = jnp.linalg.solve(r, b.T @ x)
     return k, x
@@ -230,8 +238,8 @@ def lqr(
 def kalman_gain(
     a: Array,
     c: Array,
-    qn: Array,
-    rn: Array,
+    qn: ArrayLike,
+    rn: ArrayLike,
 ) -> tuple[Array, Array]:
     """Steady-state discrete Kalman filter gain and prior covariance.
 
@@ -247,15 +255,15 @@ def kalman_gain(
     """
     a = jnp.asarray(a, dtype=float)
     c = jnp.asarray(c, dtype=float)
-    qn = _as_matrix(qn)
-    rn = _as_matrix(rn)
+    qn = _weight(qn, a.shape[0], "qn")
+    rn = _weight(rn, c.shape[0], "rn")
     p = dare(a.T, c.T, qn, rn)
     s = c @ p @ c.T + rn
     gain = jnp.linalg.solve(s.T, (p @ c.T).T).T  # P C^T S^{-1}
     return gain, p
 
 
-def riccati_residual_discrete(a: Array, b: Array, q: Array, r: Array, x: Array) -> Array:
+def riccati_residual_discrete(a: Array, b: Array, q: ArrayLike, r: ArrayLike, x: Array) -> Array:
     """Residual ``A^T X A - X - A^T X B (R + B^T X B)^{-1} B^T X A + Q`` (zero at the solution).
 
     Useful as a self-contained correctness oracle: a valid DARE solution drives
@@ -263,20 +271,20 @@ def riccati_residual_discrete(a: Array, b: Array, q: Array, r: Array, x: Array) 
     """
     a = jnp.asarray(a, dtype=float)
     b = jnp.asarray(b, dtype=float)
-    q = _as_matrix(q)
-    r = _as_matrix(r)
+    q = _weight(q, a.shape[0], "q")
+    r = _weight(r, b.shape[1], "r")
     x = jnp.asarray(x, dtype=float)
     btxb = r + b.T @ x @ b
     btxa = b.T @ x @ a
     return a.T @ x @ a - x - btxa.T @ jnp.linalg.solve(btxb, btxa) + q
 
 
-def riccati_residual_continuous(a: Array, b: Array, q: Array, r: Array, x: Array) -> Array:
+def riccati_residual_continuous(a: Array, b: Array, q: ArrayLike, r: ArrayLike, x: Array) -> Array:
     """Residual ``A^T X + X A - X B R^{-1} B^T X + Q`` of the continuous ARE (zero at solution)."""
     a = jnp.asarray(a, dtype=float)
     b = jnp.asarray(b, dtype=float)
-    q = _as_matrix(q)
-    r = _as_matrix(r)
+    q = _weight(q, a.shape[0], "q")
+    r = _weight(r, b.shape[1], "r")
     x = jnp.asarray(x, dtype=float)
     g = b @ jnp.linalg.solve(r, b.T)
     return a.T @ x + x @ a - x @ g @ x + q
