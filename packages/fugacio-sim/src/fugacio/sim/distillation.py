@@ -319,11 +319,7 @@ class RigorousColumnResult(NamedTuple):
         return self.report.converged
 
     def solver_info(self) -> dict[str, Any]:
-        """Describe the selected Jacobian strategy for this concrete column.
-
-        Block solves independently check their linear residual and may use a
-        pivoted dense fallback. This description isn't a count of fallbacks.
-        """
+        """Describe the selected Jacobian strategy for this concrete column."""
         stages, components = self.x.shape
         size = int(self.jacobian_size)
         border = size - stages * (2 * components + 1)
@@ -335,7 +331,6 @@ class RigorousColumnResult(NamedTuple):
             if block
             else size,
             "border_reverse_directions": border if block else 0,
-            "dense_fallback": "checked" if block else "not_applicable",
         }
 
 
@@ -870,6 +865,26 @@ def _distillate_estimate(
     return top * jnp.clip(total, 0.01 * f_total, 0.99 * f_total) / total
 
 
+def _sustainable_draws(theta: dict[str, Any], ratio: Array, st: _Structure) -> dict[str, Array]:
+    """Side-draw ratios that leave the start-up column enough bottoms.
+
+    That column has a set reflux ratio and distillate rate, so its internal flows are
+    known. Together, the draws may take half of what the distillate leaves of the feed.
+    """
+    ratios = {name: theta[name] for name in ("s_l", "s_v")}
+    if not st.has_condenser:
+        return ratios
+    rate = theta["traffic"]["distillate_rate"]
+    count = sum(jnp.sum(s > 0.0) for s in ratios.values())
+    most = 0.5 * jnp.maximum(theta["f_total"] - rate, 0.0) / jnp.maximum(count, 1)
+    fed = jnp.cumsum(jnp.sum(theta["f"], axis=1))
+    flows = {"s_l": ratio * rate + fed, "s_v": (ratio + 1.0) * rate}
+    return {
+        name: jnp.minimum(s, most / jnp.maximum(flows[name] - most, 0.05 * most))
+        for name, s in ratios.items()
+    }
+
+
 class _Traffic(NamedTuple):
     """Flows on every stage of the starting profile, and the reflux ratio."""
 
@@ -891,8 +906,7 @@ def _seed(
     filled with its feed, flashed on every stage. It's further away, but it's consistent
     where the sweeps fail, as they do in a section with little more than a gas.
 
-    Unless the specifications set the reflux, the ratio rises as far as it must to keep
-    vapor on every stage.
+    The ratio rises as far as it must to keep vapor on every stage.
     """
     n, c = st.n, st.c
     f = theta["f"]
@@ -956,8 +970,6 @@ def _seed(
     else:
         t = cold_temperature()
 
-    set_reflux = "reflux_ratio" in st.spec_kinds or "reflux_rate" in st.spec_kinds
-
     def traffic(t: Array, x: Array, y: Array, before: _Traffic) -> _Traffic:
         """Flows that close the energy balance from the condenser down to each stage."""
         h_l = jax.vmap(lambda a, b, z: pkg.enthalpy(a, b, z, phase="liquid"))(t, p, x)[:-1]
@@ -967,10 +979,8 @@ def _seed(
         latent = jnp.maximum(h_v - h_l, 0.1 * _H_MOLAR_SCALE)
         carried = brought - d_guess * (h_l[0] - h_l)
         per_cooling = d_guess * latent[0]
-        ratio = before.ratio
-        if not set_reflux:
-            least = jnp.max(_LEAST_VAPOR * f_total * latent + carried) / per_cooling - 1.0
-            ratio = jnp.clip(least, r_guess, 1e3)
+        least = jnp.max(_LEAST_VAPOR * f_total * latent + carried) / per_cooling - 1.0
+        ratio = jnp.maximum(jnp.minimum(least, 1e3), r_guess)
         vapor = ((ratio + 1.0) * per_cooling - carried) / latent
         vapor = jnp.clip(vapor, 0.02 * f_total, 3.0 * (ratio + 1.0) * d_guess + f_total)
         liquid = jnp.maximum(vapor + fed - d_guess, 0.02 * f_total)
@@ -1154,8 +1164,8 @@ def _solve(
        steady state when it runs, whatever it starts from. Implicit steps that grow as
        the changes shrink follow it there. The last steps are plain Newton steps.
     2. *Continuation.* The specified quantities move from their values in that column to
-       their targets. The first attempt goes all the way. If Newton's method fails, the
-       stride gets shorter.
+       their targets, and so do side draws that are too large for that column. The first
+       attempt goes all the way. If Newton's method fails, the stride gets shorter.
 
     A full warm start tries the specifications directly first.
 
@@ -1178,7 +1188,8 @@ def _solve(
     )
 
     def cold(_: Any = None) -> tuple[Array, Array, Array]:
-        return _seed(fixed["pkg"], st, fixed, jax.lax.stop_gradient(feeds), hints)
+        start = {**fixed, **_sustainable_draws(fixed, ratio, st)}
+        return _seed(fixed["pkg"], st, start, jax.lax.stop_gradient(feeds), hints)
 
     warm = jnp.asarray(False)
     if "liquid" in hints and "vapor" in hints:
@@ -1227,13 +1238,14 @@ def _solve(
         rows = jnp.arange(st.n_unknowns)
 
     targets = _spec_goals(fixed, st)
+    first_draws = _sustainable_draws(fixed, fixed["traffic"]["reflux_ratio"], st)
 
     def composition(u: Array) -> Array:
         return jax.nn.softmax(_unpack(u, st).ln_l, axis=1)
 
-    def measures(u: Array) -> Array:
+    def measures(u: Array, th: dict[str, Any]) -> Array:
         un = _unpack(u, st)
-        return _spec_measures(un, jnp.exp(un.ln_l), jnp.exp(un.ln_v), fixed, st)
+        return _spec_measures(un, jnp.exp(un.ln_l), jnp.exp(un.ln_v), th, st)
 
     def settle(u: Array) -> Array:
         """Bring each stage to the boiling point of its liquid."""
@@ -1246,17 +1258,24 @@ def _solve(
         return u.at[flows : flows + st.n].set(t / _T_SCALE)
 
     def equations(m: _March) -> dict[str, Any]:
-        goals = jnp.where(m.goal < 1.0, m.origin + m.goal * (targets - m.origin), targets)
-        rate = jnp.where(m.relaxing, m.rate, 0.0)
-        return {**fixed, "path": {"relaxing": m.relaxing, "goals": goals, "rate": rate}}
 
-    def arrive(m: _March) -> _March:
+        def along(origin: Array, target: Array, share: Array) -> Array:
+            return jnp.where(share < 1.0, origin + share * (target - origin), target)
+
+        goals = along(m.origin, targets, m.goal)
+        rate = jnp.where(m.relaxing, m.rate, 0.0)
+        share = jnp.where(m.relaxing, 0.0, m.goal)
+        draws = {name: along(first, fixed[name], share) for name, first in first_draws.items()}
+        path = {"relaxing": m.relaxing, "goals": goals, "rate": rate}
+        return {**fixed, **draws, "path": path}
+
+    def arrive(m: _March, th: dict[str, Any]) -> _March:
         """Go on from a converged column: to the specifications, or closer to them."""
         stride = jnp.where(m.relaxing, 1.0, jnp.where(m.tries <= 5, 3.0, 1.5) * m.stride)
         reached = jnp.where(m.relaxing, 0.0, m.goal)
         return m._replace(
             accepted=m.u,
-            origin=jnp.where(m.relaxing, measures(m.u), m.origin),
+            origin=jnp.where(m.relaxing, measures(m.u, th), m.origin),
             done=~m.relaxing & (m.goal >= 1.0),
             relaxing=jnp.asarray(False),
             relaxed=jnp.asarray(True),
@@ -1357,11 +1376,11 @@ def _solve(
     def body(m: _March) -> _March:
         th = equations(m)
         r = residual(encode(m.u), th)
-        close = jnp.max(jnp.abs(r)) <= jnp.where(m.relaxing, 1e-6, tol)
+        close = jnp.max(jnp.abs(r)) <= tol
         spent = m._replace(failed=jnp.asarray(True))
         return jax.lax.cond(
             close,
-            lambda _: arrive(m),
+            lambda _: arrive(m, th),
             lambda _: jax.lax.cond(
                 m.iterations < max_iter, lambda _: step(m, th, r), lambda _: spent, None
             ),
@@ -1506,9 +1525,9 @@ def rigorous_column(
         check: Raise for a failed concrete solve; compiled failures return NaNs.
         tol: Maximum accepted scaled equation residual.
         max_iter: Cap on the number of linear solves on the way to the specifications.
-        linear_solver: ``"block"`` uses colored stage Jacobians and checked block
-            elimination with a pivoted dense fallback. ``"dense"`` selects the
-            original dense reference equations and linearization.
+        linear_solver: ``"block"`` uses the stage structure of the equations, so its cost
+            grows linearly with the number of stages. ``"dense"`` ignores the structure and
+            serves as a reference.
 
     Returns:
         A `RigorousColumnResult` with the products, duties, and stage profiles, all
@@ -1686,7 +1705,7 @@ def rigorous_column(
         )
         context = "rigorous column"
         if not isinstance(solve_report.status, jax.core.Tracer) and not solve_report.converged:
-            context += _closest_column(u_star, theta, st)
+            context += _closest_column(*jax.lax.stop_gradient((u_star, theta)), st)
         require_converged(solve_report, context, labels)
         u_star = jnp.where(solve_report.converged, u_star, jnp.nan)
 
