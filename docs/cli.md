@@ -17,9 +17,21 @@ fugacio example heater heater.json
 fugacio run heater.json
 ```
 
-The first command writes a built-in case. The second solves it, checks it, saves the run in `.fugacio-cases`, and prints a report. Compiling the solvers takes most of a first run. Later commands reuse them from your user cache directory, which you can move with `--jax-cache` or turn off with `--jax-cache off`.
+The first command writes a built-in case, to `heater.json` even without the second name. The second command solves it, checks it, saves the run in `.fugacio-cases`, and prints a report. Compiling the solvers takes most of a first run. Later commands reuse them from your user cache directory, which you can move with `--jax-cache` or turn off with `--jax-cache off`.
 
-Commands that solve or read a result print its report. Add `--json` to print the complete record instead, for a script, or write files with `--report report.md` and `--output run.json`. `registry` and `diagnose` always print JSON. With `--json`, an error is JSON too.
+To change a parameter for one run, set it by name. The value is in the parameter's own unit unless you add one:
+
+```bash
+fugacio run heater.json --set "temperature=80 degC"
+```
+
+`compare`, `inspect`, and `replay` take the ID at the top of a report. Its first few characters are enough:
+
+```text
+fugacio compare 91f928cb 46ade5cb
+```
+
+Commands that solve or read a result print its report. Add `--json` to print the complete record instead, for a script, or write files with `--report report.md` and `--output run.json`. For a spreadsheet, `--csv` writes the streams of a `run` or the points of a `sweep`. `registry` and `diagnose` always print JSON. With `--json`, an error is JSON too.
 
 From a clone of the repository, put `uv run` in front of each command.
 

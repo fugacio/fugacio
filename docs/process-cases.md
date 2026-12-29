@@ -45,7 +45,7 @@ metrics["butane_recovery"]["value"]        # 51.00 %
 
 `run(check=True)` raises `CaseAcceptanceError` if any check fails, and the error carries the complete run. Without `check=True`, a failed run is returned for you to look at.
 
-To change a parameter for one run, pass it in. The case itself never changes:
+To change a parameter for one run, pass it in, or use `--set "letdown_pressure=20 bar"` on the command line. The case itself never changes:
 
 ```python
 deeper = runner.run({"letdown_pressure": {"value": 20, "unit": "bar"}})
