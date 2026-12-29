@@ -29,8 +29,9 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._gating import gate_derivative
 from fugacio.thermo._property_data import HVAP_DIPPR106
-from fugacio.thermo.components import Component, get
+from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.constants import R
 from fugacio.thermo.ideal import cp_ig
 
@@ -189,9 +190,47 @@ def rowlinson_bondi_cp(t: ArrayLike, tc: ArrayLike, omega: ArrayLike, cp_ideal: 
 
 # --- Name-based dispatchers over the curated tables ------------------------------
 
+#: Reduced temperature that stands in for a dissolved gas's own, at the least.
+_DISSOLVED_TR = 0.9
 
-def _resolve(components: list[str] | list[Component]) -> list[Component]:
-    return [get(c) if isinstance(c, str) else c for c in components]
+
+def per_component(components: list[Component], t: ArrayLike) -> Array:
+    """Broadcast ``t`` (K) to one temperature per component."""
+    return jnp.broadcast_to(jnp.asarray(t, dtype=float), (len(components),))
+
+
+def only_below(t: Array, t_limit: ArrayLike, value: Array) -> Array:
+    """``value`` below ``t_limit`` (K), a critical temperature; NaN above it.
+
+    A liquid correlation continues past the critical point, but the liquid
+    doesn't.
+    """
+    ok = t < t_limit
+    return gate_derivative(jnp.where(ok, value, jnp.nan), ok, t)
+
+
+def liquid_mixture_temperatures(components: list[Component], t: ArrayLike, x: Array) -> Array:
+    """Temperatures (K) at which to evaluate the pure liquids of a liquid mixture.
+
+    That's the mixture temperature itself, except for a component near or above
+    its critical temperature, such as a dissolved gas. It has no liquid of its own
+    at ``t``, so it's represented by its saturated liquid at a reduced temperature
+    of 0.9, or at the mixture's reduced temperature if that's higher. The rule is
+    continuous, leaves a pure liquid unchanged, and gives a molar volume close to
+    the partial molar volume of a typical dissolved gas.
+
+    The mixture's critical temperature is the volume-fraction average of Li
+    (1971). Where it lies below ``t``, there's no liquid, and components above
+    their critical temperature keep a temperature at which their liquid properties
+    are NaN.
+    """
+    x = jnp.asarray(x)
+    tc = jnp.asarray([c.tc for c in components])
+    # Zc is about 0.27, which is close enough for a weight.
+    vc = jnp.asarray([c.vc if c.vc is not None else 0.27 * R * c.tc / c.pc for c in components])
+    tc_mixture = jnp.sum(x * vc * tc) / jnp.sum(x * vc)
+    reduced = jnp.maximum(_DISSOLVED_TR, jnp.asarray(t, dtype=float) / tc_mixture)
+    return jnp.minimum(per_component(components, t), tc * reduced)
 
 
 def heat_of_vaporization(components: list[str] | list[Component], t: ArrayLike) -> Array:
@@ -203,7 +242,7 @@ def heat_of_vaporization(components: list[str] | list[Component], t: ArrayLike) 
     component's critical temperature.
     """
     values: list[Array] = []
-    for comp in _resolve(components):
+    for comp in resolve(components):
         row = HVAP_DIPPR106.get(comp.name)
         if row is not None:
             tc_fit, c1, c2, c3, c4, _tmin, _tmax = row
@@ -217,12 +256,12 @@ def liquid_heat_capacity(components: list[str] | list[Component], t: ArrayLike) 
     """Per-component saturated-liquid heat capacity ``Cp_L_i(T)`` (J/mol/K).
 
     Rowlinson-Bondi corresponding states on top of each component's ideal-gas
-    ``Cp`` correlation.
+    ``Cp`` correlation. NaN at or above a component's critical temperature.
 
     Raises:
         ValueError: if any component lacks ideal-gas heat-capacity data.
     """
-    resolved = _resolve(components)
+    resolved = resolve(components)
     missing = [c.name for c in resolved if c.cp_ig is None]
     if missing:
         raise ValueError(f"missing ideal-gas Cp data for: {missing}")
@@ -231,5 +270,6 @@ def liquid_heat_capacity(components: list[str] | list[Component], t: ArrayLike) 
         cp = comp.cp_ig
         assert cp is not None
         cp_id = cp_ig(t, cp.a, cp.b, cp.c, cp.d, cp.e)
-        values.append(rowlinson_bondi_cp(t, comp.tc, comp.omega, cp_id))
+        cp_l = rowlinson_bondi_cp(t, comp.tc, comp.omega, cp_id)
+        values.append(only_below(jnp.asarray(t, dtype=float), comp.tc, cp_l))
     return jnp.stack(values)

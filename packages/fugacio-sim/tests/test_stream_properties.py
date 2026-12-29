@@ -7,6 +7,7 @@ import pytest
 from fugacio.sim import (
     Stream,
     column_diameter_for,
+    flash_drum,
     liquid_density,
     liquid_thermal_conductivity,
     liquid_viscosity,
@@ -98,6 +99,18 @@ def test_column_diameter_for_is_sane_and_differentiable() -> None:
     assert float(diameter(2.0e5)) < d
     g = float(jax.grad(lambda p: diameter(p))(1.0e5))
     assert g < 0.0
+
+
+def test_a_drum_with_dissolved_gas_can_be_sized() -> None:
+    # Methane is above its critical temperature. The density used to be NaN.
+    feed = Stream.from_fractions(
+        ("methane", "propane", "n-pentane"), jnp.array([0.5, 0.3, 0.2]), 100.0, 320.0, 20e5
+    )
+    vapor, liquid = flash_drum(feed, 320.0, 20e5)
+    # GERG-2008 gives 540 kg/m^3 at this state.
+    assert float(liquid_density(liquid)) == pytest.approx(540.0, rel=0.03)
+    assert 0.2 < float(column_diameter_for(vapor, liquid)) < 1.0
+    assert 5e-5 < float(liquid_viscosity(liquid)) < 2e-4
 
 
 def test_properties_differentiable_in_state() -> None:
