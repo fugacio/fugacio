@@ -18,7 +18,7 @@ from jax import Array
 from fugacio.thermo._iteration import primal_call
 from fugacio.thermo.components import get
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, residual_report, with_status
-from fugacio.thermo.implicit import implicit_solution
+from fugacio.thermo.implicit import bracketed_root_with_info, implicit_solution
 
 #: Trace of each reacting species (per mole of feed) that makes any feed feasible.
 _TRACE = 1e-14
@@ -26,6 +26,9 @@ _TRACE = 1e-14
 _BALANCE_FLOOR = 1e-4
 #: Log mole fractions of the step limits: a trace species, and how far it may grow at once.
 _LN_TRACE, _LN_GROWN = -18.4, -9.21
+
+#: Logit of the extent's place in its range that a single reaction can reach, either way.
+_FAR = 600.0
 
 
 def temperature_range(components: tuple[str, ...]) -> tuple[float, float]:
@@ -63,6 +66,10 @@ def chemical_equilibrium(
     max_iter: int,
 ) -> Equilibrium:
     """Solve ``nu @ ln(a) = ln_k`` with ``n = feed + extent @ nu``.
+
+    One reaction at a given temperature is a bracketed search, which can't miss: the log
+    activities go from minus to plus infinity along the extent, even if they fall for a
+    while because the liquid is unstable. Everything else is a joint Newton iteration.
 
     Args:
         ln_excess: ``(z, t, parameters)`` to the log ratio of each activity to its mole
@@ -173,8 +180,46 @@ def chemical_equilibrium(
         first = (start, jnp.asarray(jnp.inf), jnp.asarray(0.0), jnp.asarray(0))
         return jax.lax.while_loop(cond, body, first)
 
-    state, error, step, iterations = primal_call(iterate, (theta,))
-    report = residual_report(error, tol, iterations=iterations, step_norm=step)
+    def along(place: Array, th: Any) -> Array:
+        """The state of one reaction, at the logit of its extent's place in its range.
+
+        Every amount is a sum of two terms that aren't negative, so one that's nearly
+        used up keeps its digits.
+        """
+        row = th["nu"][0]
+        fed = th["feed"] + _TRACE * (row != 0.0)
+        reach = fed / jnp.where(row != 0.0, jnp.abs(row), 1.0)
+        forward = jnp.min(jnp.where(row < 0.0, reach, jnp.inf))
+        backward = jnp.min(jnp.where(row > 0.0, reach, jnp.inf))
+        width = forward + backward
+        left = jnp.where(
+            row < 0.0,
+            reach - forward + width * jax.nn.sigmoid(-place),
+            reach - backward + width * jax.nn.sigmoid(place),
+        )
+        ln_n = jnp.where(row != 0.0, jnp.log(jnp.abs(row) * left), 0.0)
+        extent = jnp.where(
+            place > 0.0,
+            forward - width * jax.nn.sigmoid(-place),
+            width * jax.nn.sigmoid(place) - backward,
+        )
+        return jnp.append(ln_n, extent)
+
+    if count == 1 and not thermal:
+        solved = bracketed_root_with_info(
+            lambda place, th: residual(along(place, th), th)[size],
+            theta,
+            jnp.asarray(-_FAR),
+            jnp.asarray(_FAR),
+            tol=1e-12,
+            max_iter=max_iter,
+            residual_tol=tol,
+            relative_tol=0.0,
+        )
+        state, report = along(jax.lax.stop_gradient(solved.value), theta), solved.report
+    else:
+        state, error, step, iterations = primal_call(iterate, (theta,))
+        report = residual_report(error, tol, iterations=iterations, step_norm=step)
     solution = implicit_solution(residual, state, theta, report.converged)
     ln_n, extent = solution[:size], solution[size : size + count] * total
     found_t = solution[-1] * 100.0 if thermal else t
