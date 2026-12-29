@@ -250,6 +250,15 @@ def controller(
 
     Reads as control language: drive ``controlled`` to ``set_point`` by moving
     ``manipulated`` within ``[lo, hi]``. Combine several with `solve_design`.
+
+    Args:
+        simulate: Function that maps the parameters to the solved streams.
+        manipulated: Name of the parameter to adjust.
+        controlled: Function that reads the measurement from the streams.
+        set_point: Target for the measurement, in its own units.
+        lo: Lowest value of the parameter.
+        hi: Highest value of the parameter.
+        name: Label for reports.
     """
     return DesignSpec(
         manipulated=manipulated,

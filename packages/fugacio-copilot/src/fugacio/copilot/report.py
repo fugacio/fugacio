@@ -30,7 +30,16 @@ def summarize_bubble_point(
     a12: float = 0.0,
     a21: float = 0.0,
 ) -> str:
-    """Return a one-line natural-language summary of a binary bubble point."""
+    """Return a one-line natural-language summary of a binary bubble point.
+
+    Args:
+        x1: Liquid mole fraction of component 1.
+        temperature: Temperature (K).
+        antoine1: Antoine coefficients of component 1.
+        antoine2: Antoine coefficients of component 2.
+        a12: Margules coefficient.
+        a21: Margules coefficient.
+    """
     pressure, y1 = bubble_pressure(x1, temperature, antoine1, antoine2, a12, a21)
     return (
         f"At T={temperature:g} and x1={x1:g}, the bubble-point pressure is "
@@ -77,6 +86,10 @@ def summarize_optimization(result: Any, *, title: str = "Optimization") -> str:
 
     Reads the common fields by duck typing, so it accepts either the raw optimizer
     result (``fun``) or a flowsheet optimization result (``objective``).
+
+    Args:
+        result: The optimization result.
+        title: Heading of the summary.
     """
     objective = getattr(result, "objective", None)
     if objective is None:

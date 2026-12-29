@@ -43,6 +43,14 @@ def bubble_pressure(
     Margules activity coefficients. Setting ``a12 = a21 = 0`` recovers ideal
     (Raoult's law) behavior.
 
+    Args:
+        x1: Liquid mole fraction of component 1.
+        temperature: Temperature (K).
+        antoine1: Antoine coefficients ``(a, b, c)`` of component 1, which set the units.
+        antoine2: Antoine coefficients of component 2.
+        a12: Margules coefficient.
+        a21: Margules coefficient.
+
     Returns:
         ``(pressure, y1)``, where ``y1`` is the vapor mole fraction of component 1.
     """

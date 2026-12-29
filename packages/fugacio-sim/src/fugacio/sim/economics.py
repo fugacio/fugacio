@@ -233,7 +233,12 @@ def heat_exchanger_area(
 
 
 def vapor_molar_volume_ideal(t: ArrayLike, p: ArrayLike) -> Array:
-    """Ideal-gas molar volume ``V = R T / P`` (m^3/mol), a sizing convenience."""
+    """Ideal-gas molar volume ``V = R T / P`` (m^3/mol), a sizing convenience.
+
+    Args:
+        t: Temperature (K).
+        p: Pressure (Pa).
+    """
     return R * jnp.asarray(t) / jnp.asarray(p)
 
 
@@ -280,6 +285,11 @@ def column_height(
     """Tangent-to-tangent column height from the stage count and tray spacing (m).
 
     ``extra`` (m) is the added height for the sump, disengagement, and nozzles.
+
+    Args:
+        n_stages: Number of trays.
+        tray_spacing: Distance between trays (m).
+        extra: Added height (m).
     """
     return jnp.asarray(n_stages) * jnp.asarray(tray_spacing) + jnp.asarray(extra)
 
@@ -290,12 +300,22 @@ def vessel_volume(
     """Vessel volume (m^3) from a volumetric flow (m^3/s) and liquid residence time (s).
 
     ``fill`` is the fraction of the vessel that the liquid takes up (0 to 1).
+
+    Args:
+        volumetric_flow: Liquid flow (m^3/s).
+        residence_time: Time that the liquid spends in the vessel (s).
+        fill: Fraction of the vessel that's liquid.
     """
     return jnp.asarray(volumetric_flow) * jnp.asarray(residence_time) / jnp.asarray(fill)
 
 
 def cylinder_volume(diameter: ArrayLike, height: ArrayLike) -> Array:
-    """Volume of a vertical cylinder (m^3), a column shell from its size."""
+    """Volume of a vertical cylinder (m^3), a column shell from its size.
+
+    Args:
+        diameter: Inside diameter (m).
+        height: Height of the straight side (m).
+    """
     d = jnp.asarray(diameter)
     return jnp.pi * d**2 / 4.0 * jnp.asarray(height)
 
@@ -495,6 +515,10 @@ def capital_recovery_factor(rate: ArrayLike, years: ArrayLike) -> Array:
     """Capital-recovery factor ``i(1+i)^n / ((1+i)^n - 1)`` for interest ``i`` over ``n`` years.
 
     Without interest, it's ``1 / n``.
+
+    Args:
+        rate: Interest rate per year, as a fraction.
+        years: Life of the plant (years).
     """
     i = jnp.asarray(rate, dtype=float)
     n = jnp.asarray(years, dtype=float)
@@ -506,19 +530,37 @@ def capital_recovery_factor(rate: ArrayLike, years: ArrayLike) -> Array:
 def annualized_capital(
     capex: ArrayLike, *, rate: ArrayLike = 0.1, years: ArrayLike = 10.0
 ) -> Array:
-    """Annualized capital charge ``CRF * CAPEX`` ($/yr)."""
+    """Annualized capital charge ``CRF * CAPEX`` ($/yr).
+
+    Args:
+        capex: Installed capital ($).
+        rate: Interest rate per year, as a fraction.
+        years: Life of the plant (years).
+    """
     return capital_recovery_factor(rate, years) * jnp.asarray(capex)
 
 
 def total_annual_cost(
     capex: ArrayLike, opex: ArrayLike, *, rate: ArrayLike = 0.1, years: ArrayLike = 10.0
 ) -> Array:
-    """Total annual cost ``TAC = CRF * CAPEX + OPEX`` ($/yr), the screening objective."""
+    """Total annual cost ``TAC = CRF * CAPEX + OPEX`` ($/yr), the screening objective.
+
+    Args:
+        capex: Installed capital ($).
+        opex: Operating cost ($/yr).
+        rate: Interest rate per year, as a fraction.
+        years: Life of the plant (years).
+    """
     return annualized_capital(capex, rate=rate, years=years) + jnp.asarray(opex)
 
 
 def npv(cash_flows: Array, *, rate: ArrayLike = 0.1) -> Array:
-    """Net present value of a cash-flow stream (index 0 is now), discounted at ``rate``."""
+    """Net present value of a cash-flow stream (index 0 is now), discounted at ``rate``.
+
+    Args:
+        cash_flows: Net cash flow of each year ($), starting now.
+        rate: Discount rate per year, as a fraction.
+    """
     cf = jnp.asarray(cash_flows, dtype=float)
     periods = jnp.arange(cf.shape[0])
     return jnp.sum(cf / (1.0 + jnp.asarray(rate)) ** periods)
@@ -546,6 +588,11 @@ def discounted_payback(capex: ArrayLike, annual_cash: ArrayLike, *, rate: ArrayL
 
 
 def installed_capital(items: list[EquipmentCost], *, lang_factor: ArrayLike = 1.0) -> Array:
-    """Total installed capital from a list of costed items (optionally Lang-scaled)."""
+    """Total installed capital from a list of costed items (optionally Lang-scaled).
+
+    Args:
+        items: Costed equipment, from `bare_module_cost`.
+        lang_factor: Multiplier on the total.
+    """
     total = sum((it.bare_module for it in items), jnp.asarray(0.0))
     return jnp.asarray(lang_factor) * total

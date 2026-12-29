@@ -12,6 +12,10 @@ Guide: [Saved process cases](../../process-cases.md)
 
 ::: fugacio.sim.cases.runtime
 
+::: fugacio.sim.cases.registry.registry_schema
+
+::: fugacio.sim.cases.quantities.CaseValidationError
+
 ::: fugacio.sim.cases.results
 
 ::: fugacio.sim.cases.reports

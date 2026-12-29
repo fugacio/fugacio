@@ -104,6 +104,12 @@ def pxy_diagram(model: _BinaryModel, t: ArrayLike, *, n: int = 51, eps: float = 
     The grid is clipped to ``[eps, 1 - eps]`` to avoid the pure-component limits.
     Both curves come from a single bubble-pressure sweep: plot ``(x1, p)`` for the
     liquid line and ``(y1, p)`` for the vapor line.
+
+    Args:
+        model: Property package or activity model of the pair.
+        t: Temperature (K).
+        n: Number of compositions.
+        eps: Distance of the first and last points from the pure components.
     """
     x1 = jnp.linspace(eps, 1.0 - eps, n)
 
@@ -130,6 +136,14 @@ def txy_diagram(
     and returns the equilibrium vapor, giving both the liquid line ``(x1, t)`` and
     the vapor line ``(y1, t)`` from one sweep. Widen the bracket for very light or
     very heavy pairs.
+
+    Args:
+        model: Property package or activity model of the pair.
+        p: Pressure (Pa).
+        n: Number of compositions.
+        eps: Distance of the first and last points from the pure components.
+        t_min: Lowest temperature to search (K).
+        t_max: Highest temperature to search (K).
     """
     x1 = jnp.linspace(eps, 1.0 - eps, n)
 
@@ -155,6 +169,14 @@ def azeotrope_pressure(
     Brackets the root of ``y_1(x_1) - x_1`` from the bubble-pressure relation. The
     returned ``x1`` and ``p`` are differentiable with respect to the model
     parameters, and NaN when the bracket holds no azeotrope.
+
+    Args:
+        model: Property package or activity model of the pair.
+        t: Temperature (K).
+        x_lo: Lowest mole fraction of component 1 to search.
+        x_hi: Highest mole fraction of component 1 to search.
+        tol: Tolerance on the composition.
+        max_iter: Iteration cap.
     """
 
     def resid(x1: Array, m: _BinaryModel) -> Array:
@@ -186,6 +208,16 @@ def azeotrope_temperature(
 
     As `azeotrope_pressure` but at constant pressure: each residual
     evaluation solves a bubble temperature (bracketed in ``[t_min, t_max]``).
+
+    Args:
+        model: Property package or activity model of the pair.
+        p: Pressure (Pa).
+        x_lo: Lowest mole fraction of component 1 to search.
+        x_hi: Highest mole fraction of component 1 to search.
+        t_min: Lowest temperature to search (K).
+        t_max: Highest temperature to search (K).
+        tol: Tolerance on the composition.
+        max_iter: Iteration cap.
     """
 
     def resid(x1: Array, m: _BinaryModel) -> Array:

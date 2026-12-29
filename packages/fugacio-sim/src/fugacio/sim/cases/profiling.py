@@ -171,6 +171,18 @@ def profile(
     numerical evaluations. They aren't finite-difference verification; use
     ``sensitivities`` for that independent check. Failed physics remains failed
     regardless of speed. Peak RSS includes every prior allocation in the process.
+
+    Args:
+        runner: The compiled case to study.
+        overrides: Quantities that replace parameters of the case, by name.
+        parameters: Names of the parameters to differentiate with respect to, along with
+            ``metrics``.
+        metrics: Names of the metrics to differentiate.
+        derivative_mode: ``"auto"``, ``"forward"``, or ``"reverse"``.
+        derivative_batch_size: Number of derivative directions to compute at once.
+        warm_repeats: Number of repeated runs and derivatives, from 1 to 10.
+        workspace: Where to save the runs and the study. Nothing is saved without one.
+        recorder: Timer that observes the phases of the study.
     """
     _repeats(warm_repeats)
     if (parameters is None) != (metrics is None):
