@@ -489,26 +489,42 @@ def _bracketed_iterations(
     allowed = jnp.where(jnp.isfinite(allowed), allowed, residual_tol)
     endpoint = (jnp.abs(fl) <= residual_tol) | (jnp.abs(fu) <= residual_tol)
 
+    # Bisection takes ``halvings`` steps; interpolation usually takes far fewer, and
+    # the radius below keeps it from ever taking more than one step extra.
+    width = upper - lower
+    halvings = jnp.ceil(jnp.log2(jnp.maximum(width / tol, 1.0)))
+
     def cond(state: tuple) -> Array:
-        left, right, _, _, i = state
+        left, right, _, _, _, i = state
         return valid & ~endpoint & ((right - left) > tol) & (i < max_iter)
 
     def body(state: tuple) -> tuple:
-        left, right, fleft, _, i = state
+        left, right, fleft, fright, _, i = state
         mid = (left + right) / 2
-        fm = residual(mid, theta)
-        # A nonfinite midpoint moves the bracket left, toward the finite side.
-        same = jnp.sign(fm) == jnp.sign(fleft)
+        # Interpolate, truncate toward the middle, and project onto a safe interval
+        # (the ITP method of Oliveira and Takahashi, 2020).
+        secant = (fright * left - fleft * right) / (fright - fleft)
+        toward = jnp.sign(mid - secant)
+        shift = 0.2 * (right - left) ** 2 / width
+        trial = jnp.where(shift <= jnp.abs(mid - secant), secant + toward * shift, mid)
+        radius = 0.5 * (tol * 2.0 ** (halvings + 1.0 - i) - (right - left))
+        trial = jnp.where(jnp.abs(trial - mid) <= radius, trial, mid - toward * radius)
+        inside = (trial > left) & (trial < right)
+        x = jnp.where(inside, trial, mid)
+        fx = residual(x, theta)
+        # A nonfinite trial moves the bracket left, toward the finite side.
+        same = jnp.sign(fx) == jnp.sign(fleft)
         return (
-            jnp.where(same, mid, left),
-            jnp.where(same, right, mid),
-            jnp.where(same, fm, fleft),
-            fm,
+            jnp.where(same, x, left),
+            jnp.where(same, right, x),
+            jnp.where(same, fx, fleft),
+            jnp.where(same, fright, fx),
+            fx,
             i + 1,
         )
 
-    left, right, _, f_last, iterations = while_loop(
-        cond, body, (lower, upper, fl, fl, jnp.asarray(0))
+    left, right, _, _, f_last, iterations = while_loop(
+        cond, body, (lower, upper, fl, fu, fl, jnp.asarray(0))
     )
     at_lower = jnp.abs(fl) <= residual_tol
     root = jnp.where(endpoint, jnp.where(at_lower, lower, upper), (left + right) / 2)
@@ -536,12 +552,14 @@ def bracketed_root_with_info(
     relative_tol: float = 1e-6,
     gate: bool = True,
 ) -> SolveResult:
-    """Bisect a validated scalar bracket and check the resulting residual.
+    """Shrink a validated scalar bracket and check the resulting residual.
 
-    The forward pass uses only residual values, so it is robust through the
+    Each step interpolates, or bisects where that wouldn't shrink the bracket
+    enough, so a smooth root takes a few evaluations and no root takes more than
+    bisection does. The forward pass uses only residual values, so it is robust through the
     poles and kinks that scalar equilibrium residuals (bubble/dew temperature,
     Underwood roots, saturation lines) exhibit near bracket ends. ``tol`` stops
-    the bisection by bracket width; acceptance is judged independently from the
+    the iteration by bracket width; acceptance is judged independently from the
     residual at the returned point. A root is converged only when
 
     * both endpoint residuals are finite and differ in sign (a bracket without a
@@ -550,7 +568,7 @@ def bracketed_root_with_info(
     * ``|residual(root)| <= max(residual_tol, relative_tol * min(|f(lo)|, |f(hi)|))``,
       so a sign change across a pole or jump, whose residual stays large as the
       bracket shrinks, is reported as a failure. The residual of the last
-      bisected point is reused for that check: it lies within ``tol`` of the
+      trial point is reused for that check: it lies within ``tol`` of the
       returned root, and evaluating it again would compile a second copy of the
       residual (an exchanger or column solve).
 
@@ -562,7 +580,7 @@ def bracketed_root_with_info(
         lo: Lower bracket; carries no derivative.
         hi: Upper bracket; carries no derivative.
         tol: Bracket-width stopping tolerance.
-        max_iter: Bisection iteration cap.
+        max_iter: Iteration cap.
         residual_tol: Absolute residual floor, in the residual's units.
         relative_tol: Residual tolerance relative to the smaller endpoint residual.
         gate: Give an unconverged root nonfinite derivatives. Pass ``False`` only
@@ -662,7 +680,7 @@ def bracketed_root(
     tol: float = 1e-12,
     max_iter: int = 200,
 ) -> Array:
-    """Return a validated bisection root with implicit forward and reverse derivatives.
+    """Return a validated bracketed root with implicit forward and reverse derivatives.
 
     The value is the best estimate of `bracketed_root_with_info`. An
     invalid bracket or an unconverged residual gives nonfinite derivatives; use
