@@ -29,6 +29,7 @@ point.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, NamedTuple
 
 import jax
@@ -50,7 +51,12 @@ from fugacio.thermo.gammaphi import (
     gamma_phi_k_values,
     reference_domain,
 )
-from fugacio.thermo.implicit import fixed_point_with_info, gate_tree, scanned_root_with_info
+from fugacio.thermo.implicit import (
+    fixed_point_with_info,
+    gate_tree,
+    implicit_solution,
+    scanned_root_with_info,
+)
 from fugacio.thermo.lle import flash_lle_with_info
 from fugacio.thermo.reference import saturation_pressures_with_info
 
@@ -237,6 +243,7 @@ def flash_vlle(
     return nan_unless_converged(solved.value, solved.report)
 
 
+@partial(jax.jit, static_argnames=("eos", "tol", "max_iter"))
 def heterogeneous_azeotrope(
     model: ActivityModel,
     p: ArrayLike,
@@ -284,13 +291,28 @@ def heterogeneous_azeotrope(
         return jnp.where(valid, jnp.log(jnp.sum(a * psat) / p_), jnp.nan)
 
     params = (jnp.asarray(p, dtype=float), model, tc, pc, omega)
+    searched = jax.lax.stop_gradient(params)
     solved = scanned_root_with_info(
-        residual, params, jnp.asarray(t_min), jnp.asarray(t_max), tol, max_iter
+        residual, searched, jnp.asarray(t_min), jnp.asarray(t_max), tol, max_iter
     )
-    t_star = solved.value
-    a, x_i, x_ii = activities(t_star, model)
+    _, x_i, x_ii = activities(solved.value, searched[1])
+
+    def equilibrium(state: Array, params_: Any) -> Array:
+        """Equal activities in both liquids, whose vapor has the system pressure."""
+        p_, model_, tc_, pc_, omega_ = params_
+        t, first, second = state
+        a, b = jnp.stack([first, 1.0 - first]), jnp.stack([second, 1.0 - second])
+        ln_a = jnp.log(a) + model_.ln_gamma(a, t)
+        psat, _ = saturation_pressures_with_info(eos, t, tc_, pc_, omega_)
+        gap = ln_a - jnp.log(b) - model_.ln_gamma(b, t)
+        return jnp.append(gap, jnp.log(jnp.sum(jnp.exp(ln_a) * psat) / p_))
+
+    # The nested search needs no derivative: the equations at its root have one.
+    root = jax.lax.stop_gradient(jnp.stack([solved.value, x_i[0], x_ii[0]]))
+    t_star, first, second = implicit_solution(equilibrium, root, params, solved.report.converged)
+    x_i = jnp.stack([first, 1.0 - first])
+    x_ii = jnp.stack([second, 1.0 - second])
     psat, _ = saturation_pressures_with_info(eos, t_star, tc, pc, omega)
-    y = a * psat / jnp.asarray(p)
-    y = y / jnp.sum(y)
-    result = HeterogeneousAzeotrope(t=t_star, x_i=x_i, x_ii=x_ii, y=y)
+    y = x_i * jnp.exp(model.ln_gamma(x_i, t_star)) * psat
+    result = HeterogeneousAzeotrope(t=t_star, x_i=x_i, x_ii=x_ii, y=y / jnp.sum(y))
     return nan_unless_converged(result, solved.report)
