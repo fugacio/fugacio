@@ -281,20 +281,18 @@ def _stoichiometric_impl(
     energy: Array | None,
     dp: Array,
     nu: Array,
+    keys: Array,
     hf: Array,
     pkg: Any,
     *,
     by_conversion: bool,
     adiabatic: bool,
 ) -> StoichiometricResult:
-    """``amount`` is a conversion or the extents; ``energy`` a duty or a temperature."""
+    """``amount`` holds conversions of ``keys`` or extents; ``energy`` a duty or a temperature."""
     valid = jnp.all(jnp.isfinite(amount)) & (dp >= 0.0)
     if by_conversion:
-        valid &= (amount >= 0.0) & (amount <= 1.0)
-        row = nu[0]
-        reactant = row < 0.0
-        most = jnp.min(jnp.where(reactant, feed.n / jnp.where(reactant, -row, 1.0), jnp.inf))
-        extent = jnp.reshape(amount * most, (1,))
+        valid &= jnp.all((amount >= 0.0) & (amount <= 1.0))
+        extent = amount * jnp.min(jnp.where(keys, feed.n / jnp.where(keys, -nu, 1.0), jnp.inf), 1)
     else:
         extent = amount
     generation = extent @ nu
@@ -343,12 +341,34 @@ _stoichiometric_kernel = jax.jit(
 )
 
 
+def _key_reactants(system: ReactionSet, key: str | int | Sequence[str | int] | None) -> Array:
+    """Mark the reactants that limit each reaction's conversion: its key, or all of them."""
+    count = system.nu.shape[0]
+    if key is None:
+        if count != 1:
+            raise ValueError(
+                "conversion refers to one reactant of each reaction; name them with key, "
+                "or define a single reaction"
+            )
+        return system.nu < 0.0
+    names = [key] if isinstance(key, str | int) else list(key)
+    if len(names) != count:
+        raise ValueError(f"key needs one reactant per reaction ({count}), got {len(names)}")
+    columns = jnp.asarray([component_index(name, system.components) for name in names])
+    marks = columns[:, None] == jnp.arange(len(system.components))
+    for j, name in enumerate(names):
+        nu = system.nu[j, columns[j]]
+        limits.require(nu < 0.0, f"key {name!r} isn't a reactant of reaction {j + 1}")
+    return marks & (system.nu < 0.0)
+
+
 def stoichiometric_reactor(
     feed: Stream,
     reactions: Reaction | Sequence[Reaction] | ReactionSet,
     *,
     extent: ArrayLike | None = None,
     conversion: ArrayLike | None = None,
+    key: str | int | Sequence[str | int] | None = None,
     t_out: ArrayLike | None = None,
     duty: ArrayLike | None = None,
     dp: ArrayLike = 0.0,
@@ -366,8 +386,11 @@ def stoichiometric_reactor(
         reactions: One reaction, several sharing the feed's component order, or a
             `ReactionSet`.
         extent: Extent of each reaction (mol/s).
-        conversion: Instead of ``extent``, the fractional conversion of a single
-            reaction's limiting reactant, between 0 and 1.
+        conversion: Instead of ``extent``, the fractional conversion of each reaction's
+            key reactant, between 0 and 1: that reaction's extent, relative to the one
+            that would use up what the feed holds.
+        key: The key reactant of each reaction, by name or index. A single reaction's
+            default is its limiting reactant; several reactions need it.
         t_out: Outlet temperature (K); the default is the feed's. The duty follows.
         duty: Heat added (W) instead of ``t_out``; zero is adiabatic. The outlet
             temperature follows from a PH flash.
@@ -394,14 +417,16 @@ def stoichiometric_reactor(
     pkg = resolve_package(feed.components, model)
     system.check_package(pkg)
     if conversion is not None:
-        if count != 1:
-            raise ValueError("'conversion' is only defined for a single reaction")
+        keys = _key_reactants(system, key)
         amount = _f(conversion)
-        if amount.shape not in ((), (1,)):
-            raise ValueError(f"conversion must be a number, got shape {amount.shape}")
-        amount = jnp.reshape(amount, ())
+        if amount.shape not in ((), (1,), (count,)):
+            raise ValueError(f"conversion needs one entry per reaction ({count})")
+        amount = jnp.broadcast_to(amount, (count,))
     else:
         assert extent is not None
+        if key is not None:
+            raise ValueError("key applies to conversion, not to extent")
+        keys = jnp.zeros(system.nu.shape, dtype=bool)
         amount = jnp.atleast_1d(_f(extent))
         if amount.shape != (count,):
             raise ValueError(f"extent needs one entry per reaction ({count}), got {amount.shape}")
@@ -414,6 +439,7 @@ def stoichiometric_reactor(
         _f(duty) if duty is not None else (None if t_out is None else _f(t_out)),
         _f(dp),
         system.nu,
+        keys,
         system.formation_enthalpy,
         by_conversion=conversion is not None,
         adiabatic=duty is not None,
@@ -424,7 +450,8 @@ def stoichiometric_reactor(
     if not isinstance(status, jax.core.Tracer) and int(status) == int(SolveStatus.INVALID_INPUT):
         limits.require(jnp.asarray(dp) >= 0.0, "reactor: the pressure drop can't be negative")
         if conversion is not None:
-            limits.require((amount >= 0.0) & (amount <= 1.0), "conversion must lie in [0, 1]")
+            inside = jnp.all((amount >= 0.0) & (amount <= 1.0))
+            limits.require(inside, "conversion must lie in [0, 1]")
         raise ValueError("the specified extent consumes more of a reactant than the feed holds")
     require_reaction(result.report, "stoichiometric reactor")
     products = nan_unless_converged(result, result.report)

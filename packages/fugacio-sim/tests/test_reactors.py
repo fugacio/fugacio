@@ -209,10 +209,16 @@ def test_stoichiometric_requires_exactly_one_spec() -> None:
         stoichiometric_reactor(feed, ISOM_RX, extent=[1.0], conversion=0.5)
 
 
-def test_stoichiometric_conversion_rejects_multireaction() -> None:
-    feed = Stream(jnp.ones(5), jnp.asarray(1000.0), jnp.asarray(1e5), SMR)
-    with pytest.raises(ValueError, match="single reaction"):
+def test_stoichiometric_conversion_of_several_reactions_names_their_keys() -> None:
+    feed = Stream(jnp.array([2.0, 5.0, 1.0, 1.0, 1.0]), jnp.asarray(1000.0), jnp.asarray(1e5), SMR)
+    with pytest.raises(ValueError, match="name them with key"):
         stoichiometric_reactor(feed, [SMR_RX, WGS_RX], conversion=0.5)
+    res = stoichiometric_reactor(
+        feed, [SMR_RX, WGS_RX], conversion=[0.5, 0.1], key=["methane", "water"]
+    )
+    assert jnp.allclose(res.extent, jnp.array([0.5 * 2.0, 0.1 * 5.0]))
+    with pytest.raises(ValueError, match="isn't a reactant of reaction 2"):
+        stoichiometric_reactor(feed, [SMR_RX, WGS_RX], conversion=0.5, key=["methane", "hydrogen"])
 
 
 def test_stoichiometric_reactor_compiles_once_for_its_numbers() -> None:
