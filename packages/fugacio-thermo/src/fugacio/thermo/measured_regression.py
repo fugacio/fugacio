@@ -362,6 +362,29 @@ class ValidationLimits:
 DEFAULT_LIMITS = ValidationLimits()
 
 
+def prediction_errors(
+    model: NRTL, observations: tuple[Observation, ...], weights: FitWeights = DEFAULT_WEIGHTS
+) -> tuple[dict[str, float], dict[str, int]]:
+    """RMS errors and counts, by property, of a model's predictions of measurements.
+
+    Properties without a measurement have a count of zero and no error. A nonfinite
+    prediction raises.
+    """
+    a = _arrays(observations, weights)
+    p, y, h = _predictions(model, a)
+    errors = {
+        "pressure_relative_rmse": (p - a["p"]) / a["p"],
+        "vapor_fraction_rmse": y - a["y"],
+        "excess_enthalpy_rmse": h - a["h"],
+    }
+    metrics = {
+        key: float(jnp.sqrt(jnp.mean(value**2))) for key, value in errors.items() if value.size
+    }
+    if not all(np.isfinite(v) for v in metrics.values()):
+        raise ValueError("nonfinite prediction")
+    return metrics, {key: int(value.size) for key, value in errors.items()}
+
+
 def validate_fit(
     fit: MeasuredFit,
     holdout: tuple[Observation, ...],
@@ -377,24 +400,13 @@ def validate_fit(
         raise ValueError("holdout component order differs from fit")
     if set(fit.training_ids) & {o.id for o in holdout}:
         raise ValueError("training/holdout leakage")
-    a = _arrays(holdout, fit.weights)
-    p, y, h = _predictions(fit.model(), a)
-    errors = {
-        "pressure_relative_rmse": (p - a["p"]) / a["p"],
-        "vapor_fraction_rmse": y - a["y"],
-        "excess_enthalpy_rmse": h - a["h"],
-    }
-    metrics = {
-        key: float(jnp.sqrt(jnp.mean(value**2))) for key, value in errors.items() if value.size
-    }
-    if not all(np.isfinite(v) for v in metrics.values()):
-        raise ValueError("nonfinite holdout prediction")
+    metrics, counts = prediction_errors(fit.model(), holdout, fit.weights)
     return {
         "accepted": fit.diagnostics.converged
         and all(v <= getattr(limits, k) for k, v in metrics.items()),
         "metrics": metrics,
         "limits": asdict(limits),
-        "counts": {key: int(value.size) for key, value in errors.items()},
+        "counts": counts,
         "holdout_ids": [o.id for o in holdout],
         "sources": sorted({o.source for o in holdout}),
         "outside_training_domain_counts": {
