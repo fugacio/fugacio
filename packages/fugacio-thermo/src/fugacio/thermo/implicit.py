@@ -618,31 +618,6 @@ def fixed_point_with_info(
     return SolveResult(value, report)
 
 
-def fixed_point(
-    g: Callable[[Array, Any], Array],
-    x0: Array,
-    theta: Any,
-    tol: float = 1e-12,
-    max_iter: int = 200,
-) -> Array:
-    """Return a contraction's fixed point with implicit forward/reverse derivatives.
-
-    Use `fixed_point_with_info` to inspect termination. An unconverged
-    iterate has nonfinite derivatives.
-
-    Args:
-        g: The map ``g(x, theta)``.
-        x0: First estimate; it carries no derivative.
-        theta: Differentiable parameters.
-        tol: Largest residual ``g(x) - x`` of a fixed point.
-        max_iter: Largest number of iterations.
-
-    Returns:
-        The last iterate.
-    """
-    return fixed_point_with_info(g, x0, theta, tol, max_iter).value
-
-
 def _bracketed_iterations(
     residual: ResidualFn,
     params: Any,

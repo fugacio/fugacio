@@ -49,7 +49,8 @@ slope * 0.01 / 1e3          # 68.6 kW
 ```
 
 The first run takes about a minute, because JAX compiles the column and its derivative.
-After that, a new purity or feed takes a fraction of a second.
+After that, a new purity or feed takes a fraction of a second. To keep the compiled code for
+the next run, call `fugacio.sim.enable_compilation_cache()` first.
 
 ## What it does
 
