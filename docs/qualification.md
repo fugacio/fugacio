@@ -92,7 +92,7 @@ outside.report.failures()
 # ["outside the parameters' evidence (extrapolation)"]
 ```
 
-A rejected result keeps its values, so you can look at them, but don't use its derivatives. Most are NaN, but a rejected result with a single phase can [give a gradient of zero](https://github.com/fugacio/fugacio/issues/42). To allow extrapolation, pass `AcceptancePolicy(allow_extrapolation=True)`. The report still records it.
+A rejected result keeps its values, so you can look at them, but its derivatives are NaN. To allow extrapolation, pass `AcceptancePolicy(allow_extrapolation=True)`. The report still records it.
 
 !!! note "Stability isn't proof"
 

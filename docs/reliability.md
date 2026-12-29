@@ -10,14 +10,14 @@ api:
 
 # Reliability
 
-<p class="fg-lede" markdown>An iteration that stops isn't the same as an iteration that converged. Fugacio checks solutions independently, so that a failed solve doesn't pass for an answer. This page also points out the few known exceptions.</p>
+<p class="fg-lede" markdown>An iteration that stops isn't the same as an iteration that converged. Fugacio checks solutions independently, so that a failed solve doesn't pass for an answer.</p>
 
 ## The failure contract
 
 Almost every equilibrium calculation comes in two forms:
 
 - **The plain form** returns the value, or NaN if the solve failed.
-- **The checked form**, whose name ends in `_with_info`, returns its best attempt with a `SolveReport`. If the solve failed, the derivatives are NaN, so an optimizer can't act on them by mistake. For now, there's [one exception](https://github.com/fugacio/fugacio/issues/42): a failed or rejected result with a single phase can give a gradient of zero, so check the report before you trust a zero.
+- **The checked form**, whose name ends in `_with_info`, returns its best attempt with a `SolveReport`. If the solve failed, the derivatives are NaN, so an optimizer can't act on them by mistake.
 
 ```python
 import jax
@@ -35,12 +35,12 @@ solved.report.to_dict()["status"]    # "trivial"
 
 Methane can't boil at 330 K, because that's far above its critical temperature of 190.6 K. The iteration did settle, but on two identical phases, and the report calls that `"trivial"`.
 
-A failed solve doesn't prove that no answer exists, though. Near a mixture's critical point, and [sometimes well below it](https://github.com/fugacio/fugacio/issues/38), the bubble-point iteration can collapse in the same way when there's a real bubble point to find. A [flash](phase-equilibrium.md) at a few pressures settles the question.
+A failed solve doesn't prove that no answer exists, though. If a bubble- or dew-point iteration collapses, the solver searches for the edge of the two-phase region and tries again from there. That search covers a finite grid, so very close to a mixture's critical point it can still miss an answer. A [flash](phase-equilibrium.md) at a few pressures settles the question.
 
 Unit operations go one step further, because a failed unit in a flowsheet needs attention right away:
 
 - **Called normally**, a unit raises an error that names the cause. You get a `ConvergenceError` for a failed solve and a `ValueError` for a request that breaks an operating limit. The one exception is [a heat exchanger asked for too much](#accept-a-flowsheet-calculation).
-- **Inside compiled code**, such as `jax.jit` or an optimizer, nothing can raise. The outlets are NaN, and the unit's `report` records why. One case [still gets through](https://github.com/fugacio/fugacio/issues/39): a `mix` with a fixed `t` and a pressure above its inlets.
+- **Inside compiled code**, such as `jax.jit` or an optimizer, nothing can raise. The outlets are NaN, and the unit's `report` records why.
 
 <!-- docs-test: raises ValueError -->
 ```python
@@ -93,7 +93,7 @@ A report also holds the largest scaled residual, the size of the last step, and 
 | `OUT_OF_DOMAIN` | 7 | The request makes sense, but lies outside the model |
 | `TRIVIAL` | 8 | Two phases that should differ became identical |
 
-To apply the same rules to your own calculation, use `nan_unless_converged(value, report)`. To accept a solution on a condition of your own, use `gate_derivative(value, valid)`, which keeps the value and makes its derivative nonfinite unless `valid` is true.
+To apply the same rules to your own calculation, use `nan_unless_converged(value, report)`. To accept a solution on a condition of your own, use `gate_derivative(value, valid)`, which keeps the value and makes its derivative NaN unless `valid` is true. Pass it the inputs of your calculation as well, as `gate_derivative(value, valid, inputs)`. Without them, a `jnp.where` inside the calculation can turn the NaN back into a zero in reverse mode.
 
 ### Root finders
 

@@ -42,23 +42,27 @@ Like everything else, the diameter is differentiable with respect to the feed, t
 
 `vapor_density` uses the vapor branch of a [property package](property-packages.md), which is Peng-Robinson unless you pass `model=`. The liquid and transport properties use the correlations below. `vapor_viscosity`, `liquid_thermal_conductivity`, `vapor_thermal_conductivity`, `mass_flow`, `liquid_volumetric_flow`, and `vapor_volumetric_flow` take a stream too.
 
-!!! warning "Dissolved gases"
+### Dissolved gases
 
-    The liquid correlations describe each component as a saturated liquid. None exists above a component's critical temperature, so `liquid_density` returns NaN for a liquid that holds dissolved methane or hydrogen, and so does `column_diameter_for`. [Issue 31](https://github.com/fugacio/fugacio/issues/31) tracks this. The liquid viscosity, thermal conductivity, and heat capacity are worse. They return [a finite number that's badly wrong](https://github.com/fugacio/fugacio/issues/45), with no warning.
+The liquid correlations describe each component as a saturated liquid, and none exists above a component's critical temperature. A pure-component function returns NaN there. In a mixture, a dissolved gas counts as its own liquid at a lower temperature: 0.9 times its critical temperature, or the same fraction of it that the mixture has reached, whichever is higher.
 
-    For the density, use the liquid volume of the property package instead. Peng-Robinson is about 5% high here:
+```python
+gassy = Stream.from_fractions(
+    ("methane", "propane", "n-pentane"),
+    jnp.array([0.5, 0.3, 0.2]), flow=100.0, t=320.0, p=20e5,
+)
+vapor, liquid = flash_drum(gassy, 320.0, 20e5)
 
-    ```python
-    from fugacio.sim import molar_mass, package_for
+liquid.z                            # [0.0725, 0.3418, 0.5856]
+liquid_density(liquid)              # 543.5 kg/m^3
+column_diameter_for(vapor, liquid)  # 0.655 m
+```
 
-    pkg = package_for(liquid.components)
-    volume = pkg.volume(liquid.t, liquid.p, liquid.z, phase="liquid")  # m^3/mol
-    molar_mass(liquid) / 1000 / volume  # 552.4 kg/m^3
-    ```
+The GERG-2008 equation, a reference for natural gas, gives 539.8 kg/m³ for this liquid. Expect errors of 1% to 5% with a small amount of dissolved gas, and more as the mixture comes close to its own critical temperature. Above that temperature there's no liquid, and the results are NaN. The viscosity, conductivity, and surface tension of a gassy liquid follow the same rule, but treat them as rough estimates.
 
 ## Properties by component name
 
-The functions in `fugacio.thermo` take component names. Most use a fitted curve if the database has one, and otherwise an estimate:
+The functions in `fugacio.thermo` take component names. Most use a fitted curve if the database has one, and otherwise an estimate. The liquid properties are NaN at or above a component's critical temperature:
 
 ```python
 import jax
