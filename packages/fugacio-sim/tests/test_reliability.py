@@ -65,10 +65,18 @@ def test_failed_optimization_cannot_supply_a_solution_gradient():
     assert not result.report.converged
     with pytest.raises(ConvergenceError):
         argmin(lambda x, th: jnp.sum((x - th) ** 2), jnp.array([0.0]), jnp.array([4.0]), max_iter=0)
-    with pytest.raises(ConvergenceError):
-        jax.jacrev(
+
+    def slope():
+        return jax.jacrev(
             lambda th: argmin(lambda x, p: jnp.sum((x - p) ** 2), jnp.array([0.0]), th, max_iter=0)
         )(jnp.array([4.0]))
+
+    # Older versions of JAX trace the report too, so it can't raise there.
+    if jax.__version_info__ < (0, 5):
+        assert jnp.all(jnp.isnan(slope()))
+    else:
+        with pytest.raises(ConvergenceError):
+            slope()
 
     def unchecked(th):
         return minimize(lambda x, p: jnp.sum((x - p) ** 2), jnp.array([0.0]), th, max_iter=0).x

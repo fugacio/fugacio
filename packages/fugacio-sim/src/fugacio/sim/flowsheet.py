@@ -24,6 +24,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 from jax.flatten_util import ravel_pytree
+from jax.interpreters import ad
 
 from fugacio.sim.graph import (
     CompiledGraph,
@@ -47,6 +48,12 @@ from fugacio.thermo.diagnostics import (
 )
 from fugacio.thermo.implicit import gate_tree, implicit_solution
 from fugacio.thermo.linear import dense_jacobian
+
+# What JAX raises when a unit closes over a value that's being differentiated.
+_CAPTURE_ERRORS = (
+    jax.errors.UnexpectedTracerError,
+    getattr(ad, "CustomJVPException", jax.errors.UnexpectedTracerError),
+)
 
 TEAR_METHODS: tuple[str, ...] = ("wegstein", "broyden", "newton")
 """Recycle convergence methods accepted by `tear_solve` and `Flowsheet.solve`."""
@@ -708,7 +715,7 @@ class Flowsheet:
 
         try:
             streams, reports, records = primal_call(forward, (parameters, guess))
-        except jax.errors.UnexpectedTracerError as exc:
+        except _CAPTURE_ERRORS as exc:
             captured = [u.name for u in self.units if captures_tracer(u.fn)]
             if not captured:
                 raise
