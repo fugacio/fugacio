@@ -75,11 +75,11 @@ def test_structured_and_dense_reactive_derivatives_match_fd(problem):
 
     block = jax.jit(lambda v: objective(v, "block"))
     dense = jax.jit(lambda v: objective(v, "dense"))
-    assert block(0.3) == pytest.approx(dense(0.3), rel=1e-8)
+    assert block(0.3) == pytest.approx(float(dense(0.3)), rel=1e-8)
     fd = (block(0.3001) - block(0.2999)) / 0.0002
     ad = jax.jit(jax.grad(block))(0.3)
-    assert ad == pytest.approx(fd, rel=2e-4)
-    assert ad == pytest.approx(jax.jit(jax.grad(dense))(0.3), rel=2e-7)
+    assert ad == pytest.approx(float(fd), rel=2e-4)
+    assert ad == pytest.approx(float(jax.jit(jax.grad(dense))(0.3)), rel=2e-7)
 
 
 def test_negative_reacting_volume_is_rejected(problem):
