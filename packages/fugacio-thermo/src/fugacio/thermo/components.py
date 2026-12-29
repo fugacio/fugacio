@@ -2025,6 +2025,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=443.56,
         vc_cm3=185.5,
         zc=0.27,
+        cp_ig=_vib(4, (13.7, 970), (11.1, 3380), t_min=285.0, t_max=675.0),
         hform_ig=-210180.0,
     ),
     _comp(
@@ -2038,6 +2039,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=541.23,
         vc_cm3=303.0,
         zc=0.245,
+        cp_ig=_vib(7.72606, (0.534923, 297.667), (37.689, 1165.08), t_min=302.0, t_max=740.0),
         hform_ig=-397100.0,
     ),
     # --- Sulfur compounds & miscellaneous ----------------------------------------
@@ -2080,6 +2082,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=283.66,
         vc_cm3=139.5,
         zc=0.261,
+        cp_ig=_vib(4.09066, (9.52483, 1481.34), (5.01015, 3680.47), t_min=200.0, t_max=1500.0),
         hform_ig=-52680.0,
     ),
     _comp(
@@ -2255,6 +2258,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=641.3,
         vc_cm3=1383.1,
         zc=0.247,
+        cp_ig=_vib(43.3237, (83.9801, 1403.64), (40.217, 2818.56), t_min=250.0, t_max=1000.0),
         hform_ig=-498580.0,
     ),
     _comp(
@@ -2268,6 +2272,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=664.15,
         vc_cm3=1585.0,
         zc=0.207,
+        cp_ig=_vib(46.8359, (88.8951, 1380.87), (45.9489, 2729.66), t_min=250.0, t_max=1000.0),
         hform_ig=-539990.0,
     ),
     _comp(
@@ -2281,6 +2286,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=705.15,
         vc_cm3=1916.0,
         zc=0.224,
+        cp_ig=_vib(53.7663, (98.1909, 1340.41), (58.1956, 2600.34), t_min=250.0, t_max=1000.0),
         hform_ig=-622840.0,
     ),
     _comp(
@@ -2294,6 +2300,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=724.15,
         vc_cm3=2055.0,
         zc=0.176,
+        cp_ig=_vib(57.1915, (102.662, 1322.5), (64.5856, 2552.27), t_min=250.0, t_max=1000.0),
         hform_ig=-664260.0,
     ),
     _comp(
@@ -2507,6 +2514,14 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=353.0,
         zc=0.268,
         antoine=_ant(3.9633, 1322.22, -57.853, 291.4, 418.9),
+        cp_ig=_vib(
+            8.48076,
+            (24.1774, 1218.74),
+            (20.5192, 2421.14),
+            (8.56398, 5219.94),
+            t_min=250.0,
+            t_max=1500.0,
+        ),
         hform_ig=-118100.0,
     ),
     _comp(
@@ -3316,6 +3331,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=624.15,
         vc_cm3=1157.0,
         zc=0.225,
+        cp_ig=_vib(37.9117, (78.5784, 1498.26), (24.0055, 3238.93), t_min=298.15, t_max=1000.0),
         hform_ig=-464100.0,
     ),
     _comp(
@@ -4554,6 +4570,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=363.26,
         vc_cm3=250.0,
         zc=0.265,
+        cp_ig=_vib(10.7759, (13.4289, 1617.05), (3.64577, 1808.3), t_min=280.0, t_max=600.0),
     ),
     _comp(
         "diethyl carbonate",
@@ -4657,6 +4674,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=602.27,
         vc_cm3=1114.8,
         zc=0.24,
+        cp_ig=_vib(31.7138, (56.5361, 1182.31), (50.5952, 2840.6), t_min=300.0, t_max=1000.0),
         hform_ig=-711490.0,
     ),
     _comp(
@@ -4670,6 +4688,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=629.56,
         vc_cm3=1259.0,
         zc=0.242,
+        cp_ig=_vib(32.97, (61.7151, 1110.83), (59.2491, 2754.21), t_min=300.0, t_max=1000.0),
         hform_ig=-752770.0,
     ),
     _comp(
@@ -4683,6 +4702,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=627.18,
         vc_cm3=1230.2,
         zc=0.236,
+        cp_ig=_vib(34.847, (59.3628, 1183.36), (58.97, 2866.31), t_min=300.0, t_max=1000.0),
         hform_ig=-649900.0,
     ),
     # --- Amines & alkanolamines --------------------------------------------------
@@ -5850,6 +5870,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=256.81,
         vc_cm3=286.1,
         zc=0.268,
+        cp_ig=_vib(4, (11.43, 403), (12.83, 1428), t_min=200.0, t_max=475.0),
         hform_ig=-1500800.0,
     ),
     _comp(
@@ -5863,6 +5884,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=271.66,
         vc_cm3=275.8,
         zc=0.267,
+        cp_ig=_vib(10.2022, (10.0426, 971.707), (19.6942, 2459.9), t_min=200.0, t_max=400.0),
         hform_ig=-1299400.0,
     ),
     _comp(
@@ -5876,6 +5898,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=288.2,
         vc_cm3=258.1,
         zc=0.265,
+        cp_ig=_vib(8.43459, (10.7934, 923.767), (12.5072, 2334.13), t_min=200.0, t_max=440.0),
         hform_ig=-1099800.0,
     ),
     _comp(
@@ -5889,6 +5912,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=313.34,
         vc_cm3=312.5,
         zc=0.267,
+        cp_ig=_vib(4, (17.47, 569), (16.29, 2232), t_min=240.0, t_max=500.0),
         hform_ig=-1123940.0,
     ),
     _comp(
@@ -5902,6 +5926,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=243.66,
         vc_cm3=239.8,
         zc=0.265,
+        cp_ig=_vib(6.05952, (9.0655, 754.236), (7.48712, 1778.5), t_min=220.0, t_max=410.0),
         hform_ig=-782800.0,
     ),
     _comp(
@@ -5915,6 +5940,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=254.18,
         vc_cm3=233.1,
         zc=0.266,
+        cp_ig=_vib(4, (9.35751, 513), (10.717, 1972), t_min=200.0, t_max=420.0),
         hform_ig=-781220.0,
     ),
     _comp(
@@ -5943,6 +5969,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=196.8,
         zc=0.279,
         antoine=_ant(5.5409, 1096.5, -11.15, 162.0, 220.4),
+        cp_ig=_vib(4.76031, (10.7426, 792.222), (3.50085, 1379.21), t_min=200.0, t_max=1500.0),
         hform_ig=-1220500.0,
     ),
     _comp(
@@ -5956,6 +5983,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=144.14,
         vc_cm3=126.3,
         zc=0.289,
+        cp_ig=_vib(4.07944, (3.59974, 845.597), (2.32413, 1458.97), t_min=200.0, t_max=1500.0),
         hform_ig=-132100.0,
     ),
     # --- Siloxanes & silanes -----------------------------------------------------
@@ -5970,6 +5998,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=373.66,
         vc_cm3=605.0,
         zc=0.271,
+        cp_ig=_vib(22.5777, (29.6182, 1400.15), (20.3737, 3627.4), t_min=270.0, t_max=580.0),
         hform_ig=-777700.0,
     ),
     _comp(
@@ -5983,6 +6012,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=425.63,
         vc_cm3=881.8,
         zc=0.27,
+        cp_ig=_vib(32.7939, (46.9461, 1569.1), (30.504, 4678.35), t_min=270.0, t_max=575.0),
     ),
     _comp(
         "md2m",
@@ -5995,6 +6025,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=467.59,
         vc_cm3=1157.4,
         zc=0.266,
+        cp_ig=_vib(32.5596, (56.4436, 1179.61), (50.0552, 4238.09), t_min=270.0, t_max=600.0),
     ),
     _comp(
         "md3m",
@@ -6007,6 +6038,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=503.03,
         vc_cm3=1428.6,
         zc=0.263,
+        cp_ig=_vib(5.61787, (79.9298, 620.608), (61.4711, 2516.01), t_min=270.0, t_max=600.0),
     ),
     _comp(
         "d3",
@@ -6032,6 +6064,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=448.89,
         vc_cm3=958.8,
         zc=0.265,
+        cp_ig=_vib(4.27615, (38.2622, 199.988), (58.975, 1800), t_min=290.0, t_max=600.0),
         hform_ig=-2110000.0,
     ),
     _comp(
@@ -6045,6 +6078,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=484.06,
         vc_cm3=1219.5,
         zc=0.259,
+        cp_ig=_vib(50.6141, (54.837, 1568.47), (24.8715, 3317.59), t_min=300.0, t_max=600.0),
     ),
     _comp(
         "d6",
@@ -6057,6 +6091,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=518.11,
         vc_cm3=1594.2,
         zc=0.285,
+        cp_ig=_vib(55.9145, (76.4408, 1524.32), (91.7876, 5155.63), t_min=300.0, t_max=600.0),
     ),
     _comp(
         "tetramethylsilane",
@@ -6069,6 +6104,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=299.85,
         vc_cm3=361.6,
         zc=0.273,
+        cp_ig=_vib(13.5368, (19.4459, 1521.48), (13.7497, 3981.75), t_min=300.0, t_max=1500.0),
         hform_ig=-239100.0,
     ),
     # --- Sulfur compounds --------------------------------------------------------
@@ -6312,6 +6348,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=113.0,
         zc=0.273,
         antoine=_ant(3.84049, 645.512, -17.08, 137.4, 199.5),
+        cp_ig=_vib(3.9809, (2.85771, 1503.5), (3.14175, 3271.27), t_min=200.0, t_max=1500.0),
         hform_ig=5400.0,
     ),
     _comp(
