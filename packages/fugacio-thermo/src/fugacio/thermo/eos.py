@@ -64,14 +64,22 @@ class CubicEOS:
     alpha_kind: str
 
 
+# The constants put the critical point of the equation exactly at Tc and Pc. The rounded
+# values in most textbooks, such as 0.45724 and 0.07780, miss it by up to 0.1% in pressure.
+_CUBE = 2.0 ** (1.0 / 3.0) - 1.0
+_RK_A, _RK_B = 1.0 / (9.0 * _CUBE), _CUBE / 3.0
+_ETA = 1.0 / (1.0 + math.cbrt(4.0 - math.sqrt(8.0)) + math.cbrt(4.0 + math.sqrt(8.0)))
+_PR_A, _PR_B = (8.0 + 40.0 * _ETA) / (49.0 - 37.0 * _ETA), _ETA / (3.0 + _ETA)
+
 #: Van der Waals (1873): the original cubic; no temperature dependence in ``a``.
 VDW = CubicEOS("van der Waals", 27.0 / 64.0, 1.0 / 8.0, 0.0, 0.0, "one")
 #: Redlich-Kwong (1949).
-RK = CubicEOS("Redlich-Kwong", 0.42748, 0.08664, 1.0, 0.0, "rk")
+RK = CubicEOS("Redlich-Kwong", _RK_A, _RK_B, 1.0, 0.0, "rk")
 #: Soave-Redlich-Kwong (1972): RK with an acentric-factor alpha function.
-SRK = CubicEOS("Soave-Redlich-Kwong", 0.42748, 0.08664, 1.0, 0.0, "soave")
-#: Peng-Robinson (1976): the workhorse for vapor-liquid equilibria.
-PR = CubicEOS("Peng-Robinson", 0.45724, 0.07780, 2.0, -1.0, "pr")
+SRK = CubicEOS("Soave-Redlich-Kwong", _RK_A, _RK_B, 1.0, 0.0, "soave")
+#: Peng-Robinson: the workhorse for vapor-liquid equilibria. It uses the 1976 equation, with
+#: the 1978 alpha function for components with an acentric factor above 0.491.
+PR = CubicEOS("Peng-Robinson", _PR_A, _PR_B, 2.0, -1.0, "pr")
 
 
 def _root_alpha(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, omega: ArrayLike) -> Array:
@@ -89,7 +97,11 @@ def _root_alpha(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, omega: ArrayLike) ->
     if eos.alpha_kind == "soave":
         m = 0.480 + 1.574 * omega - 0.176 * omega**2
     elif eos.alpha_kind == "pr":
-        m = 0.37464 + 1.54226 * omega - 0.26992 * omega**2
+        omega = jnp.asarray(omega)
+        light = 0.37464 + 1.54226 * omega - 0.26992 * omega**2
+        # The 1978 revision, for components heavier than n-decane.
+        heavy = 0.379642 + 1.48503 * omega - 0.164423 * omega**2 + 0.016666 * omega**3
+        m = jnp.where(omega > 0.491, heavy, light)
     else:
         raise ValueError(f"unknown alpha_kind {eos.alpha_kind!r}")
     return 1.0 + m * (1.0 - jnp.sqrt(tr))
