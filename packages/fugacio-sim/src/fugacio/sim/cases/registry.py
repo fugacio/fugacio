@@ -735,7 +735,9 @@ def evaluate_unit(
         outputs = ops.component_separator(inputs[0], **kw)
         heat = h(outputs) - h(inputs)
     elif kind == "heat_exchanger":
-        result = heat_exchanger(inputs[0], inputs[1], model=package, **kw, **definition.structure)
+        result = heat_exchanger(
+            inputs[0], inputs[1], model=package, check=False, **kw, **definition.structure
+        )
         outputs, report = (result.hot_out, result.cold_out), result.report
         quantities.update(
             {

@@ -39,7 +39,7 @@ A failed solve doesn't prove that no answer exists, though. If a bubble- or dew-
 
 Unit operations go one step further, because a failed unit in a flowsheet needs attention right away:
 
-- **Called normally**, a unit raises an error that names the cause. You get a `ConvergenceError` for a failed solve and a `ValueError` for a request that breaks an operating limit. The one exception is [a heat exchanger asked for too much](#accept-a-flowsheet-calculation).
+- **Called normally**, a unit raises an error that names the cause. You get a `ConvergenceError` for a failed solve and a `ValueError` for a request that breaks an operating limit.
 - **Inside compiled code**, such as `jax.jit` or an optimizer, nothing can raise. The outlets are NaN, and the unit's `report` records why.
 
 <!-- docs-test: raises ValueError -->
@@ -59,7 +59,7 @@ jax.jit(lambda p: valve(feed, p).t)(30e5)  # nan
 
 The operating limits are the ones you'd expect. A valve, mixer, drum, or turbine can't raise the pressure, and a pump or compressor can't lower it. A pump can't take in vapor, and split fractions must lie between 0 and 1 and add up to 1.
 
-Columns and reactors follow the same contract. Where a unit accepts `check=False`, it returns its best attempt for you to diagnose, so look at its `report` before you use the numbers.
+Columns, reactors, and heat exchangers follow the same contract. Where a unit accepts `check=False`, it returns its best attempt for you to diagnose, so look at its `report` before you use the numbers.
 
 ## Read a solve report
 
@@ -162,7 +162,7 @@ The physical audit runs when the flowsheet has a package: `Flowsheet(model=pkg)`
 
 An [equation-oriented](equation-oriented.md) solve reports in the same way, and its errors name the block equation or design specification that failed.
 
-A heat exchanger asked for more than the second law allows returns the best it can do, with its `report` marked infeasible. Its `check()` raises an error.
+Early in a recycle, a heat exchanger may be asked for more than the second law allows. With `check=False`, it returns the best it can do, with its `report` marked infeasible, so the recycle can continue. The flowsheet's `check()` still raises an error if the last pass is infeasible.
 
 ## When a solve fails
 

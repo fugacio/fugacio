@@ -13,10 +13,11 @@ by integrating the duty in zones.
 One specification closes the model. It can be the duty, either outlet
 temperature, a minimum approach temperature (the pinch specification of heat
 integration), or the exchanger size ``UA`` (or ``area`` with a coefficient
-``u``), in which case the duty is the root of ``UA_required(Q) - UA = 0``. That
-root is found by the bracketed solver of `fugacio.thermo.implicit`, so the whole
+``u``), in which case the duty is the root of ``UA * LMTD(Q) = Q``. The
+bracketed solver of `fugacio.thermo.implicit` finds that root, so the whole
 exchanger is differentiable with respect to both inlets, the size, and the
-pressure drops.
+pressure drops. The root exists for any size, because the driving force falls
+to zero where the two curves pinch.
 
 Counter-current and parallel (co-current) arrangements are supported. With
 ``zones > 1`` the temperature-duty curves of both streams are sampled at
@@ -40,8 +41,15 @@ from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.stream import Stream
 from fugacio.sim.units import flash_drum
 from fugacio.thermo import PropertyPackage
-from fugacio.thermo.diagnostics import SolveReport, SolveStatus, require_converged, residual_report
-from fugacio.thermo.implicit import bracketed_root
+from fugacio.thermo.constants import R
+from fugacio.thermo.diagnostics import (
+    SolveReport,
+    SolveStatus,
+    nan_unless_converged,
+    require_converged,
+    residual_report,
+)
+from fugacio.thermo.implicit import bracketed_root_with_info
 
 ArrayLike = Array | float
 
@@ -251,14 +259,18 @@ def _curves(
     return t_h, t_c
 
 
-def _ua_required(q: Array, t_h: Array, t_c: Array) -> Array:
-    """``sum_k (Q / zones) / LMTD_k`` over the zones between consecutive positions."""
+def _driving_force(t_h: Array, t_c: Array) -> Array:
+    """Effective temperature difference over zones of equal duty (K).
+
+    This is the harmonic mean of the zones' log-mean differences, so
+    ``Q = UA * difference``. It falls to zero where the curves pinch, and the size
+    of a crossing continues it below zero.
+    """
     dt = t_h - t_c
-    zones = t_h.shape[0] - 1
     safe = jnp.maximum(dt, 1e-12)
-    lm = lmtd(safe[:-1], safe[1:])
-    # A pinch (zero or crossed approach) needs infinite area.
-    return jnp.where(jnp.min(dt) <= 0.0, jnp.inf, jnp.sum((q / zones) / lm))
+    zones = 1.0 / jnp.mean(1.0 / lmtd(safe[:-1], safe[1:]))
+    closest = jnp.min(dt)
+    return jnp.where(closest > 0.0, zones, closest)
 
 
 def _report(
@@ -269,8 +281,7 @@ def _report(
     hot_out: Stream,
     cold_out: Stream,
     q: Array,
-    actual: Array,
-    target: ArrayLike,
+    miss: Array,
     dt: Array,
 ) -> SolveReport:
     """Audit the solved state without linearizing diagnostic-only properties.
@@ -280,11 +291,15 @@ def _report(
     which would already have linearized both outlet enthalpy calculations.
     Preserve opaque custom packages while detaching registered array leaves.
     """
-    pkg_h, pkg_c, hot, cold, hot_out, cold_out, q, actual, target, dt = jax.tree_util.tree_map(
+    pkg_h, pkg_c, hot, cold, hot_out, cold_out, q, miss, dt = jax.tree_util.tree_map(
         lambda x: lax.stop_gradient(x) if isinstance(x, Array | jax.core.Tracer) else x,
-        (pkg_h, pkg_c, hot, cold, hot_out, cold_out, q, actual, target, dt),
+        (pkg_h, pkg_c, hot, cold, hot_out, cold_out, q, miss, dt),
     )
-    energy_scale = jnp.maximum(jnp.abs(q), 1e4)
+
+    def scale(side: Stream) -> Array:
+        """The duty, or the thermal energy of the stream if that's larger."""
+        return jnp.maximum(jnp.abs(q), side.total * R * side.t)
+
     errors = jnp.array(
         [
             (
@@ -292,14 +307,14 @@ def _report(
                 * (molar_enthalpy(hot, model=pkg_h) - molar_enthalpy(hot_out, model=pkg_h))
                 - q
             )
-            / energy_scale,
+            / scale(hot),
             (
                 cold.total
                 * (molar_enthalpy(cold_out, model=pkg_c) - molar_enthalpy(cold, model=pkg_c))
                 - q
             )
-            / energy_scale,
-            (actual - target) / jnp.maximum(jnp.abs(target), 1.0),
+            / scale(cold),
+            miss,
             jnp.maximum(-jnp.min(dt), 0.0) / 300.0,
         ]
     )
@@ -315,12 +330,12 @@ def _curve_functions(spec: str, zones: int, flow: str, t_init: float) -> tuple[A
         return _curves(q, zones, flow, hot, cold, pkg_h, pkg_c, hh, hc, ph, pc, t_init)
 
     def residual(frac: Array, th: Any) -> Array:
-        th_curves, qmax, target = th
-        q = frac * qmax
-        t_h, t_c = curves(q, th_curves)
+        """Positive while the exchanger can transfer more than ``frac`` of the duty cap."""
+        th_curves, q_max, target = th
+        t_h, t_c = curves(frac * q_max, th_curves)
         if spec == "min_approach":
-            return jnp.min(t_h - t_c) - target
-        return jnp.log(target) - jnp.log(_ua_required(q, t_h, t_c))
+            return (jnp.min(t_h - t_c) - target) / jnp.abs(t_h[0] - t_c[0])
+        return target * _driving_force(t_h, t_c) / q_max - frac
 
     return curves, residual
 
@@ -340,7 +355,11 @@ def _solve(
     t_init: float,
     tol: float,
 ) -> tuple[Array, Array, Array, Array, Array, Array]:
-    """Duty, both temperature curves, required ``UA``, and the outlet pressures."""
+    """Duty, both temperature curves, the outlet pressures, and the missed specification.
+
+    The last result is zero when the exchanger meets its specification. Otherwise, the
+    duty is as close as the second law allows.
+    """
     p_hot_out = hot.p - dp_hot
     p_cold_out = cold.p - dp_cold
     h_hot_in = molar_enthalpy(hot, model=pkg_h)
@@ -354,22 +373,33 @@ def _solve(
     curves, residual = _curve_functions(spec, zones, flow, t_init)
     theta_curves: Any = (pkg_h, pkg_c, hot, cold, h_hot_in, h_cold_in, p_hot_out, p_cold_out)
 
-    if spec == "duty":
-        q = value
-    elif spec == "t_hot_out":
-        q = hot.total * (h_hot_in - pkg_h.mixture_enthalpy(value, p_hot_out, hot.z))
-    elif spec == "t_cold_out":
-        q = cold.total * (pkg_c.mixture_enthalpy(value, p_cold_out, cold.z) - h_cold_in)
-    else:
+    if spec in ("ua", "min_approach"):
         # Size or approach spec: a monotone scalar root in the duty fraction.
-        lo = jnp.asarray(1e-6)
-        hi = jnp.asarray(1.0 - 1e-6)
-        frac_star = bracketed_root(residual, (theta_curves, q_max, value), lo, hi, tol, 200)
-        q = frac_star * q_max
-
-    q = jnp.clip(q, 0.0, q_max)
+        lo, hi = jnp.asarray(0.0), jnp.asarray(1.0)
+        root = bracketed_root_with_info(
+            residual, (theta_curves, q_max, value), lo, hi, tol, 200, gate=False
+        )
+        # A size far beyond what the pinch allows has a root that's too steep to
+        # resolve by its residual, but the bracket still pins down the duty.
+        bracketed = root.report.status != SolveStatus.INVALID_INPUT
+        found = root.report.converged | (bracketed & (root.report.step_norm <= tol))
+        inlets = hot.t - cold.t
+        room = inlets > value if spec == "min_approach" else inlets * value > 0.0
+        q = jnp.where(found, root.value, jnp.where(room, 1.0, 0.0)) * q_max
+        # At the duty cap, one end pinches. It takes an infinite size to get there, so
+        # a size whose root is out of reach differs from the cap by roundoff only.
+        miss = jnp.where(found | (room & (value >= 0.0)), 0.0, 1.0)
+    else:
+        if spec == "duty":
+            wanted = value
+        elif spec == "t_hot_out":
+            wanted = hot.total * (h_hot_in - pkg_h.mixture_enthalpy(value, p_hot_out, hot.z))
+        else:
+            wanted = cold.total * (pkg_c.mixture_enthalpy(value, p_cold_out, cold.z) - h_cold_in)
+        q = jnp.clip(wanted, 0.0, q_max)
+        miss = jnp.abs(q - wanted) / jnp.maximum(jnp.abs(wanted), 1e-3 * q_max)
     t_h, t_c = curves(q, theta_curves)
-    return q, t_h, t_c, _ua_required(q, t_h, t_c), p_hot_out, p_cold_out
+    return q, t_h, t_c, p_hot_out, p_cold_out, miss
 
 
 def heat_exchanger(
@@ -392,6 +422,7 @@ def heat_exchanger(
     model_cold: Model = None,
     t_init: float = 300.0,
     tol: float = 1e-9,
+    check: bool = True,
 ) -> HeatExchangerResult:
     """Exchange heat between a hot and a cold stream under one specification.
 
@@ -401,9 +432,9 @@ def heat_exchanger(
     cold outlet cannot exceed the hot inlet nor the hot outlet drop below the
     cold inlet.
 
-    A specification that can't be met doesn't raise. The result holds a capped duty,
-    and ``result.report.converged`` is false, so check the report before you use the
-    numbers.
+    With ``check=False``, a specification that can't be met gives the closest duty
+    that the second law allows, and ``result.report`` says that it's infeasible. A
+    flowsheet can use that while a recycle is still far from its solution.
 
     Args:
         hot: Hot inlet stream.
@@ -430,6 +461,8 @@ def heat_exchanger(
         model_cold: Cold-side package overriding ``model``.
         t_init: Seed for the isenthalpic outlet solves.
         tol: Tolerance of the duty root solve (relative to the duty cap).
+        check: Raise if a concrete exchanger can't meet its specification. In compiled
+            code, a failure gives NaN outlets instead.
 
     Returns:
         A `HeatExchangerResult`, differentiable with respect to both inlets,
@@ -438,6 +471,7 @@ def heat_exchanger(
     Raises:
         ValueError: if the specification is missing or ambiguous, or ``flow`` /
             ``zones`` are invalid.
+        ConvergenceError: if a concrete exchanger fails and ``check`` is true.
     """
     if flow not in ("counter", "parallel"):
         raise ValueError(f"flow must be 'counter' or 'parallel', got {flow!r}")
@@ -478,7 +512,7 @@ def heat_exchanger(
     else:
         spec, value = "ua", jnp.asarray(area, dtype=float) * jnp.asarray(u, dtype=float)
 
-    q, t_h, t_c, ua_req, p_hot_out, p_cold_out = _solve(
+    q, t_h, t_c, p_hot_out, p_cold_out, miss = _solve(
         pkg_h,
         pkg_c,
         _nonempty(hot),
@@ -497,29 +531,30 @@ def heat_exchanger(
         pkg_c, cold, t_c[0] if flow == "counter" else t_c[-1], p_cold_out, q, t_init
     )
     dt = t_h - t_c
-    area_out = ua_req / jnp.asarray(u, dtype=float) if u is not None else jnp.asarray(jnp.nan)
-    actual = {
-        "duty": q,
-        "t_hot_out": hot_out.t,
-        "t_cold_out": cold_out.t,
-        "min_approach": jnp.min(dt),
-        "ua": ua_req,
-    }[spec]
-    report = _report(pkg_h, pkg_c, hot, cold, hot_out, cold_out, q, actual, value, dt)
-    return HeatExchangerResult(
+    force = _driving_force(t_h, t_c)
+    open_ = force > 0.0
+    size = jnp.where(q > 0.0, jnp.where(open_, q / jnp.where(open_, force, 1.0), jnp.inf), 0.0)
+    if spec == "ua":
+        size = jnp.where(miss > 0.0, size, value)
+    result = HeatExchangerResult(
         hot_out=hot_out,
         cold_out=cold_out,
         duty=q,
-        ua=ua_req,
-        lmtd=q / ua_req,
-        area=area_out,
+        ua=size,
+        lmtd=jnp.where(q > 0.0, q / jnp.where(size > 0.0, size, 1.0), force),
+        area=size / jnp.asarray(u, dtype=float) if u is not None else jnp.asarray(jnp.nan),
         approach_hot_end=dt[0],
         approach_cold_end=dt[-1],
         min_approach=jnp.min(dt),
         hot_curve=t_h,
         cold_curve=t_c,
-        report=report,
+        report=_report(pkg_h, pkg_c, hot, cold, hot_out, cold_out, q, miss, dt),
     )
+    if not check:
+        return result
+    result.check()
+    solved = nan_unless_converged(tuple(result[:-1]), result.report)
+    return result._replace(**dict(zip(result._fields, solved, strict=False)))
 
 
 __all__ = ["HeatExchangerResult", "heat_exchanger"]

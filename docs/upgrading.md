@@ -21,6 +21,7 @@ The [changelog](changelog.md) lists every release. If you skipped a version, wor
 | `Flowsheet.solve_with_info(...)` passing any keyword on to the solver | Only `method`, `tol`, and `max_iter`; a misspelled option raises `TypeError` |
 | `KeyError` for a parameter missing from an `EOFlowsheet` solve | `ValueError`, naming the parameter |
 | `ConvergenceError` from `Stream.from_fractions` for bad fractions | `ValueError`, which also covers a negative flow, temperature, or pressure |
+| `heat_exchanger` returning a capped duty that misses its specification | It raises `ConvergenceError`; pass `check=False` for the capped duty |
 | `minimize(..., method="gradient-descent")` | `method="bfgs"`, the default, or `method="newton"` |
 | `argmin_with_info(...)` | `minimize(...)`, whose `x` you can now differentiate |
 | `fugacio.sim.mpc.qp` | `fugacio.sim.qp`; `fugacio.sim.mpc` still exports `solve_qp` |
@@ -31,6 +32,7 @@ Some results change too:
 - `batch_reactor` uses a property package, Peng-Robinson by default, instead of the ideal gas. Its result has a report, and it raises if the integration isn't accurate enough. Without a `volume`, it holds the pressure.
 - `cstr` returns the steady state that a tank reaches when it starts up from the feed. Pass `t_init` to start from another temperature.
 - The points of a `pfr` profile are no longer evenly spaced. Use `result.coordinate`.
+- `heat_exchanger` with `ua`, `area`, or `min_approach` now works when the curves pinch inside the exchanger. It used to fail or return half of the largest possible duty.
 - `minimize`, `argmin`, and `least_squares` use new methods that scale the problem themselves. Remove any scaling that you added to help them. Their `tol` is now relative.
 - `argmin` raises when an optimization fails under `jax.grad` too, instead of returning NaN derivatives. Compiled code still gets NaN.
 - `nonlinear_mpc` computes exact curvature by default. Pass `method="bfgs"` if you can't differentiate the model twice.
