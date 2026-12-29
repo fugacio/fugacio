@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -43,3 +48,21 @@ def test_no_limit_on_memory_maps_leaves_the_kernels_alone(monkeypatch: pytest.Mo
     monkeypatch.setattr(compilation, "_kernels", compilation._Kernels())
     monkeypatch.setattr(compilation, "_memory_maps", lambda: None)
     assert not compilation.make_room()
+
+
+def test_the_compilation_cache_goes_in_the_user_cache_directory(tmp_path) -> None:
+    program = (
+        "import jax, jax.numpy as jnp\n"
+        "from fugacio.sim import enable_compilation_cache\n"
+        "print(enable_compilation_cache())\n"
+        "jax.jit(jnp.sin)(jnp.ones(3))\n"
+    )
+    env = {**os.environ, "XDG_CACHE_HOME": str(tmp_path), "LOCALAPPDATA": str(tmp_path)}
+    env.pop("JAX_COMPILATION_CACHE_DIR", None)
+    run = subprocess.run(
+        [sys.executable, "-c", program], env=env, capture_output=True, text=True, check=True
+    )
+    directory = Path(run.stdout.strip())
+    assert any(directory.iterdir())
+    if sys.platform != "darwin":
+        assert tmp_path.resolve() in directory.parents

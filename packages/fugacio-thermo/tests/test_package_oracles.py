@@ -17,6 +17,7 @@ Oracle tests (marker: ``oracle``), excluded from the default suite; run with
 """
 
 import contextlib
+from dataclasses import replace
 
 import jax.numpy as jnp
 import pytest
@@ -24,6 +25,7 @@ import pytest
 from fugacio.thermo import ideal, oracles
 from fugacio.thermo.activity.models import nrtl
 from fugacio.thermo.components import component_arrays, get
+from fugacio.thermo.eos import PR
 from fugacio.thermo.helmholtz import reference_fluid
 from fugacio.thermo.package import (
     cubic_package,
@@ -166,7 +168,9 @@ def test_cubic_package_vapor_pressure_matches_coolprop_pr(name: str, reduced_t: 
     from CoolProp import CoolProp as coolprop
 
     tc_a, pc_a, omega_a, cp = _consts([name])
-    pkg = cubic_package(tc_a, pc_a, omega_a, cp)
+    # CoolProp rounds the two constants that Fugacio takes exactly.
+    rounded = replace(PR, omega_a=0.45724, omega_b=0.07780)
+    pkg = cubic_package(tc_a, pc_a, omega_a, cp, eos=rounded)
     tc, pc, omega = float(tc_a[0]), float(pc_a[0]), float(omega_a[0])
     t = reduced_t * tc
     p_bub, _ = pkg.bubble_pressure(t, jnp.array([1.0]))
