@@ -9,16 +9,27 @@ reaction and phase separation explicitly.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
+from fugacio.sim._reaction_path import reaction_path
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.stream import Stream
-from fugacio.thermo.diagnostics import SolveReport, SolveStatus, require_converged, residual_report
-from fugacio.thermo.implicit import gate_derivative, newton_system_with_info
+from fugacio.thermo._iteration import primal_call
+from fugacio.thermo.constants import R
+from fugacio.thermo.diagnostics import (
+    SolveReport,
+    SolveResult,
+    SolveStatus,
+    require_converged,
+    residual_report,
+)
+from fugacio.thermo.implicit import gate_derivative, implicit_solution, newton_system_with_info
 from fugacio.thermo.reaction_system import ReactionSet, ReferenceRate
 
 
@@ -28,10 +39,10 @@ class ReactionResult(NamedTuple):
     Extents and generation are in mol/s; duty is W, positive into the fluid.
     ``integration_error`` is a dimensionless step-doubling error ratio for
     PFRs (accepted at <= 1), zero for algebraic reactors. Profiles use the
-    refined axial grid, including the inlet. Acceptance checks homogeneous
-    phase compatibility in addition to balance closure, but a finite PT flash
-    isn't an independent global phase-stability proof. Case runs add the
-    existing stream stability audit.
+    refined axial grid, including the inlet, whose points crowd where the profile
+    is steep. Acceptance checks homogeneous phase compatibility in addition to
+    balance closure, but a finite PT flash isn't an independent global
+    phase-stability proof. Case runs add the existing stream stability audit.
 
     ``coordinate`` is reactor volume (m^3) for a CSTR or PFR and runs from 0 to 1 for an
     equilibrium reactor. The component, temperature, pressure, and rate profiles are in
@@ -125,29 +136,23 @@ def _complete(
     ts: Array,
     ps: Array,
     rates: Array,
+    energy_gap: Array,
+    energy_scale: Array,
     integration_error: Array,
     *,
-    check: bool,
-    phase_check: bool = True,
+    known_phase: bool = True,
 ) -> ReactionResult:
     scale = jnp.maximum(feed.total, 1.0)
     generation = extent @ system.nu
     material = jnp.max(jnp.abs(n - feed.n - generation)) / scale
     elements = jnp.max(jnp.abs(system.atoms @ (n - feed.n))) / scale
-    hin = feed.total * molar_enthalpy(feed, model=package) + feed.n @ system.formation_enthalpy
-    energy = jnp.abs(_enthalpy(n, t, p, package, system) - hin - duty) / jnp.maximum(
-        jnp.abs(hin) + jnp.abs(duty), scale * 1e4
-    )
+    energy = jnp.abs(energy_gap) / jnp.maximum(energy_scale, scale * 1e4)
     # Detach audits before nested flashes so they never enlarge derivative graphs.
     detached = jax.lax.stop_gradient((ns, ts, ps, package, system))
-    phase = (
-        jnp.max(
-            jax.vmap(lambda ni, ti, pi: _phase_error(ni, ti, pi, detached[3], detached[4]))(
-                *detached[:3]
-            )
+    phase = jnp.max(
+        jax.vmap(lambda ni, ti, pi: _phase_error(ni, ti, pi, detached[3], detached[4]))(
+            *detached[:3]
         )
-        if phase_check
-        else jnp.asarray(0.0)
     )
     finite = jnp.all(jnp.isfinite(ns)) & jnp.all(jnp.isfinite(ts)) & jnp.all(jnp.isfinite(ps))
     domain = (
@@ -158,11 +163,12 @@ def _complete(
         & jnp.all(ps > 0)
     )
     domain &= feed.report.converged & reaction_parameter_validity(system)
-    vapor_n = jnp.asarray(feed.vapor_n)
-    expected_vapor = feed.n if system.phase == "vapor" else jnp.zeros_like(feed.n)
-    domain &= jnp.where(
-        feed.phase_known, jnp.max(jnp.abs(vapor_n - expected_vapor)) <= 1e-7 * scale, True
-    )
+    if known_phase:
+        vapor_n = jnp.asarray(feed.vapor_n)
+        expected_vapor = feed.n if system.phase == "vapor" else jnp.zeros_like(feed.n)
+        domain &= jnp.where(
+            feed.phase_known, jnp.max(jnp.abs(vapor_n - expected_vapor)) <= 1e-7 * scale, True
+        )
     acceptance = jnp.array(
         [
             material / 1e-7,
@@ -181,8 +187,7 @@ def _complete(
             report.residual_norm, jnp.max(jnp.array([material, elements, energy, phase]))
         ),
     )
-    if check:
-        require_converged(final, "reactor")
+    final = jax.lax.stop_gradient(final)
     n, t, p, extent, duty, coordinate, ns, ts, ps, rates = jax.tree_util.tree_map(
         lambda v: gate_derivative(v, ok), (n, t, p, extent, duty, coordinate, ns, ts, ps, rates)
     )
@@ -206,67 +211,104 @@ def _complete(
     )
 
 
-def reaction_reactor(
+def _within_inventory(extent: Array, feed: Array, nu: Array, margin: Array) -> Array:
+    """Move extents by no more than an integration error to use up no more than there is.
+
+    A component that runs out ends within roundoff or truncation of zero, on
+    either side. Changing the extents, rather than the flows, keeps the elements
+    balanced. A larger overdraft is left for the domain check to reject.
+    """
+    for i in range(feed.size):
+        short = jnp.maximum(-(feed[i] + extent @ nu[:, i]), 0.0)
+        size = jnp.maximum(nu[:, i] @ nu[:, i], 1e-300)
+        extent = extent + jnp.where(short <= margin, short, 0.0) * nu[:, i] / size
+    return extent
+
+
+def _start_up(
+    balance: Callable[[Array, Any], Array],
+    start: Array,
+    theta: Any,
+    *,
+    thermal: bool,
+    tol: float,
+    max_iter: int,
+) -> SolveResult:
+    """Follow a stirred tank from its starting contents to a stable steady state.
+
+    ``balance(state, theta)`` holds the scaled accumulation of each reaction
+    extent and, last, of the energy, and is NaN outside the physical domain. The
+    state is ``[extents, T / 100]``. Implicit Euler steps in residence times keep
+    the tank's dynamics, so an ignition happens as it does in the vessel, where
+    Newton's method would stall or could land on an unstable state. The step
+    grows as the state settles, which turns the last steps into Newton steps.
+    Convergence is judged by the size of the full Newton correction, since a fast
+    reaction magnifies the roundoff of its own rate balance.
+    """
+    count = start.size
+    identity = np.eye(count)
+    material = np.arange(count) < (count - 1 if thermal else count)
+
+    def size(change: Array) -> Array:
+        return jnp.max(jnp.abs(change))
+
+    def march(start: Array, theta: Any) -> tuple[Array, Array, Array]:
+        def evaluate(y: Array) -> tuple[Array, Array, Array]:
+            value, push = jax.linearize(lambda x: balance(x, theta), y)
+            matrix = jax.vmap(push)(identity).T
+            return value, matrix, jnp.linalg.solve(matrix, -value)
+
+        def condition(state: tuple) -> Array:
+            _, _, _, correction, _, i = state
+            return ~(size(correction) <= tol) & (i < max_iter)
+
+        def body(state: tuple) -> tuple:
+            y, value, matrix, correction, dt, i = state
+            # An extent accumulates on its own; enthalpy accumulates with every state.
+            accumulation = jnp.where(material[:, None], identity, -matrix)
+            delta = jnp.linalg.solve(accumulation / dt - matrix, value)
+            largest = size(delta)
+            trial = y + delta
+            new = evaluate(trial)
+            ok = (largest <= 0.5) & jnp.all(jnp.isfinite(new[0])) & jnp.all(jnp.isfinite(new[1]))
+            growth = jnp.where(ok, jnp.clip(0.2 / jnp.maximum(largest, 1e-300), 0.3, 4.0), 0.2)
+            accepted = jax.tree_util.tree_map(
+                lambda a, b: jnp.where(ok, a, b), (trial, *new), (y, value, matrix, correction)
+            )
+            return *accepted, jnp.minimum(dt * growth, 1e12), i + 1
+
+        state = (start, *evaluate(start), jnp.asarray(1e-3), jnp.asarray(0))
+        y, _, _, correction, _, iterations = jax.lax.while_loop(condition, body, state)
+        done = size(correction) <= tol
+        return jnp.where(done, y + correction, y), size(correction), iterations
+
+    y, correction, iterations = primal_call(march, (start, theta))
+    report = residual_report(correction, tol, iterations=iterations)
+    return SolveResult(implicit_solution(balance, y, theta, report.converged), report)
+
+
+def _reactor_impl(
     feed: Stream,
     system: ReactionSet,
+    package: Any,
+    volume: Array,
+    t_out: Array | None,
+    duty: Array | None,
+    t_init: Array | None,
+    dp: Array,
     *,
-    kind: str = "equilibrium",
-    model: Model = None,
-    volume: float | Array = 1.0,
-    t_out: float | Array | None = None,
-    duty: float | Array | None = None,
-    dp: float | Array = 0.0,
-    steps: int = 64,
-    integration_rtol: float = 1e-5,
-    integration_atol: float = 1e-8,
-    tol: float = 1e-10,
-    max_iter: int = 100,
-    check: bool = True,
+    kind: str,
+    steps: int,
+    integration_rtol: float,
+    integration_atol: float,
+    tol: float,
+    max_iter: int,
 ) -> ReactionResult:
-    """Solve a homogeneous equilibrium reactor, CSTR, or PFR with a common package.
-
-    Args:
-        feed: Inlet material and phase state.
-        system: Validated reactions, kinetic laws, phase, and rate basis.
-        kind: ``equilibrium``, ``cstr``, or ``pfr``.
-        model: Property package; defaults to Peng-Robinson.
-        volume: Reacting-phase volume (m^3), required positive for kinetic units.
-        t_out: Isothermal temperature. Omission retains inlet T if duty is omitted.
-        duty: Specified heat input (W); zero selects adiabatic operation.
-            Mutually exclusive with t_out. PFR heat is distributed uniformly.
-        dp: Nonnegative pressure loss (Pa); PFR pressure decreases linearly.
-        steps: Coarse PFR mesh size; a 2*steps mesh supplies the returned solution.
-        integration_rtol: Relative step-doubling and energy error scale.
-        integration_atol: Absolute step-doubling scale in normalized coordinates.
-        tol: Scaled nonlinear residual tolerance.
-        max_iter: Newton iteration cap.
-        check: Raise on a rejected concrete result; traced callers inspect report.
-
-    Returns:
-        A ReactionResult retaining failed primals and nonfinite failed derivatives.
-        PFRs compare coarse/refined extents and temperatures, independently audit
-        energy, and reject negative inventory without clipping the final solution.
-    """
-    if kind not in ("equilibrium", "cstr", "pfr"):
-        raise ValueError("kind must be equilibrium, cstr, or pfr")
-    if t_out is not None and duty is not None:
-        raise ValueError("specify exactly one of t_out or duty")
-    if system.components != feed.components:
-        raise ValueError("reaction and feed component order differs")
-    if kind != "equilibrium" and not system.rate_laws:
-        raise ValueError("kinetic reactors require rate laws")
-    if not isinstance(steps, int) or isinstance(steps, bool) or steps < 1 or steps > 4096:
-        raise ValueError("steps must be an integer in [1, 4096]")
-    if any(not math.isfinite(v) or v <= 0 for v in (integration_rtol, integration_atol)):
-        raise ValueError("integration tolerances must be finite and positive")
-    package = resolve_package(feed.components, model)
-    system.check_package(package)
-    p = jnp.asarray(feed.p - dp, dtype=float)
-    vol = jnp.asarray(volume, dtype=float)
+    p = feed.p - dp
     thermal = duty is not None
-    target_t = jnp.asarray(feed.t if t_out is None else t_out, dtype=float)
-    heat = jnp.asarray(0.0 if duty is None else duty, dtype=float)
-    scale = jnp.maximum(feed.total, 1.0)
+    target_t = feed.t if t_out is None else t_out
+    heat = jnp.asarray(0.0) if duty is None else duty
+    scale = jnp.where(feed.total > 0, feed.total, 1.0)
     hin = feed.total * molar_enthalpy(feed, model=package) + feed.n @ system.formation_enthalpy
     # Every differentiated quantity, including kinetics and package coefficients,
     # travels through theta rather than a custom-derivative closure.
@@ -276,7 +318,7 @@ def reaction_reactor(
         "feed": feed.n,
         "p": p,
         "p_in": feed.p,
-        "volume": vol,
+        "volume": volume,
         "temperature": target_t,
         "heat": heat,
         "hin": hin,
@@ -284,7 +326,32 @@ def reaction_reactor(
     }
     c, r = len(feed.components), system.nu.shape[0]
 
-    if kind in ("equilibrium", "cstr"):
+    if kind == "cstr":
+
+        def balance(y: Array, th: Any) -> Array:
+            s, pkg = th["system"], th["package"]
+            xi = y[:r] * th["scale"]
+            t = y[-1] * 100.0 if thermal else th["temperature"]
+            inventory = th["feed"] + xi @ s.nu
+            valid = jnp.all(inventory >= -1e-12 * th["scale"]) & (t > 0)
+            n, t = jnp.maximum(inventory, 0.0), jnp.maximum(t, 1.0)
+            made = th["volume"] * s.rates(pkg, t, th["p"], n / jnp.sum(n))
+            terms = [(made - xi) / th["scale"]]
+            if thermal:
+                heating = th["hin"] + th["heat"] - _enthalpy(n, t, th["p"], pkg, s)
+                terms.append(jnp.atleast_1d(heating / (th["scale"] * 1e4)))
+            return jnp.where(valid, jnp.concatenate(terms), jnp.nan)
+
+        start_t = target_t if t_init is None else t_init
+        start = jnp.concatenate(
+            [jnp.zeros(r), jnp.atleast_1d(start_t / 100) if thermal else jnp.zeros(0)]
+        )
+        solved = _start_up(balance, start, theta, thermal=thermal, tol=tol, max_iter=max_iter)
+        extent = solved.value[:r] * scale
+        t = solved.value[-1] * 100 if thermal else target_t
+        n = feed.n + extent @ system.nu
+        report = solved.report
+    elif kind == "equilibrium":
 
         def residual(u: Array, th: Any) -> Array:
             s, pkg = th["system"], th["package"]
@@ -292,13 +359,10 @@ def reaction_reactor(
             xi = u[c : c + r] * th["scale"]
             t = u[-1] * 100.0 if thermal else th["temperature"]
             z = n / jnp.sum(n)
-            material = (n - th["feed"] - xi @ s.nu) / th["scale"]
-            chemical = (
-                s.nu @ s.log_activities(pkg, t, th["p"], z) - s.ln_equilibrium_constants(t)
-                if kind == "equilibrium"
-                else (xi - th["volume"] * s.rates(pkg, t, th["p"], z)) / th["scale"]
-            )
-            terms = [material, chemical]
+            terms = [
+                (n - th["feed"] - xi @ s.nu) / th["scale"],
+                s.nu @ s.log_activities(pkg, t, th["p"], z) - s.ln_equilibrium_constants(t),
+            ]
             if thermal:
                 terms.append(
                     jnp.atleast_1d(
@@ -331,27 +395,18 @@ def reaction_reactor(
         returned_u = u.at[:c].set(jnp.log(jnp.maximum(n / scale, 1e-300)))
         returned_report = residual_report(residual(returned_u, theta), tol)
         t = u[-1] * 100 if thermal else target_t
-        heat = heat if thermal else _enthalpy(n, t, p, package, system) - hin
-        rates = system.rates(package, t, p, n / jnp.sum(n)) if system.rate_laws else jnp.zeros(0)
-        coordinate = jnp.array([0.0, vol if kind == "cstr" else 1.0])
-        ns, ts, ps = jnp.stack([feed.n, n]), jnp.stack([feed.t, t]), jnp.stack([feed.p, p])
         report = solved.report._replace(
             status=jnp.where(solved.report.converged, returned_report.status, solved.report.status),
             residual_norm=jnp.maximum(solved.report.residual_norm, returned_report.residual_norm),
         )
-        integration_error = jnp.asarray(0.0)
-        inlet_rates = (
-            system.rates(package, feed.t, feed.p, feed.z) if system.rate_laws else jnp.zeros(0)
-        )
-        rates = jnp.stack([inlet_rates, rates])
     else:
 
         def rhs(q: Array, state: Array, th: Any) -> Array:
             s, pkg = th["system"], th["package"]
             xi, t = state[:-1] * th["scale"], state[-1] * 100
             n = th["feed"] + xi @ s.nu
-            # Trial states may leave the domain. Keep constitutive evaluations
-            # finite while preserving and rejecting the actual negative inventory.
+            # A stage may overdraw a component that runs out. Keep the constitutive
+            # evaluations finite; the inventory of the solution is checked later.
             safe = jnp.maximum(n, 1e-30)
             pressure = th["p_in"] + q * (th["p"] - th["p_in"])
             rates = s.rates(pkg, t, pressure, safe / jnp.sum(safe))
@@ -363,43 +418,33 @@ def reaction_reactor(
                 dt = jnp.asarray(0.0)
             return jnp.concatenate([th["volume"] * rates / th["scale"], jnp.atleast_1d(dt / 100)])
 
-        def march(count: int) -> tuple[Array, Array]:
-            state0 = jnp.concatenate([jnp.zeros(r), jnp.atleast_1d(target_t / 100)])
-            dq = 1.0 / count
-
-            def step(state: Array, q: Array) -> tuple[Array, tuple[Array, Array]]:
-                a = rhs(q, state, theta)
-                b = rhs(q + dq / 2, state + dq * a / 2, theta)
-                d = rhs(q + dq / 2, state + dq * b / 2, theta)
-                e = rhs(q + dq, state + dq * d, theta)
-                new = state + dq * (a + 2 * b + 2 * d + e) / 6
-                trials = jnp.stack(
-                    [state, state + dq * a / 2, state + dq * b / 2, state + dq * d, new]
-                )
-                inventory = (
-                    theta["feed"][None, :] + (trials[:, :-1] * theta["scale"]) @ theta["system"].nu
-                )
-                valid = (
-                    jnp.all(jnp.isfinite(trials))
-                    & jnp.all(trials[:, -1] > 0)
-                    & jnp.all(inventory >= 0)
-                )
-                return new, (new, valid)
-
-            _, (ys, valid) = jax.lax.scan(step, state0, jnp.arange(count) * dq)
-            return jnp.concatenate([state0[None, :], ys]), jnp.all(valid)
-
-        (coarse, coarse_valid), (refined, refined_valid) = march(steps), march(2 * steps)
-        errors = jnp.abs(refined[::2] - coarse) / (
-            integration_atol + integration_rtol * jnp.maximum(jnp.abs(refined[::2]), 1.0)
+        path = reaction_path(
+            rhs,
+            jnp.concatenate([jnp.zeros(r), jnp.atleast_1d(target_t / 100)]),
+            theta,
+            steps=steps,
+            rtol=integration_rtol,
+            atol=integration_atol,
         )
-        integration_error = jnp.where(coarse_valid & refined_valid, jnp.max(errors) / 15.0, jnp.inf)
-        coordinate = jnp.linspace(0.0, 1.0, 2 * steps + 1)
-        ns = feed.n[None, :] + (refined[:, :-1] * scale) @ system.nu
-        ts = refined[:, -1] * 100
-        ps = feed.p + coordinate * (p - feed.p)
-        extent = refined[-1, :-1] * scale
-        n, t = ns[-1], ts[-1]
+        integration_error = path.error
+        margin = integration_atol + integration_rtol
+        extents = jax.vmap(lambda xi: _within_inventory(xi, feed.n, system.nu, margin * scale))(
+            path.states[:, :-1] * scale
+        )
+        coordinate = path.coordinate * volume
+        ns = feed.n + extents @ system.nu
+        ts = path.states[:, -1] * 100
+        ps = feed.p + path.coordinate * (p - feed.p)
+        if thermal:
+            # The first law is an invariant of the path that a Runge-Kutta step keeps
+            # only to its own accuracy. Restore it, by no more than that accuracy.
+            def on_first_law(ni: Array, ti: Array, pi: Array, q: Array) -> Array:
+                value, slope = jax.value_and_grad(_enthalpy, argnums=1)(ni, ti, pi, package, system)
+                drift = (value - hin - q * heat) / slope
+                return ti - jnp.where(jnp.abs(drift) <= margin * jnp.maximum(ti, 100.0), drift, 0.0)
+
+            ts = jax.vmap(on_first_law)(jnp.maximum(ns, 0.0), ts, ps, path.coordinate)
+        extent, n, t = extents[-1], ns[-1], ts[-1]
         heat = heat if thermal else _enthalpy(n, t, p, package, system) - hin
         rates = jax.vmap(lambda ni, ti, pi: system.rates(package, ti, pi, ni / jnp.sum(ni)))(
             ns, ts, ps
@@ -409,8 +454,22 @@ def reaction_reactor(
             iterations=2 * steps,
             failure=SolveStatus.MAX_ITERATIONS,
         )
-        coordinate = coordinate * vol
-    valid = jnp.isfinite(vol) & (vol > 0) & jnp.isfinite(jnp.asarray(dp)) & (jnp.asarray(dp) >= 0)
+    if kind != "pfr":
+        heat = heat if thermal else _enthalpy(n, t, p, package, system) - hin
+        coordinate = jnp.array([0.0, volume if kind == "cstr" else 1.0])
+        ns, ts, ps = jnp.stack([feed.n, n]), jnp.stack([feed.t, t]), jnp.stack([feed.p, p])
+        integration_error = jnp.asarray(0.0)
+        rates = (
+            jnp.stack(
+                [
+                    system.rates(package, feed.t, feed.p, feed.z),
+                    system.rates(package, t, p, n / jnp.sum(n)),
+                ]
+            )
+            if system.rate_laws
+            else jnp.zeros((2, 0))
+        )
+    valid = jnp.isfinite(volume) & (volume > 0) & jnp.isfinite(dp) & (dp >= 0)
     report = report._replace(status=jnp.where(valid, report.status, SolveStatus.INVALID_INPUT))
     return _complete(
         feed,
@@ -427,6 +486,311 @@ def reaction_reactor(
         ts,
         ps,
         rates,
+        _enthalpy(n, t, p, package, system) - hin - heat,
+        jnp.abs(hin) + jnp.abs(heat),
         integration_error,
-        check=check,
     )
+
+
+_reactor_kernel = jax.jit(
+    _reactor_impl,
+    static_argnames=("kind", "steps", "integration_rtol", "integration_atol", "tol", "max_iter"),
+)
+
+
+def _check_mesh(steps: int, rtol: float, atol: float) -> None:
+    if not isinstance(steps, int) or isinstance(steps, bool) or steps < 1 or steps > 4096:
+        raise ValueError("steps must be an integer in [1, 4096]")
+    if any(not math.isfinite(v) or v <= 0 for v in (rtol, atol)):
+        raise ValueError("integration tolerances must be finite and positive")
+
+
+def reaction_reactor(
+    feed: Stream,
+    system: ReactionSet,
+    *,
+    kind: str = "equilibrium",
+    model: Model = None,
+    volume: float | Array = 1.0,
+    t_out: float | Array | None = None,
+    duty: float | Array | None = None,
+    t_init: float | Array | None = None,
+    dp: float | Array = 0.0,
+    steps: int = 64,
+    integration_rtol: float = 1e-5,
+    integration_atol: float = 1e-8,
+    tol: float = 1e-10,
+    max_iter: int = 500,
+    check: bool = True,
+) -> ReactionResult:
+    """Solve a homogeneous equilibrium reactor, CSTR, or PFR with a common package.
+
+    Args:
+        feed: Inlet material and phase state.
+        system: Validated reactions, kinetic laws, phase, and rate basis.
+        kind: ``equilibrium``, ``cstr``, or ``pfr``.
+        model: Property package; defaults to Peng-Robinson.
+        volume: Reacting-phase volume (m^3), required positive for kinetic units.
+        t_out: Isothermal temperature. Omission retains inlet T if duty is omitted.
+        duty: Specified heat input (W); zero selects adiabatic operation.
+            Mutually exclusive with t_out. PFR heat is distributed uniformly.
+        t_init: Temperature a CSTR with a specified duty starts up from (K);
+            defaults to the feed's. It selects among multiple steady states.
+        dp: Nonnegative pressure loss (Pa); PFR pressure decreases linearly.
+        steps: Coarse PFR mesh size; the returned solution has 2*steps intervals,
+            packed where the profile changes quickly.
+        integration_rtol: Relative step-doubling and energy error scale.
+        integration_atol: Absolute step-doubling scale in normalized coordinates.
+        tol: Scaled nonlinear residual tolerance.
+        max_iter: Iteration cap of an equilibrium reactor or CSTR.
+        check: Raise on a rejected concrete result; traced callers inspect report.
+
+    Returns:
+        A ReactionResult retaining failed primals and nonfinite failed derivatives.
+        PFRs compare coarse/refined extents and temperatures, independently audit
+        energy, and reject an inventory that's negative beyond the integration error.
+    """
+    if kind not in ("equilibrium", "cstr", "pfr"):
+        raise ValueError("kind must be equilibrium, cstr, or pfr")
+    if t_out is not None and duty is not None:
+        raise ValueError("specify t_out or duty, not both")
+    if t_init is not None and (kind != "cstr" or duty is None):
+        raise ValueError("t_init is the starting temperature of a cstr with a specified duty")
+    if system.components != feed.components:
+        raise ValueError("reaction and feed component order differs")
+    if kind != "equilibrium" and not system.rate_laws:
+        raise ValueError("kinetic reactors require rate laws")
+    _check_mesh(steps, integration_rtol, integration_atol)
+    package = resolve_package(feed.components, model)
+    system.check_package(package)
+    result = _reactor_kernel(
+        feed,
+        system,
+        package,
+        jnp.asarray(volume, dtype=float),
+        None if t_out is None else jnp.asarray(t_out, dtype=float),
+        None if duty is None else jnp.asarray(duty, dtype=float),
+        None if t_init is None else jnp.asarray(t_init, dtype=float),
+        jnp.asarray(dp, dtype=float),
+        kind=kind,
+        steps=steps,
+        integration_rtol=float(integration_rtol),
+        integration_atol=float(integration_atol),
+        tol=float(tol),
+        max_iter=int(max_iter),
+    )
+    if check:
+        result.check()
+    return result
+
+
+def _volume(n: Array, t: Array, p: Array, package: Any, system: ReactionSet) -> Array:
+    total = jnp.sum(n)
+    return total * package.volume(t, p, n / total, phase=system.phase)
+
+
+def _fill_pressure(
+    n: Array, t: Array, volume: Array, package: Any, system: ReactionSet
+) -> SolveResult:
+    """Pressure at which the charge fills a rigid vessel as a vapor."""
+    theta = (n, t, volume, package, system)
+
+    def residual(u: Array, th: Any) -> Array:
+        n, t, volume, package, system = th
+        ideal = jnp.sum(n) * R * t / volume
+        filled = _volume(n, t, ideal * jnp.exp(u[0]), package, system)
+        return jnp.atleast_1d(jnp.log(filled / volume))
+
+    solved = newton_system_with_info(residual, jnp.zeros(1), theta, 1e-12, 60, stall_tol=1e-10)
+    return SolveResult(jnp.sum(n) * R * t / volume * jnp.exp(solved.value[0]), solved.report)
+
+
+def _batch_impl(
+    charge: Stream,
+    system: ReactionSet,
+    package: Any,
+    time: Array,
+    volume: Array | None,
+    t_out: Array | None,
+    duty: Array | None,
+    *,
+    steps: int,
+    integration_rtol: float,
+    integration_atol: float,
+) -> ReactionResult:
+    rigid, thermal = volume is not None, duty is not None
+    t0 = charge.t if t_out is None else t_out
+    power = jnp.asarray(0.0) if duty is None else duty
+    scale = jnp.where(charge.total > 0, charge.total, 1.0)
+    fill = None if volume is None else _fill_pressure(charge.n, t0, volume, package, system)
+    p0 = charge.p if fill is None else fill.value
+    space = jnp.asarray(0.0) if volume is None else volume
+    theta = {
+        "package": package,
+        "system": system,
+        "charge": charge.n,
+        "p": p0,
+        "time": time,
+        "volume": space,
+        "power": power,
+        "scale": scale,
+    }
+    r = system.nu.shape[0]
+
+    def rhs(q: Array, state: Array, th: Any) -> Array:
+        del q
+        s, pkg = th["system"], th["package"]
+        n = jnp.maximum(th["charge"] + state[:r] * th["scale"] @ s.nu, 1e-30)
+        t, p = state[r] * 100, state[r + 1] * th["p"]
+        size = th["volume"] if rigid else _volume(n, t, p, pkg, s)
+        rates = s.rates(pkg, t, p, n / jnp.sum(n))
+        dn = th["time"] * size * (rates @ s.nu)
+        heat = th["time"] * th["power"]
+        dt = dp = jnp.asarray(0.0)
+        if thermal:
+            hn, ht, hp = jax.grad(_enthalpy, argnums=(0, 1, 2))(n, t, p, pkg, s)
+        if rigid:
+            vn, vt, vp = jax.grad(_volume, argnums=(0, 1, 2))(n, t, p, pkg, s)
+            if thermal:
+                # dU = dH - V dP = dQ at a constant volume.
+                slope = ht - (hp - size) * vt / vp
+                dt = (heat - hn @ dn + (hp - size) * (vn @ dn) / vp) / slope
+            dp = -(vn @ dn + vt * dt) / vp
+        elif thermal:
+            dt = (heat - hn @ dn) / ht
+        return jnp.concatenate(
+            [th["time"] * size * rates / th["scale"], jnp.stack([dt / 100, dp / th["p"]])]
+        )
+
+    path = reaction_path(
+        rhs,
+        jnp.concatenate([jnp.zeros(r), jnp.stack([t0 / 100, jnp.asarray(1.0)])]),
+        theta,
+        steps=steps,
+        rtol=integration_rtol,
+        atol=integration_atol,
+    )
+    margin = integration_atol + integration_rtol
+    extents = jax.vmap(lambda xi: _within_inventory(xi, charge.n, system.nu, margin * scale))(
+        path.states[:, :r] * scale
+    )
+    ns = charge.n + extents @ system.nu
+    ts, ps = path.states[:, r] * 100, path.states[:, r + 1] * p0
+
+    def energy(n: Array, t: Array, p: Array) -> Array:
+        value = _enthalpy(n, t, p, package, system)
+        return value - p * space if rigid else value
+
+    start = energy(charge.n, t0, p0)
+
+    def restore(ni: Array, ti: Array, pi: Array, q: Array) -> tuple[Array, Array]:
+        # Restore the invariants that a step keeps only to its own accuracy.
+        def drift(u: Array) -> Array:
+            t, p = u[0] * 100, u[1] * p0
+            held = energy(ni, t, p) - start - q * time * power if thermal else t - ti
+            fit = _volume(ni, t, p, package, system) / space - 1 if rigid else p / p0 - 1
+            return jnp.stack([held, fit])
+
+        u = jnp.stack([ti / 100, pi / p0])
+        change = jnp.linalg.solve(jax.jacfwd(drift)(u), drift(u))
+        small = jnp.all(jnp.abs(change) <= margin * jnp.maximum(jnp.abs(u), 1.0))
+        u = u - jnp.where(small, change, 0.0)
+        return u[0] * 100, u[1] * p0
+
+    ts, ps = jax.vmap(restore)(jnp.maximum(ns, 0.0), ts, ps, path.coordinate)
+    extent, n, t, p = extents[-1], ns[-1], ts[-1], ps[-1]
+    if thermal:
+        heat = time * power
+    else:
+        # Heating the charge to the reaction temperature counts too.
+        cold = p0
+        if volume is not None and t_out is not None:
+            cold = _fill_pressure(charge.n, charge.t, volume, package, system).value
+        heat = energy(n, t, p) - energy(charge.n, charge.t, cold)
+    rates = jax.vmap(lambda ni, ti, pi: system.rates(package, ti, pi, ni / jnp.sum(ni)))(ns, ts, ps)
+    report = residual_report(
+        jnp.atleast_1d(jnp.where(path.error <= 1.0, 0.0, path.error)),
+        iterations=2 * steps,
+        failure=SolveStatus.MAX_ITERATIONS,
+    )
+    if fill is not None:
+        status = jnp.where(fill.report.converged, report.status, fill.report.status)
+        report = report._replace(status=status)
+    valid = jnp.isfinite(time) & (time >= 0)
+    if volume is not None:
+        valid &= jnp.isfinite(volume) & (volume > 0)
+    report = report._replace(status=jnp.where(valid, report.status, SolveStatus.INVALID_INPUT))
+    return _complete(
+        charge,
+        package,
+        system,
+        n,
+        t,
+        p,
+        extent,
+        heat,
+        report,
+        path.coordinate * time,
+        ns,
+        ts,
+        ps,
+        rates,
+        energy(n, t, p) - start - heat if thermal else jnp.asarray(0.0),
+        jnp.abs(start) + jnp.abs(heat),
+        path.error,
+        known_phase=not rigid,
+    )
+
+
+_batch_kernel = jax.jit(
+    _batch_impl, static_argnames=("steps", "integration_rtol", "integration_atol")
+)
+
+
+def batch_reaction(
+    charge: Stream,
+    system: ReactionSet,
+    time: float | Array,
+    *,
+    model: Model = None,
+    volume: float | Array | None = None,
+    t_out: float | Array | None = None,
+    duty: float | Array | None = None,
+    steps: int = 64,
+    integration_rtol: float = 1e-5,
+    integration_atol: float = 1e-8,
+    check: bool = True,
+) -> ReactionResult:
+    """Integrate a closed homogeneous batch over time.
+
+    The arguments are those of `fugacio.sim.reactors.batch_reactor`. The result
+    counts mol where a flow reactor counts mol/s: its ``outlet`` holds the final
+    contents, ``duty`` is the total heat added (J), and ``coordinate`` is the time
+    (s).
+    """
+    if t_out is not None and duty is not None:
+        raise ValueError("specify t_out or duty, not both")
+    if system.components != charge.components:
+        raise ValueError("reaction and feed component order differs")
+    if not system.rate_laws:
+        raise ValueError("kinetic reactors require rate laws")
+    if volume is not None and system.phase != "vapor":
+        raise ValueError("a rigid vessel holds a vapor; omit volume for a liquid batch")
+    _check_mesh(steps, integration_rtol, integration_atol)
+    package = resolve_package(charge.components, model)
+    system.check_package(package)
+    result = _batch_kernel(
+        charge,
+        system,
+        package,
+        jnp.asarray(time, dtype=float),
+        None if volume is None else jnp.asarray(volume, dtype=float),
+        None if t_out is None else jnp.asarray(t_out, dtype=float),
+        None if duty is None else jnp.asarray(duty, dtype=float),
+        steps=steps,
+        integration_rtol=float(integration_rtol),
+        integration_atol=float(integration_atol),
+    )
+    if check:
+        require_converged(result.report, "batch reactor")
+    return result

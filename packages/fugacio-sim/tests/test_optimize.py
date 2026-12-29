@@ -1,11 +1,10 @@
 """Differentiable optimization core.
 
-Covers each solver against problems with a known optimum (quadratics, Rosenbrock,
-box- and equality-constrained programs, and a least-squares fit) and (the
-distinguishing feature) checks that :func:`argmin` carries exact gradients of
-the *solution* with respect to the parameters, against both closed form and a
-finite difference, including the active-set case where a bound switches the
-sensitivity off.
+The solvers are checked against problems with a known optimum, including published
+constrained and badly scaled test problems, and against problems with no solution.
+The distinguishing feature is that the *solution* carries exact derivatives with
+respect to the parameters, which are checked against closed forms and finite
+differences, including the active-set case where a bound switches a sensitivity off.
 """
 
 import jax
@@ -13,6 +12,7 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.sim.optimize import argmin, least_squares, minimize
+from fugacio.thermo.diagnostics import ConvergenceError, SolveStatus
 
 
 def test_bfgs_quadratic() -> None:
@@ -31,18 +31,18 @@ def test_bfgs_rosenbrock() -> None:
     assert jnp.allclose(res.x, jnp.ones(2), atol=1e-3)
 
 
-def test_newton_and_gradient_descent_agree() -> None:
+def test_newton_and_bfgs_agree() -> None:
     a = jnp.array([2.0, 5.0])
 
     def f(x: jax.Array, _: object) -> jax.Array:
         return jnp.sum((x - a) ** 2) + 0.1 * jnp.sum(x**4)
 
     x_newton = minimize(f, jnp.zeros(2), method="newton").x
-    x_gd = minimize(f, jnp.zeros(2), method="gradient-descent", max_iter=2000).x
-    assert jnp.allclose(x_newton, x_gd, atol=1e-3)
+    x_bfgs = minimize(f, jnp.zeros(2), max_iter=500).x
+    assert jnp.allclose(x_newton, x_bfgs, atol=1e-3)
 
 
-def test_spg_bound_constrained() -> None:
+def test_bound_constrained() -> None:
     # min (x-5)^2 on [0, 3]  =>  x* = 3 (upper bound active).
     res = minimize(
         lambda x, _: jnp.sum((x - 5.0) ** 2),
@@ -52,7 +52,7 @@ def test_spg_bound_constrained() -> None:
     assert float(res.x[0]) == pytest.approx(3.0, abs=1e-4)
 
 
-def test_auglag_equality() -> None:
+def test_constrained_equality() -> None:
     # min x^2 + y^2  s.t.  x + y = 1  =>  (0.5, 0.5).
     res = minimize(
         lambda v, _: v[0] ** 2 + v[1] ** 2,
@@ -64,7 +64,7 @@ def test_auglag_equality() -> None:
     assert float(res.constraint_violation) < 1e-5
 
 
-def test_auglag_inequality() -> None:
+def test_constrained_inequality() -> None:
     # min (x-2)^2  s.t.  x <= 1  =>  x* = 1.
     res = minimize(
         lambda x, _: (x[0] - 2.0) ** 2,
@@ -149,3 +149,189 @@ def test_argmin_bound_active_set_switches_sensitivity() -> None:
 def test_argmin_is_jittable() -> None:
     f = jax.jit(lambda theta: argmin(lambda x, th: jnp.sum((x - th) ** 2), jnp.zeros(2), theta))
     assert jnp.allclose(f(jnp.array([1.0, 2.0])), jnp.array([1.0, 2.0]), atol=1e-5)
+
+
+# --------------------------------------------------------------------------- #
+# Hard problems
+# --------------------------------------------------------------------------- #
+def _hs71(x: jax.Array, _: object) -> jax.Array:
+    return x[0] * x[3] * (x[0] + x[1] + x[2]) + x[2]
+
+
+def _heat_exchangers(x: jax.Array, _: object) -> jax.Array:
+    """Constraints of Hock-Schittkowski problem 106, unscaled as published."""
+    return jnp.array(
+        [
+            0.0025 * (x[3] + x[5]) - 1.0,
+            0.0025 * (x[4] + x[6] - x[3]) - 1.0,
+            0.01 * (x[7] - x[4]) - 1.0,
+            -x[0] * x[5] + 833.33252 * x[3] + 100.0 * x[0] - 83333.333,
+            -x[1] * x[6] + 1250.0 * x[4] + x[1] * x[3] - 1250.0 * x[3],
+            -x[2] * x[7] + 1250000.0 + x[2] * x[4] - 2500.0 * x[4],
+        ]
+    )
+
+
+@pytest.mark.parametrize("method", ["bfgs", "newton"])
+def test_published_constrained_problems(method: str) -> None:
+    # Hock and Schittkowski (1981), problem 71: bounds, an equality, and an inequality.
+    res = minimize(
+        _hs71,
+        jnp.array([1.0, 5.0, 5.0, 1.0]),
+        method=method,
+        bounds=(1.0, 5.0),
+        eq_constraints=lambda x, _: x @ x - 40.0,
+        ineq_constraints=lambda x, _: 25.0 - jnp.prod(x),
+    )
+    res.check()
+    assert float(res.fun) == pytest.approx(17.0140173, rel=1e-6)
+    assert float(res.x[0]) == pytest.approx(1.0, abs=1e-9)
+    assert float(res.multipliers.lower[0]) > 0.0
+    assert jnp.allclose(res.multipliers.lower[1:], 0.0)
+
+    # Problem 106, a heat-exchanger network whose terms span eight decades.
+    res = minimize(
+        lambda x, _: x[0] + x[1] + x[2],
+        jnp.array([5000.0, 5000.0, 5000.0, 200.0, 350.0, 150.0, 225.0, 425.0]),
+        method=method,
+        bounds=(
+            jnp.array([100.0, 1000.0, 1000.0, 10.0, 10.0, 10.0, 10.0, 10.0]),
+            jnp.array([1e4, 1e4, 1e4, 1e3, 1e3, 1e3, 1e3, 1e3]),
+        ),
+        ineq_constraints=_heat_exchangers,
+    )
+    res.check()
+    assert float(res.fun) == pytest.approx(7049.248, rel=1e-5)
+
+
+@pytest.mark.parametrize("size", [1e-6, 1.0, 1e9])
+def test_result_does_not_depend_on_units(size: float) -> None:
+    # The same problem with its objective, constraint, and one variable in other units.
+    target = jnp.array([2.0, 3.0])
+
+    def cost(x: jax.Array, _: object) -> jax.Array:
+        return size * jnp.sum((x / jnp.array([size, 1.0]) - target) ** 2)
+
+    res = minimize(
+        cost,
+        jnp.array([0.5 * size, 0.5]),
+        ineq_constraints=lambda x, _: size * (x[0] / size + x[1] - 4.0),
+    )
+    res.check()
+    assert jnp.allclose(res.x / jnp.array([size, 1.0]), jnp.array([1.5, 2.5]), rtol=1e-6)
+    # Relaxing "size * (sum - 4) <= 0" by e raises the limit on the sum by e / size.
+    assert float(res.multipliers.inequality[0]) == pytest.approx(1.0, rel=1e-4)
+
+
+def test_small_objective_on_a_large_offset_is_resolved() -> None:
+    res = minimize(
+        lambda t, _: 1e9 + 1e3 * (t - 350.0) ** 2, jnp.asarray(300.0), bounds=(200.0, 500.0)
+    )
+    assert bool(res.converged)
+    assert float(res.x) == pytest.approx(350.0, abs=1e-3)
+
+
+def test_trial_points_where_the_objective_is_not_finite_are_rejected() -> None:
+    res = minimize(lambda x, _: -jnp.sqrt(4.0 - x**2) - x, jnp.asarray(0.0))
+    res.check()
+    assert float(res.x) == pytest.approx(jnp.sqrt(2.0), abs=1e-5)
+
+
+def test_contradictory_constraints_are_reported_as_infeasible() -> None:
+    res = minimize(
+        lambda x, _: x @ x,
+        jnp.ones(2),
+        ineq_constraints=lambda x, _: jnp.array([x[0] + x[1] + 1.0, 1.0 - x[0] - x[1]]),
+    )
+    assert int(res.report.status) == SolveStatus.INFEASIBLE
+    with pytest.raises(ConvergenceError, match="infeasible"):
+        res.check()
+    crossed = minimize(lambda x, _: x**2, jnp.asarray(1.0), bounds=(2.0, 1.0))
+    assert int(crossed.report.status) == SolveStatus.INVALID_INPUT
+
+
+def test_objective_that_starts_out_nonfinite_is_reported() -> None:
+    res = minimize(lambda x, _: jnp.log(x), jnp.asarray(-1.0))
+    assert int(res.report.status) == SolveStatus.NONFINITE
+
+
+def test_result_and_multipliers_differentiate_through_theta_captures_and_bounds() -> None:
+    # min (x - a)^2 + (y - b)^2 s.t. x + y <= c, y >= d: with both active, y = d and
+    # x = c - d, and the shadow price of the inequality is 2 (a - c + d).
+    def solve(p: jax.Array) -> jax.Array:
+        res = minimize(
+            lambda v, a: (v[0] - a) ** 2 + (v[1] - p[1]) ** 2,
+            jnp.array([0.0, 2.0]),
+            p[0],
+            ineq_constraints=lambda v, _: v[0] + v[1] - p[2],
+            bounds=(jnp.array([-10.0, 0.0]).at[1].set(p[3]), None),
+        )
+        return jnp.concatenate([res.x, res.multipliers.inequality, res.fun[None]])
+
+    p = jnp.array([3.0, 0.0, 2.0, 1.0])
+    # The rows are x, y, the shadow price, and the objective.
+    exact = jnp.array(
+        [[0.0, 0, 1, -1], [0.0, 0, 0, 1], [2.0, 0, -2, 2], [4.0, -2, -4, 6]], dtype=float
+    )
+    assert jnp.allclose(solve(p), jnp.array([1.0, 1.0, 4.0, 5.0]), atol=1e-6)
+    assert jnp.allclose(jax.jacfwd(solve)(p), exact, atol=1e-5)
+    assert jnp.allclose(jax.jacrev(solve)(p), exact, atol=1e-5)
+    assert jnp.allclose(jax.jit(jax.jacrev(solve))(p), exact, atol=1e-5)
+
+
+def test_uncompiled_functions_give_the_same_result() -> None:
+    def cost(x: jax.Array, a: float) -> jax.Array:
+        return jnp.sum((x - a) ** 2) + jnp.sum(x**4)
+
+    compiled = minimize(cost, jnp.zeros(2), 2.0)
+    direct = minimize(cost, jnp.zeros(2), 2.0, jit=False)
+    assert jnp.allclose(compiled.x, direct.x, rtol=1e-12)
+    assert int(compiled.n_iter) == int(direct.n_iter)
+
+
+def test_unknown_options_are_rejected() -> None:
+    with pytest.raises(ValueError, match="bfgs"):
+        minimize(lambda x, _: x**2, jnp.asarray(1.0), method="spg")
+    with pytest.raises(ValueError, match="tol"):
+        minimize(lambda x, _: x**2, jnp.asarray(1.0), tol=0.0)
+
+
+# --------------------------------------------------------------------------- #
+# Least squares
+# --------------------------------------------------------------------------- #
+def test_least_squares_fits_an_arrhenius_law_in_its_natural_units() -> None:
+    # The prefactor and the activation temperature differ by six decades.
+    t = jnp.linspace(300.0, 400.0, 11)
+    rate = 1e9 * jnp.exp(-7000.0 / t)
+
+    def fit(rate: jax.Array) -> jax.Array:
+        res = least_squares(
+            lambda k, r: k["a"] * jnp.exp(-k["e"] / t) / r - 1.0, {"a": 1e8, "e": 6000.0}, rate
+        )
+        res.check()
+        return jnp.stack([res.x["a"], res.x["e"]])
+
+    assert jnp.allclose(fit(rate), jnp.array([1e9, 7000.0]), rtol=1e-6)
+    # Doubling every rate doubles the prefactor and leaves the activation energy.
+    slope = jax.jvp(fit, (rate,), (rate,))[1]
+    assert float(slope[0]) == pytest.approx(1e9, rel=1e-6)
+    assert float(slope[1]) == pytest.approx(0.0, abs=1e-3)
+
+
+def test_least_squares_respects_bounds() -> None:
+    # The free optimum is (3, 1). With x <= 2 it moves along the coupled residual.
+    def residual(x: jax.Array, _: object) -> jax.Array:
+        return jnp.array([x[0] - 3.0, x[0] + x[1] - 4.0, 0.5 * (x[1] - 1.0)])
+
+    res = least_squares(residual, jnp.array([0.0, 0.0]), bounds=(None, jnp.array([2.0, 10.0])))
+    res.check()
+    # d/dy of (y - 2)^2 + 0.25 (y - 1)^2 is zero at y = 1.8.
+    assert jnp.allclose(res.x, jnp.array([2.0, 1.8]), atol=1e-6)
+    assert float(res.multipliers.upper[0]) == pytest.approx(1.2, abs=1e-6)
+
+
+def test_least_squares_reports_a_fit_that_did_not_finish() -> None:
+    res = least_squares(lambda x, _: jnp.exp(x) - 5.0, jnp.array([0.0]), max_iter=1)
+    assert int(res.report.status) == SolveStatus.MAX_ITERATIONS
+    with pytest.raises(ConvergenceError):
+        res.check()

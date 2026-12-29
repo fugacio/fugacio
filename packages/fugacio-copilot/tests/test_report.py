@@ -64,3 +64,20 @@ def test_summarize_transcript_lists_calls_and_answer() -> None:
     md = summarize_transcript(result)
     assert "bubble_pressure" in md
     assert "The bubble pressure is 9.5 bar." in md
+
+
+def test_stream_table_matches_fractions_by_component_name() -> None:
+    def stream(components: tuple[str, ...], z: list[float]) -> Stream:
+        return Stream.from_fractions(components, jnp.array(z), 1.0, 300.0, 1e5)
+
+    table = stream_table(
+        {
+            "a": stream(("methane", "propane"), [0.9, 0.1]),
+            "b": stream(("propane", "methane"), [0.3, 0.7]),
+            "c": stream(("water",), [1.0]),
+        },
+        digits=1,
+    )
+    assert "| x[methane] | 0.9 | 0.7 | - |" in table
+    assert "| x[propane] | 0.1 | 0.3 | - |" in table
+    assert "| x[water] | - | - | 1.0 |" in table

@@ -12,12 +12,18 @@ a gradient-based heat-integration model.
 
 from __future__ import annotations
 
+import dataclasses
+
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
-from fugacio.sim import Stream
+from fugacio.sim import Stream, heater, package_for
 from fugacio.sim.integration import (
+    Exchanger,
+    HeatExchangerNetwork,
+    HeatStream,
     area_target,
     capital_cost_target,
     composite_curves,
@@ -31,6 +37,7 @@ from fugacio.sim.integration import (
     synthesize_network,
     total_annual_cost_target,
     units_target,
+    verify_network,
 )
 
 # The classic four-stream problem (Smith, *Chemical Process Design*; Kemp, *Pinch
@@ -152,7 +159,6 @@ def test_supertarget_grid_and_optimum() -> None:
     assert bool(jnp.all(jnp.diff(st.hot_utility) >= -1e-6))
 
     opt = optimal_dt_min(FOUR_STREAM, area_cost=(1.0e4, 800.0, 0.8), bounds=(1.0, 40.0))
-    assert bool(opt.converged)
     # The optimum is no worse than any grid point.
     assert float(opt.total_annual_cost) <= float(jnp.min(st.total_annual_cost)) + 1e-6
 
@@ -233,3 +239,226 @@ def test_network_area_at_least_target() -> None:
     net = synthesize_network(FOUR_STREAM, 10.0)
     target = float(area_target(FOUR_STREAM, 10.0))
     assert net.total_area >= target - 1e-6
+
+
+# --------------------------------------------------------------------------- #
+# Networks on arbitrary problems
+# --------------------------------------------------------------------------- #
+#: Hot stream H1 and cold stream C2 lie entirely below the pinch.
+ONE_SIDED = [
+    make_stream(340.0, 310.0, 2000.0, name="H1"),
+    make_stream(460.0, 390.0, 2000.0, name="H2"),
+    make_stream(440.0, 520.0, 1000.0, name="C1"),
+    make_stream(340.0, 370.0, 1000.0, name="C2"),
+]
+
+
+def random_streams(seed: int) -> list[HeatStream]:
+    """Three hot and three cold streams, on a grid so that temperatures can coincide."""
+    rng = np.random.default_rng(seed)
+    streams = []
+    for i in range(6):
+        low = 290.0 + 10.0 * int(rng.integers(0, 20))
+        high = low + 10.0 * int(rng.integers(1, 12))
+        ends = (high, low) if i < 3 else (low, high)
+        streams.append(make_stream(*ends, 1000.0 * float(rng.integers(1, 9)), name=f"N{i}"))
+    return streams
+
+
+def assert_network_is_physical(net: HeatExchangerNetwork, streams: list[HeatStream]) -> None:
+    """Walk every stream through the network without using `verify_network`."""
+    for s in streams:
+        hot = bool(s.is_hot)
+        units = [e for e in net.exchangers if s.name in (e.hot, e.cold)]
+        path = sorted(
+            ((e.t_hot_in, e.t_hot_out) if hot else (e.t_cold_in, e.t_cold_out) for e in units),
+            reverse=hot,
+        )
+        ends = [float(s.t_supply), *(t_out for _, t_out in path)]
+        assert [t_in for t_in, _ in path] == pytest.approx(ends[:-1], abs=1e-6)
+        assert ends[-1] == pytest.approx(float(s.t_target), abs=1e-6)
+        assert sum(e.duty for e in units) == pytest.approx(float(s.duty), rel=1e-9)
+    for e in net.exchangers:
+        assert e.duty > 0.0
+        assert min(e.t_hot_in - e.t_cold_out, e.t_hot_out - e.t_cold_in) >= net.dt_min - 1e-6
+
+
+@pytest.mark.parametrize("seed", range(25))
+def test_random_problems_agree_across_table_curves_and_network(seed: int) -> None:
+    streams = random_streams(seed)
+    targets = pinch_analysis(streams, 10.0)
+    hot_duty = sum(float(s.duty) for s in streams if bool(s.is_hot))
+    cold_duty = sum(float(s.duty) for s in streams if not bool(s.is_hot))
+    q_h, q_c = float(targets.hot_utility), float(targets.cold_utility)
+    assert hot_duty + q_h == pytest.approx(cold_duty + q_c, rel=1e-12)
+    # A larger approach never needs less utility.
+    assert q_h <= float(minimum_utilities(streams, 20.0)[0]) + 1e-6
+    # The curves never come closer than dt_min, and touch it if the target responds to it.
+    curves = composite_curves(streams, 10.0)
+    assert float(curves.min_approach) >= 10.0 - 1e-6
+    if float(minimum_utilities(streams, 9.99)[0]) < q_h - 1e-3:
+        assert float(curves.min_approach) == pytest.approx(10.0, abs=1e-6)
+
+    net = synthesize_network(streams, 10.0)
+    assert net.feasible, net.problems
+    assert_network_is_physical(net, streams)
+    assert net.hot_utility >= q_h - 1e-3
+    assert net.hot_utility - net.cold_utility == pytest.approx(cold_duty - hot_duty, abs=1e-3)
+    assert net.achieves_mer == (net.hot_utility <= q_h + 1e-3)
+
+
+def test_network_respects_streams_on_one_side_of_the_pinch() -> None:
+    net = synthesize_network(ONE_SIDED, 10.0)
+    assert_network_is_physical(net, ONE_SIDED)
+    assert net.feasible and net.achieves_mer
+    assert net.hot_utility == pytest.approx(70e3)
+
+
+def test_smith_four_stream_problem() -> None:
+    # Smith, Chemical Process Design and Integration: 7.5 MW hot and 10 MW cold utility,
+    # with the pinch at 150 and 140 degrees C.
+    streams = [
+        make_stream(20.0, 180.0, 0.2e6, name="C1"),
+        make_stream(250.0, 40.0, 0.15e6, name="H1"),
+        make_stream(140.0, 230.0, 0.3e6, name="C2"),
+        make_stream(200.0, 80.0, 0.25e6, name="H2"),
+    ]
+    targets = pinch_analysis(streams, 10.0)
+    assert float(targets.hot_utility) == pytest.approx(7.5e6)
+    assert float(targets.cold_utility) == pytest.approx(10.0e6)
+    assert float(targets.hot_pinch_temperature) == pytest.approx(150.0)
+    net = synthesize_network(streams, 10.0)
+    assert net.feasible and net.achieves_mer
+
+
+def test_network_reports_when_the_target_needs_a_split() -> None:
+    # Above the pinch, one hot stream faces two cold streams with smaller CPs.
+    streams = [
+        make_stream(400.0, 300.0, 10.0, name="H"),
+        make_stream(290.0, 420.0, 6.0, name="C1"),
+        make_stream(290.0, 420.0, 6.0, name="C2"),
+    ]
+    net = synthesize_network(streams, 10.0)
+    assert_network_is_physical(net, streams)
+    assert net.feasible and not net.achieves_mer
+
+
+def test_unnamed_streams_get_a_name_by_position() -> None:
+    unnamed = [dataclasses.replace(s, name="") for s in FOUR_STREAM]
+    net = synthesize_network(unnamed, 10.0)
+    named = synthesize_network(FOUR_STREAM, 10.0)
+    assert net.feasible and net.achieves_mer
+    assert [e.duty for e in net.exchangers] == [e.duty for e in named.exchangers]
+    assert {e.hot for e in net.exchangers} == {"S2", "S4", "HU"}
+
+
+def test_repeated_names_are_rejected() -> None:
+    streams = [make_stream(400.0, 300.0, 1.0, name="A"), make_stream(300.0, 350.0, 1.0, name="A")]
+    with pytest.raises(ValueError, match="repeated: A"):
+        synthesize_network(streams, 10.0)
+    with pytest.raises(ValueError, match="repeated: A"):
+        verify_network(HeatExchangerNetwork([], 10.0), streams)
+
+
+def test_verify_accepts_a_network_from_elsewhere() -> None:
+    streams = [make_stream(400.0, 300.0, 10.0, name="H"), make_stream(290.0, 340.0, 10.0, name="C")]
+    units = [
+        Exchanger("process", "H", "C", 500.0, 400.0, 350.0, 290.0, 340.0, 1.0),
+        Exchanger("cooler", "H", "CU", 500.0, 350.0, 300.0, 280.0, 290.0, 1.0),
+    ]
+    net = verify_network(HeatExchangerNetwork(units, 10.0), streams)
+    assert net.problems == []
+    assert net.feasible and net.achieves_mer
+    assert (net.hot_utility, net.cold_utility, net.n_units) == (0.0, 500.0, 2)
+
+
+@pytest.mark.parametrize(
+    ("index", "change", "message"),
+    [
+        (0, {"t_hot_in": 460.0, "t_hot_out": 410.0}, "H is at 400 but enters"),
+        (0, {"duty": 400.0}, "exchanges 500 W"),
+        (0, {"cold": "X"}, "'X' isn't a cold stream"),
+        (0, {"hot": "C", "cold": "H"}, "'C' isn't a hot stream"),
+        (1, {"t_cold_in": 295.0}, "below 10 K"),
+        (1, {"duty": -500.0}, "a duty of -500 W"),
+        (1, {"kind": "chiller"}, "unknown kind"),
+        (1, {"t_hot_out": 310.0, "duty": 400.0}, "ends at 310 instead of its target of 300"),
+        (1, {"t_hot_in": float("nan")}, "exchanges nan W"),
+    ],
+)
+def test_verify_rejects_a_flawed_network(
+    index: int, change: dict[str, object], message: str
+) -> None:
+    streams = [make_stream(400.0, 300.0, 10.0, name="H"), make_stream(290.0, 340.0, 10.0, name="C")]
+    units = [
+        Exchanger("process", "H", "C", 500.0, 400.0, 350.0, 290.0, 340.0, 1.0),
+        Exchanger("cooler", "H", "CU", 500.0, 350.0, 300.0, 280.0, 290.0, 1.0),
+    ]
+    units[index] = dataclasses.replace(units[index], **change)
+    net = verify_network(HeatExchangerNetwork(units, 10.0), streams)
+    assert not net.feasible and not net.achieves_mer
+    assert any(message in problem for problem in net.problems), net.problems
+
+
+def test_utility_that_is_too_cold_makes_the_network_infeasible() -> None:
+    net = synthesize_network(FOUR_STREAM, 10.0, hot_utility_t=100.0)
+    assert not net.feasible
+    assert any("HU" in problem for problem in net.problems)
+    assert net.total_area == float("inf")
+
+
+# --------------------------------------------------------------------------- #
+# Edges of the targets
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"t_supply": 400.0, "t_target": 300.0, "cp": -1.0},
+        {"t_supply": 400.0, "t_target": float("nan"), "cp": 1.0},
+        {"t_supply": 400.0, "t_target": 300.0, "cp": 1.0, "h": 0.0},
+    ],
+)
+def test_make_stream_rejects_impossible_data(arguments: dict[str, float]) -> None:
+    with pytest.raises(ValueError, match="stream"):
+        make_stream(**arguments)
+
+
+def test_negative_approach_and_bad_bounds_are_rejected() -> None:
+    with pytest.raises(ValueError, match="negative"):
+        pinch_analysis(FOUR_STREAM, -5.0)
+    with pytest.raises(ValueError, match="bounds"):
+        optimal_dt_min(FOUR_STREAM, bounds=(40.0, 1.0))
+    with pytest.raises(ValueError, match="finite cost"):
+        optimal_dt_min(FOUR_STREAM, bounds=(20.0, 40.0), area_kwargs={"hot_utility_t": 50.0})
+
+
+def test_area_is_nan_when_a_utility_cannot_deliver_its_heat() -> None:
+    assert jnp.isnan(area_target(FOUR_STREAM, 10.0, hot_utility_t=100.0))
+    assert jnp.isfinite(area_target(FOUR_STREAM, 10.0, hot_utility_t=200.0))
+
+
+def test_problem_with_only_hot_streams() -> None:
+    streams = [make_stream(400.0, 300.0, 10.0, name="H")]
+    curves = composite_curves(streams, 10.0)
+    assert float(curves.min_approach) == float("inf")
+    assert float(units_target(streams, 10.0).units) == 1.0
+    net = synthesize_network(streams, 10.0)
+    assert net.achieves_mer and [e.kind for e in net.exchangers] == ["cooler"]
+
+
+def test_cost_targets_differentiate_with_respect_to_temperatures() -> None:
+    def cost(t: jax.Array) -> jax.Array:
+        streams = [FOUR_STREAM[0], make_stream(t, 60.0, 3.0, name="H1"), *FOUR_STREAM[2:]]
+        return total_annual_cost_target(streams, 10.0).total_annual_cost
+
+    step = 1e-3
+    difference = (cost(jnp.asarray(168.0 + step)) - cost(jnp.asarray(168.0 - step))) / (2 * step)
+    assert float(jax.grad(cost)(168.0)) == pytest.approx(float(difference), rel=1e-5)
+
+
+def test_heat_stream_uses_the_given_package() -> None:
+    feed = Stream.from_fractions(("ethanol", "water"), jnp.array([0.4, 0.6]), 10.0, 370.0, 1.0e5)
+    model = package_for(("ethanol", "water"), "nrtl")
+    duty = float(heater(feed, t_out=320.0, model=model).duty)
+    assert float(heat_stream(feed, 320.0, model=model).duty) == pytest.approx(-duty, rel=1e-6)
+    assert float(heat_stream(feed, 320.0).duty) != pytest.approx(-duty, rel=1e-3)

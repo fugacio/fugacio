@@ -18,7 +18,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.flatten_util import ravel_pytree
 
-from fugacio.sim.eo.blocks import Block, Context, Scales
+from fugacio.sim.eo.blocks import Block, Context, Scales, Spec, resolve
 from fugacio.sim.graph import ProcessGraph, ProcessUnit, ResidualGraph, stream_vector, vector_stream
 from fugacio.sim.numerics import newton_iterations
 from fugacio.sim.properties import Model, _resolve, resolve_package
@@ -63,7 +63,6 @@ class _Plan(NamedTuple):
     internal: tuple[str, ...]
     aux_scales: dict[str, float]
     unravel: Callable[[Array], Any]
-    core: Callable[..., tuple[Array, SolveReport]]
     newton: Callable[..., tuple[Array, SolveReport]]
     n_unknowns: int
     n_equations: int
@@ -79,16 +78,21 @@ class _DesignSpec:
 
     manipulated: str
     measure: Measure
-    target: float | Array
-    init: float | Array
+    target: Spec
+    init: float
 
     def scale(self) -> float:
         """Scale for the freed variable (its initial magnitude, floored)."""
-        return float(max(abs(float(self.init)), 1.0))
+        return max(abs(self.init), 1.0)
 
-    def residual_scale(self) -> float:
-        """Scale for the spec residual (the target magnitude, floored)."""
-        return float(max(abs(float(self.target)), 1.0))
+    def residual(self, streams: Mapping[str, Stream], theta: Mapping[str, Any]) -> Array:
+        """The controlled variable's relative distance from its target."""
+        target = resolve(
+            self.target if isinstance(self.target, str) else theta["targets"][self.manipulated],
+            theta["params"],
+        )
+        scale = jax.lax.stop_gradient(jnp.maximum(jnp.abs(target), 1.0))
+        return jnp.reshape((self.measure(streams) - target) / scale, (1,))
 
 
 @dataclass(frozen=True)
@@ -132,12 +136,12 @@ def _stream_scales(components: tuple[str, ...], sc: Scales) -> Array:
     return jnp.asarray([*[sc.flow] * c, sc.temperature, sc.pressure, *[sc.flow] * c])
 
 
-def _pack_stream(s: Stream, sc: Scales, pkg: Any = None) -> Array:
+def _pack_stream(s: Stream, sc: Scales) -> Array:
     """Pack the common process stream coordinates using declared scales."""
     return stream_vector(s) / _stream_scales(s.components, sc)
 
 
-def _unpack_stream(vec: Array, components: tuple[str, ...], sc: Scales, pkg: Any = None) -> Stream:
+def _unpack_stream(vec: Array, components: tuple[str, ...], sc: Scales) -> Stream:
     """Restore material, temperature, pressure, and resolved vapor inventory."""
     return vector_stream(vec * _stream_scales(components, sc), components)
 
@@ -185,7 +189,14 @@ class EOFlowsheet:
 
     # -- construction ------------------------------------------------------ #
     def feed(self, name: str, stream: Stream) -> EOFlowsheet:
-        """Register a fresh feed stream by name. Returns ``self`` for chaining."""
+        """Register a fresh feed stream by name. Returns ``self`` for chaining.
+
+        Raises:
+            ValueError: If the name is already taken. To change an existing feed,
+                assign to ``feeds[name]``.
+        """
+        if name in self.feeds:
+            raise ValueError(f"duplicate feed name {name!r}")
         self.feeds[name] = stream
         return self
 
@@ -198,9 +209,9 @@ class EOFlowsheet:
         self,
         manipulated: str,
         measure: Measure,
-        target: float | Array,
+        target: Spec,
         *,
-        init: float | Array,
+        init: float,
     ) -> EOFlowsheet:
         """Add a design spec: free parameter ``manipulated`` to hit ``measure = target``.
 
@@ -214,15 +225,19 @@ class EOFlowsheet:
                 freedom). Its value becomes an unknown; the value passed in
                 ``params`` for this key, if any, is ignored.
             measure: Reads the controlled variable from the solved streams.
-            target: Desired value of the controlled variable.
+            target: Desired value of the controlled variable, or the name of the
+                parameter that holds it. The solution is differentiable in both.
             init: Initial guess for the manipulated variable.
 
         Returns:
             ``self`` for chaining.
+
+        Raises:
+            ValueError: If another specification already frees ``manipulated``.
         """
         if any(spec.manipulated == manipulated for spec in self.specs):
             raise ValueError(f"design variable {manipulated!r} is already freed by a specification")
-        self.specs.append(_DesignSpec(manipulated, measure, target, init))
+        self.specs.append(_DesignSpec(manipulated, measure, target, float(init)))
         return self
 
     # -- topology ---------------------------------------------------------- #
@@ -435,8 +450,6 @@ class EOFlowsheet:
         ctx: Context,
         internal: Sequence[str],
         u: Mapping[str, Any],
-        *,
-        for_residual: bool = False,
     ) -> dict[str, Stream]:
         """Reconstruct the full physical streams dict (feeds + internal) from unknowns."""
         return {
@@ -448,20 +461,27 @@ class EOFlowsheet:
         self,
         streams: Mapping[str, Stream],
         u: Mapping[str, Any],
-        params: Mapping[str, Any],
+        theta: Mapping[str, Any],
         aux_scales: Mapping[str, float],
         ctx: Context,
     ) -> Array:
         """Stack all block residuals and design-spec residuals into one vector."""
-        params = dict(params)
+        params = dict(theta["params"])
         aux = {k: u["a"][k] * aux_scales[k] for k in aux_scales}
         for sp in self.specs:
             params[sp.manipulated] = u["d"][sp.manipulated] * sp.scale()
         parts = [blk.residuals(streams, aux, params, ctx) for blk in self.blocks]
-        for sp in self.specs:
-            val = sp.measure(streams)
-            parts.append(((val - jnp.asarray(sp.target)) / sp.residual_scale())[None])
+        parts.extend(sp.residual(streams, theta) for sp in self.specs)
         return jnp.concatenate(parts)
+
+    def _theta(self, params: Any, feeds: Any, pkg: Any) -> dict[str, Any]:
+        """Every value the equations depend on, as one differentiable pytree."""
+        targets = {
+            sp.manipulated: jnp.asarray(sp.target, dtype=float)
+            for sp in self.specs
+            if not isinstance(sp.target, str)
+        }
+        return {"params": params, "feeds": feeds, "pkg": pkg, "targets": targets}
 
     def _residual_fn(
         self,
@@ -475,10 +495,8 @@ class EOFlowsheet:
         def residual(x: Array, theta: Any) -> Array:
             u = unravel(x)
             current_ctx = replace(ctx, model=theta["pkg"])
-            streams = self._assemble_streams(
-                theta["feeds"], current_ctx, internal, u, for_residual=True
-            )
-            return self._assemble_residual(streams, u, theta["params"], aux_scales, current_ctx)
+            streams = self._assemble_streams(theta["feeds"], current_ctx, internal, u)
+            return self._assemble_residual(streams, u, theta, aux_scales, current_ctx)
 
         return residual
 
@@ -500,26 +518,44 @@ class EOFlowsheet:
         streams0 = self._initial_streams(ctx, internal, params, feeds, guess, sweeps)
         aux0 = self._initial_aux(ctx, {**feeds, **streams0}, params)
         return {
-            "s": {name: _pack_stream(streams0[name], ctx.scales, ctx.package) for name in internal},
+            "s": {name: _pack_stream(streams0[name], ctx.scales) for name in internal},
             "a": {k: aux0[k] / aux_scales[k] for k in aux_scales},
             "d": {sp.manipulated: jnp.asarray(sp.init) / sp.scale() for sp in self.specs},
         }
 
     # -- compiled plan (cached per structure) ------------------------------ #
+    def _named(self, params: Mapping[str, Any] | None) -> tuple[EOFlowsheet, dict[str, Any]]:
+        """This flowsheet with every literal specification moved into the parameters."""
+        values = dict(params or {})
+        blocks = []
+        for i, block in enumerate(self.blocks):
+            named, literals = block.name_literals(f"@{i}.")
+            blocks.append(named)
+            values.update({k: jnp.asarray(v, dtype=float) for k, v in literals.items()})
+        twin = replace(self, blocks=blocks)
+        twin._plans = self._plans
+        return twin, values
+
     def _structural_key(self, sweeps: int, tol: float, max_iter: int) -> tuple[Any, ...]:
         """A hashable key capturing everything the compiled residual depends on.
 
-        Block ``repr`` captures every literal field (so a changed inline spec
-        rebuilds); feeds contribute only their names/components/shapes (their
-        *values* are dynamic inputs to the JIT, so changing them is free); specs
-        contribute their manipulated key and measure identity.
+        Block ``repr`` captures the structure, since literal specifications have
+        become named parameters (see `_named`). Feeds contribute only their names,
+        components, and shapes, and design specs their manipulated key and measure
+        identity. Every value is a dynamic input, so changing one doesn't compile.
         """
         feeds_sig = tuple(
             (name, self.feeds[name].components, tuple(self.feeds[name].n.shape))
             for name in sorted(self.feeds)
         )
         specs_sig = tuple(
-            (sp.manipulated, id(sp.measure), repr(sp.target), repr(sp.init)) for sp in self.specs
+            (
+                sp.manipulated,
+                id(sp.measure),
+                sp.target if isinstance(sp.target, str) else None,
+                sp.init,
+            )
+            for sp in self.specs
         )
         scales_sig = None if self.scales is None else repr(self.scales)
         model_sig = resolve_package(self._components(), self.model).signature()
@@ -564,8 +600,10 @@ class EOFlowsheet:
         block_equations = []
         row = 0
         size = pattern.columns
-        for index in range(len(self.blocks) + len(self.specs)):
-            count = self.blocks[index].n_residuals(ctx) if index < len(self.blocks) else 1
+        # Bind this structure's own lists: a cached plan outlives later edits.
+        blocks, specs = tuple(self.blocks), tuple(self.specs)
+        for index in range(len(blocks) + len(specs)):
+            count = blocks[index].n_residuals(ctx) if index < len(blocks) else 1
             indices = tuple(
                 sorted({c for columns in pattern.rows[row : row + count] for c in columns})
             )
@@ -576,13 +614,12 @@ class EOFlowsheet:
                 current_ctx = replace(ctx, model=theta["pkg"])
                 streams = self._assemble_streams(theta["feeds"], current_ctx, internal, u)
                 params = dict(theta["params"])
-                for spec in self.specs:
+                for spec in specs:
                     params[spec.manipulated] = u["d"][spec.manipulated] * spec.scale()
-                if index < len(self.blocks):
+                if index < len(blocks):
                     aux = {k: u["a"][k] * aux_scales[k] for k in aux_scales}
-                    return self.blocks[index].residuals(streams, aux, params, current_ctx)
-                spec = self.specs[index - len(self.blocks)]
-                return jnp.atleast_1d((spec.measure(streams) - spec.target) / spec.residual_scale())
+                    return blocks[index].residuals(streams, aux, params, current_ctx)
+                return specs[index - len(blocks)].residual(streams, theta)
 
             block_equations.append((indices, count, local))
             row += count
@@ -609,9 +646,8 @@ class EOFlowsheet:
             )
         lower = ravel_pytree(lower_tree)[0]
 
-        def newton(x0: Array, params_: Any, feeds_: Any, pkg_: Any) -> tuple[Array, SolveReport]:
+        def newton(x0: Array, theta: Any) -> tuple[Array, SolveReport]:
             """Newton solve from an externally supplied (detached) seed ``x0``."""
-            theta = {"params": params_, "feeds": feeds_, "pkg": pkg_}
             if system is None:
                 raise ValueError("flowsheet is not square")
             result = newton_iterations(
@@ -627,26 +663,12 @@ class EOFlowsheet:
             value = system.attach(result.value, theta, result.report.converged)
             return value, result.report
 
-        def core(params_: Any, feeds_: Any, pkg_: Any) -> tuple[Array, SolveReport]:
-            raw_params, raw_feeds, raw_pkg = jax.lax.stop_gradient((params_, feeds_, pkg_))
-            u0 = self._initial_unknowns(
-                replace(ctx, model=raw_pkg),
-                internal,
-                aux_scales,
-                raw_params,
-                raw_feeds,
-                None,
-                sweeps,
-            )
-            return newton(ravel_pytree(u0)[0], params_, feeds_, pkg_)
-
         report = self.degrees_of_freedom()
         plan = _Plan(
             ctx=ctx,
             internal=internal,
             aux_scales=aux_scales,
             unravel=unravel,
-            core=core,
             newton=newton,
             n_unknowns=report.n_unknowns,
             n_equations=report.n_equations,
@@ -671,7 +693,7 @@ class EOFlowsheet:
         """
         import numpy as np
 
-        params = dict(params or {})
+        self, params = self._named(params)
         plan = self._get_plan(params, 0, 1e-10, 60)
         pkg = resolve_package(self._components(), self.model)
         ctx = replace(plan.ctx, model=pkg)
@@ -680,9 +702,7 @@ class EOFlowsheet:
         )
         x = ravel_pytree(u)[0]
         residual = self._residual_fn(ctx, plan.internal, plan.aux_scales, plan.unravel)
-        jac = np.asarray(
-            jax.jacrev(residual)(x, {"params": params, "feeds": self.feeds, "pkg": pkg})
-        )
+        jac = np.asarray(jax.jacrev(residual)(x, self._theta(params, self.feeds, pkg)))
         labels = self.equation_labels(ctx)
         variables = tuple(
             f"{jax.tree_util.keystr(path)}[{i}]"
@@ -770,7 +790,8 @@ class EOFlowsheet:
             tol: Maximum accepted scaled equation residual.
             max_iter: Newton iteration cap.
             check: Raise for concrete failures; mask compiled failed values with NaNs.
-            warm_start: Reuse the most recent converged state for this structure.
+            warm_start: Start from the most recent converged state for this structure.
+                A concrete solve that fails from there starts over from the feeds.
                 Ignored when ``guess`` is given.
             check_dof: If ``True``, raise when the flowsheet isn't square
                 (``degrees_of_freedom != 0``).
@@ -783,7 +804,7 @@ class EOFlowsheet:
             ValueError: If ``check_dof`` is true and the flowsheet isn't square.
             ConvergenceError: If a concrete solve fails and ``check`` is true.
         """
-        params = dict(params or {})
+        self, params = self._named(params)
         plan = self._get_plan(params, sweeps, tol, max_iter)
         pkg = resolve_package(self._components(), self.model)
 
@@ -796,36 +817,31 @@ class EOFlowsheet:
                     "Add or remove a design spec, or fix/free an operating variable."
                 )
 
-        # Seeds never carry derivatives. Local kernels are reused whether the
-        # orchestration is concrete or explicitly staged by the caller.
-        if (
-            guess is None
-            and not _is_traced(params, self.feeds, pkg)
-            and not (warm_start and plan.seed)
-        ):
-            x_star, solve_report = plan.core(params, self.feeds, pkg)
-        else:
-            # Warm-start from the last concrete solution when available (so no
-            # sequential-modular sweeps run under autodiff); otherwise build the
-            # seed eagerly this once.
-            if guess is None and warm_start and plan.seed:
-                x0 = plan.seed[0]
-            else:
-                raw_params, raw_feeds, raw_pkg, raw_guess = jax.lax.stop_gradient(
-                    (params, self.feeds, pkg, guess)
-                )
-                u0 = self._initial_unknowns(
-                    replace(plan.ctx, model=raw_pkg),
-                    plan.internal,
-                    plan.aux_scales,
-                    raw_params,
-                    raw_feeds,
-                    raw_guess,
-                    sweeps,
-                )
-                x0 = ravel_pytree(u0)[0]
-            x0 = jax.lax.stop_gradient(x0)
-            x_star, solve_report = plan.newton(x0, params, self.feeds, pkg)
+        theta = self._theta(params, self.feeds, pkg)
+
+        def sweep() -> Array:
+            """A detached seed from forward sweeps through the units."""
+            raw_params, raw_feeds, raw_pkg, raw_guess = jax.lax.stop_gradient(
+                (params, self.feeds, pkg, guess)
+            )
+            u0 = self._initial_unknowns(
+                replace(plan.ctx, model=raw_pkg),
+                plan.internal,
+                plan.aux_scales,
+                raw_params,
+                raw_feeds,
+                raw_guess,
+                sweeps,
+            )
+            return jax.lax.stop_gradient(ravel_pytree(u0)[0])
+
+        # Start from the last concrete solution when there is one, so that no
+        # forward sweep runs under autodiff.
+        warm = guess is None and warm_start and bool(plan.seed)
+        x_star, solve_report = plan.newton(plan.seed[0] if warm else sweep(), theta)
+        if warm and not _is_traced(solve_report) and not bool(solve_report.converged):
+            # A distant earlier solution mustn't decide whether this one is found.
+            x_star, solve_report = plan.newton(sweep(), theta)
 
         ctx = replace(plan.ctx, model=pkg)
         u = plan.unravel(x_star)

@@ -58,12 +58,25 @@ u  # [0.3], the most that the rate limit allows
 What the controller does by default:
 
 - **Input limits are hard.** The plan stays within `u_min`, `u_max`, and `du_max`, unless they conflict. That happens when the last input is so far outside its range that the rate limit can't bring it back in one step. Limits on the output are soft, so they never leave the problem without a solution.
-- **It removes steady offset.** It estimates a constant disturbance from the difference between the measurement and its prediction. On a stable plant, a load change or an imperfect model therefore doesn't leave a permanent error. A plant that integrates, such as the mass above, [does keep an offset](https://github.com/fugacio/fugacio/issues/36) under a steady push.
+- **It removes steady offset.** It estimates a constant disturbance from the difference between the measurement and its prediction, so a load change or an imperfect model doesn't leave a permanent error. For a stable plant, the disturbance acts on the outputs. For a plant that integrates, such as the mass above, it acts on the inputs, because a constant shift of the output would look just like a different position. Pass `disturbance="input"` or `"output"` to choose for yourself.
 - **It accounts for what comes after the horizon.** The cost of the final state comes from the infinite-horizon solution, which helps to keep a short horizon stable.
 
-Scale the inputs and outputs so that typical values are near 1. On a badly scaled problem, the optimizer can [stop early and still report success](https://github.com/fugacio/fugacio/issues/47).
+Here's the same controller with a steady push that it doesn't know about:
 
-If your model is continuous, pass `discretize=True` and `dt`, or convert it with `c2d`. To get a linear model from a nonlinear one, use [`linearize`](dynamics.md#analyze-a-linear-model).
+```python
+controller, memory = linear_feedback(mpc, jnp.zeros(2))
+pushed = simulate_closed_loop(
+    lambda x, u: plant.a @ x + plant.b @ (u + 0.3),
+    controller, jnp.zeros(2), memory,
+    constant_setpoint(1.0, 200),
+    measure=lambda x: plant.c @ x,
+)
+pushed.outputs[-1]  # [1.0]
+```
+
+If the limits contradict each other, `mpc.step` raises an error, or gives NaN in compiled code. `mpc.solve` returns the best attempt, with a `report` that says whether it's optimal.
+
+The model can't have a direct path from input to output, so `d` must be zero. If your model is continuous, pass `discretize=True` and `dt`, or convert it with `c2d`. To get a linear model from a nonlinear one, use [`linearize`](dynamics.md#analyze-a-linear-model).
 
 ## Estimate what you can't measure
 
@@ -76,7 +89,7 @@ A controller needs the full state of the plant, but you usually measure only par
 | `UnscentedKalmanFilter` | The model is strongly nonlinear |
 | `moving_horizon_estimate` | You want to refit a window of recent data at once |
 
-`moving_horizon_estimate` also accepts `state_bounds`, but for now they [limit only the oldest state](https://github.com/fugacio/fugacio/issues/33) in the window.
+`moving_horizon_estimate` also accepts `state_bounds`, which every state in the window respects. Use them for quantities that can't be negative, such as concentrations.
 
 The three filters hold a `GaussianState`, which is a mean and a covariance. This filter tracks a pendulum from its angle alone and estimates its speed:
 
@@ -125,7 +138,7 @@ u, plan = nmpc.step(jnp.array([3.0, 0.0]), jnp.zeros(1), theta=upright)
 u  # [3.016]
 ```
 
-Pass `plan` to the next step as the starting guess. For *economic* MPC, replace the tracking cost with energy use or product value.
+Pass `plan` to the next step as the starting guess. If you set a rate limit with `du_max`, the second argument, which is the last input, is what it's measured from. For *economic* MPC, replace the tracking cost with energy use or product value.
 
 ## Tune by gradient
 
@@ -179,7 +192,7 @@ filter_gain, covariance = kalman_gain(
 )
 ```
 
-Both solve a Riccati equation, `dare` or `care`, and both are differentiable. You can therefore design a plant and its controller together.
+Both solve a Riccati equation, `dare` or `care`, and both are differentiable. The result is NaN if no gain can stabilize the plant. You can therefore design a plant and its controller together.
 
 ### Quadratic programs
 
@@ -198,5 +211,7 @@ def best(limit):
 best(3.0)                # [0.75, 2.25]
 jax.jacobian(best)(3.0)  # [0.5, 0.5]: extra room is shared equally
 ```
+
+The solver scales the problem first, so your units don't matter. It then checks the full optimality conditions, and `converged` is true only if they hold. The `report` tells an infeasible problem from one that ran out of iterations.
 
 The derivative comes from the optimality conditions at the solution, not from the iterations.

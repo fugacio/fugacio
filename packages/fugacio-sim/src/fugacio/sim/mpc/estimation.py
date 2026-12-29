@@ -19,9 +19,9 @@ differentiable stack:
 * `moving_horizon_estimate`: estimation as *optimization*: fit the state
   trajectory over a sliding window to the measurements subject to the model, with
   an arrival cost summarizing the past. It is the estimation dual of MPC, it can
-  honor constraints (state positivity, bounds), and (because it is solved with
-  `fugacio.sim.argmin`) it differentiates through the optimum. For a
-  linear-Gaussian model with no constraints it reproduces the Kalman filter.
+  keep every state within bounds (such as positivity), and it differentiates through
+  the optimum. For a linear-Gaussian model with no bounds, it reproduces the Kalman
+  filter.
 """
 
 from __future__ import annotations
@@ -33,9 +33,15 @@ from typing import Any, NamedTuple
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.scipy.linalg import solve_triangular
 
-from fugacio.sim.mpc.riccati import kalman_gain
-from fugacio.sim.optimize import argmin
+from fugacio.sim.mpc.riccati import _weight, kalman_gain
+from fugacio.sim.optimize import least_squares
+from fugacio.thermo.diagnostics import (
+    SolveReport,
+    nan_unless_converged,
+    require_converged,
+)
 
 ArrayLike = Array | float
 
@@ -50,16 +56,6 @@ class GaussianState(NamedTuple):
 
     mean: Array
     cov: Array
-
-
-def _as_matrix(m: ArrayLike, dim: int) -> Array:
-    """Coerce a scalar / 1-D / 2-D covariance-like input to a ``(dim, dim)`` matrix."""
-    a = jnp.asarray(m, dtype=float)
-    if a.ndim == 0:
-        return a * jnp.eye(dim)
-    if a.ndim == 1:
-        return jnp.diag(a)
-    return a
 
 
 def _joseph_update(
@@ -92,8 +88,8 @@ class KalmanFilter:
     a: Array
     b: Array
     c: Array
-    q: Array
-    r: Array
+    q: ArrayLike
+    r: ArrayLike
     d: Array | None = None
 
     def predict(self, state: GaussianState, u: ArrayLike = 0.0) -> GaussianState:
@@ -101,7 +97,7 @@ class KalmanFilter:
         a = jnp.asarray(self.a, dtype=float)
         bu = jnp.asarray(self.b, dtype=float) @ jnp.atleast_1d(jnp.asarray(u, dtype=float))
         mean = a @ state.mean + bu
-        cov = a @ state.cov @ a.T + _as_matrix(self.q, a.shape[0])
+        cov = a @ state.cov @ a.T + _weight(self.q, a.shape[0], "q")
         return GaussianState(mean=mean, cov=0.5 * (cov + cov.T))
 
     def update(self, state: GaussianState, y: ArrayLike, u: ArrayLike = 0.0) -> GaussianState:
@@ -115,7 +111,7 @@ class KalmanFilter:
         )
         y_pred = c @ state.mean + feed
         post, _ = _joseph_update(
-            state.mean, state.cov, c, _as_matrix(self.r, c.shape[0]), y, y_pred
+            state.mean, state.cov, c, _weight(self.r, c.shape[0], "r"), y, y_pred
         )
         return post
 
@@ -146,8 +142,8 @@ class KalmanFilter:
         gain, _ = kalman_gain(
             jnp.asarray(self.a, float),
             jnp.asarray(self.c, float),
-            _as_matrix(self.q, self.a.shape[0]),
-            _as_matrix(self.r, self.c.shape[0]),
+            _weight(self.q, self.a.shape[0], "q"),
+            _weight(self.r, self.c.shape[0], "r"),
         )
         return gain
 
@@ -168,15 +164,15 @@ class ExtendedKalmanFilter:
 
     f: Callable[[Array, Array], Array]
     h: Callable[[Array], Array]
-    q: Array
-    r: Array
+    q: ArrayLike
+    r: ArrayLike
 
     def predict(self, state: GaussianState, u: ArrayLike = 0.0) -> GaussianState:
         """Time update: push the belief through ``f`` and propagate covariance via ``df/dx``."""
         u = jnp.atleast_1d(jnp.asarray(u, dtype=float))
         mean = self.f(state.mean, u)
         a = jax.jacobian(lambda x: self.f(x, u))(state.mean).reshape(mean.shape[0], -1)
-        cov = a @ state.cov @ a.T + _as_matrix(self.q, mean.shape[0])
+        cov = a @ state.cov @ a.T + _weight(self.q, mean.shape[0], "q")
         return GaussianState(mean=mean, cov=0.5 * (cov + cov.T))
 
     def update(self, state: GaussianState, y: ArrayLike) -> GaussianState:
@@ -187,7 +183,7 @@ class ExtendedKalmanFilter:
             y_pred.shape[0], -1
         )
         post, _ = _joseph_update(
-            state.mean, state.cov, c, _as_matrix(self.r, y_pred.shape[0]), y, y_pred
+            state.mean, state.cov, c, _weight(self.r, y_pred.shape[0], "r"), y, y_pred
         )
         return post
 
@@ -225,8 +221,8 @@ class UnscentedKalmanFilter:
 
     f: Callable[[Array, Array], Array]
     h: Callable[[Array], Array]
-    q: Array
-    r: Array
+    q: ArrayLike
+    r: ArrayLike
     alpha: float = field(default=1e-3)
     beta: float = field(default=2.0)
     kappa: float = field(default=0.0)
@@ -241,7 +237,14 @@ class UnscentedKalmanFilter:
 
     def _sigma_points(self, mean: Array, cov: Array, lam: float) -> Array:
         n = mean.shape[0]
-        sqrt = jnp.linalg.cholesky((n + lam) * (cov + 1e-12 * jnp.eye(n)))
+        # Factor the correlations, so that the shift which keeps a semidefinite covariance
+        # factorable is small next to every state's own spread.
+        var = jnp.diag(cov)
+        spread = jnp.where(var > 0.0, jnp.sqrt(jnp.where(var > 0.0, var, 1.0)), 0.0)
+        unit = jnp.where(spread > 0.0, spread, 1.0)
+        correlation = cov / unit[:, None] / unit
+        correlation = jnp.where(jnp.eye(n, dtype=bool), 1.0 + 1e-12, correlation)
+        sqrt = jnp.sqrt(n + lam) * spread[:, None] * jnp.linalg.cholesky(correlation)
         pts = [mean]
         for i in range(n):
             pts.append(mean + sqrt[:, i])
@@ -258,7 +261,7 @@ class UnscentedKalmanFilter:
         prop = jax.vmap(lambda x: self.f(x, u))(sig)
         mean = wm @ prop
         dev = prop - mean
-        cov = jnp.einsum("i,ij,ik->jk", wc, dev, dev) + _as_matrix(self.q, n)
+        cov = jnp.einsum("i,ij,ik->jk", wc, dev, dev) + _weight(self.q, n, "q")
         return GaussianState(mean=mean, cov=0.5 * (cov + cov.T))
 
     def update(self, state: GaussianState, y: ArrayLike) -> GaussianState:
@@ -271,7 +274,7 @@ class UnscentedKalmanFilter:
         y_mean = wm @ ypts
         dy = ypts - y_mean
         dx = sig - state.mean
-        p_yy = jnp.einsum("i,ij,ik->jk", wc, dy, dy) + _as_matrix(self.r, y_mean.shape[0])
+        p_yy = jnp.einsum("i,ij,ik->jk", wc, dy, dy) + _weight(self.r, y_mean.shape[0], "r")
         p_xy = jnp.einsum("i,ij,ik->jk", wc, dx, dy)
         gain = jnp.linalg.solve(p_yy.T, p_xy.T).T
         mean = state.mean + gain @ (y - y_mean)
@@ -307,12 +310,15 @@ class MHEResult(NamedTuple):
         trajectory: The full estimated state trajectory over the window ``(N, n)``.
         x0: The estimated state at the start of the window.
         noise: The estimated process-noise sequence ``(N - 1, n)``.
+        report: A `fugacio.thermo.SolveReport` for the optimization. If it failed in
+            compiled code, the estimates are NaN.
     """
 
     x: Array
     trajectory: Array
     x0: Array
     noise: Array
+    report: SolveReport
 
 
 def moving_horizon_estimate(
@@ -325,8 +331,8 @@ def moving_horizon_estimate(
     q: ArrayLike,
     r: ArrayLike,
     p0: ArrayLike,
-    state_bounds: tuple[Any, Any] | None = None,
-    max_iter: int = 200,
+    state_bounds: tuple[ArrayLike, ArrayLike] | None = None,
+    max_iter: int = 50,
 ) -> MHEResult:
     """Estimate the current state by fitting the model to a window of measurements.
 
@@ -336,11 +342,14 @@ def moving_horizon_estimate(
         ||x0 - x_prior||^2_{P0^{-1}}
             + sum_k ||w_k||^2_{Q^{-1}} + sum_k ||y_k - h(x_k)||^2_{R^{-1}}
 
-    subject to ``x_{k+1} = f(x_k, u_k) + w_k``, over the decision variables ``x0``
-    and the process-noise sequence ``w``. The optimum is found with
-    `fugacio.sim.argmin`, so the estimate is differentiable (and the
-    optional box ``state_bounds`` applies to ``x0``). For a linear-Gaussian model with no bounds
-    this reproduces the Kalman filter's posterior mean.
+    subject to ``x_{k+1} = f(x_k, u_k) + w_k`` and the optional box ``state_bounds`` on
+    every state. The decision variables are the states themselves, and the process noise
+    follows from them. A Gauss-Newton method solves a quadratic program per iteration, so
+    a linear model takes one or two. For a linear-Gaussian model with no bounds, the
+    result is the Kalman filter's posterior mean.
+
+    The estimate is differentiable, by the implicit function theorem, in every argument
+    and in whatever ``f`` and ``h`` close over.
 
     Args:
         f: Discrete transition ``f(x, u) -> x+``.
@@ -348,60 +357,72 @@ def moving_horizon_estimate(
         us: Window inputs ``(N - 1, m)``.
         ys: Window measurements ``(N, p)``.
         x_prior: Prior mean of the window's first state ``(n,)``.
-        q: Process-noise covariance ``(n, n)`` (scalar/diagonal broadcast).
+        q: Process-noise covariance ``(n, n)`` (scalar/diagonal broadcast). It must be
+            positive definite, as must ``r`` and ``p0``.
         r: Measurement-noise covariance ``(p, p)`` (scalar/diagonal broadcast).
         p0: Arrival-cost covariance ``(n, n)`` on ``x0 - x_prior``.
-        state_bounds: Optional ``(lower, upper)`` box on the window's first state. Later
-            states, including the returned estimate, can leave it.
-        max_iter: Optimizer iteration cap.
+        state_bounds: Optional ``(lower, upper)`` box on every state in the window. Each
+            side is a scalar or has one entry per state, and can be infinite.
+        max_iter: Cap on Levenberg-Marquardt iterations.
 
     Returns:
         An `MHEResult`.
+
+    Raises:
+        ValueError: If the shapes of the window's inputs and measurements don't match.
+        ConvergenceError: If a concrete optimization fails.
     """
-    us = jnp.atleast_2d(jnp.asarray(us, dtype=float))
-    ys = jnp.atleast_2d(jnp.asarray(ys, dtype=float))
-    x_prior = jnp.asarray(x_prior, dtype=float)
-    n = x_prior.shape[0]
-    horizon = ys.shape[0]
-    q_inv = jnp.linalg.inv(_as_matrix(q, n))
-    r_inv = jnp.linalg.inv(_as_matrix(r, ys.shape[1]))
-    p0_inv = jnp.linalg.inv(_as_matrix(p0, n))
-
-    def rollout(x0: Array, w: Array) -> Array:
-        def body(x: Array, uw: tuple[Array, Array]) -> tuple[Array, Array]:
-            u, wk = uw
-            x_next = f(x, u) + wk
-            return x_next, x_next
-
-        _, rest = jax.lax.scan(body, x0, (us, w))
-        return jnp.concatenate([x0[None, :], rest], axis=0)
-
-    def objective(z: dict[str, Array], _: Any) -> Array:
-        x0 = z["x0"]
-        w = z["w"]
-        traj = rollout(x0, w)
-        e0 = x0 - x_prior
-        cost = e0 @ p0_inv @ e0
-        cost = cost + jnp.sum(jax.vmap(lambda wk: wk @ q_inv @ wk)(w))
-
-        def meas_term(xk: Array, yk: Array) -> Array:
-            e = yk - jnp.atleast_1d(h(xk))
-            return e @ r_inv @ e
-
-        cost = cost + jnp.sum(jax.vmap(meas_term)(traj, ys))
-        return cost
-
-    z0 = {"x0": x_prior, "w": jnp.zeros((horizon - 1, n))}
-    bounds = None
-    if state_bounds is not None:
-        lo, hi = state_bounds
-        bounds = (
-            {"x0": jnp.broadcast_to(jnp.asarray(lo, float), (n,)), "w": -jnp.inf},
-            {"x0": jnp.broadcast_to(jnp.asarray(hi, float), (n,)), "w": jnp.inf},
+    us = jnp.asarray(us, dtype=float)
+    ys = jnp.asarray(ys, dtype=float)
+    x_prior = jnp.atleast_1d(jnp.asarray(x_prior, dtype=float))
+    if us.ndim != 2 or ys.ndim != 2 or us.shape[0] != ys.shape[0] - 1:
+        raise ValueError(
+            "us must have shape (N - 1, m) and ys must have shape (N, p), "
+            f"got {us.shape} and {ys.shape}"
         )
-    z_star = argmin(objective, z0, None, bounds=bounds, max_iter=max_iter)
-    traj = rollout(z_star["x0"], z_star["w"])
-    return MHEResult(x=traj[-1], trajectory=traj, x0=z_star["x0"], noise=z_star["w"])
+    n, horizon = x_prior.shape[0], ys.shape[0]
+
+    def whitener(cov: ArrayLike, dim: int, name: str) -> Array:
+        """``W`` with ``W^T W`` equal to the inverse covariance."""
+        root = jnp.linalg.cholesky(_weight(cov, dim, name))
+        return solve_triangular(root, jnp.eye(dim), lower=True)
+
+    w_q, w_r, w_p = whitener(q, n, "q"), whitener(r, ys.shape[1], "r"), whitener(p0, n, "p0")
+
+    def noise_of(traj: Array) -> Array:
+        return traj[1:] - jax.vmap(f)(traj[:-1], us)
+
+    def residual(z: Array, _: Any) -> Array:
+        """Whitened residuals, whose sum of squares is the cost."""
+        traj = z.reshape(horizon, n)
+        misfit = ys - jax.vmap(lambda x: jnp.atleast_1d(h(x)))(traj)
+        parts = [w_p @ (traj[0] - x_prior), noise_of(traj) @ w_q.T, misfit @ w_r.T]
+        return jnp.concatenate([part.ravel() for part in parts])
+
+    def predict(x: Array, u: Array) -> tuple[Array, Array]:
+        x_next = f(x, u)
+        return x_next, x_next
+
+    _, rest = jax.lax.scan(predict, x_prior, us)
+    start = jnp.concatenate([x_prior[None, :], rest]).ravel()
+
+    def every_state(side: Any) -> Array:
+        return jnp.tile(jnp.broadcast_to(jnp.asarray(side, dtype=float), (n,)), horizon)
+
+    solved = least_squares(
+        residual,
+        start,
+        bounds=None
+        if state_bounds is None
+        else (every_state(state_bounds[0]), every_state(state_bounds[1])),
+        tol=1e-9,
+        max_iter=max_iter,
+    )
+    report = solved.report
+    require_converged(report, "moving-horizon estimate")
+    z = nan_unless_converged(solved.x, report)
+    traj = z.reshape(horizon, n)
+    return MHEResult(x=traj[-1], trajectory=traj, x0=traj[0], noise=noise_of(traj), report=report)
 
 
 __all__ = [

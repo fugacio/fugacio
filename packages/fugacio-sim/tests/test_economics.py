@@ -107,3 +107,99 @@ def test_installed_capital_sums_items() -> None:
     assert float(total) == pytest.approx(
         float(items[0].bare_module) + float(items[1].bare_module), rel=1e-9
     )
+
+
+@pytest.mark.parametrize(
+    ("kind", "size", "purchased", "factor"),
+    [
+        # Purchased cost worked by hand from the published K1, K2, and K3.
+        ("compressor", 1000.0, 10 ** (2.2897 + 3 * 1.3604 - 9 * 0.1027), 2.7),
+        ("tray", 1.0, 10**2.9949, 1.0),
+        ("fired_heater", 1e4, 10 ** (7.3488 - 4 * 1.1666 + 16 * 0.2028), 2.13),
+        ("heat_exchanger", 100.0, 10 ** (4.8306 - 2 * 0.8509 + 4 * 0.3187), 1.63 + 1.66),
+        ("pump", 10.0, 10 ** (3.3892 + 0.0536 + 0.1538), 1.89 + 1.35 * 1.55),
+        ("vessel", 10.0, 10 ** (3.4974 + 0.4485 + 0.1074), 2.25 + 1.82),
+    ],
+)
+def test_carbon_steel_costs_at_low_pressure(
+    kind: str, size: float, purchased: float, factor: float
+) -> None:
+    item = ec.bare_module_cost(kind, size, cepci=397.0)
+    assert float(item.purchased) == pytest.approx(purchased)
+    assert float(item.bare_module / item.purchased) == pytest.approx(factor)
+    assert bool(item.in_range)
+
+
+@pytest.mark.parametrize("kind", ["heat_exchanger", "pump", "compressor", "tray", "fired_heater"])
+def test_pressure_never_makes_equipment_cheaper(kind: str) -> None:
+    factors = ec.pressure_factor(kind, jnp.linspace(0.0, 100.0, 401))
+    assert float(factors[0]) == 1.0
+    assert bool(jnp.all(jnp.diff(factors) >= -1e-9))
+    assert float(jnp.max(jnp.diff(factors))) < 0.05  # no jump where the correlation starts
+
+
+def test_vessel_pressure_factor() -> None:
+    # At 20 barg and 2 m: (21 * 2 / (2 * (850 - 0.6 * 21)) + 0.00315) / 0.0063.
+    factor = float(ec.pressure_factor("vessel", 20.0, diameter=2.0))
+    assert factor == pytest.approx(4.480, abs=1e-3)
+    assert float(ec.pressure_factor("vessel", 0.0, diameter=1.0)) == 1.0
+    assert float(ec.pressure_factor("vessel", -0.9, diameter=1.0)) == 1.25
+    low, high = (ec.bare_module_cost("vessel", 20.0, pressure_barg=p) for p in (0.0, 20.0))
+    assert float(high.bare_module) > 1.5 * float(low.bare_module)
+    with pytest.raises(ValueError, match="diameter"):
+        ec.pressure_factor("vessel", 20.0)
+
+
+def test_tray_quantity_factor() -> None:
+    assert float(ec.tray_quantity_factor(1)) == pytest.approx(3.0, abs=1e-3)
+    assert float(ec.tray_quantity_factor(20)) == pytest.approx(1.0, abs=1e-3)
+    assert float(ec.tray_quantity_factor(60)) == pytest.approx(1.0, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("kind", "material", "known"),
+    [
+        ("heat_exchanger", "ss", "'CS', 'Ni', 'SS', 'Ti'"),
+        ("heat_exchanger", "unobtainium", "'CS', 'Ni', 'SS', 'Ti'"),
+        ("fired_heater", "Ti", "'CS', 'SS'"),
+    ],
+)
+def test_unknown_material_raises_and_lists_the_known_ones(
+    kind: str, material: str, known: str
+) -> None:
+    with pytest.raises(KeyError, match=known):
+        ec.bare_module_cost(kind, 1000.0, material=material)
+
+
+def test_sizes_outside_the_correlation() -> None:
+    assert not bool(ec.bare_module_cost("compressor", 5e4).in_range)
+    assert not bool(ec.bare_module_cost("pump", 10.0, pressure_barg=500.0).in_range)
+    assert jnp.isnan(ec.bare_module_cost("pump", -10.0).bare_module)
+    assert jnp.isnan(ec.purchased_cost("heat_exchanger", 0.0))
+
+
+def test_interest_formulas_at_and_near_zero() -> None:
+    assert float(ec.capital_recovery_factor(0.0, 10.0)) == pytest.approx(0.1)
+    assert float(ec.discounted_payback(1000.0, 250.0, rate=0.0)) == pytest.approx(4.0)
+    for function in (
+        lambda i: ec.capital_recovery_factor(i, 10.0),
+        lambda i: ec.discounted_payback(1000.0, 250.0, rate=i),
+    ):
+        below, above = float(function(0.9e-7)), float(function(1.1e-7))
+        assert below == pytest.approx(above, rel=1e-6)
+        slopes = [float(jax.grad(function)(i)) for i in (0.0, 1e-5)]
+        assert slopes[0] == pytest.approx(slopes[1], rel=1e-3)
+    assert jnp.isnan(ec.discounted_payback(1000.0, 90.0, rate=0.1))
+
+
+def test_impossible_sizes_are_nan_with_nan_derivatives() -> None:
+    for function, bad in (
+        (lambda dt: ec.lmtd(dt, 40.0), -60.0),
+        (lambda dt: ec.heat_exchanger_area(1e6, 500.0, dt, -40.0), -60.0),
+        (lambda rho: ec.column_diameter(10.0, rho, 700.0), 800.0),
+        (lambda size: ec.purchased_cost("pump", size), -1.0),
+        (lambda cash: ec.discounted_payback(1000.0, cash), 90.0),
+    ):
+        value, slope = jax.value_and_grad(function)(bad)
+        assert jnp.isnan(value) and jnp.isnan(slope)
+    assert float(ec.lmtd(0.0, 40.0)) == 0.0

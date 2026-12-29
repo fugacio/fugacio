@@ -203,14 +203,101 @@ def test_pfr_outperforms_cstr_for_positive_order() -> None:
 
 
 def test_batch_first_order_matches_analytic() -> None:
-    # Constant-volume batch isomerization: N_A = N_A0 exp(-k t), independent of V.
+    # Rigid batch isomerization: N_A = N_A0 exp(-k t), independent of V.
     n0, vol, time = 4.0, 0.01, 30.0
     feed = Stream(jnp.array([n0, 0.0]), jnp.asarray(_T), jnp.asarray(3e5), ISOM)
-    res = batch_reactor(feed, ISOM_RX, _LAW, vol, time, steps=400)
+    res = batch_reactor(feed, ISOM_RX, time, _LAW, volume=vol)
     k = float(arrhenius(_T, 2.0e3, 30e3))
     x = float(conversion(feed, res.contents, 0))
     assert 0.2 < x < 0.95
-    assert x == pytest.approx(float(1.0 - jnp.exp(-k * time)), rel=1e-5)
+    assert x == pytest.approx(float(1.0 - jnp.exp(-k * time)), rel=1e-6)
+
+
+# A fast, irreversible synthesis that heats its own feed by 900 K.
+AMMONIA = ("nitrogen", "hydrogen", "ammonia")
+SYNTHESIS = Reaction.of(AMMONIA, {"nitrogen": 1, "hydrogen": 3}, {"ammonia": 2})
+FAST = PowerLaw(a=jnp.asarray(5.0e3), ea=jnp.asarray(40e3), orders=jnp.array([1.0, 1.0, 0.0]))
+
+
+def _synthesis_gas(t: float | jax.Array = 700.0) -> Stream:
+    return Stream(jnp.array([25.0, 75.0, 0.0]), jnp.asarray(t), jnp.asarray(100e5), AMMONIA)
+
+
+@pytest.mark.parametrize("volume", [1e-6, 1e-2, 10.0, 1e3])
+def test_adiabatic_cstr_reaches_the_ignited_steady_state(volume: float) -> None:
+    res = cstr(_synthesis_gas(), SYNTHESIS, volume, FAST, duty=0.0)
+    out = res.outlet
+    y = out.n / jnp.sum(out.n)
+    v = package_for(AMMONIA).volume(out.t, out.p, y, phase="vapor")
+    # The rate at the outlet makes exactly what leaves, and the heat stays inside.
+    assert volume * float(FAST.rate(out.t, y / v)) == pytest.approx(float(res.extent[0]), rel=1e-8)
+    assert _energy(out) == pytest.approx(_energy(_synthesis_gas()), rel=1e-9)
+    assert float(out.t) > 900.0
+
+
+def test_cstr_start_temperature_selects_the_steady_state() -> None:
+    law = PowerLaw(a=jnp.asarray(1e6), ea=jnp.asarray(100e3), orders=jnp.array([1.0, 0.0, 0.0]))
+    feed = _synthesis_gas()
+    cold = cstr(feed, SYNTHESIS, 0.01, law, duty=0.0)
+    hot = cstr(feed, SYNTHESIS, 0.01, law, duty=0.0, t_init=1200.0)
+    assert float(cold.outlet.t) == pytest.approx(705.8, abs=0.1)
+    assert float(hot.outlet.t) > 1500.0
+    for res in (cold, hot):
+        assert _energy(res.outlet) == pytest.approx(_energy(feed), rel=1e-9)
+    with pytest.raises(ValueError, match="t_init"):
+        cstr(feed, SYNTHESIS, 0.01, law, t_out=700.0, t_init=1200.0)
+
+
+@pytest.mark.parametrize("volume", [1e-4, 10.0])
+def test_pfr_follows_a_fast_reaction_to_completion(volume: float) -> None:
+    feed = _synthesis_gas()
+    res = pfr(feed, SYNTHESIS, volume, FAST, duty=0.0)
+    assert float(res.outlet.t) > 1590.0
+    assert jnp.all(res.component_profile >= 0.0)
+    energies = [
+        _energy(Stream(n, t, feed.p, AMMONIA))
+        for n, t in zip(res.component_profile[::32], res.temperature_profile[::32], strict=True)
+    ]
+    assert energies == pytest.approx([_energy(feed)] * len(energies), rel=1e-8)
+
+
+def test_adiabatic_pfr_gradient_matches_fd() -> None:
+    def outlet_t(t: jax.Array) -> jax.Array:
+        return pfr(_synthesis_gas(t), SYNTHESIS, 1e-6, FAST, duty=0.0).outlet.t
+
+    fd = (float(outlet_t(700.1)) - float(outlet_t(699.9))) / 0.2
+    assert float(jax.grad(outlet_t)(700.0)) == pytest.approx(fd, rel=1e-4)
+
+
+def test_constant_pressure_batch_matches_a_plug_in_a_tube() -> None:
+    # A plug spends dV / (volumetric flow) in each slice, so the batch time is that integral.
+    feed = _synthesis_gas()
+    tube = pfr(feed, SYNTHESIS, 1e-5, FAST, duty=0.0)
+    pkg = package_for(AMMONIA)
+
+    def flow(n: jax.Array, t: jax.Array) -> jax.Array:
+        return jnp.sum(n) * pkg.volume(t, feed.p, n / jnp.sum(n), phase="vapor")
+
+    slowness = 1.0 / jax.vmap(flow)(tube.component_profile, tube.temperature_profile)
+    time = float(jnp.trapezoid(slowness, tube.coordinate))
+    batch = batch_reactor(feed, SYNTHESIS, time, FAST, duty=0.0)
+    assert float(batch.contents.t) == pytest.approx(float(tube.outlet.t), abs=0.3)
+    assert float(batch.contents.p) == pytest.approx(100e5)
+
+
+def test_batch_reports_heat_and_rejects_bad_requests() -> None:
+    feed = _isom_feed(fa=10.0, t=_T, p=3e5)
+    held = batch_reactor(feed, ISOM_RX, 30.0, _LAW, t_out=_T + 20.0)
+    assert float(held.heat) == pytest.approx(_energy(held.contents) - _energy(feed), rel=1e-9)
+    heated = batch_reactor(feed, ISOM_RX, 30.0, _LAW, duty=1e4)
+    assert float(heated.heat) == pytest.approx(3e5)
+    assert _energy(heated.contents) - _energy(feed) == pytest.approx(3e5, rel=1e-6)
+    with pytest.raises(ValueError, match="not both"):
+        batch_reactor(feed, ISOM_RX, 30.0, _LAW, t_out=_T, duty=0.0)
+    with pytest.raises(ValueError, match="rate laws"):
+        batch_reactor(feed, ISOM_RX, 30.0)
+    with pytest.raises(ValueError, match="rigid vessel"):
+        batch_reactor(feed, ISOM_RX, 30.0, _LAW, volume=1.0, phase="liquid")
 
 
 def test_adiabatic_pfr_temperature_rises() -> None:

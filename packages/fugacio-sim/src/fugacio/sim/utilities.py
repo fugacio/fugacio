@@ -14,6 +14,9 @@ temperatures.
 Sign conventions match `fugacio.sim.units.heater`: duties are signed
 heat *added to the process* (so a condenser's duty is negative); utility
 functions accept either sign and size on the magnitude.
+
+A request that no equipment can meet, such as a turbine that exhausts above its inlet
+pressure, gives NaN.
 """
 
 from __future__ import annotations
@@ -24,7 +27,9 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim.economics import only_if
 from fugacio.thermo.helmholtz import (
+    HelmholtzFluid,
     reference_fluid,
     saturation_state,
     state_ph,
@@ -43,8 +48,9 @@ STEAM_LEVELS: dict[str, float] = {
 }
 
 
-def _water_molar_mass() -> float:
-    return reference_fluid("water").molar_mass
+def _can_boil(fluid: HelmholtzFluid, p: Array) -> Array:
+    """Whether ``p`` (Pa) lies between the triple-point and critical pressures."""
+    return (p >= fluid.p_triple) & (p < fluid.p_critical)
 
 
 @dataclass(frozen=True)
@@ -99,7 +105,9 @@ def steam_heating(
         condensate_subcooling: Condensate return subcooling below saturation (K).
 
     Returns:
-        A `SteamHeatingResult`; differentiable in every argument.
+        A `SteamHeatingResult`; differentiable in every argument. It's NaN if water
+        can't condense at ``pressure``, or if ``superheat`` or ``condensate_subcooling``
+        is negative.
     """
     water = reference_fluid("water")
     duty = jnp.abs(jnp.asarray(duty, dtype=float))
@@ -118,13 +126,18 @@ def steam_heating(
         state_tp(water, t_condensate, p, phase="liquid").h,
         sat.h_liquid,
     )
-    dh_molar = h_in - h_out  # J/mol released
+    valid = (
+        _can_boil(water, p)
+        & (jnp.asarray(superheat) >= 0.0)
+        & (jnp.asarray(condensate_subcooling) >= 0.0)
+    )
+    dh_molar = only_if(valid, h_in - h_out)  # J/mol released
     molar_flow = duty / dh_molar
     return SteamHeatingResult(
         mass_flow=molar_flow * water.molar_mass,
         molar_flow=molar_flow,
-        t_steam=t_steam,
-        t_condensate=t_condensate,
+        t_steam=only_if(valid, t_steam),
+        t_condensate=only_if(valid, t_condensate),
         p=p,
         duty=duty,
         dh_specific=dh_molar / water.molar_mass,
@@ -176,7 +189,8 @@ def cooling_water(
         pressure: Circuit pressure (Pa).
 
     Returns:
-        A `CoolingWaterResult`; differentiable in every argument.
+        A `CoolingWaterResult`; differentiable in every argument. The flows are NaN if
+        the return isn't warmer than the supply, or if the water would boil.
     """
     water = reference_fluid("water")
     duty = jnp.abs(jnp.asarray(duty, dtype=float))
@@ -187,7 +201,8 @@ def cooling_water(
         state_tp(water, t_return, p, phase="liquid").h
         - state_tp(water, t_supply, p, phase="liquid").h
     )
-    molar_flow = duty / dh
+    boils = _can_boil(water, p) & (t_return >= saturation_state(water, p=p).t)
+    molar_flow = duty / only_if((t_return > t_supply) & ~boils, dh)
     return CoolingWaterResult(
         mass_flow=molar_flow * water.molar_mass,
         molar_flow=molar_flow,
@@ -263,7 +278,8 @@ def steam_turbine(
         isentropic_efficiency: Fraction of the ideal enthalpy drop extracted.
 
     Returns:
-        A `SteamTurbineResult`; differentiable in every argument.
+        A `SteamTurbineResult`; differentiable in every argument. The power and the
+        outlet are NaN if ``p_out`` isn't below ``p_in`` or the inlet isn't superheated.
     """
     water = reference_fluid("water")
     mass_flow = jnp.asarray(mass_flow, dtype=float)
@@ -271,12 +287,18 @@ def steam_turbine(
     ideal = state_ps(water, p_out, inlet.s)
     h_out = inlet.h - jnp.asarray(isentropic_efficiency, dtype=float) * (inlet.h - ideal.h)
     outlet = state_ph(water, p_out, h_out)
+    p_inlet = jnp.asarray(p_in, dtype=float)
+    superheated = ~_can_boil(water, p_inlet) | (
+        jnp.asarray(t_in) > saturation_state(water, p=p_inlet).t
+    )
+    valid = superheated & (jnp.asarray(p_out) < p_inlet)
+    h_out = only_if(valid, h_out)
     molar_flow = mass_flow / water.molar_mass
     return SteamTurbineResult(
         power=molar_flow * (inlet.h - h_out),
         mass_flow=mass_flow,
-        t_out=outlet.t,
-        q_out=outlet.q,
+        t_out=only_if(valid, outlet.t),
+        q_out=only_if(valid, outlet.q),
         h_in=inlet.h,
         h_out=h_out,
         h_out_isentropic=ideal.h,
@@ -288,10 +310,12 @@ def saturated_steam_temperature(pressure: ArrayLike) -> Array:
     """Saturation temperature (K) of steam at ``pressure`` (Pa) from IAPWS-95.
 
     The driving-force side of reboiler design: pinch margins against a
-    header's condensing temperature, differentiable in the pressure.
+    header's condensing temperature, differentiable in the pressure. It's NaN outside
+    the triple-point and critical pressures.
     """
     water = reference_fluid("water")
-    return saturation_state(water, p=jnp.asarray(pressure, dtype=float)).t
+    p = jnp.asarray(pressure, dtype=float)
+    return only_if(_can_boil(water, p), saturation_state(water, p=p).t)
 
 
 def steam_quality_after_letdown(

@@ -63,29 +63,33 @@ def second_order_step(
 ) -> Array:
     """Step response of ``K wn^2 / (s^2 + 2 zeta wn s + wn^2)`` (size ``u``).
 
-    Handles the underdamped, critically damped, and overdamped regimes. Between
-    ``zeta`` of 0.999 and 1.001, it uses the critically damped formula, so the gradient
-    with respect to ``zeta`` is zero there.
+    The response and its derivatives are continuous in ``zeta`` through critical damping.
     """
-    t = jnp.clip(jnp.asarray(t), 0.0, None)
-    k = jnp.asarray(gain) * jnp.asarray(u)
-    wn = jnp.asarray(wn)
-    zeta = jnp.asarray(zeta)
-    # Underdamped (zeta < 1).
-    wd = wn * jnp.sqrt(jnp.abs(1.0 - zeta**2) + 1e-30)
-    phi = jnp.arctan2(jnp.sqrt(jnp.abs(1.0 - zeta**2) + 1e-30), zeta)
-    under = 1.0 - jnp.exp(-zeta * wn * t) * jnp.sin(wd * t + phi) / jnp.sqrt(
-        jnp.abs(1.0 - zeta**2) + 1e-30
+    # With T = wn t and x = T^2 (1 - zeta^2), the response is
+    # 1 - exp(-zeta T) (C(x) + zeta T S(x)), where C(x) = cos(sqrt(x)) and
+    # S(x) = sin(sqrt(x)) / sqrt(x) are analytic, also where x changes its sign.
+    zeta = jnp.asarray(zeta, dtype=float)
+    scaled = jnp.asarray(wn) * jnp.clip(jnp.asarray(t, dtype=float), 0.0, None)
+    decay = zeta * scaled
+    x = scaled**2 * (1.0 - zeta**2)
+
+    near = jnp.where(jnp.abs(x) < 0.1, x, 0.0)
+    cos_series, sin_series = jnp.ones_like(near), jnp.ones_like(near)
+    for k in range(6, 0, -1):
+        cos_series = 1.0 - near * cos_series / ((2 * k - 1) * (2 * k))
+        sin_series = 1.0 - near * sin_series / ((2 * k) * (2 * k + 1))
+    critical = jnp.exp(-decay) * (cos_series + decay * sin_series)
+
+    root = jnp.sqrt(jnp.where(x >= 0.1, x, 1.0))
+    under = jnp.exp(-decay) * (jnp.cos(root) + decay * jnp.sin(root) / root)
+
+    # Combine the exponents first: cosh alone would overflow.
+    root = jnp.sqrt(jnp.where(x <= -0.1, -x, 1.0))
+    over = 0.5 * (
+        (1.0 + decay / root) * jnp.exp(root - decay) + (1.0 - decay / root) * jnp.exp(-root - decay)
     )
-    # Overdamped (zeta > 1): two real poles.
-    r = wn * jnp.sqrt(jnp.abs(zeta**2 - 1.0) + 1e-30)
-    s1 = -zeta * wn + r
-    s2 = -zeta * wn - r
-    over = 1.0 + (s2 * jnp.exp(s1 * t) - s1 * jnp.exp(s2 * t)) / (s1 - s2 + 1e-30)
-    # Critically damped (zeta ~ 1).
-    crit = 1.0 - jnp.exp(-wn * t) * (1.0 + wn * t)
-    shape = jnp.where(zeta < 0.999, under, jnp.where(zeta > 1.001, over, crit))
-    return k * shape
+    rest = jnp.where(x >= 0.1, under, jnp.where(x <= -0.1, over, critical))
+    return jnp.asarray(gain) * jnp.asarray(u) * (1.0 - rest)
 
 
 # --------------------------------------------------------------------------- #

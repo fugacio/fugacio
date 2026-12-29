@@ -45,19 +45,16 @@ def test_existing_flash_returns_acceptance_and_assumptions():
 
 
 def test_rejected_physical_state_returns_structured_report():
+    # The feed forms two liquids, so a single liquid isn't a stable answer.
+    state = {"temperature": 300.0, "pressure": 101325.0, "method": "unifac"}
     result = _safe_call(
         "checked_flash",
-        {
-            "components": ["methane", "n-butane"],
-            "z": [0.8, 0.8],
-            "temperature": 250.0,
-            "pressure": 1e6,
-        },
+        state | {"components": ["water", "toluene"], "z": [0.5, 0.5]},
         default_registry(),
     )
     assert "error" in result
     assert result["report"]["accepted"] is False
-    assert result["report"]["input_valid"] is False
+    assert result["report"]["input_valid"] is True
 
 
 def test_predictive_method_reports_missing_group_assignments():

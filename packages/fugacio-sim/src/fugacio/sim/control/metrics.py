@@ -6,6 +6,8 @@ the error integrals (IAE / ISE / ITAE). The error integrals are smooth functiona
 of the trajectory, so they are the natural (and differentiable) objectives for
 gradient-based controller tuning (`fugacio.sim.dynamics.tune_pid`); the
 event-style metrics (overshoot, settling time) are primarily for reporting.
+
+Measure ``t`` from the step. `itae`, `peak_time`, and `settling_time` use it as it is.
 """
 
 from __future__ import annotations

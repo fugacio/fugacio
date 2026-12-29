@@ -144,3 +144,15 @@ def test_turbine_power_is_differentiable_in_backpressure() -> None:
     fd = float((power(p0 + eps) - power(p0 - eps)) / (2 * eps))
     assert ad == pytest.approx(fd, rel=1e-4)
     assert ad < 0.0  # raising backpressure costs power
+
+
+def test_impossible_requests_are_nan() -> None:
+    assert jnp.isnan(cooling_water(1e6, t_supply=318.0, t_return=303.0).mass_flow)
+    assert jnp.isnan(cooling_water(1e6, t_return=425.0).mass_flow)  # boils at 417 K
+    assert jnp.isnan(steam_heating(1e6, pressure=3e7).mass_flow)
+    assert jnp.isnan(steam_heating(1e6, superheat=-5.0).mass_flow)
+    assert jnp.isnan(saturated_steam_temperature(3e7))
+    assert jnp.isnan(steam_turbine(1.0, p_in=5e5, t_in=600.0, p_out=20e5).power)
+    assert jnp.isnan(steam_turbine(1.0, p_in=40e5, t_in=400.0, p_out=1e5).power)
+    slope = jax.grad(lambda t: cooling_water(1e6, t_return=t).mass_flow)(300.0)
+    assert jnp.isnan(slope)

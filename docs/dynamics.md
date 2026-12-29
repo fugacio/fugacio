@@ -13,20 +13,20 @@ api:
 
 ## Control a heated tank
 
-This tank holds 200 mol of nitrogen. Cold nitrogen flows in at 5 mol/s, and a controller adjusts the heater to reach 330 K:
+This tank holds 200 mol of water. Cold water flows in at 5 mol/s, and a controller adjusts the heater to reach 330 K:
 
 ```python
 import jax.numpy as jnp
-from fugacio.sim import Stream, pi
+from fugacio.sim import Stream, package_for, pi
 from fugacio.sim.dynamics import DynamicFlowsheet, ThermalMass
 
 feed = Stream(
     n=jnp.array([5.0]), t=jnp.asarray(290.0), p=jnp.asarray(101325.0),
-    components=("nitrogen",),
+    components=("water",),
 )
 tank = ThermalMass(
-    name="tank", components=("nitrogen",), holdup=200.0,
-    ua=20.0, t_ambient=290.0, t0=300.0,
+    name="tank", components=("water",), holdup=200.0,
+    ua=20.0, t_ambient=290.0, t0=300.0, model=package_for(("water",), "iapws"),
 )
 
 plant = DynamicFlowsheet()
@@ -40,29 +40,29 @@ plant.control(
 
 result = plant.simulate(ts=jnp.linspace(0.0, 6000.0, 601))
 temperature = result.measurement("tank", "temperature")
-temperature[60]                         # 329.56 K after 10 minutes
+temperature[60]                         # 327.68 K after 10 minutes
 temperature[-1]                         # 330.00 K at the end
-result.controls["tank.duty"][-1] / 1e3  # 6.63 kW
+result.controls["tank.duty"][-1] / 1e3  # 15.86 kW
 ```
 
-A dynamic unit stores material or energy, and that inventory changes with time. Add units in flow order, because a unit can take its inlet only from a feed or from a unit you've already added. Recycles [aren't supported yet](https://github.com/fugacio/fugacio/issues/35).
+At steady state, 15.06 kW heats the water, exactly as in a [heater](flowsheeting.md) with the same `model`, and 0.80 kW escapes to the surroundings. Without a `model`, the tank uses Peng-Robinson, as every other unit does.
+
+A dynamic unit stores material or energy, and that inventory changes with time. Units can be added in any order, and they can form a recycle. The loop needs at least one unit whose outlet flow doesn't depend on its inlet, such as a `LevelTank`. A loop of only `MixingTank` and `ThermalMass` units, which pass their inlet flow straight through, raises an error.
 
 | Unit | What it stores | Use it for |
 | --- | --- | --- |
-| `LevelTank` | Moles of each component | Liquid level and composition, until it [runs empty](https://github.com/fugacio/fugacio/issues/51) |
+| `LevelTank` | Moles of each component | Liquid level and composition |
 | `MixingTank` | Composition | A tank with constant holdup |
-| `ThermalMass` | Temperature | A heated or cooled tank of gas |
-| `DynamicCSTR` | Concentrations and temperature | A reactor that can run away, with [one inlet](https://github.com/fugacio/fugacio/issues/49) |
+| `ThermalMass` | Temperature | A heated or cooled tank of liquid or gas |
+| `DynamicCSTR` | Concentrations and temperature | A reactor that can run away |
 | `GasReceiver` | Moles of gas | Pressure in a surge drum |
 | `DynamicFlash` | Moles of liquid | Composition in a separator |
 
 A feed can be constant or a function of time.
 
-A controller can read only what follows from a unit's contents, such as its level, temperature, pressure, or composition. Flows and heat release are recorded in the results, but they can't drive a controller. A valve that nothing drives stays shut.
+A controller can read only what follows from a unit's contents, such as its level, temperature, pressure, or composition. Flows and heat release are recorded in the results, but they can't drive a controller. A valve that nothing drives stays shut. A misspelled unit, measurement, or actuator raises an error that lists the valid names.
 
-!!! warning "`ThermalMass` uses ideal-gas heat capacities"
-
-    For a liquid, that can be less than half the real value. Liquid water, for example, would need only about half the duty it should, and it would warm up about twice as fast. [Issue 32](https://github.com/fugacio/fugacio/issues/32) tracks this.
+`ThermalMass` holds a liquid unless you pass `phase="vapor"`. Its contents never boil or condense, so keep them on one side of the boiling point.
 
 ## Tune a controller
 
@@ -171,12 +171,12 @@ end.y  # [-0.001536, 0.003415]
 | Returns | The whole trajectory | The final state |
 | Step size | Fixed; set it with `ts` and `substeps` | Adapts to meet `rtol` and `atol` |
 | Methods | Euler, RK4, Dormand-Prince, implicit Euler, trapezoidal | Dormand-Prince |
-| Gradient | Through each step | From the adjoint equation |
+| Gradient | Forward and reverse mode | Reverse mode only |
 | Best for | Control loops, plots, and stiff systems | Accurate end points |
 
-Check `end.success` after `integrate`. If it runs out of steps, `end.y` holds [the state where it stopped](https://github.com/fugacio/fugacio/issues/37), not the end point.
+If `integrate` runs out of steps, or the solution blows up before the end, `end.y` is NaN and `end.success` is false.
 
-Choose an implicit method for a stiff system, which has both very fast and very slow parts. If the system is also strongly nonlinear, raise `substeps` until the result stops changing, because a step that [fails to converge](https://github.com/fugacio/fugacio/issues/56) gives no warning.
+Choose an implicit method for a stiff system, which has both very fast and very slow parts. Each implicit step checks its own convergence, and a step that fails makes the rest of the path NaN. `"implicit_euler"` stays smooth even when a step is much longer than the fastest time constant. `"trapezoidal"` is more accurate, but it oscillates there, so raise `substeps` if the path rings.
 
 ## Analyze a linear model
 

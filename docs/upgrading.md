@@ -10,6 +10,34 @@ description: Breaking changes in recent Fugacio releases, and what to use instea
 
 The [changelog](changelog.md) lists every release. If you skipped a version, work through its section too.
 
+## Upgrade to 0.11
+
+| Before | After |
+| --- | --- |
+| `batch_reactor(feed, reactions, rate_laws, volume, time)` | `batch_reactor(feed, reactions, time, rate_laws, volume=volume)` |
+| `batch_reactor(..., adiabatic=True)` | `batch_reactor(..., duty=0.0)` |
+| `pfr(..., tol=, max_iter=)` | Remove the arguments; they had no effect |
+| `EOFlowsheet` reactor blocks with a default `duty` of 0 | The same default, but you can now give `t_out` alone; giving both raises `ValueError` |
+| `Flowsheet.solve_with_info(...)` passing any keyword on to the solver | Only `method`, `tol`, and `max_iter`; a misspelled option raises `TypeError` |
+| `KeyError` for a parameter missing from an `EOFlowsheet` solve | `ValueError`, naming the parameter |
+| `ConvergenceError` from `Stream.from_fractions` for bad fractions | `ValueError`, which also covers a negative flow, temperature, or pressure |
+| `heat_exchanger` returning a capped duty that misses its specification | It raises `ConvergenceError`; pass `check=False` for the capped duty |
+| `minimize(..., method="gradient-descent")` | `method="bfgs"`, the default, or `method="newton"` |
+| `argmin_with_info(...)` | `minimize(...)`, whose `x` you can now differentiate |
+| `fugacio.sim.mpc.qp` | `fugacio.sim.qp`; `fugacio.sim.mpc` still exports `solve_qp` |
+| `--overrides` on `fugacio study` commands | Put the overrides in the study file; the option always failed |
+
+Some results change too:
+
+- `batch_reactor` uses a property package, Peng-Robinson by default, instead of the ideal gas. Its result has a report, and it raises if the integration isn't accurate enough. Without a `volume`, it holds the pressure.
+- `cstr` returns the steady state that a tank reaches when it starts up from the feed. Pass `t_init` to start from another temperature.
+- The points of a `pfr` profile are no longer evenly spaced. Use `result.coordinate`.
+- `heat_exchanger` with `ua`, `area`, or `min_approach` now works when the curves pinch inside the exchanger. It used to fail or return half of the largest possible duty.
+- `minimize`, `argmin`, and `least_squares` use new methods that scale the problem themselves. Remove any scaling that you added to help them. Their `tol` is now relative.
+- `argmin` raises when an optimization fails under `jax.grad` too, instead of returning NaN derivatives. Compiled code still gets NaN.
+- `nonlinear_mpc` computes exact curvature by default. Pass `method="bfgs"` if you can't differentiate the model twice.
+- Peng-Robinson and SRK mixtures change slightly far above the critical temperature of a component, above 1390 K for nitrogen in Peng-Robinson, where their enthalpy used to jump.
+
 ## Upgrade to 0.10
 
 Fugacio 0.10 runs sequential flowsheets, equation-oriented flowsheets, and saved cases on [one process graph](process-runtime.md).
