@@ -20,10 +20,10 @@ from __future__ import annotations
 
 from typing import Any
 
-import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._saturation import solve_saturation
 from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
     SolveResult,
@@ -40,12 +40,16 @@ from fugacio.thermo.equilibrium import (
     input_report,
     phase_compositions,
     rachford_rice,
+    saturation_seed,
     wilson_k,
-    wilson_psat,
 )
 from fugacio.thermo.implicit import fixed_point_with_info, gate_tree, newton_root_with_info
 from fugacio.thermo.saft.parameters import SaftParameters
-from fugacio.thermo.saft.properties import ln_fugacity_coefficients, molar_density
+from fugacio.thermo.saft.properties import (
+    ln_fugacity_coefficients,
+    ln_fugacity_coefficients_at,
+    molar_density,
+)
 
 ArrayLike = Array | float
 
@@ -117,133 +121,73 @@ def flash_pt_saft_with_info(
     beta = classify_trivial(z, k, beta, k0, z_single)
     x, y = phase_compositions(z, k, beta)
     report = with_status(solved.report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
-    return FlashSolveResult(FlashResult(beta=beta, x=x, y=y, k=k), report)
+    value = gate_tree(FlashResult(beta=beta, x=x, y=y, k=k), report.converged, theta)
+    return FlashSolveResult(value, report)
 
 
-def _trivial_saturation(
-    params: SaftParameters, t: ArrayLike, p: Array, liquid: Array, vapor: Array
-) -> Array:
-    """Whether a converged saturation point collapsed onto one density root."""
-    rho_l = molar_density(params, t, p, liquid, phase="liquid")
-    rho_v = molar_density(params, t, p, vapor, phase="vapor")
-    same_density = jnp.abs(rho_l - rho_v) <= 1e-6 * jnp.maximum(jnp.abs(rho_l), 1e-12)
-    return jax.lax.stop_gradient(same_density & (jnp.max(jnp.abs(vapor - liquid)) <= 1e-6))
+def fugacity_and_z(
+    params: SaftParameters, t: Array, p: Array, x: Array, phase: str
+) -> tuple[Array, Array]:
+    """``(ln phi, Z)`` on a density branch, for the shared saturation solver."""
+    rho = molar_density(params, t, p, x, phase=phase)
+    return ln_fugacity_coefficients_at(params, rho, t, p, x), p / (rho * R * t)
+
+
+def _saturation_pressure(
+    params: SaftParameters,
+    t: ArrayLike,
+    feed: Array,
+    tc: Array,
+    pc: Array,
+    omega: Array,
+    *,
+    bubble: bool,
+) -> SaturationSolveResult:
+    t, feed = jnp.asarray(t, dtype=float), jnp.asarray(feed, dtype=float)
+    seed = saturation_seed(t, feed, tc, pc, omega, bubble=bubble, pressure=True)
+    p, other, report = solve_saturation(
+        fugacity_and_z, params, t, feed, seed, bubble=bubble, pressure=True
+    )
+    report = with_status(report, ~input_report(t, 1.0, feed), SolveStatus.INVALID_INPUT)
+    value = gate_tree(SaturationResult(p, other), report.converged, (params, t, feed))
+    return SaturationSolveResult(value, report)
 
 
 def bubble_pressure_saft_with_info(
-    params: SaftParameters,
-    t: ArrayLike,
-    x: Array,
-    tc: Array,
-    pc: Array,
-    omega: Array,
-    *,
-    tol: float = 1e-12,
-    max_iter: int = 300,
+    params: SaftParameters, t: ArrayLike, x: Array, tc: Array, pc: Array, omega: Array
 ) -> SaturationSolveResult:
     """Bubble-point pressure and incipient vapor at fixed ``T``, ``x``.
 
-    Solved as a coupled fixed point in ``(ln P, y)``. A collapse onto one
-    density root with ``y = x`` is reported as ``TRIVIAL``.
+    The method and the failure reports are those of
+    `fugacio.thermo.equilibrium.bubble_pressure_eos_with_info`.
     """
-    x = jnp.asarray(x, dtype=float)
-    k0 = wilson_k(t, jnp.sum(x * pc), tc, pc, omega)
-    p0 = jnp.sum(x * wilson_psat(t, tc, pc, omega))
-    y0 = x * k0 / jnp.sum(x * k0)
-    state0 = jnp.concatenate([jnp.log(p0)[None], y0])
-    theta = (params, jnp.asarray(t, dtype=float), x)
-
-    def g(state: Array, theta: Any) -> Array:
-        params_, t_, x_ = theta
-        p = jnp.exp(state[0])
-        y = state[1:]
-        ln_phi_l = ln_fugacity_coefficients(params_, t_, p, x_, phase="liquid")
-        ln_phi_v = ln_fugacity_coefficients(params_, t_, p, y, phase="vapor")
-        k = jnp.exp(ln_phi_l - ln_phi_v)
-        y_unnorm = k * x_
-        s = jnp.sum(y_unnorm)
-        return jnp.concatenate([(state[0] + jnp.log(s))[None], y_unnorm / s])
-
-    solved = fixed_point_with_info(g, state0, theta, tol, max_iter)
-    p, y = jnp.exp(solved.value[0]), solved.value[1:]
-    report = with_status(
-        solved.report, _trivial_saturation(params, t, p, x, y), SolveStatus.TRIVIAL
-    )
-    report = with_status(report, ~input_report(t, 1.0, x), SolveStatus.INVALID_INPUT)
-    return SaturationSolveResult(gate_tree(SaturationResult(p, y), report.converged), report)
+    return _saturation_pressure(params, t, x, tc, pc, omega, bubble=True)
 
 
 def bubble_pressure_saft(
-    params: SaftParameters,
-    t: ArrayLike,
-    x: Array,
-    tc: Array,
-    pc: Array,
-    omega: Array,
-    *,
-    tol: float = 1e-12,
-    max_iter: int = 300,
+    params: SaftParameters, t: ArrayLike, x: Array, tc: Array, pc: Array, omega: Array
 ) -> SaturationResult:
     """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure."""
-    solved = bubble_pressure_saft_with_info(params, t, x, tc, pc, omega, tol=tol, max_iter=max_iter)
+    solved = bubble_pressure_saft_with_info(params, t, x, tc, pc, omega)
     return nan_unless_converged(solved.value, solved.report)
 
 
 def dew_pressure_saft_with_info(
-    params: SaftParameters,
-    t: ArrayLike,
-    y: Array,
-    tc: Array,
-    pc: Array,
-    omega: Array,
-    *,
-    tol: float = 1e-12,
-    max_iter: int = 300,
+    params: SaftParameters, t: ArrayLike, y: Array, tc: Array, pc: Array, omega: Array
 ) -> SaturationSolveResult:
     """Dew-point pressure and incipient liquid at fixed ``T``, ``y``.
 
-    Coupled fixed point in ``(ln P, x)``; a trivial collapse is ``TRIVIAL``.
+    The method and the failure reports are those of
+    `fugacio.thermo.equilibrium.dew_pressure_eos_with_info`.
     """
-    y = jnp.asarray(y, dtype=float)
-    k0 = wilson_k(t, jnp.sum(y * pc), tc, pc, omega)
-    p0 = 1.0 / jnp.sum(y / wilson_psat(t, tc, pc, omega))
-    x0 = (y / k0) / jnp.sum(y / k0)
-    state0 = jnp.concatenate([jnp.log(p0)[None], x0])
-    theta = (params, jnp.asarray(t, dtype=float), y)
-
-    def g(state: Array, theta: Any) -> Array:
-        params_, t_, y_ = theta
-        p = jnp.exp(state[0])
-        x = state[1:]
-        ln_phi_l = ln_fugacity_coefficients(params_, t_, p, x, phase="liquid")
-        ln_phi_v = ln_fugacity_coefficients(params_, t_, p, y_, phase="vapor")
-        k = jnp.exp(ln_phi_l - ln_phi_v)
-        x_unnorm = y_ / k
-        s = jnp.sum(x_unnorm)
-        return jnp.concatenate([(state[0] - jnp.log(s))[None], x_unnorm / s])
-
-    solved = fixed_point_with_info(g, state0, theta, tol, max_iter)
-    p, x = jnp.exp(solved.value[0]), solved.value[1:]
-    report = with_status(
-        solved.report, _trivial_saturation(params, t, p, x, y), SolveStatus.TRIVIAL
-    )
-    report = with_status(report, ~input_report(t, 1.0, y), SolveStatus.INVALID_INPUT)
-    return SaturationSolveResult(gate_tree(SaturationResult(p, x), report.converged), report)
+    return _saturation_pressure(params, t, y, tc, pc, omega, bubble=False)
 
 
 def dew_pressure_saft(
-    params: SaftParameters,
-    t: ArrayLike,
-    y: Array,
-    tc: Array,
-    pc: Array,
-    omega: Array,
-    *,
-    tol: float = 1e-12,
-    max_iter: int = 300,
+    params: SaftParameters, t: ArrayLike, y: Array, tc: Array, pc: Array, omega: Array
 ) -> SaturationResult:
     """Dew pressure and incipient liquid ``(P, x)``; NaN on failure."""
-    solved = dew_pressure_saft_with_info(params, t, y, tc, pc, omega, tol=tol, max_iter=max_iter)
+    solved = dew_pressure_saft_with_info(params, t, y, tc, pc, omega)
     return nan_unless_converged(solved.value, solved.report)
 
 
@@ -292,9 +236,11 @@ def psat_saft_with_info(
     )
     p = jnp.exp(solved.value)
     one = jnp.ones(1)
-    trivial = _trivial_saturation(params, t, p, one, one)
+    rho_l = molar_density(params, t, p, one, phase="liquid")
+    rho_v = molar_density(params, t, p, one, phase="vapor")
+    trivial = jnp.abs(rho_l - rho_v) <= 1e-6 * jnp.abs(rho_l)
     report = with_status(solved.report, trivial, SolveStatus.TRIVIAL)
-    return SolveResult(gate_tree(p, report.converged), report)
+    return SolveResult(gate_tree(p, report.converged, (params, t)), report)
 
 
 def psat_saft(
