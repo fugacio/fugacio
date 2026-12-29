@@ -298,7 +298,7 @@ def _stoichiometric_impl(
     generation = extent @ nu
     n_out = feed.n + generation
     slack = 1e-12 * jnp.maximum(feed.total, 1.0)
-    highest = temperature_range(feed.components)[1]
+    lowest, highest = temperature_range(feed.components)
     valid &= jnp.all(n_out >= -slack)
     n_out = jnp.maximum(n_out, 0.0)
     total = jnp.sum(n_out)
@@ -328,12 +328,14 @@ def _stoichiometric_impl(
         t = feed.t if energy is None else energy
         outlet = Stream(n_out, t, p, feed.components)
         heat = enthalpy_flow(outlet, model=pkg) + n_out @ hf - h_in
-        report = with_status(report, t > highest, SolveStatus.OUT_OF_DOMAIN)
+        report = with_status(report, (t < lowest) | (t > highest), SolveStatus.OUT_OF_DOMAIN)
     sound = outlet.report.converged & jnp.isfinite(heat)
     report = with_status(report, report.converged & ~sound, SolveStatus.NONFINITE)
     report = with_status(report, ~valid, SolveStatus.INVALID_INPUT)
     return gate_tree(
-        StoichiometricResult(outlet, heat, extent, generation, report), report.converged
+        StoichiometricResult(outlet, heat, extent, generation, report),
+        report.converged,
+        (feed, amount, energy, dp, nu, hf, pkg),
     )
 
 

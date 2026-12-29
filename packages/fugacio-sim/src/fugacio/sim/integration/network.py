@@ -29,7 +29,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from fugacio.sim.economics import lmtd
-from fugacio.sim.integration.streams import DEFAULT_UTILITY_FILM_COEFFICIENT, HeatStream
+from fugacio.sim.integration.streams import (
+    DEFAULT_UTILITY_FILM_COEFFICIENT,
+    HeatStream,
+    utility_range,
+)
 from fugacio.sim.integration.targeting import heat_cascade, pinch_analysis
 
 #: Search steps allowed on each side of the pinch.
@@ -271,8 +275,8 @@ def synthesize_network(
     streams: list[HeatStream],
     dt_min: float,
     *,
-    hot_utility_t: float | None = None,
-    cold_utility_t: float | None = None,
+    hot_utility_t: float | tuple[float, float] | None = None,
+    cold_utility_t: float | tuple[float, float] | None = None,
     hot_utility_h: float = DEFAULT_UTILITY_FILM_COEFFICIENT,
     cold_utility_h: float = DEFAULT_UTILITY_FILM_COEFFICIENT,
 ) -> HeatExchangerNetwork:
@@ -282,10 +286,11 @@ def synthesize_network(
         streams: Hot and cold process streams. A stream without a name is called ``S1``,
             ``S2``, and so on, by its position in the list.
         dt_min: Minimum approach temperature (K), above zero.
-        hot_utility_t: Hot-utility temperature (K); defaults to ``dt_min`` above the
+        hot_utility_t: Hot-utility temperature (K), or a pair of its inlet and outlet
+            temperatures, which every heater shares. It defaults to ``dt_min`` above the
             hottest process temperature.
-        cold_utility_t: Cold-utility temperature (K); defaults to ``dt_min`` below the
-            coldest process temperature.
+        cold_utility_t: Cold-utility temperature (K), or a pair. It defaults to
+            ``dt_min`` below the coldest process temperature.
         hot_utility_h: Hot-utility film coefficient (W/m^2/K).
         cold_utility_h: Cold-utility film coefficient (W/m^2/K).
 
@@ -296,15 +301,18 @@ def synthesize_network(
         utilities, usually because it takes a stream split.
 
     Raises:
-        ValueError: If two streams share a name or ``dt_min`` isn't positive.
+        ValueError: If two streams share a name, ``dt_min`` isn't positive, or a utility's
+            temperature changes the wrong way.
     """
     dt = float(dt_min)
     if not dt > 0.0:
         raise ValueError(f"dt_min must be above zero, not {dt:g} K")
     labels = _labels(streams)
     temps = [float(t) for s in streams for t in (s.t_supply, s.t_target)]
-    t_hu = max(temps) + dt if hot_utility_t is None else float(hot_utility_t)
-    t_cu = min(temps) - dt if cold_utility_t is None else float(cold_utility_t)
+    steam_ends = utility_range(hot_utility_t, max(temps) + dt, hot=True)
+    water_ends = utility_range(cold_utility_t, min(temps) - dt, hot=False)
+    t_hu, t_hu_out = (float(t) for t in steam_ends)
+    t_cu, t_cu_out = (float(t) for t in water_ends)
     duty_tol = 1e-9 * sum(float(s.duty) for s in streams)
 
     exchangers: list[Exchanger] = []
@@ -328,9 +336,9 @@ def synthesize_network(
             leftovers.append((s in rest.hots, s, ends[0], ends[1]))
     for is_hot, s, low, high in leftovers:
         if is_hot:
-            add("cooler", s, water, s.duty, (high, low, t_cu, t_cu))
+            add("cooler", s, water, s.duty, (high, low, t_cu, t_cu_out))
         else:
-            add("heater", steam, s, s.duty, (t_hu, t_hu, low, high))
+            add("heater", steam, s, s.duty, (t_hu, t_hu_out, low, high))
     return verify_network(HeatExchangerNetwork(exchangers, dt), streams)
 
 

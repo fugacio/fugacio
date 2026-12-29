@@ -83,5 +83,6 @@ Guides live in `docs`. The API reference comes from docstrings, and a hook gener
 | `just docs-build` | Builds the site as CI does, and fails on any broken link. It needs Cairo and Pango for the social cards. |
 | `just docs-test` | Runs the Python examples in every page. Add a page name to run only that page. |
 | `just docs-figures` | Redraws the figures from engine results. Add a name to redraw only that figure. |
+| `just docs-figures-check` | Measures the text of every figure at three screen widths, and fails if a label is too small, leaves its figure, or touches another. |
 
 The writing follows the *Chicago Manual of Style*, with straight quotation marks, contractions, and no em dashes. Prefer a runnable example to a description, and show the numbers it returns.

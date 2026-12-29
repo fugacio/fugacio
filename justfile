@@ -72,3 +72,7 @@ docs-test *pages:
 # Redraw the docs figures from engine results (minutes of compiles for all of them).
 docs-figures *names:
     uv run python scripts/docs_figures.py {{names}}
+
+# Check that the figures' labels fit and are readable on a phone.
+docs-figures-check:
+    uv run --no-project --with playwright python scripts/check_figures.py
