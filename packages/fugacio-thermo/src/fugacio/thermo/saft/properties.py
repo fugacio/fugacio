@@ -15,11 +15,10 @@ residual Helmholtz energy at fixed ``(T, V)``,
 
 and the residual (departure) enthalpy/entropy/heat capacity from the temperature
 derivatives. The ``(T, P)`` entry points first solve ``P(rho, T, x) = P`` for the
-molar density on the requested phase branch (seeded from the ideal gas for the
-vapor and from a dense packing fraction for the liquid) through the
-implicit-differentiation helpers of `fugacio.thermo.implicit`, so the returned
-density, and everything built on it, carries exact gradients in ``T``, ``P``,
-composition, and the PC-SAFT parameters.
+molar density on the requested phase branch (starting from the ideal gas for the
+vapor and from a dense packing fraction for the liquid) and attach the implicit
+derivative, so the returned density, and everything built on it, carries exact
+gradients in ``T``, ``P``, composition, and the PC-SAFT parameters.
 """
 
 from __future__ import annotations
@@ -29,10 +28,12 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-from jax import Array
+from jax import Array, lax
 
+from fugacio.thermo._density import follow_branch
+from fugacio.thermo._gating import gate_derivative
 from fugacio.thermo.constants import N_A, R
-from fugacio.thermo.implicit import bracketed_root, newton_root
+from fugacio.thermo.implicit import newton_root
 from fugacio.thermo.saft.parameters import SaftParameters, segment_diameter
 from fugacio.thermo.saft.pcsaft import alpha_residual
 
@@ -69,39 +70,26 @@ def _log_rho_residual(ln_rho: Array, params_t_p_x: tuple) -> Array:
     return pressure(params, jnp.exp(ln_rho), t, x) / p - 1.0
 
 
-def _density_root(params: SaftParameters, t: Array, p: Array, x: Array, ln_seed: Array) -> Array:
-    return newton_root(_log_rho_residual, (params, t, p, x), ln_seed, 1e-13, 100)
-
-
-def _is_density_root(params: SaftParameters, t: Array, p: Array, x: Array, ln_rho: Array) -> Array:
-    """Whether ``ln_rho`` is a finite, mechanically stable point on the isotherm."""
-    finite = jnp.isfinite(ln_rho)
-    rho = jnp.exp(jnp.where(finite, ln_rho, 0.0))
-    slope = jax.grad(lambda r: pressure(params, r, t, x))(rho)
-    on_isotherm = jnp.abs(pressure(params, rho, t, x) / p - 1.0) < 1e-6
-    return finite & on_isotherm & (slope > 0.0)
-
-
 @partial(jax.jit, static_argnames=("phase",))
 def _molar_density(params: SaftParameters, t: Array, p: Array, x: Array, phase: str) -> Array:
-    if phase in ("vapor", "liquid"):
-        # Seed Newton from the ideal gas (vapor) or a dense packing (liquid).
-        # Where the requested branch doesn't exist on this isotherm (no vapor
-        # root in a compressed liquid, no liquid root in a light gas), use the
-        # other branch's root, as a cubic's single real root serves both phases.
-        # The trial solve is detached so a failed branch never feeds a
-        # nonfinite implicit derivative into the result.
-        ideal = jnp.log(p / (R * t))
-        dense = jnp.log(_packing_density(params, t, x, 0.5))
-        preferred, other = (ideal, dense) if phase == "vapor" else (dense, ideal)
-        frozen = jax.lax.stop_gradient((params, t, p, x))
-        trial = _density_root(*frozen, jax.lax.stop_gradient(preferred))
-        seed = jnp.where(_is_density_root(*frozen, trial), trial, other)
-        return jnp.exp(_density_root(params, t, p, x, jax.lax.stop_gradient(seed)))
-    lo = jnp.log(_packing_density(params, t, x, 1e-10))
-    hi = jnp.log(_packing_density(params, t, x, _ETA_MAX))
-    ln_rho = bracketed_root(_log_rho_residual, (params, t, p, x), lo, hi, 1e-14, 300)
-    return jnp.exp(ln_rho)
+    inputs = (params, t, p, x)
+    frozen = lax.stop_gradient(inputs)
+
+    def evaluate(ln_rho: Array) -> tuple[Array, Array]:
+        return jax.jvp(lambda v: _log_rho_residual(v, frozen), (ln_rho,), (jnp.ones(()),))
+
+    ideal = jnp.log(frozen[2] / (R * frozen[1]))
+    dense = jnp.log(_packing_density(frozen[0], frozen[1], frozen[3], 0.5))
+    highest = jnp.log(_packing_density(frozen[0], frozen[1], frozen[3], _ETA_MAX))
+    ideal = jnp.minimum(ideal, dense)
+    # Where the requested branch doesn't exist on this isotherm (no vapor root in a
+    # compressed liquid, no liquid root in a light gas), use the other branch's
+    # root, as a cubic's single real root serves both phases.
+    start, fallback = (ideal, dense) if phase == "vapor" else (dense, ideal)
+    ln_rho, ok = follow_branch(evaluate, start, phase == "vapor", highest, fallback=fallback)
+    # Starting at the root, this only attaches the implicit derivative.
+    ln_rho = newton_root(_log_rho_residual, inputs, ln_rho, 1e-12, 1)
+    return gate_derivative(jnp.where(ok, jnp.exp(ln_rho), jnp.nan), ok, inputs)
 
 
 def molar_density(
@@ -114,15 +102,14 @@ def molar_density(
         t: Temperature (K).
         p: Pressure (Pa).
         x: Mole fractions, shape ``(n,)``.
-        phase: ``"liquid"`` or ``"vapor"`` seed the Newton solve from a dense
-            packing fraction or the ideal gas, and fall back to the other
-            branch's root where the requested one doesn't exist; ``"stable"``
-            solves both branches and returns the root with the lower molar Gibbs
-            energy when more than one exists.
+        phase: ``"liquid"`` or ``"vapor"`` start from a dense packing fraction or
+            the ideal gas, and fall back to the other branch's root where the
+            requested one doesn't exist; ``"stable"`` solves both branches and
+            returns the root with the lower molar Gibbs energy.
 
     Returns:
-        The converged molar density, differentiable in ``T``, ``P``, ``x``, and
-        the PC-SAFT parameters.
+        The molar density, differentiable in ``T``, ``P``, ``x``, and the PC-SAFT
+        parameters. It's NaN if no density below close packing gives the pressure.
     """
     if phase not in ("liquid", "vapor", "stable"):
         raise ValueError(f"unknown phase {phase!r}; use 'liquid', 'vapor' or 'stable'")
@@ -132,12 +119,8 @@ def molar_density(
     if phase == "stable":
         rho_l = _molar_density(params, t, p, x, "liquid")
         rho_v = _molar_density(params, t, p, x, "vapor")
-        g_l = _branch_gibbs(params, rho_l, t, p, x)
-        g_v = _branch_gibbs(params, rho_v, t, p, x)
-        # Both branches seed a Newton solve that can miss (or diverge from) a
-        # root that does not exist on this isotherm (e.g. no vapor root deep in
-        # the compressed liquid). ``_branch_gibbs`` returns +inf for such a
-        # spurious root, so the surviving real branch is always selected.
+        g_l = _reduced_gibbs(params, rho_l, t, p, x)
+        g_v = _reduced_gibbs(params, rho_v, t, p, x)
         return jnp.where(g_l <= g_v, rho_l, rho_v)
     return _molar_density(params, t, p, x, phase)
 
@@ -147,20 +130,6 @@ def _reduced_gibbs(params: SaftParameters, rho: Array, t: Array, p: Array, x: Ar
     z = p / (rho * R * t)
     a = alpha_residual(params, rho, t, x)
     return a + (z - 1.0) - jnp.log(z)
-
-
-def _branch_gibbs(params: SaftParameters, rho: Array, t: Array, p: Array, x: Array) -> Array:
-    """Residual molar Gibbs over ``RT`` for branch selection, +inf if ``rho`` is spurious.
-
-    A density-root candidate is only valid if it is finite, positive, and
-    actually satisfies ``P(rho, T, x) = P`` (a Newton solve seeded for a
-    non-existent branch can return either a non-finite value or a point off the
-    isotherm). Invalid candidates are scored ``+inf`` so they are never chosen.
-    """
-    valid = jnp.isfinite(rho) & (rho > 0.0)
-    rho_safe = jnp.where(valid, rho, 1.0)  # keep the residual computation NaN-free
-    residual_ok = jnp.abs(pressure(params, rho_safe, t, x) / p - 1.0) < 1e-6
-    return jnp.where(valid & residual_ok, _reduced_gibbs(params, rho_safe, t, p, x), jnp.inf)
 
 
 def ln_fugacity_coefficients(
@@ -182,7 +151,13 @@ def ln_fugacity_coefficients(
     t = jnp.asarray(t, dtype=float)
     p = jnp.asarray(p, dtype=float)
     x = jnp.asarray(x, dtype=float)
-    rho = molar_density(params, t, p, x, phase=phase)
+    return ln_fugacity_coefficients_at(params, molar_density(params, t, p, x, phase=phase), t, p, x)
+
+
+def ln_fugacity_coefficients_at(
+    params: SaftParameters, rho: Array, t: Array, p: Array, x: Array
+) -> Array:
+    """Log fugacity coefficients at a density ``rho`` (mol/m^3) that satisfies ``(T, P, x)``."""
     z = p / (rho * R * t)
     volume = 1.0 / rho  # volume holding exactly one mole of mixture
 
