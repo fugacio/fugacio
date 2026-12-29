@@ -38,8 +38,8 @@ class ReferenceRate:
     ``reference_temperature`` for unit dimensionless inputs. Concentrations
     are divided by the reaction set's declared reference concentration first.
     Independent reverse coefficients are empirical kinetics and don't imply
-    thermodynamic detailed balance. Use ``detailed_balance=True`` with
-    fugacity activities to derive the reverse rate from thermochemistry.
+    thermodynamic detailed balance. Use ``detailed_balance=True`` to derive the
+    reverse rate from thermochemistry, so that the net rate vanishes at equilibrium.
     """
 
     k_forward: Array
@@ -186,8 +186,6 @@ class ReactionSet:
                         )
                 if rate_basis == "concentration":
                     raise ValueError("ReferenceRate requires activity or normalized_concentration")
-                if law.detailed_balance and rate_basis != "activity":
-                    raise ValueError("detailed balance requires fugacity activities")
                 if (
                     law.detailed_balance
                     and not isinstance(nu, jax.core.Tracer)
@@ -240,19 +238,22 @@ class ReactionSet:
         """Net reaction rates in mol/(m^3 s) of reacting phase."""
         if not self.rate_laws:
             raise ValueError("kinetic calculation requires rate laws")
+        balanced = any(
+            isinstance(law, ReferenceRate) and law.detailed_balance for law in self.rate_laws
+        )
+        ln_k = self.ln_equilibrium_constants(t) if balanced else jnp.zeros(self.nu.shape[0])
         if self.rate_basis == "activity":
             inputs = jnp.exp(self.log_activities(package, t, p, z))
         else:
-            inputs = z / package.volume(t, p, z, phase=self.phase)
+            volume = package.volume(t, p, z, phase=self.phase)
             if self.rate_basis == "normalized_concentration":
-                inputs = inputs / self.reference_concentration
-        ln_k = (
-            self.ln_equilibrium_constants(t)
-            if any(
-                isinstance(law, ReferenceRate) and law.detailed_balance for law in self.rate_laws
-            )
-            else jnp.zeros(self.nu.shape[0])
-        )
+                volume = volume * self.reference_concentration
+            inputs = z / volume
+            if balanced:
+                # The equilibrium constant holds for activities, and the ratio of a
+                # concentration to its activity doesn't depend on the amount.
+                ln_phi = package.ln_phi(t, p, z, phase=self.phase)
+                ln_k = ln_k - self.nu @ (jnp.log(volume * p / P_REF) + ln_phi)
         return jnp.stack(
             [
                 law.rate(t, inputs, ln_k[i])
