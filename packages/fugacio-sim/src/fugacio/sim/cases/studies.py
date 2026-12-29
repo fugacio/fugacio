@@ -66,6 +66,12 @@ class StudyResult:
         """Whether the study's explicit acceptance criteria passed."""
         return self.artifact["accepted"]
 
+    def markdown(self) -> str:
+        """Render the study's results as Markdown tables."""
+        from fugacio.sim.cases.reports import render_artifact
+
+        return render_artifact(self.artifact)
+
     def save(self, workspace: CaseWorkspace) -> str:
         """Persist all dependent runs and then the manifest."""
         for run in self.runs:

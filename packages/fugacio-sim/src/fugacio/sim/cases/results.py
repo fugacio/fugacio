@@ -17,9 +17,9 @@ from fugacio.sim.acceptance import audit_stream
 from fugacio.sim.cases.expressions import output_derived
 from fugacio.sim.cases.jsonio import canonical_json, digest, loads, read_json, write_json
 from fugacio.sim.cases.quantities import display_value
+from fugacio.sim.cases.schema import resolve_value
 from fugacio.sim.properties import enthalpy_flow, vapor_fraction
 from fugacio.thermo.acceptance import AcceptancePolicy
-from fugacio.thermo.components import get
 
 
 def json_value(value: Any) -> Any:
@@ -135,6 +135,8 @@ class CaseRun:
 
     def markdown(self) -> str:
         """Render a deterministic engineering report with explicit qualification scope."""
+        from fugacio.sim.cases.reports import render_report
+
         return render_report(self)
 
 
@@ -158,6 +160,59 @@ def _auditor(policy: AcceptancePolicy) -> Any:
 
 _enthalpy = jax.jit(lambda s, p: enthalpy_flow(s, model=p))
 _vapor_fraction = jax.jit(lambda s, p: vapor_fraction(s, model=p))
+
+
+def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> list[str]:
+    """Name each operating limit that a unit breaks.
+
+    A failed unit has no outlet state, so its settings stand in for the outlet pressure:
+    they often hold the reason for the failure.
+    """
+    kind, settings = definition.kind, definition.settings
+    p_in = [float(evaluation.streams[k].p) for k in definition.inlets]
+    p_out = [float(evaluation.streams[k].p) for k in definition.outlets]
+    given = {
+        k: float(resolve_value(settings[k], evaluation.parameters))
+        for k in ("p_out", "p", "top_p", "bottom_p", "dp")
+        if k in settings
+    }
+    drop = given.pop("dp", 0.0)
+    if not all(map(math.isfinite, p_out)) and kind != "column":
+        p_out = list(given.values())
+    if not all(map(math.isfinite, p_in)):
+        return ["an inlet stream has no valid state"]
+    issues = []
+    if min(p_in) <= drop:
+        issues.append(limits.PRESSURE_LEFT)
+    if kind in ("pump", "compressor") and not all(
+        bool(limits.pressure_not_lowered(p_in[0], p)) for p in p_out
+    ):
+        issues.append(limits.NO_PRESSURE_DROP)
+    if kind in _NO_SHAFT_WORK and not all(
+        bool(limits.pressure_not_raised(min(p_in), p)) for p in p_out
+    ):
+        issues.append(limits.NO_PRESSURE_RISE)
+    if kind == "column":
+        profile = evaluation.units[definition.name].profiles["p"]
+        stages = definition.structure["feed_stages"]
+        if not all(
+            bool(limits.pressure_not_raised(p, profile[j - 1]))
+            for p, j in zip(p_in, stages, strict=True)
+        ):
+            issues.append(limits.FEED_BELOW_STAGE)
+    if kind == "turbine" and not all(bool(limits.pressure_not_raised(p_in[0], p)) for p in p_out):
+        issues.append(limits.EXPANSION_ONLY)
+    inlet = streams[definition.inlets[0]]
+    if (
+        kind == "pump"
+        and float(inlet["flow_mol_s"]) > 0
+        and (
+            inlet["vapor_fraction"] is None
+            or not bool(limits.liquid_inlet(inlet["vapor_fraction"]))
+        )
+    ):
+        issues.append(limits.LIQUID_INLET)
+    return issues
 
 
 def build_run(
@@ -360,38 +415,7 @@ def build_run(
         }
     unit_limits: dict[str, Any] = {}
     for definition in runner.units:
-        inlet_pressures = [float(evaluation.streams[k].p) for k in definition.inlets]
-        outlet_pressures = [float(evaluation.streams[k].p) for k in definition.outlets]
-        issues = []
-        if definition.kind in ("pump", "compressor") and not bool(
-            limits.pressure_not_lowered(inlet_pressures[0], outlet_pressures[0])
-        ):
-            issues.append(limits.NO_PRESSURE_DROP)
-        if definition.kind in _NO_SHAFT_WORK and not bool(
-            limits.pressure_not_raised(min(inlet_pressures), max(outlet_pressures))
-        ):
-            issues.append(limits.NO_PRESSURE_RISE)
-        if definition.kind == "column" and not all(
-            bool(limits.pressure_not_raised(p, evaluation.units[definition.name].profiles["p"][j]))
-            for p, j in zip(
-                inlet_pressures, (s - 1 for s in definition.structure["feed_stages"]), strict=True
-            )
-        ):
-            issues.append(limits.FEED_BELOW_STAGE)
-        if definition.kind == "turbine" and not bool(
-            limits.pressure_not_raised(inlet_pressures[0], outlet_pressures[0])
-        ):
-            issues.append(limits.EXPANSION_ONLY)
-        inlet = streams[definition.inlets[0]]
-        if (
-            definition.kind == "pump"
-            and float(inlet["flow_mol_s"]) > 0
-            and (
-                inlet["vapor_fraction"] is None
-                or not bool(limits.liquid_inlet(inlet["vapor_fraction"]))
-            )
-        ):
-            issues.append(limits.LIQUID_INLET)
+        issues = _limit_issues(definition, evaluation, streams)
         unit_limits[definition.name] = {"accepted": not issues, "issues": issues}
     checks: dict[str, Any] = {
         "numerical": {
@@ -419,9 +443,17 @@ def build_run(
             "accepted": all(s["accepted"] for s in specs.values()),
             "results": specs,
         },
-        "metrics": {"accepted": all(m["finite"] for m in metrics.values())},
+        "metrics": {
+            "accepted": all(m["finite"] for m in metrics.values()),
+            "issues": [f"{k} has no finite value" for k, m in metrics.items() if not m["finite"]],
+        },
         "economics": {
             "accepted": bool(evaluation.plant.get("cost_valid", True)),
+            "issues": [
+                f"{name} is outside the range of its cost correlation"
+                for name, item in evaluation.equipment.items()
+                if not bool(item["in_range"])
+            ],
             "evaluated": "economics" in runner.document,
             "scope": (
                 "Screening correlations and explicitly supplied prices; no vendor "
@@ -483,175 +515,6 @@ def build_run(
     return CaseRun.from_dict(payload)
 
 
-def _cell(value: Any) -> str:
-    return str(value).replace("|", "\\|").replace("\n", " ")
-
-
-def _number(value: Any) -> str:
-    finite = isinstance(value, int | float) and math.isfinite(value)
-    return f"{value:.8g}" if finite else "unavailable"
-
-
-def _failure_detail(check: dict[str, Any]) -> str:
-    """The first-level causes of a failed check, named for a reader."""
-    reasons: list[str] = []
-    if "error" in check:
-        reasons.append(str(check["error"]))
-    for group in ("units", "streams", "boundaries", "reports"):
-        items = check.get(group)
-        if isinstance(items, dict):
-            for name, item in items.items():
-                if not isinstance(item, dict):
-                    continue
-                if item.get("accepted") is False or item.get("converged") is False:
-                    issues = item.get("issues") or []
-                    reasons.append(f"{name}: {'; '.join(issues)}" if issues else str(name))
-    for name, item in check.items():
-        if (
-            isinstance(item, dict)
-            and item.get("accepted") is False
-            and name
-            not in (
-                "units",
-                "streams",
-                "boundaries",
-                "reports",
-            )
-        ):
-            reasons.append(str(name))
-    return ", ".join(reasons[:6]) + (" (and more)" if len(reasons) > 6 else "")
-
-
-def render_report(run: CaseRun) -> str:
-    """Render only recorded values, keeping qualification and acceptance distinct."""
-    d = run.to_dict()
-    lines = [
-        f"# {_cell(d['case']['name'])}",
-        "",
-        f"Run `{run.run_id}`",
-        "",
-        f"Process acceptance: **{'passed' if run.accepted else 'failed'}**. "
-        f"Backend: `{d['solver']['backend']}`.",
-        f"Column linear solver: `{d['solver']['column_solver']}`. "
-        f"Process linear solver: `{d['solver']['plant_solver']}`.",
-        "",
-        "| Check | Result |",
-        "| --- | --- |",
-    ]
-    for k, v in d["checks"].items():
-        result = "passed" if v["accepted"] else "failed"
-        detail = "" if v["accepted"] else _failure_detail(v)
-        lines.append(f"| {_cell(k)} | {result}{': ' + _cell(detail) if detail else ''} |")
-    lines += [
-        "",
-        "## Metrics",
-        "",
-        "| Metric | Value | Unit | Source |",
-        "| --- | ---: | --- | --- |",
-    ]
-    for k, m in d["metrics"].items():
-        value = f"{m['value']:.8g}" if m["value"] is not None else "unavailable"
-        lines.append(f"| {_cell(k)} | {value} | {_cell(m['unit'])} | {_cell(m['source'])} |")
-    components = list(d["case"]["components"])
-    molar_masses = [get(c).mw * 1e-3 for c in components]
-    lines += [
-        "",
-        "## Streams",
-        "",
-        "Mole fractions follow the case component order; the vapor fraction is molar.",
-        "",
-        "| Stream | mol/s | kg/s | K | Pa | Vapor fraction | "
-        + " | ".join(f"x {_cell(c)}" for c in components)
-        + " | Enthalpy, W |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | "
-        + " | ".join("---:" for _ in components)
-        + " | ---: |",
-    ]
-    for k, st in d["streams"].items():
-        mass = sum(n * m for n, m in zip(st["component_flow_mol_s"], molar_masses, strict=True))
-        fractions = st["mole_fractions"] or [None] * len(components)
-        values = [
-            _number(st["flow_mol_s"]),
-            _number(mass),
-            _number(st["temperature_k"]),
-            _number(st["pressure_pa"]),
-            _number(st.get("vapor_fraction")),
-            *(_number(v) for v in fractions),
-            _number(st["enthalpy_flow_w"]),
-        ]
-        lines.append(f"| {_cell(k)} | " + " | ".join(values) + " |")
-    lines += [
-        "",
-        "## Transfers",
-        "",
-        "Heat and shaft work are positive into the fluid.",
-        "",
-        "| Unit | Heat, W | Work, W |",
-        "| --- | ---: | ---: |",
-    ]
-    lines += [
-        f"| {_cell(k)} | {_number(u['heat_w'])} | {_number(u['work_w'])} |"
-        for k, u in d["units"].items()
-    ]
-    lines += [
-        "",
-        "## Evidence and limits",
-        "",
-        f"Empirical qualification: `{d['qualification']['status']}`. {d['qualification']['scope']}",
-        "",
-        d["checks"]["physical"]["scope"],
-        "",
-        d["checks"]["economics"]["scope"],
-        "",
-        (
-            "Unknown validation ranges remain unknown. Process acceptance "
-            "doesn't qualify an entire plant or property-model family."
-        ),
-        "",
-    ]
-    if "reaction_evidence" in d:
-        lines += [d["reaction_evidence"]["scope"], ""]
-    lines += ["- " + _cell(a) for a in d["parameter_evidence"].get("assumptions", [])]
-    lines += ["- " + _cell(u["assumption"]) for u in d["units"].values() if "assumption" in u]
-    return "\n".join(lines) + "\n"
-
-
-def render_artifact(artifact: dict[str, Any]) -> str:
-    """Render any verified workspace artifact as Markdown.
-
-    A run gets the full engineering report (`render_report`). Studies and
-    comparisons get a summary of their recorded fields; nothing is recomputed.
-    """
-    data = verify_artifact(artifact)
-    if data.get("kind") == "run":
-        return render_report(CaseRun.from_dict(artifact))
-    lines = [
-        f"# {_cell(str(data.get('kind', 'artifact')).capitalize())} artifact",
-        "",
-        f"Artifact `{data.get('artifact_id', '')}`",
-        "",
-        "| Field | Value |",
-        "| --- | --- |",
-    ]
-    for key, value in data.items():
-        if key in ("artifact_id", "kind", "schema_version"):
-            continue
-        if isinstance(value, bool | int | float | str) or value is None:
-            shown = (
-                _number(value)
-                if isinstance(value, int | float) and not isinstance(value, bool)
-                else str(value)
-            )
-        elif isinstance(value, list):
-            shown = f"{len(value)} item(s)"
-        elif isinstance(value, dict):
-            shown = f"{len(value)} field(s): " + ", ".join(sorted(map(str, value))[:8])
-        else:
-            shown = type(value).__name__
-        lines.append(f"| {_cell(key)} | {_cell(shown)} |")
-    return "\n".join(lines) + "\n"
-
-
 def compare_runs(baseline: CaseRun, candidate: CaseRun) -> dict[str, Any]:
     """Compare compatible case metrics in SI, recording both acceptance states."""
     from fugacio.sim.cases.quantities import unit_for
@@ -669,6 +532,9 @@ def compare_runs(baseline: CaseRun, candidate: CaseRun) -> dict[str, Any]:
             raise ValueError(f"metric {name!r} changed meaning or dimension")
         delta = y["value_si"] - x["value_si"] if x["finite"] and y["finite"] else None
         metrics[name] = {
+            "unit": x["unit"],
+            "baseline": x["value"],
+            "candidate": display_value(y["value_si"], x["unit"]) if y["finite"] else None,
             "baseline_si": x["value_si"],
             "candidate_si": y["value_si"],
             "delta_si": delta,
@@ -688,8 +554,9 @@ def compare_runs(baseline: CaseRun, candidate: CaseRun) -> dict[str, Any]:
             "metrics": metrics,
             "parameters": {
                 k: {
-                    "baseline_si": a["parameters"].get(k, {}).get("value_si"),
-                    "candidate_si": b["parameters"].get(k, {}).get("value_si"),
+                    f"{run}{suffix}": record["parameters"].get(k, {}).get(field)
+                    for run, record in (("baseline", a), ("candidate", b))
+                    for suffix, field in (("", "value"), ("_unit", "unit"), ("_si", "value_si"))
                 }
                 for k in sorted(a["parameters"].keys() | b["parameters"].keys())
             },

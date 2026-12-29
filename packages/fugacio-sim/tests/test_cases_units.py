@@ -166,7 +166,9 @@ def test_stoichiometric_reactor_takes_the_extent_of_each_reaction_of_a_set():
     assert not failed["accepted"]
     assert failed["checks"]["numerical"]["reports"]["unit:unit"]["status"] == "invalid_input"
     settings["conversion"] = 0.5
-    with pytest.raises(CaseValidationError, match="either nu, key, and conversion, or"):
+    with pytest.raises(
+        CaseValidationError, match="either nu with key with conversion or reaction_set"
+    ):
         ProcessCase.from_dict(document)
 
 

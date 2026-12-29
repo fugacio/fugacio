@@ -1,0 +1,145 @@
+"""Every kind of failed unit gives a run with a readable report, not an exception."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from fugacio.sim.cases import CaseRunner, ProcessCase, compare_runs, sweep
+from fugacio.sim.cases.examples import example_case
+from fugacio.sim.cases.reports import render_artifact
+
+PAIR, HALF = ["propane", "n-butane"], [0.5, 0.5]
+ISOMERS, PURE = ["n-butane", "isobutane"], [1, 0]
+
+
+def q(value: float, unit: str) -> dict[str, Any]:
+    return {"value": value, "unit": unit}
+
+
+def feed(t: float, *, p: float = 1.0, z: list[float] = HALF) -> dict[str, Any]:
+    return {"flow": q(10, "mol/s"), "z": z, "temperature": q(t, "K"), "pressure": q(p, "bar")}
+
+
+REACTIONS = {
+    "isomers": {
+        "phase": "vapor",
+        "reactions": [
+            {
+                "name": "isomerization",
+                "nu": [-1, 1],
+                "rate": {
+                    "k_forward": q(1, "mol/(m3 s)"),
+                    "reference_temperature": q(300, "K"),
+                },
+            }
+        ],
+    }
+}
+COOLED = {"reaction_set": "isomers", "duty": q(-1e9, "W")}
+NO_CONVERGENCE = "unit u didn't converge"
+UNMET = "unit u can't meet its specification"
+
+
+@pytest.mark.parametrize(
+    "kind,settings,feeds,reason",
+    [
+        ("heater", {"duty": q(-1e9, "W")}, [feed(300)], NO_CONVERGENCE),
+        ("heater", {"t_out": q(320, "K"), "dp": q(2, "bar")}, [feed(300)], "leaves no pressure"),
+        ("heater", {"vapor_fraction": 0.5}, [feed(300, p=100)], "found no separate phases"),
+        ("valve", {"p_out": q(5, "bar")}, [feed(300)], "without shaft work can't raise pressure"),
+        ("pump", {"p_out": q(5, "bar")}, [feed(300)], "requires a liquid inlet"),
+        ("pump", {"p_out": q(0.5, "bar")}, [feed(200)], "at least the inlet pressure"),
+        ("compressor", {"p_out": q(0.5, "bar")}, [feed(300)], "at least the inlet pressure"),
+        ("turbine", {"p_out": q(5, "bar")}, [feed(300)], "at most the inlet pressure"),
+        ("flash", {"duty": q(-1e9, "W"), "p": q(1, "bar")}, [feed(300)], NO_CONVERGENCE),
+        ("mixer", {"p": q(5, "bar")}, [feed(300)], "without shaft work can't raise pressure"),
+        (
+            "component_separator",
+            {"split_to_top": [1, 0], "top_p": q(9, "bar")},
+            [feed(300)],
+            "without shaft work can't raise pressure",
+        ),
+        ("heat_exchanger", {"duty": q(1e8, "W")}, [feed(400), feed(250)], UNMET),
+        ("heat_exchanger", {"ua": q(100, "W/K")}, [feed(300), feed(400)], UNMET),
+        (
+            "column",
+            {
+                "n_stages": 6,
+                "feed_stages": [3],
+                "p": q(8, "bar"),
+                "specs": [
+                    {"kind": "distillate_rate", "value": q(50, "mol/s")},
+                    {"kind": "reflux_ratio", "value": 2},
+                ],
+            },
+            [feed(320, p=9)],
+            "unit u ",
+        ),
+        ("stoichiometric_reactor", {"nu": [-1, 1], "key": "n-butane", "conversion": 0.5}, 0, ""),
+        ("equilibrium_reactor", COOLED, 0, "unit u "),
+        ("cstr", {**COOLED, "volume": q(1, "m3")}, 0, "unit u "),
+        ("pfr", {**COOLED, "volume": q(1, "m3")}, 0, NO_CONVERGENCE),
+        (
+            "reactive_flash",
+            {"reaction_set": "isomers", "t": q(10, "K"), "p": q(1, "bar")},
+            0,
+            "can't work with this input",
+        ),
+    ],
+)
+def test_a_failed_unit_is_reported_with_its_reason(kind, settings, feeds, reason):
+    if not feeds:  # A reactor.
+        feeds = [feed(400, z=PURE)]
+        if kind == "stoichiometric_reactor":
+            settings, reason = {**settings, "duty": q(-1e9, "W")}, NO_CONVERGENCE
+    two = kind in ("flash", "component_separator", "heat_exchanger", "column", "reactive_flash")
+    names = [f"feed{i}" for i in range(len(feeds))]
+    reactive = feeds[0]["z"] is PURE
+    case = {
+        "schema_version": 1,
+        "name": "failure",
+        "components": ISOMERS if reactive else PAIR,
+        "property_package": {"method": "pr"},
+        "feeds": dict(zip(names, feeds, strict=True)),
+        "units": [
+            {
+                "name": "u",
+                "kind": kind,
+                "inlets": names,
+                "outlets": ["a", "b"] if two else ["a"],
+                "settings": settings,
+            }
+        ],
+        "metrics": {"heat": {"expression": {"unit": "u", "property": "heat"}, "unit": "kW"}},
+        **({"reaction_sets": REACTIONS} if reactive else {}),
+    }
+    run = CaseRunner(ProcessCase.from_dict(case)).run()
+    failures = [line for line in run.markdown().splitlines() if "| failed: " in line]
+    assert not run.accepted
+    assert any(reason in line for line in failures), failures
+
+
+def test_a_feed_with_an_impossible_enthalpy_is_reported():
+    case = example_case().to_dict()
+    case["feeds"]["feed"].pop("temperature")
+    case["feeds"]["feed"]["enthalpy"] = q(1e9, "J/mol")
+    run = CaseRunner(ProcessCase.from_dict(case)).run()
+    assert not run.accepted
+    assert "feed has no valid state" in run.markdown()
+
+
+def test_reports_and_comparisons_describe_a_failure():
+    case = example_case().to_dict()
+    good = CaseRunner(ProcessCase.from_dict(case))
+    case["units"][0]["settings"]["dp"] = q(500, "bar")
+    bad = CaseRunner(ProcessCase.from_dict(case))
+    comparison = render_artifact(compare_runs(good.run(), bad.run()))
+    assert "The candidate failed its checks." in comparison
+    assert "| duty | kW | 2.0469345 | unavailable | unavailable |" in comparison
+    assert "duty has no finite value" in bad.run().markdown()
+    study = sweep(good, {"temperature": [q(340, "K"), q(500, "K")]})
+    lines = study.markdown().splitlines()
+    assert "| failed | 500 K | unavailable | unavailable | unavailable |" in lines
+    assert "- Point 2: parameters.temperature: 500 K is above its upper bound of 400 K" in lines

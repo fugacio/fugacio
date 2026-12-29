@@ -14,7 +14,8 @@ from fugacio.sim.cases.examples import EXAMPLES, example_case
 from fugacio.sim.cases.jsonio import read_json, write_json
 from fugacio.sim.cases.profiling import profile
 from fugacio.sim.cases.registry import registry_schema
-from fugacio.sim.cases.results import compare_runs, render_artifact
+from fugacio.sim.cases.reports import render_artifact
+from fugacio.sim.cases.results import compare_runs
 from fugacio.sim.cases.runtime import CaseRunner, SolverOptions
 from fugacio.sim.cases.schema import ProcessCase
 from fugacio.sim.cases.studies import optimize, sensitivities, study_request, sweep
@@ -105,9 +106,9 @@ def main(argv: list[str] | None = None) -> int:
         cmd.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
         cmd.add_argument("--jax-cache", metavar="DIR", help=_CACHE_HELP)
         cmd.add_argument("--output", help="also write the result as JSON to this file")
+        cmd.add_argument("--report", help="also write a report in Markdown to this file")
         if name == "run":
             cmd.add_argument("--overrides", help="a JSON file of parameter values for this run")
-            cmd.add_argument("--report", help="also write a report in Markdown to this file")
     inspect = commands.add_parser("inspect", help="verify a saved artifact's hash and print it")
     inspect.add_argument("artifact_id", help="the ID printed when the artifact was saved")
     inspect.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)
@@ -168,14 +169,14 @@ def main(argv: list[str] | None = None) -> int:
                 run = runner.run(read_json(args.overrides) if args.overrides else None)
                 workspace.save_run(run)
                 result = run.to_dict()
-                if args.report:
-                    Path(args.report).write_text(run.markdown(), encoding="utf-8")
             else:
                 study = _STUDIES[args.command]
                 request = study_request(study, read_json(args.request))
                 result = study(runner, workspace=workspace, **request).artifact
             if args.output:
                 write_json(args.output, result)
+            if args.report:
+                Path(args.report).write_text(render_artifact(result), encoding="utf-8")
         print(json.dumps(result, indent=2, allow_nan=False))
         return 2 if isinstance(result, dict) and result.get("accepted") is False else 0
     except (ValueError, TypeError, KeyError, OSError, RuntimeError) as exc:

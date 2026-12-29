@@ -67,7 +67,11 @@ _EFFICIENCY = ScalarSetting(default=0.75, positive=True, upper=1.0)
 
 @dataclass(frozen=True)
 class UnitType:
-    """A registered physical unit's ports and scalar setting vocabulary."""
+    """A registered physical unit's ports and scalar setting vocabulary.
+
+    A unit takes exactly one of the settings in ``exactly_one``, and all the settings of
+    exactly one group in ``alternatives``.
+    """
 
     name: str
     inputs: tuple[int, int]
@@ -75,11 +79,34 @@ class UnitType:
     scalars: dict[str, ScalarSetting]
     required: tuple[str, ...] = ()
     exactly_one: tuple[str, ...] = ()
+    alternatives: tuple[tuple[str, ...], ...] = ()
     structural: tuple[str, ...] = ()
     description: str = ""
     backends: tuple[str, ...] = ("sequential", "eo")
     structural_required: tuple[str, ...] = ()
 
+
+#: What to write for each structural setting, which isn't a single number.
+STRUCTURAL_SETTINGS = {
+    "condenser": '`"total"` (the default), `"partial"`, or `null` for none',
+    "extents": "A list with the extent of each reaction in the set, as a molar flow",
+    "feed_stages": "A list with a stage number for each inlet; stage 1 is the top",
+    "flow": '`"counter"` (the default) or `"parallel"`',
+    "fractions": "A list with a fraction for each outlet",
+    "key": "The name of the reactant that `conversion` refers to",
+    "n_stages": "A whole number from 2 to 500, counting the condenser and the reboiler",
+    "nu": "A list with a stoichiometric coefficient for each component",
+    "reaction_set": "The name of a set under `reaction_sets`",
+    "reaction_volumes": "A list with a volume for each stage, or one volume for every "
+    "stage but the top and the bottom",
+    "reboiler": '`"kettle"` (the default) or `null` for none',
+    "side_draws": "A list of side draws, each with `stage`, `phase`, and `fraction`",
+    "specs": "A list of column specifications, each with `kind` and `value`",
+    "split_to_top": "A list with the fraction of each component that goes to the first outlet",
+    "stage_duties": "A list of stage duties, each with `stage` and `duty`",
+    "steps": "A whole number from 1 to 4,096; 64 by default",
+    "zones": "A whole number from 1 to 100; 1 by default",
+}
 
 UNIT_TYPES: dict[str, UnitType] = {
     "mixer": UnitType(
@@ -204,6 +231,7 @@ UNIT_TYPES: dict[str, UnitType] = {
             "efficiency": ScalarSetting(default=1.0, positive=True, upper=1.0),
             "reflux_temperature": _TEMPERATURE,
         },
+        alternatives=(("p",), ("p_top", "p_bottom")),
         structural=(
             "n_stages",
             "feed_stages",
@@ -234,6 +262,7 @@ UNIT_TYPES: dict[str, UnitType] = {
             "dp": _DROP,
         },
         exactly_one=("t_out", "duty"),
+        alternatives=(("nu", "key", "conversion"), ("reaction_set", "extents")),
         structural=("nu", "key", "reaction_set", "extents"),
         description=(
             "Specified reaction and formation-consistent energy. Give nu, key, and conversion "
@@ -541,6 +570,10 @@ def parse_units(
                 f"specify exactly one of {', '.join(entry.exactly_one)}, "
                 f"but this unit gives {' and '.join(given) or 'none'}",
             )
+        groups = [set(group) for group in entry.alternatives]
+        if groups and source.keys() & set().union(*groups) not in groups:
+            ways = " or ".join(" with ".join(group) for group in entry.alternatives)
+            raise CaseValidationError(sp, f"give either {ways}")
         settings: dict[str, Any] = {}
         for key, rule in entry.scalars.items():
             if kind == "column" and key == "efficiency" and isinstance(source.get(key), list):
@@ -579,8 +612,6 @@ def parse_units(
                 raise CaseValidationError(sp, "area requires the heat-transfer coefficient u")
         elif kind == "column":
             structure = _column_structure(source, components, parameters, sp, len(ins), outs)
-            if ({"p", "p_top", "p_bottom"} & source.keys()) not in ({"p"}, {"p_top", "p_bottom"}):
-                raise CaseValidationError(sp, "give either p or both p_top and p_bottom")
             if "reflux_temperature" in settings and structure["condenser"] != "total":
                 raise CaseValidationError(sp + ".reflux_temperature", "requires a total condenser")
             if "efficiency" not in settings:
@@ -588,11 +619,6 @@ def parse_units(
                     source["efficiency"], DIMENSIONLESS, structure, parameters, sp + ".efficiency"
                 )
         elif kind == "stoichiometric_reactor":
-            ways = ({"nu", "key", "conversion"}, {"reaction_set", "extents"})
-            if source.keys() & (ways[0] | ways[1]) not in ways:
-                raise CaseValidationError(
-                    sp, "give either nu, key, and conversion, or reaction_set and extents"
-                )
             if "nu" in source:
                 structure = _single_reaction(source, components, sp)
         if "reaction_set" in source:
@@ -1028,6 +1054,8 @@ def registry_schema() -> list[dict[str, Any]]:
             "settings": list(entry.scalars) + list(entry.structural),
             "required": list(entry.required) + list(entry.structural_required),
             "exactly_one": list(entry.exactly_one),
+            "alternatives": [list(group) for group in entry.alternatives],
+            "structural_settings": {name: STRUCTURAL_SETTINGS[name] for name in entry.structural},
             "scalar_settings": {
                 name: {
                     "si_dimension": list(rule.dimension),
