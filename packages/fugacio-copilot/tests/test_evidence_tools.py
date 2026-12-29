@@ -32,15 +32,17 @@ def test_existing_flash_returns_acceptance_and_assumptions():
     result = call_tool(
         "flash_drum",
         {
-            "components": ["methane", "n-butane"],
-            "z": [0.5, 0.5],
+            "components": ["methane", "n-butane", "neopentane"],
+            "z": [0.5, 0.4, 0.1],
             "flow": 10.0,
             "temperature": 250.0,
             "pressure": 1e6,
         },
     )
     assert result["physical_acceptance"]["accepted"]
-    assert result["parameter_evidence"]["pairs"][0]["kind"] == "assumed_zero"
+    evidence = result["parameter_evidence"]
+    assert [p["kind"] for p in evidence["pairs"]] == ["curated", "assumed_zero", "assumed_zero"]
+    assert "zero: methane/neopentane, n-butane/neopentane." in evidence["assumptions"][0]
     assert result["empirical_qualification"] == "not_checked"
 
 
