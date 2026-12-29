@@ -162,7 +162,8 @@ def _decision_scales(
 
     def cons_of_d(dvals: dict[str, Array]) -> Array:
         streams = flowsheet._assemble_streams(feeds, ctx, internal, u0)
-        return flowsheet._assemble_residual(streams, u0, {**base, **dvals}, aux_scales, ctx)
+        theta = flowsheet._theta({**base, **dvals}, feeds, ctx.package)
+        return flowsheet._assemble_residual(streams, u0, theta, aux_scales, ctx)
 
     jac = jax.jacfwd(cons_of_d)(dict(d0))
     scales: dict[str, float] = {}
@@ -218,7 +219,8 @@ def _optimize_simultaneous(
 
     def cons(dec: dict[str, Any], _theta: Any) -> Array:
         streams, u, params = _streams(dec)
-        return flowsheet._assemble_residual(streams, u, params, aux_scales, ctx)
+        theta = flowsheet._theta(params, flowsheet.feeds, ctx.package)
+        return flowsheet._assemble_residual(streams, u, theta, aux_scales, ctx)
 
     res = minimize(
         obj,
