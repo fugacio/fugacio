@@ -54,7 +54,8 @@ def _enable_cache(directory: str | None) -> None:
     if directory == "off":
         return
     # XLA logs an error, meant for its developers, for each kernel that it reads back.
-    jax.config.update("jax_logging_level", "CRITICAL")
+    if hasattr(jax.config, "jax_logging_level"):  # JAX 0.4.34 doesn't have it.
+        jax.config.update("jax_logging_level", "CRITICAL")
     if directory:
         enable_compilation_cache(directory)
     elif getattr(jax.config, "jax_compilation_cache_dir", None) is None:

@@ -1,5 +1,6 @@
 """Shortcut (Fenske-Underwood-Gilliland) distillation against closed-form values."""
 
+import math
 from itertools import pairwise
 
 import jax
@@ -24,7 +25,7 @@ def test_fenske_matches_hand_calculation() -> None:
     b = jnp.array([0.0, 1.0, 49.0])
     alpha = jnp.array([4.0, 2.0, 1.0])
     n_min = float(fenske_min_stages(d, b, lk=1, hk=2, alpha=alpha))
-    assert n_min == pytest.approx(jnp.log(2401.0) / jnp.log(2.0), rel=1e-6)
+    assert n_min == pytest.approx(math.log(2401.0) / math.log(2.0), rel=1e-6)
     assert n_min == pytest.approx(11.229, abs=1e-2)
 
 
@@ -79,7 +80,7 @@ def test_underwood_handles_components_between_the_keys(q: float) -> None:
     assert float(r_min) == pytest.approx(max(needed), rel=1e-7)
     assert float(theta) == pytest.approx(roots[int(np.argmax(needed))], rel=1e-7)
     # A component that the feed doesn't have adds no root.
-    padded = [np.insert(v, 2, x) for v, x in ((z, 0.0), (x_d, 0.0), (alpha, 2.5))]
+    padded = [jnp.asarray(np.insert(v, 2, x)) for v, x in ((z, 0.0), (x_d, 0.0), (alpha, 2.5))]
     again, _ = underwood_min_reflux(*padded, q=q, lk=1, hk=5)
     assert float(again) == pytest.approx(float(r_min), rel=1e-9)
 

@@ -234,7 +234,7 @@ def test_small_objective_on_a_large_offset_is_resolved() -> None:
 def test_trial_points_where_the_objective_is_not_finite_are_rejected() -> None:
     res = minimize(lambda x, _: -jnp.sqrt(4.0 - x**2) - x, jnp.asarray(0.0))
     res.check()
-    assert float(res.x) == pytest.approx(jnp.sqrt(2.0), abs=1e-5)
+    assert float(res.x) == pytest.approx(2.0**0.5, abs=1e-5)
 
 
 def test_contradictory_constraints_are_reported_as_infeasible() -> None:
