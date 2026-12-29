@@ -26,7 +26,6 @@ def test_phase_classification_detaches_inputs_before_flash_linearization():
     class Split(NamedTuple):
         beta: jax.Array
 
-    @jax.tree_util.register_dataclass
     @dataclass
     class Package:
         gain: jax.Array
@@ -34,12 +33,14 @@ def test_phase_classification_detaches_inputs_before_flash_linearization():
         def flash_pt(self, temperature, pressure, composition):
             return Split(locate(self.gain * temperature + pressure + composition.sum()))
 
+    jax.tree_util.register_dataclass(Package, data_fields=["gain"], meta_fields=[])
+
     def classify(point):
         return _phase_classification(Package(point[0]), point[1], point[2], point[3:]).beta
 
     point = jnp.array([0.3, 0.7, 0.2, 0.6, 0.4])
     value, push = jax.linearize(classify, point)
-    assert value == pytest.approx(jnp.sin(1.41))
+    assert value == pytest.approx(float(jnp.sin(1.41)))
     assert push(jnp.ones_like(point)) == 0.0
     assert derivative_calls == []
     np.testing.assert_array_equal(jax.jit(jax.jacrev(classify))(point), jnp.zeros_like(point))
