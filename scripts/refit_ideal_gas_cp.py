@@ -26,19 +26,20 @@ from fugacio.thermo.constants import R
 
 COMPONENTS_PY = Path("packages/fugacio-thermo/src/fugacio/thermo/components.py")
 T_MAX = 1500.0
+CORE = (250.0, 700.0)
 
 #: Lowest temperature (K) of each fit: below the liquid range where the data allow it.
 T_MIN: dict[str, float] = {
     "nitrogen": 60.0,
     "oxygen": 60.0,
-    "hydrogen": 100.0,
+    "hydrogen": 130.0,
     "carbon monoxide": 60.0,
     "carbon dioxide": 180.0,
     "water": 200.0,
     "ammonia": 180.0,
     "hydrogen sulfide": 170.0,
-    "methane": 90.0,
-    "ethane": 130.0,
+    "methane": 110.0,
+    "ethane": 160.0,
     "propane": 150.0,
     "n-butane": 200.0,
     "isobutane": 180.0,
@@ -47,7 +48,7 @@ T_MIN: dict[str, float] = {
     "n-heptane": 200.0,
     "n-octane": 200.0,
     "cyclohexane": 250.0,
-    "ethylene": 130.0,
+    "ethylene": 160.0,
     "propylene": 150.0,
     "benzene": 250.0,
     "toluene": 200.0,
@@ -62,19 +63,25 @@ T_MIN: dict[str, float] = {
 }
 
 
-def fit(cas: str, t_min: float) -> tuple[tuple[float, ...], float]:
-    """Coefficients of ``Cp/R = a + b T + c T**2 + e T**3`` and the largest relative error."""
+def fit(cas: str, t_min: float) -> tuple[tuple[float, ...], float, float]:
+    """Coefficients of ``Cp/R = a + b T + c T**2 + e T**3 + d/T**2`` and two errors.
+
+    The errors are the largest relative ones over the whole fit and over the
+    temperatures of most processes (`CORE`), which weigh the most.
+    """
     row = hc.TRC_gas_data.loc[cas]
     if not row["Tmin"] <= t_min < T_MAX <= row["Tmax"]:
         raise ValueError(f"{cas}: the table covers {row['Tmin']} to {row['Tmax']} K")
     t = np.linspace(t_min, T_MAX, 400)
     cp = np.array([hc.TRCCp(v, *(row[f"a{i}"] for i in range(8))) for v in t]) / R
-    basis = np.stack([(t / 1000.0) ** k for k in range(4)], axis=1)
-    # Relative errors, with half the weight at the temperatures of furnaces only.
-    weight = np.where(t < 700.0, 1.0, 0.5)
+    powers, scale = (0, 1, 2, 3, -2), 500.0
+    basis = np.stack([(t / scale) ** k for k in powers], axis=1)
+    core = (t >= CORE[0]) & (t <= CORE[1])
+    weight = np.where(core, 3.0, np.where(t < CORE[0], 1.0, 0.5))
     scaled = np.linalg.lstsq(basis * (weight / cp)[:, None], weight, rcond=None)[0]
-    error = float(np.max(np.abs(basis @ scaled / cp - 1.0)))
-    return tuple(float(v) / 1000.0**k for k, v in enumerate(scaled)), error
+    error = np.abs(basis @ scaled / cp - 1.0)
+    coefficients = tuple(float(v) / scale**k for k, v in zip(powers, scaled, strict=True))
+    return coefficients, float(np.max(error)), float(np.max(error[core]))
 
 
 def main() -> None:
@@ -83,15 +90,15 @@ def main() -> None:
     for name, t_min in T_MIN.items():
         cas = get(name).cas
         assert cas is not None
-        (a, b, c, e), error = fit(cas, t_min)
-        line = f"cp_ig=_cp({a:.6g}, {b:.6g}, {c:.6g}, {e:.6g}, {t_min}, {T_MAX}),"
+        (a, b, c, e, d), error, core = fit(cas, t_min)
+        line = f"cp_ig=_cp({a:.6g}, {b:.6g}, {c:.6g}, {e:.6g}, {t_min}, {T_MAX}, {d:.6g}),"
         pattern = re.compile(
             rf'(_comp\(\n        "{re.escape(name)}",\n(?:(?!    \),\n).)*?)cp_ig=[^\n]*', re.S
         )
         source, count = pattern.subn(lambda m, line=line: m.group(1) + line, source)
         if count != 1:
             raise SystemExit(f"{name}: expected one heat-capacity line, found {count}")
-        print(f"{name:20s} largest error {100 * error:.2f}%")
+        print(f"{name:20s} largest error {100 * error:.1f}%, core {100 * core:.1f}%")
     COMPONENTS_PY.write_text(source)
 
 

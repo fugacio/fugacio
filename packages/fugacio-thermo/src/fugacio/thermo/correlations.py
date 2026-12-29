@@ -10,13 +10,12 @@ Two layers live here:
   coefficients to data).
 * **Corresponding-states estimators and dispatchers**: enthalpy of vaporization
   (curated DIPPR-106 table, else `pitzer_hvap`; rescaled between
-  temperatures by `watson_hvap`) and liquid heat capacity
-  (`rowlinson_bondi_cp` on top of the ideal-gas ``Cp``). The name-based
+  temperatures by `watson_hvap`) and liquid heat capacity (curated DIPPR-100
+  table, else `rowlinson_bondi_cp` on top of the ideal-gas ``Cp``). The name-based
   dispatchers (`heat_of_vaporization`, `liquid_heat_capacity`) pull
   per-component coefficients from the generated
   `fugacio.thermo._property_data` tables and fall back to the
-  corresponding-states estimate when no curated fit exists. The heat-capacity
-  estimate raises ``ValueError`` for a component without an ideal-gas ``Cp``.
+  corresponding-states estimate when no curated fit exists.
 
 Coefficient tables are transcribed (or least-squares refitted onto these forms)
 from the open ``chemicals`` dataset by ``scripts/gen_property_data.py``; the
@@ -30,7 +29,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo._gating import gate_derivative
-from fugacio.thermo._property_data import HVAP_DIPPR106
+from fugacio.thermo._property_data import CP_LIQUID_DIPPR100, HVAP_DIPPR106
 from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.constants import R
 from fugacio.thermo.ideal import cp_ig
@@ -256,21 +255,35 @@ def heat_of_vaporization(components: list[str] | list[Component], t: ArrayLike) 
 def liquid_heat_capacity(components: list[str] | list[Component], t: ArrayLike) -> Array:
     """Per-component saturated-liquid heat capacity ``Cp_L_i(T)`` (J/mol/K).
 
-    Rowlinson-Bondi corresponding states on top of each component's ideal-gas
-    ``Cp`` correlation. NaN at or above a component's critical temperature.
+    Uses the curated DIPPR-100 fit within its temperature range. Outside it, the
+    Rowlinson-Bondi corresponding-states estimate (`rowlinson_bondi_cp`) is scaled
+    to match the nearest end of the fit, which may be a single measured value at
+    298.15 K. A component without a fit uses the estimate as it is, which can be 40%
+    high for a polar one. NaN at or above a component's critical temperature.
 
     Raises:
-        ValueError: if any component lacks ideal-gas heat-capacity data.
+        ValueError: If a component has neither a fit nor ideal-gas heat-capacity data.
     """
     resolved = resolve(components)
-    missing = [c.name for c in resolved if c.cp_ig is None]
+    missing = [c.name for c in resolved if c.cp_ig is None and c.name not in CP_LIQUID_DIPPR100]
     if missing:
-        raise ValueError(f"missing ideal-gas Cp data for: {missing}")
+        raise ValueError(f"no liquid or ideal-gas heat capacity data for: {missing}")
+    t = jnp.asarray(t, dtype=float)
+
+    def estimate(comp: Component, at: ArrayLike) -> Array:
+        if comp.cp_ig is None:
+            return jnp.ones_like(t)
+        cp = comp.cp_ig
+        ideal = cp_ig(at, cp.a, cp.b, cp.c, cp.d, cp.e)
+        return rowlinson_bondi_cp(at, comp.tc, comp.omega, ideal)
+
     values: list[Array] = []
     for comp in resolved:
-        cp = comp.cp_ig
-        assert cp is not None
-        cp_id = cp_ig(t, cp.a, cp.b, cp.c, cp.d, cp.e)
-        cp_l = rowlinson_bondi_cp(t, comp.tc, comp.omega, cp_id)
-        values.append(only_below(jnp.asarray(t, dtype=float), comp.tc, cp_l))
+        value = estimate(comp, t)
+        row = CP_LIQUID_DIPPR100.get(comp.name)
+        if row is not None:
+            *coefficients, t_min, t_max = row
+            nearest = jnp.clip(t, t_min, t_max)
+            value = dippr100(nearest, *coefficients) * value / estimate(comp, nearest)
+        values.append(only_below(t, comp.tc, value))
     return jnp.stack(values)

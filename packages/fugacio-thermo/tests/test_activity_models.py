@@ -88,3 +88,8 @@ def test_nrtl_tau_builder() -> None:
     b = jnp.array([[0.0, 100.0], [-50.0, 0.0]])
     tau = act.nrtl_tau(300.0, a, b)
     assert float(tau[0, 1]) == pytest.approx(0.5 + 100.0 / 300.0, rel=1e-12)
+
+
+def test_van_laar_with_zero_parameters_is_ideal() -> None:
+    ln_g = act.van_laar_ln_gamma(0.4, 0.0, 0.0)
+    assert [float(v) for v in ln_g] == [0.0, 0.0]

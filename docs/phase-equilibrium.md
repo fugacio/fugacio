@@ -54,7 +54,7 @@ By default, the vapor is an ideal gas and both corrections are off, which gives 
 | UNIFAC | `"unifac"` | Molecular structure |
 | Modified UNIFAC (Dortmund) | `"dortmund"` | Molecular structure |
 
-Prefer NRTL or UNIQUAC when the parameters were fitted to data for your pair. If a pair has no curated parameters, `package_for` raises an error instead of assuming an ideal mixture. UNIFAC needs no fitted pairs, so it's the one to use for screening. The curated parameters come from the open ChemSep database. `has_nrtl` and `has_uniquac` tell you whether it covers your components, and `nrtl_from_database` and `uniquac_from_database` return the parameters themselves.
+Prefer NRTL or UNIQUAC when the parameters were fitted to data for your pair. If a pair has no curated parameters, `package_for` raises an error instead of assuming an ideal mixture. UNIFAC needs no fitted pairs, so it's the one to use for screening. It raises an error if its tables have no interaction parameters for two of the groups in the mixture. The curated parameters come from the open ChemSep database, without the rows that contradict both UNIFAC models. `has_nrtl` and `has_uniquac` tell you whether it covers your components, and `nrtl_from_database` and `uniquac_from_database` return the parameters themselves.
 
 You can also bring your own parameters. The lower-level functions take an activity model and the pure-component constants:
 

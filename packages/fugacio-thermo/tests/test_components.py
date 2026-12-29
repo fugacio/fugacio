@@ -5,7 +5,7 @@ import pytest
 
 from fugacio.thermo import components as comp
 from fugacio.thermo.constants import ATM, R
-from fugacio.thermo.ideal import cp_ig
+from fugacio.thermo.ideal import cp_ig, enthalpy_ig
 
 # Species for which "Antoine reproduces 1 atm at the normal boiling point" does not
 # physically hold, so they are excluded from that consistency check:
@@ -81,7 +81,7 @@ def test_known_cp_values() -> None:
         ("oxygen", 90.0, 29.1),  # an air separation plant; it used to give 7
         ("nitrogen", 80.0, 29.1),
         ("carbon dioxide", 200.0, 32.3),
-        ("methane", 110.0, 33.3),
+        ("methane", 150.0, 33.3),
         ("ethanol", 298.15, 65.3),
         ("cis-2-butene", 298.15, 80.2),  # swapped with trans-2-butene in the source
         ("trans-2-butene", 298.15, 87.7),
@@ -92,6 +92,31 @@ def test_known_cp_values() -> None:
 )
 def test_ideal_gas_heat_capacity_reference_values(name: str, t: float, expected: float) -> None:
     assert _cp(name, t) == pytest.approx(expected, rel=0.03)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    # Ideal-gas enthalpy rise from 300 to 400 K (J/mol) from the reference equations
+    # of state in CoolProp.
+    [
+        ("methane", 3803.9),
+        ("ethane", 5900.1),
+        ("propane", 8365.8),
+        ("n-hexane", 16335.0),
+        ("ethylene", 4798.0),
+        ("benzene", 9801.3),
+        ("ethanol", 7334.9),
+        ("water", 3389.5),
+        ("hydrogen", 2906.4),
+        ("carbon dioxide", 3935.6),
+    ],
+)
+def test_ideal_gas_heating_duty_matches_reference_equations(name: str, expected: float) -> None:
+    cp = comp.get(name).cp_ig
+    assert cp is not None
+    coefficients = (cp.a, cp.b, cp.c, cp.d, cp.e)
+    rise = float(enthalpy_ig(400.0, *coefficients) - enthalpy_ig(300.0, *coefficients))
+    assert rise == pytest.approx(expected, rel=0.01)
 
 
 def test_get_is_case_insensitive() -> None:

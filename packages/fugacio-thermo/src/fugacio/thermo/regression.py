@@ -23,6 +23,8 @@ parameters are free and which are fixed.
 
 from __future__ import annotations
 
+import math
+import warnings
 from collections.abc import Callable
 from typing import Any
 
@@ -60,7 +62,12 @@ def levenberg_marquardt(
 
     Returns:
         ``(theta, cost)``: the fitted parameter pytree and the final
-        half-sum-of-squares cost.
+        half-sum-of-squares cost. A `RuntimeWarning` says so if ``max_iter`` ran
+        out while the cost was still falling.
+
+    Raises:
+        ValueError: If the residuals or their Jacobian aren't finite at the start or
+            at an accepted step, so no search direction exists.
     """
     flat0, unravel = ravel_pytree(theta0)
 
@@ -77,9 +84,17 @@ def levenberg_marquardt(
     v = flat0
     lam = lambda0
     cost = cost_of(v)
+    if not math.isfinite(cost):
+        bad = jnp.flatnonzero(~jnp.isfinite(r_of_vec(v))).tolist()
+        raise ValueError(
+            f"the residuals aren't finite at the starting parameters (entries {bad}); check those "
+            "data points, or start from other parameters"
+        )
     for _ in range(max_iter):
         r = r_of_vec(v)
         jac = jac_of_vec(v)
+        if not bool(jnp.all(jnp.isfinite(jac))):
+            raise ValueError(f"the residual Jacobian isn't finite at the parameters {unravel(v)}")
         g = jac.T @ r
         h = jac.T @ jac
         diag = jnp.diag(jnp.clip(jnp.diag(h), 1e-12, None))
@@ -96,6 +111,13 @@ def levenberg_marquardt(
             lam = lam * factor
             if lam > 1e12:
                 break
+    else:
+        if max_iter > 0:
+            warnings.warn(
+                f"the fit stopped after {max_iter} iterations with the cost still falling",
+                RuntimeWarning,
+                stacklevel=2,
+            )
     return unravel(v), jnp.asarray(cost)
 
 

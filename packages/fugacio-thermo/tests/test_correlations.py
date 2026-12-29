@@ -14,6 +14,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 
+from fugacio.thermo._property_data import CP_LIQUID_DIPPR100
 from fugacio.thermo.components import get
 from fugacio.thermo.correlations import (
     dippr100,
@@ -141,16 +142,28 @@ class TestDispatchers:
         assert vals.shape == (3,)
         assert bool(jnp.all(vals > 0.0))
 
-    def test_liquid_cp_water_magnitude(self) -> None:
-        # Rowlinson-Bondi is documented as rough for water; just bracket it.
-        got = float(liquid_heat_capacity(["water"], 298.15)[0])
-        assert 60.0 < got < 110.0  # experimental 75.3 J/mol/K
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        # Measured values at 298.15 K (J/mol/K), CRC Handbook. The corresponding-states
+        # estimate alone gave 99 for water and 159 for ethanol.
+        [("water", 75.3), ("ethanol", 112.3), ("acetone", 126.3), ("n-hexane", 195.6)],
+    )
+    def test_liquid_cp_matches_measurements(self, name: str, expected: float) -> None:
+        got = float(liquid_heat_capacity([name], 298.15)[0])
+        assert got == pytest.approx(expected, rel=0.02)
 
-    def test_liquid_cp_missing_cp_ig_raises(self) -> None:
+    def test_liquid_cp_is_continuous_at_the_ends_of_the_fit(self) -> None:
+        *_, t_min, t_max = CP_LIQUID_DIPPR100["methanol"]
+        for end in (t_min, t_max):
+            below = liquid_heat_capacity(["methanol"], jnp.asarray(end - 1e-6))
+            above = liquid_heat_capacity(["methanol"], jnp.asarray(end + 1e-6))
+            assert float(below[0]) == pytest.approx(float(above[0]), rel=1e-6)
+
+    def test_liquid_cp_without_any_data_raises(self) -> None:
         import dataclasses
 
-        broken = dataclasses.replace(get("water"), cp_ig=None)
-        with pytest.raises(ValueError, match="missing ideal-gas Cp"):
+        broken = dataclasses.replace(get("r134a"), cp_ig=None)
+        with pytest.raises(ValueError, match="heat capacity data"):
             liquid_heat_capacity([broken], 300.0)
 
     def test_hvap_differentiable_and_jittable(self) -> None:

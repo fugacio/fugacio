@@ -38,7 +38,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo.constants import R
-from fugacio.thermo.eos import CubicEOS, _ab_mixture, _departure_g, compress_factor
+from fugacio.thermo.eos import CubicEOS, _ab_mixture, _departure_g, compress_factor, is_vapor
 
 ArrayLike = Array | float
 
@@ -117,7 +117,7 @@ def residual_properties(
     x = jnp.asarray(x)
     kij_arr = _kij_matrix(x.shape[0], kij)
     big_a, big_b, _, a_mix, b_mix, _ = _ab_mixture(eos, t, p, x, tc, pc, omega, kij_arr)
-    z = compress_factor(big_a, big_b, eos.u, eos.w, phase == "vapor")
+    z = compress_factor(big_a, big_b, eos.u, eos.w, is_vapor(phase))
     g = _departure_g(z, big_b, eos)
     da_dt = _da_dt(eos, t, x, tc, pc, omega, kij_arr)
     gibbs = R * t * ((z - 1.0) - jnp.log(z - big_b) - (big_a / big_b) * g)

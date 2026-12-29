@@ -51,10 +51,10 @@ class AntoineCoeffs:
 class CpIdeal:
     """Ideal-gas heat-capacity correlation ``Cp/R = a + b*T + c*T**2 + d/T**2 + e*T**3``.
 
-    The bundled fits are cubic polynomials (``d = 0``). The ``d/T**2`` term is for
-    coefficients from textbook tables of that form, which hold only above 298 K or
-    so: the term diverges as the temperature falls. ``t_min`` and ``t_max`` bound the
-    fitted temperature range in kelvin.
+    ``t_min`` and ``t_max`` bound the fitted temperature range in kelvin. The
+    ``d/T**2`` term diverges as the temperature falls, so a correlation from a
+    textbook table that starts at 298 K must not be used far below it. The bundled
+    fits reach down to cryogenic temperatures for the light gases.
     """
 
     a: float
@@ -111,16 +111,17 @@ def _ant(a: float, b: float, c: float, t_min: float, t_max: float) -> AntoineCoe
     return AntoineCoeffs(a=a, b=b, c=c, t_min=t_min, t_max=t_max)
 
 
-def _cp(a: float, b: float, c: float, e: float, t_min: float, t_max: float) -> CpIdeal:
-    """Build a `CpIdeal` from a fitted ideal-gas polynomial.
+def _cp(
+    a: float, b: float, c: float, e: float, t_min: float, t_max: float, d: float = 0.0
+) -> CpIdeal:
+    """Build a `CpIdeal` from a fitted ideal-gas correlation with SI coefficients.
 
-    ``Cp/R = a + b*T + c*T**2 + e*T**3`` with SI coefficients and no ``1/T**2``
-    term, which would diverge below the fit. The common gases and solvents are
-    fitted to the TRC tables (``scripts/refit_ideal_gas_cp.py``), and most other
-    entries to the Poling correlation (``scripts/gen_components.py``), both from the
-    open ``chemicals`` dataset.
+    The common gases and solvents are fitted to the TRC tables
+    (``scripts/refit_ideal_gas_cp.py``), and most other entries to the Poling
+    correlation (``scripts/gen_components.py``), which has no ``d/T**2`` term. Both
+    come from the open ``chemicals`` dataset.
     """
-    return CpIdeal(a=a, b=b, c=c, d=0.0, e=e, t_min=t_min, t_max=t_max)
+    return CpIdeal(a=a, b=b, c=c, d=d, e=e, t_min=t_min, t_max=t_max)
 
 
 def _comp(
@@ -175,7 +176,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=77.35,
         vc_cm3=89.2,
         zc=0.289,
-        cp_ig=_cp(3.55416, -0.000618017, 1.58788e-06, -6.00047e-10, 60.0, 1500.0),
+        cp_ig=_cp(3.62156, -0.000931632, 2.01644e-06, -7.72177e-10, 60.0, 1500.0, -352.038),
         hform_ig=0.0,
         gform_ig=0.0,
     ),
@@ -190,7 +191,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=90.17,
         vc_cm3=73.4,
         zc=0.288,
-        cp_ig=_cp(3.47746, -0.000156897, 1.75996e-06, -8.60157e-10, 60.0, 1500.0),
+        cp_ig=_cp(3.36943, 0.000142438, 1.611e-06, -8.71841e-10, 60.0, 1500.0, 707.428),
         hform_ig=0.0,
         gform_ig=0.0,
     ),
@@ -220,7 +221,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=20.27,
         vc_cm3=64.1,
         zc=0.305,
-        cp_ig=_cp(3.05865, 0.00174271, -2.04269e-06, 8.56274e-10, 100.0, 1500.0),
+        cp_ig=_cp(3.57599, -6.07351e-06, -1.91706e-07, 2.39366e-10, 130.0, 1500.0, -8586.52),
         hform_ig=0.0,
         gform_ig=0.0,
     ),
@@ -235,7 +236,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=81.66,
         vc_cm3=93.4,
         zc=0.292,
-        cp_ig=_cp(3.54891, -0.000621347, 1.76972e-06, -7.10656e-10, 60.0, 1500.0),
+        cp_ig=_cp(3.60283, -0.000916343, 2.22965e-06, -9.11015e-10, 60.0, 1500.0, -244.114),
         hform_ig=-110525.0,
         gform_ig=-137169.0,
     ),
@@ -250,7 +251,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=194.75,
         vc_cm3=94.07,
         zc=0.274,
-        cp_ig=_cp(2.45713, 0.00829964, -5.7266e-06, 1.49583e-09, 180.0, 1500.0),
+        cp_ig=_cp(2.59864, 0.00794078, -5.48044e-06, 1.45449e-09, 180.0, 1500.0, -4183.9),
         hform_ig=-393509.0,
         gform_ig=-394359.0,
     ),
@@ -266,7 +267,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=55.95,
         zc=0.229,
         antoine=_ant(4.6543, 1435.264, -64.848, 255.9, 373.0),
-        cp_ig=_cp(3.96832, -0.000263938, 1.93859e-06, -6.71462e-10, 200.0, 1500.0),
+        cp_ig=_cp(3.69228, 0.000618392, 1.00721e-06, -3.56252e-10, 200.0, 1500.0, 7087.9),
         hform_ig=-241818.0,
         gform_ig=-228572.0,
     ),
@@ -282,7 +283,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=72.5,
         zc=0.244,
         antoine=_ant(4.86886, 1113.928, -10.409, 239.6, 371.5),
-        cp_ig=_cp(3.46661, 0.00232047, 2.29333e-06, -1.24963e-09, 180.0, 1500.0),
+        cp_ig=_cp(2.49783, 0.00565721, -1.44459e-06, 7.38248e-11, 180.0, 1500.0, 20276.4),
         hform_ig=-45940.0,
         gform_ig=-16401.0,
     ),
@@ -297,7 +298,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=212.80,
         vc_cm3=98.5,
         zc=0.284,
-        cp_ig=_cp(3.89072, -4.11486e-05, 3.07416e-06, -1.30544e-09, 170.0, 1500.0),
+        cp_ig=_cp(3.61823, 0.00086327, 2.10362e-06, -9.74362e-10, 170.0, 1500.0, 5823.04),
         hform_ig=-20630.0,
         gform_ig=-33440.0,
     ),
@@ -313,7 +314,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=111.66,
         vc_cm3=98.6,
         zc=0.286,
-        cp_ig=_cp(3.91512, -0.00149406, 1.22037e-05, -5.65037e-09, 90.0, 1500.0),
+        cp_ig=_cp(2.62631, 0.00357687, 6.16679e-06, -3.44454e-09, 110.0, 1500.0, 14051.2),
         hform_ig=-74520.0,
         gform_ig=-50460.0,
     ),
@@ -328,7 +329,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=184.55,
         vc_cm3=145.5,
         zc=0.279,
-        cp_ig=_cp(2.55721, 0.0120927, 4.65029e-06, -4.25259e-09, 130.0, 1500.0),
+        cp_ig=_cp(-0.67179, 0.0248994, -1.13173e-05, 1.8463e-09, 160.0, 1500.0, 46594.2),
         hform_ig=-83820.0,
         gform_ig=-31855.0,
     ),
@@ -343,7 +344,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=231.02,
         vc_cm3=200.0,
         zc=0.276,
-        cp_ig=_cp(1.78245, 0.0257068, -4.00328e-06, -2.16042e-09, 150.0, 1500.0),
+        cp_ig=_cp(-1.87013, 0.0401183, -2.1871e-05, 4.63218e-09, 150.0, 1500.0, 53118.6),
         hform_ig=-104680.0,
         gform_ig=-24290.0,
     ),
@@ -358,7 +359,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=272.66,
         vc_cm3=255.0,
         zc=0.274,
-        cp_ig=_cp(1.48082, 0.0395953, -1.45831e-05, 1.05333e-09, 200.0, 1500.0),
+        cp_ig=_cp(-3.39677, 0.0567737, -3.43309e-05, 8.19768e-09, 200.0, 1500.0, 103124),
         hform_ig=-125790.0,
         gform_ig=-16570.0,
     ),
@@ -373,7 +374,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=261.43,
         vc_cm3=262.7,
         zc=0.278,
-        cp_ig=_cp(0.649971, 0.0423257, -1.68432e-05, 1.59825e-09, 180.0, 1500.0),
+        cp_ig=_cp(-3.77959, 0.0587719, -3.64883e-05, 8.89436e-09, 180.0, 1500.0, 80192.5),
         hform_ig=-134990.0,
         gform_ig=-20880.0,
     ),
@@ -389,7 +390,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=311.0,
         zc=0.270,
         antoine=_ant(3.9892, 1070.617, -40.454, 268.8, 341.4),
-        cp_ig=_cp(1.82074, 0.0477907, -1.56901e-05, 2.28756e-10, 200.0, 1500.0),
+        cp_ig=_cp(-5.26474, 0.0728092, -4.45225e-05, 1.06807e-08, 200.0, 1500.0, 149098),
         hform_ig=-146760.0,
         gform_ig=-8650.0,
     ),
@@ -405,7 +406,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=368.0,
         zc=0.266,
         antoine=_ant(4.00266, 1171.530, -48.784, 286.2, 342.7),
-        cp_ig=_cp(1.67341, 0.0595554, -2.28808e-05, 1.8502e-09, 200.0, 1500.0),
+        cp_ig=_cp(-7.08991, 0.0905297, -5.86053e-05, 1.48075e-08, 200.0, 1500.0, 183956),
         hform_ig=-166920.0,
         gform_ig=-150.0,
     ),
@@ -421,7 +422,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=428.0,
         zc=0.261,
         antoine=_ant(4.02832, 1268.636, -56.199, 299.1, 372.4),
-        cp_ig=_cp(1.62233, 0.0707901, -2.91411e-05, 3.04108e-09, 200.0, 1500.0),
+        cp_ig=_cp(-8.68613, 0.107313, -7.13669e-05, 1.83845e-08, 200.0, 1500.0, 215474),
         hform_ig=-187800.0,
         gform_ig=8000.0,
     ),
@@ -437,7 +438,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=492.0,
         zc=0.259,
         antoine=_ant(4.05075, 1356.360, -63.515, 326.1, 399.7),
-        cp_ig=_cp(1.56457, 0.0819476, -3.51404e-05, 4.02443e-09, 200.0, 1500.0),
+        cp_ig=_cp(-10.0777, 0.123244, -8.29348e-05, 2.14034e-08, 200.0, 1500.0, 242679),
         hform_ig=-208750.0,
         gform_ig=16260.0,
     ),
@@ -453,7 +454,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=308.0,
         zc=0.273,
         antoine=_ant(3.96988, 1203.526, -50.287, 293.1, 354.7),
-        cp_ig=_cp(-6.51082, 0.0750077, -3.54191e-05, 5.0874e-09, 250.0, 1500.0),
+        cp_ig=_cp(-14.2168, 0.0999462, -6.22786e-05, 1.43553e-08, 250.0, 1500.0, 208422),
         hform_ig=-123140.0,
         gform_ig=31920.0,
     ),
@@ -469,7 +470,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=169.42,
         vc_cm3=131.1,
         zc=0.281,
-        cp_ig=_cp(2.45091, 0.00879992, 3.72983e-06, -3.39719e-09, 130.0, 1500.0),
+        cp_ig=_cp(-1.01216, 0.0226991, -1.37845e-05, 3.34017e-09, 160.0, 1500.0, 48457),
         hform_ig=52510.0,
         gform_ig=68460.0,
     ),
@@ -484,7 +485,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=225.46,
         vc_cm3=188.4,
         zc=0.289,
-        cp_ig=_cp(2.01753, 0.0209608, -4.02128e-06, -1.35732e-09, 150.0, 1500.0),
+        cp_ig=_cp(-0.671161, 0.0315165, -1.70737e-05, 3.59695e-09, 150.0, 1500.0, 39584.7),
         hform_ig=19710.0,
         gform_ig=62205.0,
     ),
@@ -501,7 +502,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=256.0,
         zc=0.268,
         antoine=_ant(4.01814, 1203.835, -53.226, 333.4, 373.5),
-        cp_ig=_cp(-4.99627, 0.0617173, -4.20148e-05, 1.07571e-08, 250.0, 1500.0),
+        cp_ig=_cp(-6.27274, 0.0662032, -4.72894e-05, 1.27094e-08, 250.0, 1500.0, 30626.5),
         hform_ig=82930.0,
         gform_ig=129665.0,
     ),
@@ -517,7 +518,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=316.0,
         zc=0.264,
         antoine=_ant(4.07827, 1343.943, -53.773, 308.5, 384.7),
-        cp_ig=_cp(-3.18507, 0.0630935, -3.54873e-05, 7.21543e-09, 200.0, 1500.0),
+        cp_ig=_cp(-8.3257, 0.081795, -5.76191e-05, 1.53964e-08, 200.0, 1500.0, 101997),
         hform_ig=50170.0,
         gform_ig=122050.0,
     ),
@@ -534,7 +535,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=118.0,
         zc=0.224,
         antoine=_ant(5.20409, 1581.341, -33.50, 288.0, 356.8),
-        cp_ig=_cp(2.90096, 0.00779434, 2.57454e-06, -2.38683e-09, 200.0, 1500.0),
+        cp_ig=_cp(-0.0117068, 0.0177064, -8.47452e-06, 1.51733e-09, 200.0, 1500.0, 65925.6),
         hform_ig=-200940.0,
         gform_ig=-162240.0,
     ),
@@ -550,7 +551,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=167.0,
         zc=0.240,
         antoine=_ant(5.37229, 1670.409, -40.191, 293.0, 366.6),
-        cp_ig=_cp(1.4461, 0.024667, -9.81829e-06, 9.87913e-10, 200.0, 1500.0),
+        cp_ig=_cp(-1.55373, 0.0351631, -2.18122e-05, 5.30681e-09, 200.0, 1500.0, 64123.3),
         hform_ig=-234950.0,
         gform_ig=-167730.0,
     ),
@@ -580,7 +581,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=209.0,
         zc=0.233,
         antoine=_ant(4.42448, 1312.253, -32.445, 259.2, 507.6),
-        cp_ig=_cp(2.28172, 0.0250797, -7.55849e-06, -1.6996e-10, 200.0, 1500.0),
+        cp_ig=_cp(-1.27051, 0.0375074, -2.17727e-05, 4.95371e-09, 200.0, 1500.0, 76084.8),
         hform_ig=-217150.0,
         gform_ig=-152716.0,
     ),
@@ -626,7 +627,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=123.8,
         zc=0.273,
         antoine=_ant(4.4072, 999.9, -35.96, 199.7, 279.5),
-        cp_ig=_cp(3.06817, 0.00724178, -4.75098e-06, 1.11601e-09, 200.0, 1500.0),
+        cp_ig=_cp(2.62536, 0.00871757, -6.36114e-06, 1.67444e-09, 200.0, 1500.0, 10249.5),
         hform_ig=-296800.0,
     ),
     _comp(
@@ -896,7 +897,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=235.6,
         zc=0.275,
         antoine=_ant(4.00958, 967.32, -35.277, 204.7, 296.1),
-        cp_ig=_cp(0.923422, 0.0328052, -1.01645e-05, -1.11401e-10, 200.0, 1500.0),
+        cp_ig=_cp(-3.54416, 0.0486982, -2.86163e-05, 6.61655e-09, 200.0, 1500.0, 92785.7),
         hform_ig=-7330.0,
     ),
     _comp(
@@ -911,7 +912,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=237.4,
         zc=0.268,
         antoine=_ant(4.00827, 967.5, -32.31, 201.8, 293.3),
-        cp_ig=_cp(2.31326, 0.0307913, -9.45335e-06, -2.76438e-11, 200.0, 1500.0),
+        cp_ig=_cp(-0.756131, 0.041416, -2.14603e-05, 4.2579e-09, 200.0, 1500.0, 66844.9),
         hform_ig=-11180.0,
     ),
     _comp(
@@ -1536,7 +1537,7 @@ _COMPONENTS: tuple[Component, ...] = (
         tb=374.15,
         vc_cm3=115.9,
         zc=0.14,
-        cp_ig=_cp(1.63684, 0.0147739, -6.29217e-06, 6.47297e-10, 250.0, 1500.0),
+        cp_ig=_cp(0.749659, 0.0175087, -9.11269e-06, 1.58738e-09, 250.0, 1500.0, 26202),
         hform_ig=-378700.0,
     ),
     _comp(
@@ -2193,7 +2194,7 @@ _COMPONENTS: tuple[Component, ...] = (
         vc_cm3=359.7,
         zc=0.272,
         antoine=_ant(3.99283, 1162.37, -44.864, 249.0, 359.7),
-        cp_ig=_cp(-0.910668, 0.0697324, -3.47378e-05, 6.48109e-09, 200.0, 1500.0),
+        cp_ig=_cp(-4.27013, 0.081635, -4.84733e-05, 1.14626e-08, 200.0, 1500.0, 69955.6),
         hform_ig=-171900.0,
     ),
     _comp(

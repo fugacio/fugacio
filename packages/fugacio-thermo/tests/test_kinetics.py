@@ -112,3 +112,25 @@ def test_rate_gradient_wrt_concentration() -> None:
 )
 def test_rate_laws_are_pytrees(law: object, n_leaves: int) -> None:
     assert len(jax.tree_util.tree_leaves(law)) == n_leaves
+
+
+def test_lhhw_gradient_is_finite_without_an_adsorbing_species() -> None:
+    law = LHHW(
+        a=jnp.asarray(1.0),
+        ea=jnp.asarray(0.0),
+        orders=jnp.array([1.0, 0.0]),
+        k_ads=jnp.array([0.1, 0.2]),
+        ads_orders=jnp.array([1.0, 0.5]),
+        sites=2.0,
+    )
+    c = jnp.array([1.0, 0.0])
+    assert float(law.rate(300.0, c)) == pytest.approx(1.0 / 1.1**2)
+    slope = jax.grad(lambda x: law.rate(300.0, x))(c)
+    assert bool(jnp.all(jnp.isfinite(slope)))
+    assert float(slope[0]) == pytest.approx(1.0 / 1.1**2 - 2.0 * 0.1 / 1.1**3)
+
+
+def test_a_negative_order_is_infinite_without_its_inhibitor() -> None:
+    law = PowerLaw(a=jnp.asarray(1.0), ea=jnp.asarray(0.0), orders=jnp.array([1.0, -1.0]))
+    assert float(law.rate(300.0, jnp.array([1.0, 1e-9]))) == pytest.approx(1e9)
+    assert float(law.rate(300.0, jnp.array([1.0, 0.0]))) == float("inf")

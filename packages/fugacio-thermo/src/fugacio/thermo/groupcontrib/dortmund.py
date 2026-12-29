@@ -24,6 +24,7 @@ from fugacio.thermo.groupcontrib._dortmund_data import (
     DO_INTERACTIONS,
     DO_SUBGROUPS,
 )
+from fugacio.thermo.groupcontrib.unifac import require_parameters
 
 ArrayLike = Array | float
 
@@ -119,9 +120,9 @@ def modified_unifac_ln_gamma(
 
 
 def _assemble(components: list[str]) -> tuple[Array, Array, Array, Array, Array, Array, Array]:
-    unknown = [c for c in components if c not in DO_COMPONENT_GROUPS]
-    if unknown:
-        raise KeyError(f"no modified-UNIFAC group assignment for: {unknown}")
+    require_parameters(
+        components, DO_COMPONENT_GROUPS, DO_SUBGROUPS, DO_INTERACTIONS, method="modified-UNIFAC"
+    )
     subgroup_ids = sorted({sg for c in components for sg in DO_COMPONENT_GROUPS[c]})
     nu = jnp.asarray(
         [[float(DO_COMPONENT_GROUPS[c].get(sg, 0)) for sg in subgroup_ids] for c in components]
@@ -142,6 +143,10 @@ def modified_unifac_activity(components: list[str], x: Array, t: ArrayLike) -> A
 
     Returns:
         ``ln(gamma)`` of shape ``(len(components),)``.
+
+    Raises:
+        KeyError: If a component has no group assignment, or a pair has no group
+            interaction parameters.
     """
     nu, r, q, main_index, a_main, b_main, c_main = _assemble(components)
     return modified_unifac_ln_gamma(x, nu, r, q, main_index, a_main, b_main, c_main, t)

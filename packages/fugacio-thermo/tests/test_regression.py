@@ -93,3 +93,21 @@ def test_predict_uniquac_from_unifac_defaults_rq() -> None:
     g_fit = jnp.exp(model.ln_gamma(x, 343.15))
     g_uni = jnp.exp(unifac_activity(comps, x, 343.15))
     assert jnp.allclose(g_fit, g_uni, atol=0.12)
+
+
+def test_a_fit_from_unusable_data_raises_instead_of_returning_the_start() -> None:
+    def resid(theta: jnp.ndarray) -> jnp.ndarray:
+        return jnp.array([theta[0] - 1.0, jnp.nan])
+
+    with pytest.raises(ValueError, match=r"entries \[1\]"):
+        levenberg_marquardt(resid, jnp.array([0.0]))
+
+
+def test_a_fit_that_runs_out_of_iterations_warns() -> None:
+    def resid(theta: jnp.ndarray) -> jnp.ndarray:
+        return jnp.array([10.0 * (theta[1] - theta[0] ** 2), 1.0 - theta[0]])
+
+    with pytest.warns(RuntimeWarning, match="after 2 iterations"):
+        levenberg_marquardt(resid, jnp.array([-1.2, 1.0]), max_iter=2)
+    theta, _ = levenberg_marquardt(resid, jnp.array([-1.2, 1.0]))
+    assert theta.tolist() == pytest.approx([1.0, 1.0])
