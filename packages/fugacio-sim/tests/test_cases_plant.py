@@ -31,7 +31,7 @@ def test_saved_depropanizer_meets_specs_balances_and_stability(tmp_path):
     assert d["units"]["column"]["quantities_si"]["condenser_duty"] < 0
     assert d["checks"]["physical"]["streams"]["distillate"]["minimum_tpd"] >= -1e-7
     assert d["checks"]["physical"]["boundaries"]["plant"]["energy_relative_error"] < 1e-7
-    assert d["equipment"]["economizer"]["within_size_range"]
+    assert d["equipment"]["economizer"]["in_range"]
 
 
 def test_depropanizer_study_gradient(tmp_path):

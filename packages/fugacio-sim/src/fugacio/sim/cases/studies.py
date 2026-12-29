@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import inspect
 import itertools
 import math
 from collections.abc import Callable
@@ -15,7 +16,11 @@ import numpy as np
 
 from fugacio.sim.cases.quantities import (
     TEMPERATURE,
+    CaseValidationError,
+    boolean,
+    choice,
     display_value,
+    integer,
     number,
     object_fields,
     quantity,
@@ -25,7 +30,16 @@ from fugacio.sim.cases.results import CaseRun, compare_runs, sealed
 from fugacio.sim.cases.runtime import CaseRunner
 from fugacio.sim.cases.schema import sequence
 from fugacio.sim.cases.workspace import CaseWorkspace
+from fugacio.sim.optimize import minimize
+from fugacio.thermo.diagnostics import SolveStatus
 from fugacio.thermo.sensitivity import derivative_strategy, linearize
+
+_OPTIMIZER_MESSAGES = {
+    SolveStatus.CONVERGED: "The design meets the optimality conditions.",
+    SolveStatus.MAX_ITERATIONS: "The optimizer reached max_iterations.",
+    SolveStatus.INFEASIBLE: "The constraints can't all be met near this design.",
+    SolveStatus.STALLED: "No smaller step improved the design.",
+}
 
 if TYPE_CHECKING:
     from fugacio.sim.cases.profiling import PerformanceRecorder
@@ -59,14 +73,42 @@ class StudyResult:
         return workspace.save_artifact(self.artifact)
 
 
-def _names(runner: CaseRunner, names: list[str], *, metrics: bool = False) -> tuple[str, ...]:
-    sequence(names, "metrics" if metrics else "parameters", minimum=1, maximum=100)
+def _names(runner: CaseRunner, names: Any, path: str, *, metrics: bool = False) -> tuple[str, ...]:
     known = runner.document["metrics"] if metrics else runner.parameters
-    if not all(isinstance(k, str) and k in known for k in names) or len(set(names)) != len(names):
-        raise ValueError("study names must be unique declared metrics or parameters")
-    if not metrics and set(names) & set(runner.manipulated):
-        raise ValueError("design-spec manipulated parameters cannot also be study variables")
-    return tuple(names)
+    noun = "metric" if metrics else "parameter"
+    result = []
+    for i, name in enumerate(sequence(names, path, minimum=1, maximum=100)):
+        choice(name, known, f"{path}[{i}]", noun)
+        if name in result:
+            raise CaseValidationError(f"{path}[{i}]", f"{noun} {name} is listed twice")
+        if not metrics and name in runner.manipulated:
+            raise CaseValidationError(
+                f"{path}[{i}]",
+                f"a design specification already determines parameter {name}; choose another",
+            )
+        result.append(name)
+    return tuple(result)
+
+
+def study_request(study: Callable[..., StudyResult], request: Any) -> dict[str, Any]:
+    """Check a study's arguments, such as those in a request file, against its signature."""
+    arguments = {
+        k: p
+        for k, p in inspect.signature(study).parameters.items()
+        if k not in ("runner", "workspace", "recorder")
+    }
+    return object_fields(
+        request,
+        "request",
+        allowed=arguments,
+        required=[k for k, p in arguments.items() if p.default is p.empty],
+    )
+
+
+def _strategy(inputs: int, outputs: int, mode: Any, batch_size: Any) -> dict[str, Any]:
+    choice(mode, ("auto", "forward", "reverse"), "derivative_mode", "derivative mode")
+    integer(batch_size, "derivative_batch_size", 1)
+    return derivative_strategy(inputs, outputs, mode=mode, batch_size=batch_size)
 
 
 def _overrides(runner: CaseRunner, values: dict[str, Any]) -> dict[str, Any]:
@@ -93,23 +135,23 @@ def sweep(
     each parameter name to a list of quantities, such as ``{"value": 350, "unit": "K"}``.
     """
     if not isinstance(grid, dict) or not grid:
-        raise ValueError("sweep needs a nonempty parameter grid")
-    names = _names(runner, list(grid))
+        raise CaseValidationError(
+            "grid", 'expected lists of quantities, such as {"temperature": [{"value": 350, ...}]}'
+        )
+    names = _names(runner, list(grid), "grid")
     axes = [sequence(grid[k], "grid." + k, minimum=1, maximum=1000) for k in names]
-    if (
-        isinstance(max_points, bool)
-        or not isinstance(max_points, int)
-        or not 1 <= max_points <= 1000
-    ):
-        raise ValueError("max_points must be from one to 1000")
-    if math.prod(map(len, axes)) > max_points:
-        raise ValueError("Cartesian grid exceeds max_points")
+    integer(max_points, "max_points", 1, 1000)
+    count = math.prod(map(len, axes))
+    if count > max_points:
+        raise CaseValidationError(
+            "grid", f"the grid has {count} points, more than max_points = {max_points}"
+        )
     # Reject malformed units/references up front, while retaining valid but
     # physically impossible combinations as individual failed points below.
     for name, axis in zip(names, axes, strict=True):
         p = runner.parameters[name]
-        for raw in axis:
-            quantity(raw, p.dimension, "grid." + name, difference=p.difference)
+        for i, raw in enumerate(axis):
+            quantity(raw, p.dimension, f"grid.{name}[{i}]", difference=p.difference)
     points, runs = [], []
     for row in itertools.product(*axes):
         overrides = dict(zip(names, row, strict=True))
@@ -257,18 +299,18 @@ def sensitivities(
     An optional ``recorder`` observes derivative phases without changing the
     study's identity or acceptance criteria.
     """
-    names = _names(runner, parameters)
-    outputs = _names(runner, metrics, metrics=True)
-    strategy = derivative_strategy(
-        len(names), len(outputs), mode=derivative_mode, batch_size=derivative_batch_size
-    )
-    if not isinstance(release_caches, bool):
-        raise ValueError("release_caches must be a boolean")
-    if (
-        not 0 < number(relative_step, "relative_step") < 0.1
-        or number(relative_tolerance, "relative_tolerance") <= 0
-    ):
-        raise ValueError("invalid finite-difference settings")
+    names = _names(runner, parameters, "parameters")
+    outputs = _names(runner, metrics, "metrics", metrics=True)
+    strategy = _strategy(len(names), len(outputs), derivative_mode, derivative_batch_size)
+    boolean(release_caches, "release_caches")
+    if not 0 < number(relative_step, "relative_step") < 0.1:
+        raise CaseValidationError(
+            "relative_step", f"must be between 0 and 0.1, not {relative_step:g}"
+        )
+    if number(relative_tolerance, "relative_tolerance") <= 0:
+        raise CaseValidationError(
+            "relative_tolerance", f"must be above 0, not {relative_tolerance}"
+        )
     baseline = runner.run(overrides)
     if workspace is not None:
         workspace.save_run(baseline)
@@ -426,14 +468,14 @@ def _constraints(runner: CaseRunner, constraints: list[dict[str, Any]]) -> list[
             allowed={"metric", "lower", "upper", "equal", "tolerance"},
             required={"metric", "tolerance"},
         )
-        _names(runner, [d["metric"]], metrics=True)
+        choice(d["metric"], runner.document["metrics"], path + ".metric", "metric")
         dim = unit_for(runner.document["metrics"][d["metric"]]["unit"]).dimension
-        sides = {k for k in ("lower", "upper", "equal") if k in d}
+        sides = [k for k in ("lower", "upper", "equal") if k in d]
         if not sides or ("equal" in sides and len(sides) != 1):
-            raise ValueError("constraint needs lower/upper bounds or one equality")
+            raise CaseValidationError(path, "give lower, upper, or both; or give equal alone")
         tol = quantity(d["tolerance"], dim, path + ".tolerance", difference=dim == TEMPERATURE)
         if tol <= 0:
-            raise ValueError("constraint tolerance must be positive")
+            raise CaseValidationError(path + ".tolerance", "must be above 0")
         bounds = {
             k: quantity(
                 d[k],
@@ -444,7 +486,7 @@ def _constraints(runner: CaseRunner, constraints: list[dict[str, Any]]) -> list[
             for k in sides
         }
         if bounds.get("lower", -math.inf) > bounds.get("upper", math.inf):
-            raise ValueError("constraint lower exceeds upper")
+            raise CaseValidationError(path, "lower exceeds upper")
         result.extend(
             {"metric": d["metric"], "side": k, "target": v, "tolerance": tol}
             for k, v in bounds.items()
@@ -467,40 +509,34 @@ def optimize(
     workspace: CaseWorkspace | None = None,
     recorder: PerformanceRecorder | None = None,
 ) -> StudyResult:
-    """Solve a bounded local constrained design using SLSQP and exact JAX derivatives.
+    """Find a constrained local optimum with `fugacio.sim.minimize` and exact derivatives.
 
     Variables use their declared bounds. Trial points get numerical checks;
     baseline and final points additionally receive independent physical audits.
     Success requires optimizer termination, feasibility, finite derivatives, and
     accepted final physics. A failed final candidate is retained, never promoted.
     Screening economics and local optimization don't imply a global optimum.
+    The artifact gives a shadow price for each constraint and each active bound: the
+    derivative of the optimal objective with respect to the limit.
     Each constraint is a mapping with ``metric``, ``tolerance``, and either ``equal`` or
     one or both of ``lower`` and ``upper``, given as quantities.
     An optional ``recorder`` measures each local linearization and Jacobian
     application without adding timing fields to the study artifact.
     """
-    from scipy.optimize import minimize
-
-    names = _names(runner, variables)
-    if not isinstance(release_caches, bool):
-        raise ValueError("release_caches must be a boolean")
-    _names(runner, [objective], metrics=True)
-    if sense not in ("min", "max"):
-        raise ValueError("sense must be min or max")
-    if (
-        isinstance(max_iterations, bool)
-        or not isinstance(max_iterations, int)
-        or not 1 <= max_iterations <= 1000
-    ):
-        raise ValueError("max_iterations must be from one to 1000")
+    names = _names(runner, variables, "variables")
+    boolean(release_caches, "release_caches")
+    choice(objective, runner.document["metrics"], "objective", "metric")
+    choice(sense, ("min", "max"), "sense", "sense")
+    integer(max_iterations, "max_iterations", 1, 1000)
     for k in names:
         p = runner.parameters[k]
         if p.lower is None or p.upper is None or p.lower >= p.upper:
-            raise ValueError("every optimization variable needs finite distinct bounds")
+            raise CaseValidationError(
+                "variables",
+                f"variable {k} needs distinct bounds; declare lower and upper in parameters.{k}",
+            )
     limits = _constraints(runner, constraints or [])
-    strategy = derivative_strategy(
-        len(names), 1 + len(limits), mode=derivative_mode, batch_size=derivative_batch_size
-    )
+    strategy = _strategy(len(names), 1 + len(limits), derivative_mode, derivative_batch_size)
     baseline = runner.run(overrides)
     if workspace is not None:
         workspace.save_run(baseline)
@@ -558,8 +594,6 @@ def optimize(
         )
         return vector, ok
 
-    # Host SLSQP keeps the optimizer out of the nested unit-solver trace. The
-    # differentiated objective still uses the kernels' implicit Jacobians.
     jacobian = _directional_jacobian(
         evaluate, mode=derivative_mode, batch_size=derivative_batch_size, recorder=recorder
     )
@@ -596,40 +630,58 @@ def optimize(
             }
         )
         if not valid:
-            # A finite rejection barrier points back toward the accepted seed.
-            # It is never eligible as a successful design or a reported metric.
-            distance = x - x0
-            v = np.full(1 + len(limits), 1e6 + float(distance @ distance))
-            j = np.tile(2 * distance, (len(v), 1))
+            # The optimizer rejects a nonfinite trial and takes a shorter step.
+            v = np.full(1 + len(limits), np.nan)
+            j = np.full((len(v), len(names)), np.nan)
         cached_x, cached = x.copy(), (v, j)
         return cached
 
-    scipy_constraints = []
-    for i, c in enumerate(limits, 1):
-        target = c["target"] / float(scales[i])
-        orientation = -1 if c["side"] == "upper" else 1
+    # The optimizer calls this function eagerly, so the flowsheet solves on the host
+    # and stays out of any trace. Its derivatives are the kernels' implicit ones.
+    @jax.custom_jvp
+    def trial(x: Any) -> Any:
+        if isinstance(x, jax.core.Tracer):  # Only the shape matters here.
+            return jnp.zeros(1 + len(limits))
+        return jnp.asarray(point(x)[0])
 
-        def fun(x: Any, index: int = i, goal: float = target, direction: int = orientation) -> Any:
-            return direction * (point(x)[0][index] - goal)
+    @trial.defjvp
+    def _(primals: Any, tangents: Any) -> Any:
+        return trial(primals[0]), jnp.asarray(point(primals[0])[1]) @ tangents[0]
 
-        def jac(x: Any, index: int = i, direction: int = orientation) -> Any:
-            return direction * point(x)[1][index]
+    targets = np.asarray([c["target"] for c in limits]) / np.asarray(scales[1:])
+    equal = np.asarray([i for i, c in enumerate(limits) if c["side"] == "equal"], dtype=int)
+    bounded = np.asarray([i for i, c in enumerate(limits) if c["side"] != "equal"], dtype=int)
+    direction = np.asarray([-1.0 if c["side"] == "lower" else 1.0 for c in limits])
 
-        scipy_constraints.append(
-            {"type": "eq" if c["side"] == "equal" else "ineq", "fun": fun, "jac": jac}
-        )
+    def excess(rows: np.ndarray) -> Any:
+        return lambda x, _: direction[rows] * (trial(x)[1 + rows] - targets[rows])
+
+    # Hold the constraints well inside the tolerances that the study is judged by.
+    steepest = np.max(np.abs(point(x0)[1][1:]), axis=1, initial=0.0) * np.asarray(scales[1:])
+    allowed = [c["tolerance"] / g for c, g in zip(limits, steepest, strict=True) if g > 0]
     solved = minimize(
-        lambda x: point(x)[0][0],
-        x0,
-        jac=lambda x: point(x)[1][0],
-        bounds=[(0.0, 1.0)] * len(names),
-        constraints=scipy_constraints,
-        method="SLSQP",
-        options={"maxiter": max_iterations, "ftol": 1e-10},
+        lambda x, _: trial(x)[0],
+        jnp.asarray(x0),
+        bounds=(0.0, 1.0),
+        eq_constraints=excess(equal) if equal.size else None,
+        ineq_constraints=excess(bounded) if bounded.size else None,
+        tol=float(np.clip(0.1 * min(allowed, default=1.0), 1e-10, 1e-6)),
+        max_iter=max_iterations,
+        jit=False,
     )
-    point(solved.x)
+    solution = np.asarray(solved.x)
+    trial_values, final_derivatives = point(solution)
+    status = SolveStatus(int(solved.report.status))
+    optimizer = {
+        "method": "SQP",
+        "success": bool(solved.converged),
+        "status": status.name.lower(),
+        "message": _OPTIMIZER_MESSAGES.get(status, "The optimizer stopped at a failed solve."),
+        "iterations": int(solved.n_iter),
+        "max_iterations": max_iterations,
+    }
     final_numerical = history[-1]["numerically_accepted"]
-    final_values = {**values, **dict(zip(names, lower + span * solved.x, strict=True))}
+    final_values = {**values, **dict(zip(names, lower + span * solution, strict=True))}
     if release_caches:
         jax.clear_caches()
         gc.collect()
@@ -653,7 +705,7 @@ def optimize(
                     "history": history,
                     "error": str(exc),
                     "error_type": type(exc).__name__,
-                    "optimizer": {"success": bool(solved.success), "message": str(solved.message)},
+                    "optimizer": optimizer,
                 },
             ),
             (baseline,),
@@ -661,8 +713,23 @@ def optimize(
         if workspace is not None:
             result.save(workspace)
         return result
+    # A shadow price is the derivative of the best objective with respect to a limit.
+    shadow = np.zeros(len(limits))
+    shadow[equal] = solved.multipliers.equality
+    shadow[bounded] = solved.multipliers.inequality
+    units = {k: m["unit"] for k, m in runner.document["metrics"].items()}
+
+    def price(slope: float, unit: str) -> dict[str, Any]:
+        value = sign * float(scales[0]) * slope
+        ratio = unit_for(unit).factor / unit_for(units[objective]).factor
+        return {
+            "shadow_price_si": value,
+            "shadow_price": value * ratio,
+            "shadow_price_unit": f"({units[objective]})/({unit} increment)",
+        }
+
     feasibility = []
-    for c in limits:
+    for i, c in enumerate(limits):
         value = candidate.to_dict()["metrics"][c["metric"]]["value_si"]
         violation = (
             math.inf
@@ -674,12 +741,26 @@ def optimize(
             else max(value - c["target"], 0)
         )
         feasibility.append(
-            {**c, "violation_si": violation, "accepted": violation <= c["tolerance"]}
+            {
+                **c,
+                "violation_si": violation,
+                "accepted": violation <= c["tolerance"],
+                **price(-direction[i] * shadow[i] / float(scales[1 + i]), units[c["metric"]]),
+            }
         )
-    final_derivatives = np.asarray(solved.jac)
+    active_bounds = [
+        {"variable": k, "bound": side, **price(slope * float(m[i]) / float(span[i]), p.unit)}
+        for i, k in enumerate(names)
+        for p in (runner.parameters[k],)
+        for side, slope, m in (
+            ("lower", 1.0, solved.multipliers.lower),
+            ("upper", -1.0, solved.multipliers.upper),
+        )
+        if float(m[i]) > 0
+    ]
     # Re-solving the final candidate cold makes a seed-dependent branch change
     # visible. Numerical trial metrics cannot silently replace the audited run.
-    trial_metrics = point(solved.x)[0] * np.asarray(scales)
+    trial_metrics = trial_values * np.asarray(scales)
     trial_metrics[0] *= sign
     initialization_checks = []
     for i, metric in enumerate([objective, *(c["metric"] for c in limits)]):
@@ -696,7 +777,7 @@ def optimize(
             }
         )
     valid = (
-        bool(solved.success)
+        optimizer["success"]
         and final_numerical
         and candidate.accepted
         and all(c["accepted"] for c in feasibility)
@@ -719,15 +800,9 @@ def optimize(
                 "sense": sense,
                 "release_caches": release_caches,
                 "constraints": constraints or [],
-                "optimizer": {
-                    "method": "SLSQP",
-                    "success": bool(solved.success),
-                    "status": int(solved.status),
-                    "message": str(solved.message),
-                    "iterations": int(solved.nit),
-                    "max_iterations": max_iterations,
-                },
+                "optimizer": optimizer,
                 "feasibility": feasibility,
+                "active_bounds": active_bounds,
                 "history": history,
                 "comparison": compare_runs(baseline, candidate),
                 "scope": (

@@ -26,14 +26,14 @@ From a clone of the repository, put `uv run` in front of each command.
 | Status | Meaning |
 | ---: | --- |
 | 0 | The command succeeded, and a run or study passed its checks |
-| 1 | The input was invalid, or the command couldn't finish |
-| 2 | The run or study finished but failed its checks; it's still saved. A mistyped command also returns 2 |
+| 1 | The command or a file was invalid, or the command couldn't finish |
+| 2 | The run or study finished but failed its checks; it's still saved |
 
 After `run`, `replay`, or a study, a script can therefore treat status 0 as an accepted result. `compare` and `inspect --report` return 0 even for a run that failed its checks.
 
 ## Study requests
 
-`sweep`, `optimize`, `sensitivities`, and `profile` read their arguments from a JSON file. `profile` takes the same request as `sensitivities`, or an empty one, `{}`, to time only the run.
+`sweep`, `optimize`, `sensitivities`, and `profile` read their arguments from a JSON file. `profile` takes `parameters` and `metrics` like `sensitivities`, or an empty request, `{}`, to time only the run.
 
 === "Sweep"
 

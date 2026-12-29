@@ -22,11 +22,12 @@ import jax.numpy as jnp
 import numpy as np
 
 from fugacio.sim.cases.jsonio import write_json
+from fugacio.sim.cases.quantities import CaseValidationError, integer
 from fugacio.sim.cases.results import sealed
 from fugacio.sim.cases.runtime import CaseRunner
-from fugacio.sim.cases.studies import StudyResult, _names
+from fugacio.sim.cases.studies import StudyResult, _names, _strategy
 from fugacio.sim.cases.workspace import CaseWorkspace
-from fugacio.thermo.sensitivity import derivative_strategy, linearize
+from fugacio.thermo.sensitivity import linearize
 
 
 def peak_rss_bytes() -> int | None:
@@ -148,8 +149,7 @@ class PerformanceRecorder:
 
 
 def _repeats(value: int) -> None:
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 10:
-        raise ValueError("warm_repeats must be an integer from one to ten")
+    integer(value, "warm_repeats", 1, 10)
 
 
 def profile(
@@ -174,12 +174,10 @@ def profile(
     """
     _repeats(warm_repeats)
     if (parameters is None) != (metrics is None):
-        raise ValueError("profiling derivatives requires both parameters and metrics")
-    names = _names(runner, parameters) if parameters is not None else ()
-    outputs = _names(runner, metrics, metrics=True) if metrics is not None else ()
-    strategy = derivative_strategy(
-        len(names) or 1, len(outputs) or 1, mode=derivative_mode, batch_size=derivative_batch_size
-    )
+        raise CaseValidationError("request", "give both parameters and metrics, or neither")
+    names = _names(runner, parameters, "parameters") if parameters is not None else ()
+    outputs = _names(runner, metrics, "metrics", metrics=True) if metrics is not None else ()
+    strategy = _strategy(len(names) or 1, len(outputs) or 1, derivative_mode, derivative_batch_size)
     recorder = recorder or PerformanceRecorder()
     baseline = recorder.measure("first_audited_run", lambda: runner.run(overrides))
     runs = [baseline]

@@ -7,6 +7,7 @@ from typing import Any
 import jax.numpy as jnp
 
 from fugacio.sim.cases.jsonio import digest
+from fugacio.sim.cases.quantities import CaseValidationError
 from fugacio.sim.models import package_for
 
 
@@ -30,7 +31,13 @@ def build_package(document: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
         from fugacio.thermo.experimental import load_corpus
         from fugacio.thermo.measured_regression import MeasuredFit, validate_fit
 
-        fit = MeasuredFit.from_dict(declaration["measured_fit"])
+        path = "property_package.measured_fit"
+        try:
+            fit = MeasuredFit.from_dict(declaration["measured_fit"])
+        except KeyError as exc:
+            raise CaseValidationError(path, f"missing {exc.args[0]}") from exc
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise CaseValidationError(path, f"not a saved fit: {exc}") from exc
         options["measured_fit"] = fit
         corpus = {o.id: o for o in load_corpus()}
         training = [corpus[k] for k in fit.training_ids if k in corpus]
