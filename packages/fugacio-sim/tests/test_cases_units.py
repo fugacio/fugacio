@@ -143,6 +143,7 @@ def test_draw_ratio_above_one_and_a_feed_below_its_stage_pressure():
     }
     run = solve(case(LIGHT, unit, t=320, p=7e5, z=[0.4, 0.35, 0.25]))
     limits = run["checks"]["unit_operating_limits"]
+    assert run["checks"]["numerical"]["accepted"], run["checks"]
     assert not run["accepted"] and not limits["accepted"]
     assert "pressure of its stage" in limits["units"]["unit"]["issues"][0]
 
