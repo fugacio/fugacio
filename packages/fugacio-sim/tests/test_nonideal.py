@@ -169,8 +169,8 @@ def test_azeotrope_pressure_found_for_ethanol_water() -> None:
 def test_database_kij_shifts_eos_bubble_pressure() -> None:
     comps = ["carbon dioxide", "benzene"]
     x = jnp.array([0.3, 0.7])
-    p_ideal, _ = package_for(comps).bubble_pressure(313.15, x)
-    p_kij, _ = package_for(comps, use_database_kij=True).bubble_pressure(313.15, x)
+    p_ideal, _ = package_for(comps, use_database_kij=False).bubble_pressure(313.15, x)
+    p_kij, _ = package_for(comps).bubble_pressure(313.15, x)
     # The curated positive k_ij weakens cross-attraction, raising the bubble pressure.
     assert float(p_kij) > 1.1 * float(p_ideal)
 

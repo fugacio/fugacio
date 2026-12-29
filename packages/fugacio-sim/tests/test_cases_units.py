@@ -148,6 +148,17 @@ def test_draw_ratio_above_one_and_a_feed_below_its_stage_pressure():
     assert "pressure of its stage" in limits["units"]["unit"]["issues"][0]
 
 
+def test_the_report_names_the_pairs_without_interaction_parameters():
+    unit = {"kind": "heater", "outlets": ["out"], "settings": {"t_out": q(330, "K")}}
+    names = ["methane", "propane", "water"]
+    document = case(names, unit, t=350, p=1e5, z=[0.5, 0.3, 0.2])
+    pairs = package_for(names).evidence.pairs
+    zero = ["/".join(p.components) for p in pairs if p.kind == "assumed_zero"]
+    assert 0 < len(zero) < len(pairs)
+    report = CaseRunner(ProcessCase.from_dict(document)).run().markdown()
+    assert f"- Binary interactions taken as zero: {', '.join(zero)}." in report
+
+
 def test_a_case_can_use_raoults_law():
     unit = {
         "kind": "flash",

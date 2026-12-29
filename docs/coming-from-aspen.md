@@ -45,8 +45,8 @@ Fugacio has no electrolytes, solids, petroleum assays, or multistream exchangers
 
 | Aspen Plus | `package_for` |
 | --- | --- |
-| PENG-ROB | `"pr"` with `use_database_kij=True` |
-| RK-SOAVE | `"srk"` with `use_database_kij=True` |
+| PENG-ROB | `"pr"` |
+| RK-SOAVE | `"srk"` |
 | IDEAL | `"ideal"` |
 | NRTL, UNIQUAC | `"nrtl"`, `"uniquac"` |
 | NRTL-RK | `"nrtl"` with `vapor="eos"` and `eos=RK`, from `fugacio.thermo` |
@@ -58,11 +58,11 @@ The equations match in kind, not in every parameter, so expect small differences
 
 ## What works differently
 
-- **Binary parameters of a cubic equation are off unless you ask.** Without `use_database_kij=True`, every \(k_{ij}\) is zero.
+- **There's one set of cubic binary parameters.** Peng-Robinson and SRK share \(k_{ij}\) values that were fitted for Peng-Robinson, for 161 pairs. Any other pair gets zero, without an error. Pass `kij` to use your own.
 - **Every unit takes its own package.** There's no global property method. Pass each unit a method, as in `model="nrtl"`, or it uses Peng-Robinson.
 - **Units are SI, and flows are molar.** Pressure is absolute, in pascals. A [saved case](process-cases.md) accepts bar, °C, kmol/h, and [others](case-units.md#units).
 - **Enthalpy starts from the ideal gas, not the elements.** Duties agree, but stream enthalpies don't. Reactors add the heats of formation themselves.
-- **A side draw is a ratio.** `fraction=0.25` is the draw divided by the flow that goes on to the next stage, so it withdraws 20% of the liquid or vapor.
+- **A side draw is a rate or a ratio.** `SideDraw(8, rate=5.0)` withdraws 5 mol/s from stage 8. With `ratio=0.25`, the draw is a quarter of the flow that goes on to the next stage, so it withdraws 20% of the liquid or vapor.
 - **A failed block stops you.** Aspen Plus finishes with errors and leaves numbers in the results. Fugacio raises an error, or returns NaN.
 
 Some things are the same: stage 1 is the condenser, and heat added to the process is positive.
@@ -94,7 +94,7 @@ feed.total  # 60.64 mol/s
 ```python
 from fugacio.sim import mass_flow
 
-pkg = package_for(components, use_database_kij=True)
+pkg = package_for(components)
 vapor, liquid = flash_drum(feed, 330.0, 8e5, model=pkg)
 
 streams = {"feed": feed, "vapor": vapor, "liquid": liquid}
