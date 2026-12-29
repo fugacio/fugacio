@@ -3,6 +3,7 @@
 import jax.numpy as jnp
 import pytest
 
+from fugacio.thermo.components import get
 from fugacio.thermo.groupcontrib import joback, unifac
 
 
@@ -40,7 +41,7 @@ def test_unifac_unknown_component_raises() -> None:
 
 
 def test_joback_acetone() -> None:
-    c = joback.joback_estimate({"-CH3": 2, ">C=O": 1}, n_atoms=10, name="acetone", mw=58.08)
+    c = joback.joback_estimate({"-CH3": 2, ">C=O": 1}, name="acetone")
     assert c.tc == pytest.approx(508.1, rel=0.03)
     assert c.pc == pytest.approx(47.0e5, rel=0.05)
     assert c.vc is not None and c.vc * 1e6 == pytest.approx(209.0, rel=0.05)
@@ -53,11 +54,34 @@ def test_joback_acetone() -> None:
 
 
 def test_joback_ethanol_critical_volume() -> None:
-    c = joback.joback_estimate({"-CH3": 1, "-CH2-": 1, "-OH": 1}, n_atoms=9, name="ethanol")
+    c = joback.joback_estimate({"-CH3": 1, "-CH2-": 1, "-OH": 1}, name="ethanol")
     assert c.vc is not None and c.vc * 1e6 == pytest.approx(167.0, rel=0.05)
     assert c.tc == pytest.approx(514.0, rel=0.05)
 
 
 def test_joback_unknown_group_raises() -> None:
     with pytest.raises(KeyError):
-        joback.joback_estimate({"-CH3": 1, "-NOPE-": 1}, n_atoms=5)
+        joback.joback_estimate({"-CH3": 1, "-NOPE-": 1})
+
+
+@pytest.mark.parametrize(
+    ("name", "groups"),
+    [
+        ("n-hexane", {"-CH3": 2, "-CH2-": 4}),
+        ("acetone", {"-CH3": 2, ">C=O": 1}),
+        ("toluene", {"-CH3": 1, "ringACH": 5, "ringAC": 1}),
+        ("cyclohexane", {"ring-CH2-": 6}),
+    ],
+)
+def test_joback_record_is_complete(name: str, groups: dict[str, int]) -> None:
+    # The acentric factor used to be 0 and the molar mass had to be passed.
+    estimated, known = joback.joback_estimate(groups), get(name)
+    assert estimated.mw == pytest.approx(known.mw, abs=0.01)
+    assert estimated.formula == known.formula
+    assert estimated.omega == pytest.approx(known.omega, abs=0.05)
+
+
+def test_lee_kesler_acentric_factor() -> None:
+    c = get("n-hexane")
+    assert c.tb is not None
+    assert joback.lee_kesler_omega(c.tb, c.tc, c.pc) == pytest.approx(c.omega, abs=0.01)
