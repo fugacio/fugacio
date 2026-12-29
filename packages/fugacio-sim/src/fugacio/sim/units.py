@@ -344,7 +344,8 @@ def flash_drum_with_info(
         feed: Inlet `Stream`.
         t: Drum temperature (K).
         p: Drum pressure (Pa).
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
 
     Returns:
         The vapor and liquid products, the duty to hold the drum at ``t``, and
@@ -372,7 +373,8 @@ def flash_drum(
         feed: Inlet `Stream`.
         t: Drum temperature (K).
         p: Drum pressure (Pa).
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
 
     Returns:
         ``(vapor, liquid)`` product streams. Their flows are differentiable with
@@ -439,7 +441,8 @@ def adiabatic_flash(
         feed: Inlet `Stream`.
         p: Drum pressure (Pa).
         duty: Heat added (W); zero for an adiabatic drum.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         allow_extrapolation: Accept states outside the parameters' observed bounds.
 
     Returns:
@@ -566,7 +569,8 @@ def heater(
         duty: Heat added (W); negative for a cooler.
         vapor_fraction: Outlet molar vapor fraction, between 0 and 1.
         dp: Pressure drop across the block (Pa), zero or more.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         allow_extrapolation: Accept an outlet that a ``duty`` puts outside the
             parameters' observed bounds.
 

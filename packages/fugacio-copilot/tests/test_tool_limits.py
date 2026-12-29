@@ -54,7 +54,7 @@ HOT = {"t_supply": 400.0, "t_target": 300.0}
             "reactor",
             AMMONIA
             | {
-                "equation": "nitrogen + 3 hydrogen = 2 ammonia",
+                "equations": ["nitrogen + 3 hydrogen = 2 ammonia"],
                 "n": [1.0, 3.0, 0.0],
                 "temperature": 700.0,
                 "pressure": 1e7,

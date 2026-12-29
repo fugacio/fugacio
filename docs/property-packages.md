@@ -10,7 +10,7 @@ api:
 
 <p class="fg-lede" markdown>Most wrong answers from a simulator start with the wrong thermodynamic model. A property package puts that choice in one object, so you can change it in one place.</p>
 
-A package answers two questions about a mixture: how it splits into phases, and how much energy it holds. Every unit operation, column, reactor, and flowsheet in Fugacio takes one through its `model` argument.
+A package answers two questions about a mixture: how it splits into phases, and how much energy it holds. Every unit operation, column, and reactor in Fugacio takes one through its `model` argument.
 
 ## Choose a method
 
@@ -30,6 +30,7 @@ package_for(("water",), "iapws")
 | --- | --- | --- |
 | Hydrocarbons and light gases | `"pr"`, `"srk"` | Accurate at pressure, and valid above the critical point |
 | Polar liquids at low pressure | `"nrtl"`, `"uniquac"` | Fitted to the pair, so azeotropes and splits come out right |
+| Similar liquids at low pressure | `"ideal"` | Raoult's law, with measured vapor pressures |
 | Polar liquids with no data | `"unifac"`, `"dortmund"` | Predicts from molecular structure |
 | Hydrogen bonding with gases or at pressure | `"pcsaft"` | Models association directly |
 | One pure fluid, such as steam | `"iapws"` | Reference accuracy, for any [reference fluid](reference-fluids.md) |
@@ -52,6 +53,8 @@ heater(feed, t_out=350.0).duty / 1e3              # 780.0 kW
 
 NRTL keeps the feed liquid, as it should. Peng-Robinson with no fitted interaction boils part of it, which doubles the duty.
 
+To use a method with its default options, you can also pass its name. `heater(feed, t_out=350.0, model="nrtl")` gives the same result. Build a package if you want to set options, or to call its methods yourself.
+
 ### Options and missing data
 
 Fugacio has Peng-Robinson interaction parameters for 161 pairs, but a cubic package doesn't use them unless you ask. Without them, every \(k_{ij}\) is zero:
@@ -72,12 +75,21 @@ NRTL and UNIQUAC need parameters for every pair of components. If one is missing
 <!-- docs-test: raises KeyError -->
 ```python
 package_for(("acetone", "n-hexane"), "nrtl")
-# KeyError: no curated NRTL parameters for pairs: [('acetone', 'n-hexane')]
+# KeyError: no curated NRTL parameters for pairs: [('acetone', 'n-hexane')]; ...
 ```
 
-UNIFAC covers most pairs, but the published tables lack some interactions between groups. A pair that needs one of them raises an error too.
+UNIFAC covers most pairs, but the published tables lack some molecules and some interactions between groups. A mixture that needs one of them raises an error too.
 
-To accept ideal behavior for the missing NRTL or UNIQUAC pairs, pass `parameter_policy="allow_ideal"`. The package records that assumption in its `evidence`.
+To leave out the missing NRTL or UNIQUAC interactions, pass `parameter_policy="allow_ideal"`. With NRTL, those pairs then behave ideally. UNIQUAC still counts the difference in size between the molecules, so for a truly ideal mixture choose `"ideal"`.
+
+A cubic package doesn't raise an error, because zero is a common choice for \(k_{ij}\). To see which pairs have a fitted value, look at the package's `evidence`, which records the source of every parameter:
+
+```python
+[(pair.components, pair.kind) for pair in with_kij.evidence.pairs]
+# [(('carbon dioxide', 'propane'), 'curated')]
+```
+
+Without a fitted value, the kind is `"assumed_zero"`.
 
 To build a package from your own constants and parameters, use `cubic_package`, `gamma_phi_package`, `saft_package`, or `helmholtz_package` from `fugacio.thermo`.
 

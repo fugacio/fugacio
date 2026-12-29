@@ -23,7 +23,7 @@ fugacio example jt-separator jt-separator.json
 ```
 
 ```bash
-fugacio run jt-separator.json --report report.md
+fugacio run jt-separator.json
 ```
 
 The report lists every check, then the metrics, a table of the streams, and the heat and work of each unit. The same run in Python:
@@ -65,7 +65,7 @@ Use the ID to work with a stored result:
 
 | Command | What it does |
 | --- | --- |
-| `fugacio inspect ID --report` | Checks that the file is intact, then prints its report |
+| `fugacio inspect ID` | Checks that the file is intact, then prints its report |
 | `fugacio compare BASELINE_ID CANDIDATE_ID` | Shows what changed between two runs |
 | `fugacio replay RUN_ID` | Solves the case again with its recorded settings, and saves the new run |
 
@@ -191,10 +191,10 @@ design = optimize(
 design.accepted  # True
 ```
 
-From the command line, put the same arguments in a JSON file, and add `--report` for tables of the results. In Python, `study.markdown()` returns the same report.
+From the command line, put the same arguments in a JSON file. The command prints tables of the results, which `study.markdown()` returns in Python.
 
 ```bash
-fugacio sweep jt-separator.json sweep-request.json --report sweep.md
+fugacio sweep jt-separator.json sweep-request.json
 ```
 
 ```json

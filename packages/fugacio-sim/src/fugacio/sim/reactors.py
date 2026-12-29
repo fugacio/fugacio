@@ -88,7 +88,8 @@ def equilibrium_reactor(
         feed: Inlet stream; reactions must be defined over ``feed.components``.
         reactions: One reaction, several sharing the feed's component order, or a
             validated `ReactionSet`.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         t_out: Isothermal outlet temperature (K); the default is the feed's.
         duty: Heat added (W) instead of ``t_out``; zero is adiabatic.
         dp: Non-negative pressure drop (Pa).
@@ -152,7 +153,8 @@ def cstr(
         reactions: Reaction(s) over ``feed.components``, or a `ReactionSet`.
         volume: Reacting-phase volume (m^3).
         rate_laws: One rate law per reaction; omit for a ReactionSet.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         t_out: Isothermal temperature (K); the default is the feed's.
         duty: Heat added (W) instead of ``t_out``; zero is adiabatic.
         t_init: Starting temperature (K) for a specified ``duty``; the default is the
@@ -213,7 +215,8 @@ def pfr(
         reactions: Reaction(s) over ``feed.components``, or a `ReactionSet`.
         volume: Reacting-phase volume (m^3).
         rate_laws: One rate law per reaction; omit for a ReactionSet.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         t_out: Isothermal temperature (K); the default is the feed's.
         duty: Heat added (W) instead of ``t_out``, distributed uniformly; zero
             is adiabatic.
@@ -517,7 +520,8 @@ def batch_reactor(
         reactions: Reaction(s) over ``feed.components``, or a `ReactionSet`.
         time: Batch time (s).
         rate_laws: One rate law per reaction; omit for a ReactionSet.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         volume: Volume of a rigid vessel (m^3); omit it for a constant pressure.
         t_out: Isothermal temperature (K); the default is the feed's. The heat to
             bring the charge there is part of ``heat``.
