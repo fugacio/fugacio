@@ -164,10 +164,6 @@ def resolve_package(components: Sequence[str], model: Model = None) -> PropertyP
         model: A property package, or the name of a method such as ``"nrtl"``, which
             means ``package_for(components, "nrtl")``. ``None`` is Peng-Robinson.
 
-    Args:
-        components: Component names, in order.
-        model: Property package. ``None`` means Peng-Robinson over the stream's components.
-
     Returns:
         The package.
 
