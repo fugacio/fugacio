@@ -81,9 +81,9 @@ Without cooling, the reaction heats the gas by 120 K, and the conversion drops f
 | `stoichiometric_reactor` | You specify the `conversion` or the `extent` |
 | `cstr` | A well-mixed tank with a given volume and kinetics |
 | `pfr` | Plug flow through a given volume, with kinetics |
-| `batch_reactor` | A closed, rigid vessel of ideal gas over time |
+| `batch_reactor` | A closed batch over time, at a constant volume or pressure |
 
-They use Peng-Robinson unless you pass a [property package](property-packages.md) as `model`. The exception is `batch_reactor`, which takes `t_out` or `adiabatic=True` and always treats its contents as an ideal gas.
+They use Peng-Robinson unless you pass a [property package](property-packages.md) as `model`, and they all take `t_out` or `duty`, but not both. With neither, the reactor stays at the feed's temperature.
 
 ### Add kinetics
 
@@ -124,7 +124,34 @@ runaway = cstr(feed, synthesis, 10.0, irreversible, t_out=700.0)
 conversion(feed, runaway.outlet, 0)  # 0.9995, far past the 34% limit
 ```
 
-Nothing warns you, because the solve is correct for the rate law it was given. Use `detailed_balance=True`, or a rate law with a reverse term, whenever equilibrium matters. Very fast kinetics can also be too stiff for an adiabatic `cstr`, which then raises an error [even though a steady state exists](https://github.com/fugacio/fugacio/issues/41).
+Nothing warns you, because the solve is correct for the rate law it was given. Use `detailed_balance=True`, or a rate law with a reverse term, whenever equilibrium matters.
+
+An adiabatic tank with an exothermic reaction can have more than one steady state. `cstr` starts the tank up from the feed and follows it until it settles, so you get the state that a real tank would reach. To look for an ignited state, start it hotter with `t_init`:
+
+```python
+slow = PowerLaw(
+    a=jnp.asarray(1.0e6), ea=jnp.asarray(100_000.0),
+    orders=jnp.array([1.0, 0.0, 0.0]),
+)
+cold = cstr(feed, synthesis, 0.01, slow, duty=0.0)
+hot = cstr(feed, synthesis, 0.01, slow, duty=0.0, t_init=1200.0)
+cold.outlet.t  # 705.8 K, barely reacting
+hot.outlet.t   # 1593 K, ignited
+```
+
+### Follow a batch
+
+`batch_reactor` takes a time instead of a volume, and the feed is the charge, in mol. Give it a `volume` for a rigid vessel, whose pressure then changes as the reaction runs:
+
+```python
+from fugacio.sim import batch_reactor
+
+batch = batch_reactor(feed, kinetics, 60.0, volume=0.1, t_out=700.0)
+batch.contents.p / 1e5  # 58.1 bar after a minute
+batch.heat / 1e3        # -72.1 kJ
+```
+
+Without a `volume`, the batch stays at the feed's pressure. `batch.time`, `batch.component_profile`, `batch.temperature_profile`, and `batch.pressure_profile` hold the whole path.
 
 The parameters of a rate law are part of the gradient like any other input. You can fit them to data, or ask how much an uncertain activation energy matters.
 
