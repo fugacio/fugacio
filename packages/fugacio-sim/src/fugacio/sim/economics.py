@@ -20,14 +20,16 @@ Chemical Processes*) for purchased and bare-module cost:
 
 * purchased cost ``log10 Cp0 = K1 + K2 log10 A + K3 (log10 A)^2`` in the size
   attribute ``A``;
-* a pressure factor ``log10 F_P = C1 + C2 log10 P + C3 (log10 P)^2``;
+* a pressure factor ``log10 F_P = C1 + C2 log10 P + C3 (log10 P)^2``, or for a vessel
+  one that follows from the wall thickness;
 * the bare-module cost ``C_BM = Cp0 (B1 + B2 F_M F_P)`` with a material factor
-  ``F_M``;
+  ``F_M`` for exchangers, pumps, and vessels, and ``C_BM = Cp0 F_BM F_P`` with a single
+  bare-module factor ``F_BM`` for compressors, trays, and fired heaters;
 * escalation from the correlation basis (CEPCI 397, year 2001) to a target CEPCI.
 
-These are smooth in the size and pressure, hence differentiable. The bundled
-coefficients are representative textbook values for screening-level estimates,
-not a substitute for a vendor quote.
+These are smooth in the size and pressure, hence differentiable. The coefficients were
+checked against several open implementations of the method, not against the book itself.
+They're for screening-level estimates, not a substitute for a vendor quote.
 
 Operating cost and finance
 ------------------------
@@ -60,53 +62,114 @@ HOURS_PER_YEAR = 8000.0
 # Turton cost-correlation coefficients (representative screening values)
 # --------------------------------------------------------------------------- #
 class _Turton(NamedTuple):
-    """Purchased-cost / bare-module / pressure-factor coefficients for one equipment type."""
+    """Cost coefficients for one equipment type.
+
+    ``materials`` holds ``F_M`` for each construction material where ``b1`` is above
+    zero, and the whole bare-module factor ``F_BM`` where ``b1`` is zero and ``b2`` one.
+    The pressure factor is 1 up to ``p_min`` (barg), where its correlation starts, and
+    the correlation was fitted up to ``p_max``.
+    """
 
     k1: float
     k2: float
     k3: float
     b1: float
     b2: float
-    c1: float
-    c2: float
-    c3: float
-    size_kind: str
     size_min: float
     size_max: float
+    materials: dict[str, float]
+    c1: float = 0.0
+    c2: float = 0.0
+    c3: float = 0.0
+    p_min: float = float("inf")
+    p_max: float = float("inf")
 
 
-#: Representative Turton coefficients keyed by equipment kind. ``size_kind`` names
-#: the capacity attribute the correlation expects (area m^2, power kW, volume m^3).
+#: Coefficients by equipment kind. The comments name the size attribute. The materials
+#: are carbon steel (CS), stainless steel (SS), nickel alloy (Ni), and titanium (Ti).
 _TURTON: dict[str, _Turton] = {
-    # Shell-and-tube heat exchanger (floating head); A = area [m^2].
+    # Floating-head shell-and-tube exchanger; area [m^2]. Both sides are of the material,
+    # and the pressure is on the tube side.
     "heat_exchanger": _Turton(
-        4.8306, -0.8509, 0.3187, 1.63, 1.66, -0.00164, -0.00627, 0.0123, "area_m2", 10.0, 1000.0
+        4.8306,
+        -0.8509,
+        0.3187,
+        1.63,
+        1.66,
+        10.0,
+        1000.0,
+        {"CS": 1.0, "SS": 2.73, "Ni": 3.73, "Ti": 11.4},
+        -0.00164,
+        -0.00627,
+        0.0123,
+        5.0,
+        140.0,
     ),
-    # Centrifugal pump; A = shaft power [kW].
+    # Centrifugal pump; shaft power [kW]. The basis for F_M is cast iron.
     "pump": _Turton(
-        3.3892, 0.0536, 0.1538, 1.89, 1.35, -0.3935, 0.3957, -0.00226, "power_kw", 1.0, 300.0
+        3.3892,
+        0.0536,
+        0.1538,
+        1.89,
+        1.35,
+        1.0,
+        300.0,
+        {"CS": 1.55, "SS": 2.28, "Ni": 4.36},
+        -0.3935,
+        0.3957,
+        -0.00226,
+        10.0,
+        100.0,
     ),
-    # Centrifugal compressor; A = fluid power [kW]. Costed without a pressure
-    # factor (B1=1, B2=F_BM); F_BM ~ 2.7 for a carbon-steel centrifugal machine.
+    # Centrifugal compressor; fluid power [kW].
     "compressor": _Turton(
-        2.2897, 1.3604, -0.1027, 1.0, 2.7, 0.0, 0.0, 0.0, "power_kw", 450.0, 3000.0
+        2.2897,
+        1.3604,
+        -0.1027,
+        0.0,
+        1.0,
+        450.0,
+        3000.0,
+        {"CS": 2.7, "SS": 5.8, "Ni": 11.5},
     ),
-    # Vertical process vessel / column shell; A = volume [m^3].
-    "vessel": _Turton(3.4974, 0.4485, 0.1074, 2.25, 1.82, -0.0, 0.0, 0.0, "volume_m3", 0.3, 520.0),
-    # Sieve tray (per tray); A = tray area [m^2]. Added on top of the shell.
-    "tray": _Turton(2.9949, 0.4465, 0.3961, 1.0, 1.0, 0.0, 0.0, 0.0, "area_m2", 0.07, 12.3),
-    # Fired heater (process, non-reactive); A = duty [kW].
+    # Vertical process vessel or column shell; volume [m^3]. See `_vessel_pressure_factor`.
+    "vessel": _Turton(
+        3.4974,
+        0.4485,
+        0.1074,
+        2.25,
+        1.82,
+        0.3,
+        520.0,
+        {"CS": 1.0, "SS": 3.11, "Ni": 7.07, "Ti": 9.4},
+    ),
+    # One sieve tray; area [m^2]. Added on top of the shell.
+    "tray": _Turton(
+        2.9949,
+        0.4465,
+        0.3961,
+        0.0,
+        1.0,
+        0.07,
+        12.3,
+        {"CS": 1.0, "SS": 1.83, "Ni": 5.58},
+    ),
+    # Fired heater for a process stream that doesn't react; duty [kW].
     "fired_heater": _Turton(
-        3.0684, 0.6606, 0.0599, 1.0, 2.2, 0.1347, -0.2368, 0.1021, "duty_kw", 1000.0, 100000.0
+        7.3488,
+        -1.1666,
+        0.2028,
+        0.0,
+        1.0,
+        1000.0,
+        100000.0,
+        {"CS": 2.13, "SS": 2.81},
+        0.1347,
+        -0.2368,
+        0.1021,
+        10.0,
+        200.0,
     ),
-}
-
-#: Material factors ``F_M`` (multiplies the pressure-dependent part of ``F_BM``).
-_MATERIAL_FACTOR: dict[str, float] = {
-    "CS": 1.0,  # carbon steel
-    "SS": 2.9,  # stainless steel (shell-and-tube, representative)
-    "Ni": 5.4,  # nickel alloy
-    "Ti": 7.0,  # titanium
 }
 
 
@@ -118,12 +181,15 @@ class EquipmentCost(NamedTuple):
         size: The sizing attribute used (area m^2, power kW, or volume m^3).
         purchased: Purchased cost ``Cp0`` escalated to the target CEPCI ($).
         bare_module: Installed bare-module cost ``C_BM`` ($).
+        in_range: Whether the size and the pressure are within the correlations. If not,
+            treat the cost as a rough bound.
     """
 
     kind: str
     size: Array
     purchased: Array
     bare_module: Array
+    in_range: Array
 
 
 # --------------------------------------------------------------------------- #
@@ -233,25 +299,72 @@ def cylinder_volume(diameter: ArrayLike, height: ArrayLike) -> Array:
 def purchased_cost(kind: str, size: ArrayLike) -> Array:
     """Purchased equipment cost ``Cp0`` at the correlation basis (CEPCI 397), in $.
 
-    Uses ``log10 Cp0 = K1 + K2 log10 A + K3 (log10 A)^2`` with ``A`` the
-    equipment's capacity attribute (see `_TURTON`). The size is clipped to
-    the correlation's validity range before the (smooth) evaluation.
+    Args:
+        kind: Equipment kind (see `bare_module_cost`).
+        size: Capacity in the unit of that kind. Outside the correlation's range, the
+            cost stays at its value at the limit.
+
+    Returns:
+        The cost, or NaN if ``size`` isn't above zero.
+
+    Raises:
+        KeyError: For an unknown ``kind``.
     """
     c = _coeffs(kind)
-    a = jnp.clip(jnp.asarray(size, dtype=float), c.size_min, c.size_max)
-    log_a = jnp.log10(a)
-    return 10.0 ** (c.k1 + c.k2 * log_a + c.k3 * log_a**2)
+    a = jnp.asarray(size, dtype=float)
+    log_a = jnp.log10(jnp.clip(a, c.size_min, c.size_max))
+    cost = 10.0 ** (c.k1 + c.k2 * log_a + c.k3 * log_a**2)
+    return jnp.where(a > 0.0, cost, jnp.nan)
 
 
-def pressure_factor(kind: str, pressure_barg: ArrayLike) -> Array:
-    """Turton pressure factor ``F_P`` (>= 1) for the equipment at gauge pressure (barg)."""
+def _vessel_pressure_factor(pressure_barg: Array, diameter: Array) -> Array:
+    """Cost factor for the wall of a carbon-steel vessel, from the ASME thickness.
+
+    The basis is a wall of 6.3 mm, which includes 3.15 mm for corrosion. A vessel under a
+    vacuum below -0.5 barg needs stiffening, which counts as 1.25.
+    """
+    p = pressure_barg + 1.0
+    wall = p * diameter / (2.0 * (850.0 - 0.6 * p)) + 0.00315
+    return jnp.where(pressure_barg < -0.5, 1.25, jnp.maximum(wall / 0.0063, 1.0))
+
+
+def pressure_factor(
+    kind: str, pressure_barg: ArrayLike, *, diameter: ArrayLike | None = None
+) -> Array:
+    """Turton pressure factor ``F_P`` (>= 1) for the equipment at gauge pressure (barg).
+
+    It's 1 up to the pressure where each correlation starts: 5 barg for an exchanger, and
+    10 barg for a pump or a fired heater. It's always 1 for a compressor or a tray.
+
+    Args:
+        kind: Equipment kind (see `bare_module_cost`).
+        pressure_barg: Design gauge pressure (barg).
+        diameter: Diameter of a vessel (m), which its pressure factor needs.
+
+    Raises:
+        KeyError: For an unknown ``kind``.
+        ValueError: For a vessel without a ``diameter``.
+    """
     c = _coeffs(kind)
-    if c.c1 == 0.0 and c.c2 == 0.0 and c.c3 == 0.0:
-        return jnp.ones_like(jnp.asarray(pressure_barg, dtype=float))
-    p = jnp.maximum(jnp.asarray(pressure_barg, dtype=float), 0.0)
-    log_p = jnp.log10(jnp.maximum(p, 1.0))
+    p = jnp.asarray(pressure_barg, dtype=float)
+    if kind == "vessel":
+        if diameter is None:
+            raise ValueError("the pressure factor of a vessel depends on its diameter")
+        return _vessel_pressure_factor(p, jnp.asarray(diameter, dtype=float))
+    applies = p > c.p_min
+    log_p = jnp.log10(jnp.where(applies, p, 1.0))
     fp = 10.0 ** (c.c1 + c.c2 * log_p + c.c3 * log_p**2)
-    return jnp.maximum(fp, 1.0)
+    return jnp.where(applies, jnp.maximum(fp, 1.0), 1.0)
+
+
+def tray_quantity_factor(n_trays: ArrayLike) -> Array:
+    """Turton quantity factor ``F_q`` that multiplies the cost of each of ``n_trays`` trays.
+
+    Small orders cost more per tray: the factor is 3 for a single tray and falls to 1 at
+    20 trays.
+    """
+    log_n = jnp.log10(jnp.clip(jnp.asarray(n_trays, dtype=float), 1.0, 20.0))
+    return jnp.maximum(10.0 ** (0.4771 + 0.08516 * log_n - 0.3473 * log_n**2), 1.0)
 
 
 def bare_module_cost(
@@ -260,42 +373,52 @@ def bare_module_cost(
     *,
     pressure_barg: ArrayLike = 0.0,
     material: str = "CS",
+    diameter: ArrayLike | None = None,
     cepci: ArrayLike = CEPCI_DEFAULT,
 ) -> EquipmentCost:
     """Installed (bare-module) cost ``C_BM`` escalated to the target CEPCI.
-
-    ``C_BM = Cp0 (B1 + B2 F_M F_P)`` with a material factor ``F_M`` and pressure
-    factor ``F_P``, all escalated by ``cepci / CEPCI_REF``.
 
     Args:
         kind: Equipment kind, which also sets the meaning of ``size``:
             ``"heat_exchanger"`` (area, 10 to 1000 m^2), ``"pump"`` (shaft power, 1 to
             300 kW), ``"compressor"`` (fluid power, 450 to 3000 kW), ``"vessel"``
-            (volume, 0.3 to 520 m^3), ``"tray"`` (area of one tray, 0.07 to 12.3 m^2),
-            or ``"fired_heater"`` (duty, 1000 to 100,000 kW).
+            (volume, 0.3 to 520 m^3), ``"tray"`` (area of one tray, 0.07 to 12.3 m^2;
+            multiply by `tray_quantity_factor` for fewer than 20), or
+            ``"fired_heater"`` (duty, 1000 to 100,000 kW).
         size: Capacity in the unit above. Outside the range, the cost stays constant
             and its gradient is zero, so split larger equipment into several units.
-        pressure_barg: Design gauge pressure (barg). It has no effect on compressors,
-            vessels, or trays.
-        material: ``"CS"``, ``"SS"``, ``"Ni"``, or ``"Ti"``. Any other value is costed
-            as carbon steel.
+        pressure_barg: Design gauge pressure (barg), on the tube side of an exchanger. It
+            has no effect on compressors or trays.
+        material: ``"CS"`` (carbon steel), ``"SS"`` (stainless steel), ``"Ni"`` (nickel
+            alloy), or ``"Ti"`` (titanium). Exchangers and vessels come in all four;
+            pumps, compressors, and trays not in titanium; and fired heaters only in
+            carbon or stainless steel.
+        diameter: Diameter of a vessel (m), for the effect of pressure on its wall. The
+            default is that of a cylinder three times as long as it's wide.
         cepci: Target cost index.
 
     Returns:
-        An `EquipmentCost`.
+        An `EquipmentCost`. Its costs are NaN if ``size`` isn't above zero.
 
     Raises:
-        KeyError: For an unknown ``kind``.
+        KeyError: For an unknown ``kind``, or a ``material`` that the kind doesn't come in.
     """
     c = _coeffs(kind)
-    fm = _MATERIAL_FACTOR.get(material, 1.0)
-    fp = pressure_factor(kind, pressure_barg)
-    cp0 = purchased_cost(kind, size)
-    escalation = jnp.asarray(cepci) / CEPCI_REF
-    cp0_now = cp0 * escalation
-    c_bm = cp0_now * (c.b1 + c.b2 * fm * fp)
+    if material not in c.materials:
+        raise KeyError(f"unknown material {material!r} for {kind}; known: {sorted(c.materials)}")
+    a = jnp.asarray(size, dtype=float)
+    p = jnp.asarray(pressure_barg, dtype=float)
+    if kind == "vessel" and diameter is None:
+        # The clip keeps the gradient finite at an impossible size.
+        diameter = (4.0 * jnp.maximum(a, 1e-9) / (3.0 * jnp.pi)) ** (1.0 / 3.0)
+    fp = pressure_factor(kind, p, diameter=diameter)
+    purchased = purchased_cost(kind, a) * jnp.asarray(cepci) / CEPCI_REF
     return EquipmentCost(
-        kind=kind, size=jnp.asarray(size, dtype=float), purchased=cp0_now, bare_module=c_bm
+        kind=kind,
+        size=a,
+        purchased=purchased,
+        bare_module=purchased * (c.b1 + c.b2 * c.materials[material] * fp),
+        in_range=(a >= c.size_min) & (a <= c.size_max) & (p <= c.p_max),
     )
 
 
@@ -343,6 +466,9 @@ def utility_cost(
         duty_w: Duty (W); the magnitude is used (heating or cooling alike).
         kind: Utility key in `UTILITIES`.
         hours_per_year: Operating hours per year.
+
+    Raises:
+        KeyError: For an unknown ``kind``.
     """
     if kind not in UTILITIES:
         raise KeyError(f"unknown utility {kind!r}; known: {sorted(UTILITIES)}")
