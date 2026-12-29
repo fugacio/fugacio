@@ -66,9 +66,7 @@ def inspect_thermodynamic_evidence(
     Returns:
         The evidence, as plain data.
     """
-    evidence = database_evidence(
-        tuple(distinct(components)), method, use_database_kij=method == "pcsaft"
-    )
+    evidence = database_evidence(tuple(distinct(components)), method)
     z = jnp.ones(len(components)) / len(components)
     return {
         "parameter_evidence": evidence.to_dict(),

@@ -71,6 +71,7 @@ from fugacio.thermo import (
 from fugacio.thermo import (
     mixture_surface_tension as _surface_tension,
 )
+from fugacio.thermo.data import kij_from_database
 from fugacio.thermo.ideal import CpCoeffs
 
 ArrayLike = Array | float
@@ -92,15 +93,29 @@ def _resolve(components: tuple[str, ...]) -> tuple[Array, Array, Array, Array, C
         return arr["tc"], arr["pc"], arr["omega"], arr["mw"], cp
 
 
+_CUBIC_METHODS = {
+    "Peng-Robinson": "pr",
+    "Soave-Redlich-Kwong": "srk",
+    "Redlich-Kwong": "rk",
+    "van der Waals": "vdw",
+}
+
+
 def default_package(
-    components: Sequence[str], *, eos: CubicEOS = PR, kij: Array | None = None
+    components: Sequence[str],
+    *,
+    eos: CubicEOS = PR,
+    kij: Array | None = None,
+    use_database_kij: bool | None = None,
 ) -> CubicPackage:
     """The cubic-EOS package a stream falls back to when no ``model`` is given.
 
     Args:
         components: Component names, in order.
         eos: Cubic equation of state.
-        kij: Binary interaction matrix. ``None`` means zeros.
+        kij: Binary interaction matrix, instead of the database's.
+        use_database_kij: Whether to use the database's interaction parameters, which are
+            zero for a pair that it lacks. ``None`` uses them for Peng-Robinson and SRK.
 
     Returns:
         The package.
@@ -108,25 +123,26 @@ def default_package(
     Raises:
         ValueError: If ``kij`` doesn't have a row and a column for each component.
     """
-    from fugacio.thermo.provenance import database_evidence
+    from fugacio.thermo.provenance import FITTED_KIJ, database_evidence
 
     count = len(components)
     if kij is not None and jnp.shape(kij) != (count, count):
         raise ValueError(f"kij must have shape ({count}, {count}), got {jnp.shape(kij)}")
 
+    method = _CUBIC_METHODS.get(eos.name, "custom")
+    from_database = method in FITTED_KIJ if use_database_kij is None else use_database_kij
+    explicit = kij is not None
+    if from_database and not explicit:
+        kij = kij_from_database(list(components))
     tc, pc, omega, _, cp = _resolve(tuple(components))
     return replace(
         cubic_package(tc, pc, omega, cp, kij=kij, eos=eos),
         component_names=tuple(get(c).name for c in components),
         evidence=database_evidence(
             tuple(components),
-            {
-                "Peng-Robinson": "pr",
-                "Soave-Redlich-Kwong": "srk",
-                "Redlich-Kwong": "rk",
-                "van der Waals": "vdw",
-            }.get(eos.name, "custom"),
-            explicit_kij=kij is not None,
+            method,
+            use_database_kij=from_database,
+            explicit_kij=explicit,
         ),
     )
 

@@ -130,12 +130,16 @@ def assess_applicability(
     )
 
 
+#: Methods whose binary interaction parameters come from the database unless told otherwise.
+FITTED_KIJ = ("pr", "srk", "pcsaft")
+
+
 def database_evidence(
     components: tuple[str, ...],
     method: str,
     *,
     allow_ideal: bool = False,
-    use_database_kij: bool = False,
+    use_database_kij: bool | None = None,
     explicit_kij: bool = False,
 ) -> PackageEvidence:
     """Describe actual factory choices, distinguishing missing pairs from zero assumptions.
@@ -145,13 +149,16 @@ def database_evidence(
         method: Name of the property method.
         allow_ideal: Whether a missing pair is an assumption of ideal behavior, rather than
             an omission.
-        use_database_kij: Whether the package uses the curated ``kij``.
+        use_database_kij: Whether the package uses the curated ``kij``. ``None`` means the
+            method's default, which is to use it for Peng-Robinson, SRK, and PC-SAFT.
         explicit_kij: Whether the user supplied ``kij``.
 
     Returns:
         The evidence.
     """
     names = tuple(get(c).name for c in components)
+    if use_database_kij is None:
+        use_database_kij = method in FITTED_KIJ
     pairs = []
     assumptions = []
     missing_components: tuple[str, ...] = ()

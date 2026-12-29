@@ -83,6 +83,7 @@ Some results change too:
 | `equilibrium.classify_trivial(z, k, beta, k_wilson, z_factor)` | `equilibrium.classify_single_phase(z, k_wilson, z_factor)` |
 
 - Ideal-gas heat capacities of the common gases and solvents follow the TRC tables within 0.4% from cryogenic temperatures to 1500 K. They were up to four times too low in the cold.
+- Peng-Robinson and SRK use the database's interaction parameters by default, as PC-SAFT already did. They used to take every \(k_{ij}\) as zero, which put the bubble pressure of methane and carbon dioxide 15% off, on average, instead of 0.5%. A pair without a fitted value still gets zero. For the old behavior, pass `use_database_kij=False` to `package_for`, or put it in a saved case's `options`.
 - NRTL, UNIQUAC, and UNIFAC packages use measured vapor pressures. They used to take them from Peng-Robinson, which is off by up to 10% for water and alcohols. The ethanol and water azeotrope at 1 atm moves from 96% to 88% ethanol, and the measured value is 89%.
 - UNIQUAC parameters from the database come with the molecular sizes that they were fitted with, so ethanol and water have an azeotrope in UNIQUAC too.
 - If you call `gamma_phi_package` yourself, pass `vapor_pressure=vapor_pressures_for(names)`. Without it, the vapor pressures are estimates. Refit any parameters of your own against the new ones.
