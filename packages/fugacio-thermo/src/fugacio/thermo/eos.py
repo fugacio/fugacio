@@ -77,7 +77,8 @@ VDW = CubicEOS("van der Waals", 27.0 / 64.0, 1.0 / 8.0, 0.0, 0.0, "one")
 RK = CubicEOS("Redlich-Kwong", _RK_A, _RK_B, 1.0, 0.0, "rk")
 #: Soave-Redlich-Kwong (1972): RK with an acentric-factor alpha function.
 SRK = CubicEOS("Soave-Redlich-Kwong", _RK_A, _RK_B, 1.0, 0.0, "soave")
-#: Peng-Robinson (1976): the workhorse for vapor-liquid equilibria.
+#: Peng-Robinson: the workhorse for vapor-liquid equilibria. It uses the 1976 equation, with
+#: the 1978 alpha function for components with an acentric factor above 0.491.
 PR = CubicEOS("Peng-Robinson", _PR_A, _PR_B, 2.0, -1.0, "pr")
 
 
@@ -96,7 +97,11 @@ def _root_alpha(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, omega: ArrayLike) ->
     if eos.alpha_kind == "soave":
         m = 0.480 + 1.574 * omega - 0.176 * omega**2
     elif eos.alpha_kind == "pr":
-        m = 0.37464 + 1.54226 * omega - 0.26992 * omega**2
+        omega = jnp.asarray(omega)
+        light = 0.37464 + 1.54226 * omega - 0.26992 * omega**2
+        # The 1978 revision, for components heavier than n-decane.
+        heavy = 0.379642 + 1.48503 * omega - 0.164423 * omega**2 + 0.016666 * omega**3
+        m = jnp.where(omega > 0.491, heavy, light)
     else:
         raise ValueError(f"unknown alpha_kind {eos.alpha_kind!r}")
     return 1.0 + m * (1.0 - jnp.sqrt(tr))
