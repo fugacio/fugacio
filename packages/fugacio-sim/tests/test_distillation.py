@@ -361,6 +361,49 @@ def test_a_large_side_draw_leaves_a_column_to_start_from(
         assert float(column.bottoms.total) == pytest.approx(bottoms, rel=1e-5)
 
 
+@pytest.mark.parametrize(
+    ("pressures", "message"),
+    [
+        ({"p_top": 1.2e5, "p_bottom": 1.0e5}, "p_bottom must be at least p_top"),
+        ({"p": 1.0e5, "p_top": 1.2e5}, "give either p"),
+        ({"p_top": 1.2e5}, "give either p"),
+    ],
+)
+def test_a_column_rejects_a_pressure_that_makes_no_sense(pressures, message) -> None:
+    feed = Stream.from_fractions(BT, jnp.array([0.5, 0.5]), 100.0, 360.0, 1.5e5)
+    specs = [reflux_ratio(2.0), distillate_rate(50.0)]
+    with pytest.raises(ValueError, match=message):
+        rigorous_column([ColumnFeed(feed, 5)], 10, specs=specs, **pressures)
+
+
+def test_an_absent_component_changes_nothing() -> None:
+    def column(names: tuple[str, ...], flows: list[float], trace: float = 0.0):
+        n = jnp.array(flows).at[-1].add(trace)
+        feed = Stream(n, jnp.asarray(340.0), jnp.asarray(16e5), names)
+        result = rigorous_column(
+            [ColumnFeed(feed, 5)],
+            10,
+            p_top=14e5,
+            p_bottom=14.2e5,
+            efficiency=0.8,
+            specs=[reflux_ratio(2.5), recovery("propane", "distillate", 0.95)],
+            side_draws=[SideDraw(7, rate=3.0)],
+        )
+        return result.reboiler_duty, result.distillate.total
+
+    names = ("propane", "n-butane", "n-pentane")
+    expected = column(names[:2], [50.0, 50.0])
+    # The absent component is the last one, whose condenser equation used to be left out.
+    duty, distillate = column(names, [50.0, 50.0, 0.0])
+    assert float(duty) == pytest.approx(float(expected[0]), rel=1e-9)
+    assert float(distillate) == pytest.approx(float(expected[1]), rel=1e-9)
+
+    slope = jax.grad(lambda trace: column(names, [50.0, 50.0, 0.0], trace)[0])(0.0)
+    step = 1e-3
+    one, two = (column(names, [50.0, 50.0, 0.0], k * step)[0] for k in (1, 2))
+    assert float(slope) == pytest.approx(float(4 * one - 3 * duty - two) / (2 * step), rel=1e-4)
+
+
 def test_a_total_condenser_names_the_gas_that_it_cannot_condense() -> None:
     names = ("hydrogen", "benzene", "toluene")
     feed = Stream.from_fractions(names, jnp.array([0.3, 0.4, 0.3]), 10.0, 320.0, 9e5)

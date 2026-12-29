@@ -158,9 +158,9 @@ def test_a_column_pressure_that_falls_towards_the_bottom_breaks_a_limit():
     }
     unit = {"kind": "column", "outlets": ["top", "bottom"], "settings": settings}
     run = solve(case(LIGHT, unit, t=320, p=9e5, z=[0.4, 0.35, 0.25]))
-    assert run["checks"]["numerical"]["accepted"]
-    limits = run["checks"]["unit_operating_limits"]
-    assert not run["accepted"] and "can't fall" in limits["units"]["unit"]["issues"][0]
+    assert not run["accepted"]
+    (issue,) = run["checks"]["unit_operating_limits"]["units"]["unit"]["issues"]
+    assert "can't fall" in issue
 
 
 def test_the_report_names_the_pairs_without_interaction_parameters():

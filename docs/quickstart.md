@@ -172,8 +172,8 @@ Each run gets an ID and a set of checks, and the report shows what passed:
 
 | Metric | Value | Unit |
 | --- | ---: | --- |
-| `annual_cost` | 469.16609 | USD/yr |
-| `duty` | 2.0363111 | kW |
+| `annual_cost` | 469.16912 | USD/yr |
+| `duty` | 2.0363243 | kW |
 | `product_temperature` | 350 | K |
 
 ## Where to go next

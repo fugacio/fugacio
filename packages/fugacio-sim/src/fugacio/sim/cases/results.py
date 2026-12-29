@@ -205,7 +205,7 @@ def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> 
     p_out = [float(evaluation.streams[k].p) for k in definition.outlets]
     given = {
         k: float(resolve_value(settings[k], evaluation.parameters))
-        for k in ("p_out", "p", "top_p", "bottom_p", "dp")
+        for k in ("p_out", "p", "top_p", "bottom_p", "p_top", "p_bottom", "dp")
         if k in settings
     }
     drop = given.pop("dp", 0.0)
@@ -225,14 +225,15 @@ def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> 
     ):
         issues.append(limits.NO_PRESSURE_RISE)
     if kind == "column":
-        profile = evaluation.units[definition.name].profiles["p"]
+        top, bottom = (given[k if k in given else "p"] for k in ("p_top", "p_bottom"))
+        profile = jnp.linspace(top, bottom, definition.structure["n_stages"])
         stages = definition.structure["feed_stages"]
         if not all(
             bool(limits.pressure_not_raised(p, profile[j - 1]))
             for p, j in zip(p_in, stages, strict=True)
         ):
             issues.append(limits.FEED_BELOW_STAGE)
-        if float(profile[-1]) < float(profile[0]):
+        if bottom < top:
             issues.append(limits.COLUMN_PRESSURE_FALLS)
         fed = sum(float(streams[k]["flow_mol_s"]) for k in definition.inlets)
         for spec in definition.structure["specs"]:
