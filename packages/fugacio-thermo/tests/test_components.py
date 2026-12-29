@@ -65,8 +65,8 @@ def test_ideal_gas_cp_is_physical(name: str) -> None:
     value = _cp(name, 298.15)
     # Cp must not dip below the monatomic ideal-gas floor (5/2 R; the fitted
     # polynomials for the noble gases sit exactly on it, so allow float wiggle)
-    # and must stay sane: the database tops out near n-eicosane's ~466 J/mol/K.
-    assert 2.5 * R * (1.0 - 1e-6) <= value < 600.0
+    # and must stay sane: the database tops out near n-triacontane's 687 J/mol/K.
+    assert 2.5 * R * (1.0 - 1e-6) <= value < 700.0
 
 
 def test_all_components_have_positive_critical_constants() -> None:
@@ -221,3 +221,14 @@ def test_parameter_tables_accept_every_spelling_of_a_component() -> None:
     )
     parsed = Reaction.parse("N2 + 3 H2 = 2 NH3", ("nitrogen", "hydrogen", "ammonia"))
     assert parsed.nu.tolist() == [-1.0, -3.0, 2.0]
+
+
+def test_every_n_alkane_has_a_heat_capacity_that_grows_by_the_same_step() -> None:
+    names = {c.formula: name for name, c in comp.DATABASE.items() if name.startswith("n-")}
+    cp = {n: _cp(names[f"C{n}H{2 * n + 2}"], 500.0) for n in (18, 19, 20, 22, 24, 28, 30)}
+    step = cp[20] - cp[19]
+    for n in (22, 24, 28, 30):
+        # The two sources of these rows differ by 0.5%.
+        assert cp[n] == pytest.approx(cp[20] + (n - 20) * step, rel=0.01)
+    # The reference equation of n-docosane, as tabulated in ``thermo``, is an independent check.
+    assert cp[22] == pytest.approx(R * 93.4, rel=0.02)

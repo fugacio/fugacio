@@ -225,6 +225,11 @@ def database_evidence(
         )
     if method in ("pr", "srk", "rk", "vdw"):
         assumptions.append("Cubic one-fluid mixing rule.")
+        if "water" in names and len(names) > 1:
+            assumptions.append(
+                "One kij can't describe both a water-rich liquid and the phase beside it; "
+                "the solubility of a gas in water can be wrong by a factor of ten."
+            )
     table = {
         "nrtl": "_binary_params.py",
         "uniquac": "_binary_params.py",

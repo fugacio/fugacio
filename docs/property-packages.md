@@ -85,6 +85,12 @@ for pair in gas.evidence.pairs:
 
 Here, `"curated"` means a fitted value from the database, and `"assumed_zero"` means that there's none. `"rk"` and `"vdw"` start from zero for every pair.
 
+[A comparison with measurements](qualification.md#the-interaction-parameters-of-the-cubic-equations) shows how well the fitted values work, for Peng-Robinson and for SRK.
+
+!!! warning "Gases dissolved in water"
+
+    A cubic equation with one \(k_{ij}\) can't describe both a water-rich liquid and the phase beside it. The database's value for CO2 and water suits the gas: the calculated water content of the gas is within about 13% of measurements. The calculated solubility of CO2 in the water is about 16 times too low, and with a \(k_{ij}\) of zero, it's still 5 times too low. To calculate the solubility, pass a \(k_{ij}\) near -0.12 for Peng-Robinson or -0.13 for SRK. The gas then holds about 1.5 times too much water.
+
 To use your own values, pass a matrix as `kij`. Each method has options like these, such as `poynting=True` for an activity model. [`package_for`](api/sim/models.md) lists them all. An option the method doesn't accept raises an error.
 
 NRTL and UNIQUAC need parameters for every pair of components. If one is missing, `package_for` raises an error instead of assuming an ideal mixture:
