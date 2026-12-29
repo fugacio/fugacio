@@ -128,9 +128,9 @@ def _nonempty(stream: Stream) -> Stream:
 
 
 def _outlet_temperature(
-    pkg: PropertyPackage, stream: Stream, h_molar: Array, p_out: Array, t_init: float
+    pkg: PropertyPackage, stream: Stream, h_molar: Array, p_out: Array
 ) -> Array:
-    return pkg.flash_ph(p_out, h_molar, stream.z, t_init=t_init).t
+    return pkg.flash_ph(p_out, h_molar, stream.z, t_init=stream.t).t
 
 
 def _outlet_stream(
@@ -139,7 +139,6 @@ def _outlet_stream(
     temperature: Array,
     pressure: Array,
     duty: Array,
-    t_init: float,
 ) -> Stream:
     """Reuse a curve's solved mixture temperature when resolving its inventory.
 
@@ -151,7 +150,7 @@ def _outlet_stream(
         enthalpy = molar_enthalpy(nonempty, model=pkg) + duty / jnp.maximum(
             stream.total, _FLOW_FLOOR
         )
-        result = pkg.flash_ph(pressure, enthalpy, nonempty.z, t_init=t_init)
+        result = pkg.flash_ph(pressure, enthalpy, nonempty.z, t_init=stream.t)
         return Stream(
             stream.n, result.t, pressure, stream.components, result.beta * stream.total * result.y
         )
@@ -159,7 +158,7 @@ def _outlet_stream(
     return Stream(stream.n, temperature, pressure, stream.components, vapor.n)
 
 
-@partial(jax.jit, static_argnames=("zones", "flow", "t_init"))
+@partial(jax.jit, static_argnames=("zones", "flow"))
 def _curves(
     q: Array,
     zones: int,
@@ -172,7 +171,6 @@ def _curves(
     h_cold_in: Array,
     p_hot_out: Array,
     p_cold_out: Array,
-    t_init: float,
 ) -> tuple[Array, Array]:
     """Hot and cold temperatures at ``zones + 1`` positions along the exchanger.
 
@@ -220,9 +218,7 @@ def _curves(
             return lax.cond(
                 fraction == 0.0,
                 lambda _: stream.t,
-                lambda _: _outlet_temperature(
-                    pkg, stream, enthalpy + fraction * change, pressure, t_init
-                ),
+                lambda _: _outlet_temperature(pkg, stream, enthalpy + fraction * change, pressure),
                 None,
             )
 
@@ -235,7 +231,7 @@ def _curves(
         return lax.cond(
             fr == 0.0,
             lambda _: hot.t,
-            lambda _: _outlet_temperature(pkg_h, hot, h_hot_in - fr * q / n_hot, pressure, t_init),
+            lambda _: _outlet_temperature(pkg_h, hot, h_hot_in - fr * q / n_hot, pressure),
             None,
         )
 
@@ -244,9 +240,7 @@ def _curves(
         return lax.cond(
             fr == 0.0,
             lambda _: cold.t,
-            lambda _: _outlet_temperature(
-                pkg_c, cold, h_cold_in + fr * q / n_cold, pressure, t_init
-            ),
+            lambda _: _outlet_temperature(pkg_c, cold, h_cold_in + fr * q / n_cold, pressure),
             None,
         )
 
@@ -300,6 +294,9 @@ def _report(
         """The duty, or the thermal energy of the stream if that's larger."""
         return jnp.maximum(jnp.abs(q), side.total * R * side.t)
 
+    # An empty stream has no composition, and no temperature worth comparing.
+    empty = jnp.minimum(hot.total, cold.total) <= _FLOW_FLOOR
+    hot, cold, hot_out, cold_out = (_nonempty(side) for side in (hot, cold, hot_out, cold_out))
     errors = jnp.array(
         [
             (
@@ -315,26 +312,27 @@ def _report(
             )
             / scale(cold),
             miss,
-            jnp.maximum(-jnp.min(dt), 0.0) / 300.0,
+            jnp.where(empty, 0.0, jnp.maximum(-jnp.min(dt), 0.0) / 300.0),
         ]
     )
     return residual_report(errors, tol=1e-6, failure=SolveStatus.INFEASIBLE)
 
 
 @lru_cache(maxsize=64)
-def _curve_functions(spec: str, zones: int, flow: str, t_init: float) -> tuple[Any, Any]:
+def _curve_functions(spec: str, zones: int, flow: str) -> tuple[Any, Any]:
     """Stable callbacks share the same compiled curves at every duty trial."""
 
     def curves(q: Array, th: Any) -> tuple[Array, Array]:
         pkg_h, pkg_c, hot, cold, hh, hc, ph, pc = th
-        return _curves(q, zones, flow, hot, cold, pkg_h, pkg_c, hh, hc, ph, pc, t_init)
+        return _curves(q, zones, flow, hot, cold, pkg_h, pkg_c, hh, hc, ph, pc)
 
     def residual(frac: Array, th: Any) -> Array:
         """Positive while the exchanger can transfer more than ``frac`` of the duty cap."""
         th_curves, q_max, target = th
         t_h, t_c = curves(frac * q_max, th_curves)
         if spec == "min_approach":
-            return (jnp.min(t_h - t_c) - target) / jnp.abs(t_h[0] - t_c[0])
+            inlets = jnp.abs(th_curves[2].t - th_curves[3].t)
+            return (jnp.min(t_h - t_c) - target) / jnp.where(inlets > 0.0, inlets, 1.0)
         return target * _driving_force(t_h, t_c) / q_max - frac
 
     return curves, residual
@@ -352,7 +350,6 @@ def _solve(
     spec: str,
     zones: int,
     flow: str,
-    t_init: float,
     tol: float,
 ) -> tuple[Array, Array, Array, Array, Array, Array]:
     """Duty, both temperature curves, the outlet pressures, and the missed specification.
@@ -370,7 +367,7 @@ def _solve(
     q_cold_max = cold.total * (pkg_c.mixture_enthalpy(hot.t, p_cold_out, cold.z) - h_cold_in)
     q_max = jnp.maximum(jnp.minimum(q_hot_max, q_cold_max), 1e-9)
 
-    curves, residual = _curve_functions(spec, zones, flow, t_init)
+    curves, residual = _curve_functions(spec, zones, flow)
     theta_curves: Any = (pkg_h, pkg_c, hot, cold, h_hot_in, h_cold_in, p_hot_out, p_cold_out)
 
     if spec in ("ua", "min_approach"):
@@ -385,10 +382,14 @@ def _solve(
         found = root.report.converged | (bracketed & (root.report.step_norm <= tol))
         inlets = hot.t - cold.t
         room = inlets > value if spec == "min_approach" else inlets * value > 0.0
+        # An empty side (a recycle that hasn't started) has no heat to exchange, so any
+        # size or approach is met at zero duty.
+        empty = jnp.minimum(hot.total, cold.total) <= _FLOW_FLOOR
+        found, room = found & ~empty, room & ~empty
         q = jnp.where(found, root.value, jnp.where(room, 1.0, 0.0)) * q_max
         # At the duty cap, one end pinches. It takes an infinite size to get there, so
         # a size whose root is out of reach differs from the cap by roundoff only.
-        miss = jnp.where(found | (room & (value >= 0.0)), 0.0, 1.0)
+        miss = jnp.where(found | ((room | empty) & (value >= 0.0)), 0.0, 1.0)
     else:
         if spec == "duty":
             wanted = value
@@ -420,7 +421,6 @@ def heat_exchanger(
     model: Model = None,
     model_hot: Model = None,
     model_cold: Model = None,
-    t_init: float = 300.0,
     tol: float = 1e-9,
     check: bool = True,
 ) -> HeatExchangerResult:
@@ -459,7 +459,6 @@ def heat_exchanger(
             `fugacio.sim.models.package_for`); defaults to Peng-Robinson.
         model_hot: Hot-side package overriding ``model``.
         model_cold: Cold-side package overriding ``model``.
-        t_init: Seed for the isenthalpic outlet solves.
         tol: Tolerance of the duty root solve (relative to the duty cap).
         check: Raise if a concrete exchanger can't meet its specification. In compiled
             code, a failure gives NaN outlets instead.
@@ -523,13 +522,10 @@ def heat_exchanger(
         spec=spec,
         zones=zones,
         flow=flow,
-        t_init=t_init,
         tol=tol,
     )
-    hot_out = _outlet_stream(pkg_h, hot, t_h[-1], p_hot_out, -q, t_init)
-    cold_out = _outlet_stream(
-        pkg_c, cold, t_c[0] if flow == "counter" else t_c[-1], p_cold_out, q, t_init
-    )
+    hot_out = _outlet_stream(pkg_h, hot, t_h[-1], p_hot_out, -q)
+    cold_out = _outlet_stream(pkg_c, cold, t_c[0] if flow == "counter" else t_c[-1], p_cold_out, q)
     dt = t_h - t_c
     force = _driving_force(t_h, t_c)
     open_ = force > 0.0

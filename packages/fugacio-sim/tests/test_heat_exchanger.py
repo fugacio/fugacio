@@ -44,7 +44,7 @@ def test_energy_audit_never_differentiates_its_property_calls(monkeypatch, compi
             jnp.zeros(()),
         )
 
-    def outlet(pkg, stream, temperature, pressure, duty, t_init):
+    def outlet(pkg, stream, temperature, pressure, duty):
         return Stream(stream.n, temperature, pressure, stream.components, jnp.zeros_like(stream.n))
 
     @jax.custom_jvp
@@ -93,7 +93,7 @@ def test_compatible_curve_models_share_a_flash_body_and_keep_both_parameter_deri
 
     def curves(x):
         h, c = _curves(
-            x[4], 3, flow, hot, cold, Package(x[0]), Package(x[1]), x[2], x[3], x[5], x[6], 300.0
+            x[4], 3, flow, hot, cold, Package(x[0]), Package(x[1]), x[2], x[3], x[5], x[6]
         )
         return jnp.concatenate((h, c))
 
@@ -292,3 +292,18 @@ def test_specification_validation() -> None:
         heat_exchanger(_hot(), _cold(), area=10.0)
     with pytest.raises(ValueError, match="flow"):
         heat_exchanger(_hot(), _cold(), duty=1.0, flow="cross")
+
+
+@pytest.mark.parametrize("spec", [{"min_approach": 15.0}, {"ua": 1e3}, {"duty": 0.0}])
+def test_an_empty_side_exchanges_nothing(spec) -> None:
+    # A recycle that hasn't started yet arrives with no flow, at any temperature.
+    components = ("propane", "n-pentane")
+    feed = Stream.from_fractions(components, jnp.array([0.5, 0.5]), 10.0, 300.0, 16e5)
+    for temperature in (290.0, 300.0, 400.0):
+        empty = Stream(jnp.zeros(2), jnp.asarray(temperature), jnp.asarray(16e5), components)
+        result = heat_exchanger(empty, feed, **spec)
+        assert result.converged and float(result.duty) == 0.0
+        assert float(result.cold_out.t) == pytest.approx(300.0)
+        assert not jnp.any(result.hot_out.n)
+    with pytest.raises(ConvergenceError):
+        heat_exchanger(empty, feed, t_cold_out=350.0)
