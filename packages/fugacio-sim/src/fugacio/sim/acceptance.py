@@ -24,7 +24,6 @@ from fugacio.thermo.acceptance import (
     PhysicalAcceptanceWarning,
     PhysicalReport,
     assess_flash,
-    flash_pt_checked,
     require_accepted,
 )
 from fugacio.thermo.diagnostics import SolveReport, require_converged, residual_report
@@ -37,22 +36,43 @@ from fugacio.thermo.provenance import PackageEvidence
 def _audit_impl(
     stream: Stream, pkg: PropertyPackage, *, policy: AcceptancePolicy
 ) -> PhysicalReport:
+    return _audited_split(stream, pkg, policy)[0]
+
+
+def _audited_split(
+    stream: Stream, pkg: PropertyPackage, policy: AcceptancePolicy
+) -> tuple[PhysicalReport, Array]:
+    """Audit a stream, and return the component flows of its vapor (mol/s) as well."""
     z = _composition(stream.n)
 
-    def resolved(_: None) -> PhysicalReport:
+    def preserved(_: None) -> tuple[FlashResult, SolveReport]:
         vapor_n = jnp.asarray(stream.vapor_n)
-        liquid_n = stream.n - vapor_n
         beta = jnp.sum(vapor_n) / jnp.maximum(stream.total, 1e-300)
-        x, y = _composition(liquid_n), _composition(vapor_n)
+        x, y = _composition(stream.n - vapor_n), _composition(vapor_n)
         state = FlashResult(beta, x, y, y / jnp.maximum(x, 1e-300))
-        return assess_flash(pkg, stream.t, stream.p, z, state, policy=policy)
+        return state, residual_report(jnp.zeros(1))
 
-    def unspecified(_: None) -> PhysicalReport:
-        return flash_pt_checked(pkg, stream.t, stream.p, z, policy=policy).report
+    def unspecified(_: None) -> tuple[FlashResult, SolveReport]:
+        solved = pkg.flash_pt_with_info(stream.t, stream.p, z)
+        return solved.value, solved.report
 
-    report = lax.cond(stream.phase_known, resolved, unspecified, None)
+    known = stream.phase_known
+    state, solve = lax.cond(known, preserved, unspecified, None)
+    report = assess_flash(pkg, stream.t, stream.p, z, state, numerical=solve, policy=policy)
+    # No solve stands behind a preserved inventory, so its own errors grade it.
+    errors = jnp.array([report.material_error, report.phase_error, report.equilibrium_error])
+    graded = residual_report(errors, policy.equilibrium_tolerance)
+    numerical = jax.tree.map(
+        lambda own, solved: jnp.where(known, own, solved), graded, report.numerical
+    )
     valid = stream.report.converged & (stream.total > 0)
-    return report._replace(input_valid=report.input_valid & valid, accepted=report.accepted & valid)
+    report = report._replace(
+        numerical=numerical,
+        input_valid=report.input_valid & valid,
+        accepted=report.accepted & valid & numerical.converged,
+    )
+    vapor_n = jnp.where(known, jnp.asarray(stream.vapor_n), state.beta * stream.total * state.y)
+    return lax.stop_gradient(report), vapor_n
 
 
 _audit_kernel = jax.jit(_audit_impl, static_argnames=("policy",))
@@ -146,7 +166,7 @@ def _checked_unit(
     states = tuple(audit_stream(s, model, policy=policy) for s in (*inputs, *outputs))
     balance = audit_balance(inputs, outputs, model, heat=heat)
     accepted = balance.converged & jnp.all(jnp.array([r.accepted for r in states]))
-    guarded = jax.tree.map(lambda v: gate_derivative(v, accepted), value)
+    guarded = jax.tree.map(lambda v: gate_derivative(v, accepted, (inputs, model)), value)
     return CheckedUnit(guarded, states, balance)
 
 

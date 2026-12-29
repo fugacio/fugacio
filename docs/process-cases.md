@@ -65,7 +65,7 @@ Use the ID to work with a stored result:
 
 | Command | What it does |
 | --- | --- |
-| `fugacio inspect RUN_ID --report` | Checks that the file is intact, then prints its report |
+| `fugacio inspect ID --report` | Checks that the file is intact, then prints its report |
 | `fugacio compare BASELINE_ID CANDIDATE_ID` | Shows what changed between two runs |
 | `fugacio replay RUN_ID` | Solves the case again with its recorded settings, and saves the new run |
 
@@ -108,6 +108,8 @@ Every quantity with a dimension states its unit, and a setting can refer to a pa
 The file is data, not code. Fugacio rejects unknown fields, duplicate keys, values that aren't finite, and anything executable. `fugacio validate CASE` checks a file without solving it.
 
 Each stream has one source and at most one destination, so use a splitter to send a stream two ways. Recycles are fine.
+
+A case has one property package, and each of its streams has at most one liquid phase. For a [decanter](phase-equilibrium.md), a different package on each side of an exchanger, or a unit of your own, write a [flowsheet](flowsheeting.md) in Python.
 
 ### Metrics
 
@@ -189,10 +191,10 @@ design = optimize(
 design.accepted  # True
 ```
 
-From the command line, put the same arguments in a JSON file:
+From the command line, put the same arguments in a JSON file, and add `--report` for tables of the results. In Python, `study.markdown()` returns the same report.
 
 ```bash
-fugacio sweep jt-separator.json sweep-request.json
+fugacio sweep jt-separator.json sweep-request.json --report sweep.md
 ```
 
 ```json
@@ -212,7 +214,7 @@ A study is accepted only on evidence:
 
 - **A sweep** keeps its failed points and marks them. It never drops them.
 - **A sensitivity** must agree with its two check runs. It's rejected at a bound, or if a stream changes phase between the two runs.
-- **An optimum** must satisfy its constraints when it's solved again from a cold start, and the final process must pass every check. The optimizer's own claim of success isn't enough. The result is a local optimum.
+- **An optimum** must satisfy its constraints when it's solved again from a cold start, and the final process must pass every check. The optimizer's own claim of success isn't enough. The result is a local optimum. Each constraint under `feasibility`, and each entry of `active_bounds`, has a shadow price: how fast the best objective changes as you move that limit.
 
 ## What a run checks
 
@@ -247,7 +249,7 @@ simultaneous = CaseRunner(case, options=SolverOptions(backend="eo"))
 
 The default backend, `sequential`, works through the units and iterates on the recycles. The `eo` backend solves all the connections together. They reach the same answer, and neither one silently falls back to the other. [Process runtime](process-runtime.md) explains the difference.
 
-Each command starts a new process and compiles its solvers again. To keep the compiled code between commands, set a cache folder once:
+The command line keeps its compiled solvers in your user cache directory, so only the first run of a new kind of case waits for them. To keep them elsewhere, set a folder once, or set `off` to keep none:
 
 ```bash
 export FUGACIO_JAX_CACHE="$PWD/.jax_cache"
@@ -260,7 +262,7 @@ For a large plant on a machine with little memory, pass `release_caches=True` to
 | Name | Process |
 | --- | --- |
 | `heater` | One heater with a utility cost, the smallest useful case |
-| `measured-heater` | Ethanol and water, using a fit that's checked against measurements when it loads |
+| `measured-heater` | Ethanol and water, using a fit that's checked against measurements from 307 K to 335 K when it loads |
 | `jt-separator` | A Joule-Thomson valve and a separator for natural gas |
 | `recycle` | A mixer, a heater, and a splitter that returns part of the product |
 | `depropanizer` | A 16-stage column with heat recovery and economics |

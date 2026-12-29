@@ -20,6 +20,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from fugacio.thermo.components import canonical_name
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveStatus,
@@ -32,6 +33,21 @@ if TYPE_CHECKING:
     from fugacio.sim.properties import Model
 
 ArrayLike = Array | float
+
+
+@jax.jit
+def _state_report(n: Array, t: Array, p: Array, vapor_n: Array) -> SolveReport:
+    """Grade the inventories and the state of a stream."""
+    finite = jnp.all(jnp.isfinite(n)) & jnp.all(jnp.isfinite(vapor_n))
+    finite &= jnp.all(jnp.isfinite(t)) & jnp.all(jnp.isfinite(p))
+    phase_valid = jnp.all(vapor_n == -1.0) | (
+        jnp.all(vapor_n >= -1e-10) & jnp.all(vapor_n <= n + 1e-10)
+    )
+    valid = jnp.array([jnp.all(n >= -1e-10), jnp.all(t > 0), jnp.all(p > 0), phase_valid])
+    return residual_report(
+        jnp.where(finite, jnp.where(valid, 0.0, 1.0), jnp.nan),
+        failure=SolveStatus.INVALID_INPUT,
+    )
 
 
 def _check_state(z: Array, flow: ArrayLike, t: ArrayLike, p: ArrayLike) -> None:
@@ -65,9 +81,9 @@ def component_index(components: Sequence[str], component: int | str) -> int:
         ValueError: If there's no such component.
     """
     if isinstance(component, str):
-        name = component.strip().lower()
-        if name in components:
-            return list(components).index(name)
+        names = [canonical_name(c) for c in components]
+        if canonical_name(component) in names:
+            return names.index(canonical_name(component))
     elif -len(components) <= component < len(components):
         return component % len(components)
     raise ValueError(f"there's no component {component!r} among {', '.join(components)}")
@@ -101,23 +117,7 @@ class Stream:
     @property
     def report(self) -> SolveReport:
         """Check finite physical inventories, state, and phase bookkeeping."""
-        vapor = jnp.asarray(self.vapor_n)
-        finite = (
-            jnp.all(jnp.isfinite(self.n))
-            & jnp.all(jnp.isfinite(vapor))
-            & jnp.all(jnp.isfinite(self.t))
-            & jnp.all(jnp.isfinite(self.p))
-        )
-        phase_valid = jnp.all(vapor == -1.0) | (
-            jnp.all(vapor >= -1e-10) & jnp.all(vapor <= self.n + 1e-10)
-        )
-        valid = jnp.array(
-            [jnp.all(self.n >= -1e-10), jnp.all(self.t > 0), jnp.all(self.p > 0), phase_valid]
-        )
-        return residual_report(
-            jnp.where(finite, jnp.where(valid, 0.0, 1.0), jnp.nan),
-            failure=SolveStatus.INVALID_INPUT,
-        )
+        return _state_report(self.n, self.t, self.p, jnp.asarray(self.vapor_n))
 
     def check(self) -> None:
         """Raise for an invalid concrete stream; compiled callers inspect ``report``."""

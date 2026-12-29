@@ -12,13 +12,20 @@ import jax.numpy as jnp
 from fugacio.sim import Flowsheet, Stream, package_for
 from fugacio.sim.acceptance import BalanceBoundary, audit_flowsheet, heater_checked
 from fugacio.thermo.experimental import corpus_manifest, load_corpus
-from fugacio.thermo.qualification import measured_matrix, qualify_ethanol_water
+from fugacio.thermo.qualification import (
+    measured_matrix,
+    qualify_ethanol_water,
+    qualify_ethanol_water_interpolation,
+)
+
+BASELINE = Path(__file__).resolve().parents[1] / "benchmarks" / "thermodynamic-qualification.json"
 
 
 def run(output: Path, *, matrix: bool = True) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     observations = load_corpus()
-    fit, validation = qualify_ethanol_water()
+    _, extrapolation = qualify_ethanol_water()
+    fit, interpolation = qualify_ethanol_water_interpolation()
     fit.save(output / "ethanol-water-fit.json")
     pkg = package_for(fit.components, "nrtl", measured_fit=fit)
     feed = Stream.from_fractions(fit.components, jnp.array([0.5, 0.5]), 10.0, 330.0, 20000.0)
@@ -49,7 +56,8 @@ def run(output: Path, *, matrix: bool = True) -> dict:
     )
     report = {
         "schema_version": 1,
-        "required_cases_passed": validation["accepted"]
+        "required_cases_passed": extrapolation["curated_nrtl"]["accepted"]
+        and interpolation["accepted"]
         and bool(heated.accepted)
         and process["accepted"],
         "corpus": {
@@ -60,30 +68,42 @@ def run(output: Path, *, matrix: bool = True) -> dict:
                 json.dumps([o.to_dict() for o in observations], sort_keys=True).encode()
             ).hexdigest(),
         },
-        "independent_holdout": validation,
+        "independent_holdout": extrapolation,
+        "interpolation_holdout": interpolation,
         "process": process,
         "curated_matrix": measured_matrix() if matrix else None,
-        "scope": "Measured fit, publication holdout, and process closure are separate evidence. "
+        "scope": "Measured fits, their holdouts, and process closure are separate evidence. "
         "Unqualified or unsupported matrix cases remain visible.",
     }
-    baseline_path = (
-        Path(__file__).resolve().parents[1] / "benchmarks" / "thermodynamic-qualification.json"
-    )
-    if matrix and baseline_path.exists():
-        baseline = json.loads(baseline_path.read_text())
-        current = {case["id"]: case for case in report["curated_matrix"]}
-        regressions = [
-            case_id
-            for case_id in baseline["required_qualified"]
-            if current.get(case_id, {}).get("status") != "qualified"
-        ]
-        report["baseline_regressions"] = regressions
-        report["required_cases_passed"] = report["required_cases_passed"] and not regressions
+    baseline = json.loads(BASELINE.read_text())
+    # A recorded rejection is a result too, so a change in either direction is noticed.
+    outcomes = {r["id"]: r["accepted"] for r in (extrapolation, interpolation)}
+    changed = [k for k, v in baseline["recorded_fits"].items() if outcomes[k] != v]
+    regressions = []
+    if matrix:
+        current = {case["id"]: case["status"] for case in report["curated_matrix"]}
+        regressions = [k for k in baseline["required_qualified"] if current.get(k) != "qualified"]
+    report["changed_fit_outcomes"] = changed
+    report["baseline_regressions"] = regressions
+    report["required_cases_passed"] &= not changed and not regressions
     (output / "qualification.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     rows = [
         "# Thermodynamic qualification",
         "",
         f"Required cases passed: {report['required_cases_passed']}",
+        "",
+        "| Ethanol-water holdout | Model | Accepted | Pressure error | Vapor fraction error |",
+        "| --- | --- | --- | --- | --- |",
+        *(
+            f"| {name} | {model} | {result['accepted']} "
+            f"| {result['metrics']['pressure_relative_rmse']:.2%} "
+            f"| {result['metrics']['vapor_fraction_rmse']:.4f} |"
+            for name, model, result in (
+                ("363 K to 424 K", "fit", extrapolation),
+                ("363 K to 424 K", "curated NRTL", extrapolation["curated_nrtl"]),
+                ("inside the fitted range", "fit", interpolation),
+            )
+        ),
         "",
         "| System | Property | Curated NRTL status |",
         "| --- | --- | --- |",

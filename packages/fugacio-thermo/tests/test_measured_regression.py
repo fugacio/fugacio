@@ -11,7 +11,10 @@ from fugacio.thermo.measured_regression import (
     fit_measured_nrtl,
     validate_fit,
 )
-from fugacio.thermo.qualification import qualify_ethanol_water
+from fugacio.thermo.qualification import (
+    qualify_ethanol_water,
+    qualify_ethanol_water_interpolation,
+)
 
 
 @pytest.fixture(scope="module")
@@ -25,12 +28,27 @@ def test_independent_publication_holdout_and_parameter_covariance(qualified):
     assert fit.diagnostics.jacobian_rank == 4
     assert fit.diagnostics.covariance is not None
     assert fit.diagnostics.standard_errors is not None
-    assert report["accepted"]
-    assert report["metrics"]["pressure_relative_rmse"] < 0.05
+    # The fit covers 28 K and misses the pressure limit, and only that one, when it's
+    # extrapolated by up to 89 K. The curated parameters pass the same test.
+    assert report["limits"]["pressure_relative_rmse"] == 0.05
+    assert report["limits"]["vapor_fraction_rmse"] == 0.05
+    assert not report["accepted"]
+    assert report["metrics"]["pressure_relative_rmse"] == pytest.approx(0.051, abs=0.0005)
     assert report["metrics"]["vapor_fraction_rmse"] < 0.05
+    assert report["curated_nrtl"]["accepted"]
+    assert report["curated_nrtl"]["metrics"]["pressure_relative_rmse"] < 0.025
     assert report["counts"]["pressure_relative_rmse"] == 72
     assert set(fit.training_ids).isdisjoint(report["holdout_ids"])
     assert fit.sources[0][0] == "10.1016/j.fluid.2011.06.009"
+
+
+def test_interpolation_holdout_lies_inside_the_fitted_range():
+    fit, report = qualify_ethanol_water_interpolation()
+    low, high = fit.temperature_range
+    assert low < report["temperature_range_k"][0] < report["temperature_range_k"][1] < high
+    assert set(fit.training_ids).isdisjoint(report["holdout_ids"])
+    assert report["accepted"]
+    assert report["metrics"]["pressure_relative_rmse"] < 0.02
 
 
 def test_fit_round_trip_and_component_orientation(tmp_path, qualified):

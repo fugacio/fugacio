@@ -206,6 +206,10 @@ def units_target(streams: list[HeatStream], dt_min: ArrayLike) -> UnitsTarget:
     For a network of ``S`` streams (including utilities) the minimum unit count
     is ``S - 1``; designing for minimum energy splits the problem at the pinch, so
     the MER target sums ``(S - 1)`` over the above- and below-pinch regions.
+
+    Args:
+        streams: Hot and cold streams, from `make_stream` or `heat_stream`.
+        dt_min: Minimum approach temperature (K).
     """
     casc = heat_cascade(streams, dt_min)
     t_supply, t_target, cp, _ = stack(streams)
@@ -241,6 +245,12 @@ def capital_cost_target(
     Distributes the area target equally over the unit target and costs each
     exchanger by the smooth law ``a + b * (A / N)**c``; differentiable in the
     stream data and ``dt_min``.
+
+    Args:
+        streams: Hot and cold streams, from `make_stream` or `heat_stream`.
+        dt_min: Minimum approach temperature (K).
+        area_cost: The coefficients ``(a, b, c)`` of the cost law, for an area in m^2.
+        area_kwargs: Extra arguments for `area_target`, such as utility temperatures.
     """
     area = area_target(streams, dt_min, **(area_kwargs or {}))
     units = jnp.maximum(units_target(streams, dt_min).units, 1.0)
@@ -334,6 +344,11 @@ def supertarget(
     Returns a `SuperTargetResult` whose fields are arrays aligned with
     ``dt_min_grid``, the data behind the supertargeting (cost-vs-``dt_min``)
     plot.
+
+    Args:
+        streams: Hot and cold streams, from `make_stream` or `heat_stream`.
+        dt_min_grid: Approach temperatures to evaluate (K).
+        **kwargs: Arguments for `total_annual_cost_target`.
     """
     grid = jnp.asarray(dt_min_grid, dtype=float)
     results = [total_annual_cost_target(streams, float(dt), **kwargs) for dt in grid]  # type: ignore[arg-type]

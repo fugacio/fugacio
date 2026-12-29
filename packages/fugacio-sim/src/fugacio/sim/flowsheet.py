@@ -271,6 +271,18 @@ def tear_solve(
     value is nonfinite; use `tear_solve_with_info` to retain diagnostics
     and the best iterate. ``check=False`` also returns that best iterate.
 
+    Args:
+        g: One pass around the loop, ``g(tear, theta)``, which returns the new tear.
+        tear0: First guess of the tear, as any pytree.
+        theta: Parameters to differentiate with respect to.
+        method: ``"broyden"``, ``"wegstein"``, or ``"newton"``.
+        q_min: Lower limit on Wegstein's acceleration factor.
+        q_max: Upper limit on Wegstein's acceleration factor.
+        tol: Relative tolerance on the tear.
+        atol: Absolute tolerance on the tear, in its own units.
+        max_iter: Iteration cap.
+        check: Raise if an eager solve fails.
+
     Raises:
         ConvergenceError: If an eager calculation doesn't converge.
         ValueError: If numerical options are invalid.

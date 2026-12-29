@@ -81,7 +81,7 @@ def _k_from_compositions(model: ActivityModel, t: ArrayLike, x_i: Array, x_ii: A
     return jnp.exp(g_i - g_ii)
 
 
-def _split(model: ActivityModel, t: Array, z: Array, k: Array) -> LLEResult:
+def _split(z: Array, k: Array) -> LLEResult:
     psi = rachford_rice(z, k)
     denom = 1.0 + psi * (k - 1.0)
     x_i = z / denom
@@ -130,7 +130,7 @@ def flash_lle_with_info(
 
     def g(ln_k: Array, theta: Any) -> Array:
         model_, t_, z_ = theta
-        state = _split(model_, t_, z_, jnp.exp(ln_k))
+        state = _split(z_, jnp.exp(ln_k))
         return jnp.log(_k_from_compositions(model_, t_, state.x_i, state.x_ii))
 
     def one_liquid(_: None) -> LLESolveResult:
@@ -142,7 +142,7 @@ def flash_lle_with_info(
         k = jnp.exp(solved.value)
         trivial = jnp.max(jnp.where(support, jnp.abs(solved.value), 0.0)) < 1e-6
         report = with_status(solved.report, trivial, SolveStatus.TRIVIAL)
-        return LLESolveResult(_split(model, t, z, k), canonical_report(report))
+        return LLESolveResult(_split(z, k), canonical_report(report))
 
     # Only the branch that applies is differentiated (a discarded failed split
     # would otherwise contribute a NaN derivative).

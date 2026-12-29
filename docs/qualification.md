@@ -44,9 +44,26 @@ validation["metrics"]["vapor_fraction_rmse"]     # 0.0393; the limit is 0.05
 
 --8<-- "figures/holdout.html"
 
-This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K. The fit describes its own data to within 1% and still misses the pressure limit here, by a small margin. Data over 28 K don't determine well how the activity coefficients change with temperature, so don't use this fit far above 335 K.
+This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K. The fit describes its own data to within 1% and still misses the pressure limit here, by a small margin. An earlier version of Fugacio passed this test, but only because its vapor pressures for water were 2% to 6% low, which hid part of the error.
+
+Don't read much into how small the margin is. Data over 28 K barely determine how the activity coefficients change with temperature: leave out a third of the temperatures, and the refit has an error of 3.5% on the same paper. Fugacio's curated NRTL parameters for this pair pass with 1.9%, so use those outside the fitted range.
 
 `grouped_split` can also hold out temperatures or individual data sets, and it always keeps points from one measurement together. Holding out a whole publication is the strongest choice, because it also tests for errors specific to one laboratory.
+
+### Test the range you'll use
+
+A process between 307 K and 335 K doesn't need that extrapolation. Hold out temperatures inside the range instead. This function leaves out the middle third of the 2011 temperatures and refits:
+
+```python
+from fugacio.thermo.qualification import qualify_ethanol_water_interpolation
+
+inner_fit, inner = qualify_ethanol_water_interpolation()
+inner["accepted"]                           # True
+inner["metrics"]["pressure_relative_rmse"]  # 0.0088
+inner["temperature_range_k"]                # [313.71, 320.52] K
+```
+
+That qualifies the fit for interpolation from 307 K to 335 K and for nothing else. The `measured-heater` [example case](process-cases.md#example-cases) uses this fit and carries this test.
 
 ### What the fit does
 
@@ -133,7 +150,7 @@ One command verifies the data, fits the model, tests the held-out paper, and run
 uv run python scripts/qualify.py --output artifacts/qualification
 ```
 
-It writes the fit, a JSON report, and a coverage table. CI runs it on every pull request, keeps the files, and fails if a case that once qualified no longer does.
+It writes the fit, a JSON report, and a coverage table. CI runs it on every pull request, keeps the files, and fails if a case that once qualified no longer does. The rejected fit is part of the record: CI also fails if its outcome changes.
 
 These results cover the vapor-liquid data for one pair. They say nothing about its excess enthalpy, and they don't carry over to other mixtures.
 
