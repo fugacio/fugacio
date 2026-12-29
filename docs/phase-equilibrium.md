@@ -135,7 +135,7 @@ The solver tests stability first. A stable feed comes back as one phase with `ps
 | To find | Use |
 | --- | --- |
 | One tie line | `tie_line` |
-| The miscibility boundary | `binodal_curve`, `binary_binodal` |
+| The miscibility boundary of a pair, wherever the gap lies | `binodal_curve`, `binary_binodal` |
 | Vapor and two liquids together | `flash_vlle` |
 | The outlet streams of a drum or a decanter | `three_phase_flash`, `decanter` |
 | The boiling point of two liquids | `heterogeneous_azeotrope` |
