@@ -15,6 +15,8 @@ The first solve of each distinct flowsheet pays a JIT compilation; the persisten
 cache configured in ``conftest.py`` makes every later run cheap.
 """
 
+from dataclasses import replace
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -338,9 +340,7 @@ def test_eo_stoichiometric_reactor_matches_sequential_modular() -> None:
     fs = EOFlowsheet()
     fs.feed("feed", feed)
     fs.add(
-        StoichiometricReactor(
-            inlets=("feed",), outlets=("prod",), nu=nu, key=(0,), conversion="X", duty=0.0
-        )
+        StoichiometricReactor(inlets=("feed",), outlets=("prod",), nu=nu, key=(0,), conversion="X")
     )
     sol = fs.solve({"X": 0.6})
     assert float(sol.residual_norm) < 1e-8
@@ -351,7 +351,13 @@ def test_eo_stoichiometric_reactor_matches_sequential_modular() -> None:
     _same_stream(sol.streams["prod"], ref.outlet)
     assert float(sol.streams["prod"].t) > 500.0  # hydrogenation is exothermic
 
-    with pytest.raises(ValueError, match="exactly one"):
-        StoichiometricReactor(inlets=("feed",), outlets=("prod",), nu=nu, key=(0,), duty=None)
+    # Neither specification means adiabatic, and an outlet temperature needs no duty=None.
+    block = StoichiometricReactor(inlets=("feed",), outlets=("prod",), nu=nu, key=(0,))
+    assert block.t_out is None and block.duty is None
+    fixed = EOFlowsheet().feed("feed", feed)
+    fixed.add(replace(block, conversion=0.6, t_out=550.0))
+    assert float(fixed.solve({}).streams["prod"].t) == pytest.approx(550.0)
+    with pytest.raises(ValueError, match="not both"):
+        replace(block, t_out=550.0, duty=0.0)
     with pytest.raises(ValueError, match="reactant"):
         StoichiometricReactor(inlets=("feed",), outlets=("prod",), nu=nu, key=(2,))

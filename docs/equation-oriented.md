@@ -74,7 +74,7 @@ If it fails, `solve` raises an error that names the equation with the largest re
 | `Flash` | `t`, `p`. The outlets are vapor, then liquid |
 | `ComponentSeparator` | `split_to_top`, and the outlet conditions. The outlets are top, then bottom |
 | `HeatExchanger` | One of `duty`, `t_hot_out`, `t_cold_out`, or `ua`. Hot comes before cold in both `inlets` and `outlets` |
-| `StoichiometricReactor` | `nu`, `key`, `conversion`, and either `duty`, which is 0 by default, or `t_out` [with `duty=None`](https://github.com/fugacio/fugacio/issues/40) |
+| `StoichiometricReactor` | `nu`, `key`, `conversion`, and `t_out` or `duty`; adiabatic by default |
 | `Column` | `feed_stages`, `n_stages`, `p`, `specs`. The outlets are distillate, then bottoms |
 
 The `HeatExchanger` block treats the exchanger as a single section. When a stream boils or condenses, that overstates what a given `ua` can do, so use the sequential [`heat_exchanger`](flowsheeting.md#two-sided-heat-exchanger) with `zones` instead.

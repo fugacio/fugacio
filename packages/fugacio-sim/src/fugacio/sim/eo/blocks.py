@@ -592,16 +592,16 @@ class StoichiometricReactor(Block):
     ``n_out = n_in + extent @ nu``. The energy balance uses the package's bulk
     enthalpy plus the ideal-gas standard enthalpies of formation, which carry the
     heat of reaction: the same basis as
-    `fugacio.sim.reactors.stoichiometric_reactor`. Specify either the outlet
-    temperature ``t_out`` or the ``duty`` (``0.0`` for adiabatic).
+    `fugacio.sim.reactors.stoichiometric_reactor`. Specify the outlet temperature
+    ``t_out`` or the ``duty``; without either, the reactor is adiabatic.
 
     Attributes:
         nu: Stoichiometric matrix (a sequence of rows or an array).
         key: Key-reactant index of every reaction.
         conversion: Fractional conversion spec(s) of the key reactants (a scalar
             for one reaction, else a sequence aligned with ``nu``).
-        t_out: Outlet temperature spec, or ``None`` when ``duty`` is given.
-        duty: Heat-duty spec (W, positive when added), or ``None``.
+        t_out: Outlet temperature spec (K).
+        duty: Heat-duty spec (W, positive when added).
         dp: Pressure drop (Pa).
     """
 
@@ -609,13 +609,13 @@ class StoichiometricReactor(Block):
     key: tuple[int, ...] = ()
     conversion: Any = 1.0
     t_out: Spec | None = None
-    duty: Spec | None = 0.0
+    duty: Spec | None = None
     dp: Spec = 0.0
 
     def __post_init__(self) -> None:
         """Validate the specification and stoichiometry shapes."""
-        if (self.t_out is None) == (self.duty is None):
-            raise ValueError("StoichiometricReactor requires exactly one of t_out or duty")
+        if self.t_out is not None and self.duty is not None:
+            raise ValueError("StoichiometricReactor takes t_out or duty, not both")
         nu = jnp.asarray(self.nu, dtype=float)
         if nu.ndim != 2:
             raise ValueError("nu must be an (n_reactions, n_components) matrix")
@@ -651,7 +651,7 @@ class StoichiometricReactor(Block):
         energy: dict[str, Any] = (
             {"t_out": resolve(self.t_out, params)}
             if self.t_out is not None
-            else {"duty": resolve(self.duty, params)}  # type: ignore[arg-type]
+            else {"duty": 0.0 if self.duty is None else resolve(self.duty, params)}
         )
         result = stoichiometric_reactor(
             feed,
