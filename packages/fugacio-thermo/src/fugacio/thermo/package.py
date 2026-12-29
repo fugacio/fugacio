@@ -2031,7 +2031,11 @@ def vapor_fraction_flash(
             evaluate, guess, lower, upper, tol=1e-9, max_iter=200
         )
         errors = jnp.stack([excess, solved.report.residual_norm])
-        return t, jnp.log(solved.value.k), residual_report(errors, 1e-6, iterations=count)
+        report = residual_report(errors, 1e-6, iterations=count)
+        # Above the critical pressure, one phase turns into the other without splitting.
+        single = (solved.value.beta <= 0.0) | (solved.value.beta >= 1.0)
+        report = with_status(report, ~report.converged & single, SolveStatus.TRIVIAL)
+        return t, jnp.log(solved.value.k), report
 
     solves: dict[str, Callable[[None], tuple[Array, Array, SolveReport]]]
     solves = {"bubble": end(True), "between": between, "dew": end(False)}
