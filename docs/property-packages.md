@@ -54,7 +54,7 @@ NRTL keeps the feed liquid, as it should. Peng-Robinson with no fitted interacti
 
 ### Options and missing data
 
-Fugacio has Peng-Robinson interaction parameters for 155 pairs, but a cubic package doesn't use them unless you ask. Without them, every \(k_{ij}\) is zero:
+Fugacio has Peng-Robinson interaction parameters for 161 pairs, but a cubic package doesn't use them unless you ask. Without them, every \(k_{ij}\) is zero:
 
 ```python
 pair = ("carbon dioxide", "propane")
@@ -75,7 +75,9 @@ package_for(("acetone", "n-hexane"), "nrtl")
 # KeyError: no curated NRTL parameters for pairs: [('acetone', 'n-hexane')]
 ```
 
-To accept ideal behavior for the missing pairs, pass `parameter_policy="allow_ideal"`. The package records that assumption in its `evidence`.
+UNIFAC covers most pairs, but the published tables lack some interactions between groups. A pair that needs one of them raises an error too.
+
+To accept ideal behavior for the missing NRTL or UNIQUAC pairs, pass `parameter_policy="allow_ideal"`. The package records that assumption in its `evidence`.
 
 To build a package from your own constants and parameters, use `cubic_package`, `gamma_phi_package`, `saft_package`, or `helmholtz_package` from `fugacio.thermo`.
 

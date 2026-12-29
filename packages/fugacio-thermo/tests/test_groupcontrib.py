@@ -4,7 +4,7 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo.components import get
-from fugacio.thermo.groupcontrib import joback, unifac
+from fugacio.thermo.groupcontrib import joback, modified_unifac_activity, unifac, unifac_activity
 
 
 def test_unifac_pure_limit_is_unity() -> None:
@@ -85,3 +85,19 @@ def test_lee_kesler_acentric_factor() -> None:
     c = get("n-hexane")
     assert c.tb is not None
     assert joback.lee_kesler_omega(c.tb, c.tc, c.pc) == pytest.approx(c.omega, abs=0.01)
+
+
+def test_groups_without_interaction_parameters_raise() -> None:
+    """A missing interaction used to count as zero, so this pair looked nearly ideal."""
+    for predict in (unifac_activity, modified_unifac_activity):
+        with pytest.raises(KeyError, match="interaction parameters"):
+            predict(["vinyl chloride", "water"], jnp.array([0.5, 0.5]), 300.0)
+        predict(["vinyl chloride", "methanol"], jnp.array([0.5, 0.5]), 300.0)
+
+
+def test_group_assignments_cover_the_component_database() -> None:
+    x = jnp.array([0.5, 0.5])
+    # Reference: 1-octanol in water at 298 K has ln(gamma) of about 12 at infinite dilution.
+    dilute = unifac_activity(["1-octanol", "water"], jnp.array([1e-8, 1.0 - 1e-8]), 298.15)
+    assert float(dilute[0]) == pytest.approx(9.0, abs=3.5)
+    assert float(unifac_activity(["1-octanol", "n-decane"], x, 350.0)[0]) > 0.0

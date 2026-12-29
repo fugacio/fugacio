@@ -1,5 +1,7 @@
 """Curated parameter database: lookups, orientation, and model construction."""
 
+import math
+
 import jax.numpy as jnp
 import pytest
 
@@ -70,3 +72,30 @@ def test_kij_from_database_is_symmetric_with_zero_diagonal() -> None:
     assert float(jnp.max(jnp.abs(jnp.diag(k)))) == 0.0
     # The curated CO2/benzene coefficient lands in the matrix.
     assert float(k[0, 2]) == pytest.approx(0.0774, abs=1e-4)
+
+
+def _ln_gamma_infinity(b_12: float, b_21: float, alpha: float) -> tuple[float, float]:
+    """Closed-form NRTL ``ln(gamma)`` at infinite dilution and 345 K."""
+    tau_12, tau_21 = b_12 / 345.0, b_21 / 345.0
+    return (
+        tau_21 + tau_12 * math.exp(-alpha * tau_12),
+        tau_12 + tau_21 * math.exp(-alpha * tau_21),
+    )
+
+
+def test_every_curated_nrtl_pair_has_plausible_limiting_activities() -> None:
+    """The source's triethylamine/water row gave an activity coefficient of 1e13."""
+    for pair, row in data.NRTL_BINARY.items():
+        assert all(-4.0 < value < 12.0 for value in _ln_gamma_infinity(*row)), pair
+
+
+def test_unphysical_source_rows_are_left_out() -> None:
+    assert not data.has_nrtl(["triethylamine", "water"])
+    assert not data.has_nrtl(["cumene", "water"])
+    assert not data.has_uniquac(["acetaldehyde", "water"])
+
+
+def test_interaction_parameters_fit_the_standard_alpha_function() -> None:
+    """Rows fitted with another alpha function doubled hydrogen's solubility."""
+    assert all(value > 0.0 for pair, value in data.PR_KIJ.items() if "hydrogen" in pair)
+    assert data.pr_kij("nitrogen", "n-octane") is None
