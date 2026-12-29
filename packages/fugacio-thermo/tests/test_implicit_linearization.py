@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from functools import partial
 from typing import NamedTuple
 
 import jax
@@ -26,7 +27,7 @@ def test_phase_classification_detaches_inputs_before_flash_linearization():
     class Split(NamedTuple):
         beta: jax.Array
 
-    @jax.tree_util.register_dataclass
+    @partial(jax.tree_util.register_dataclass, data_fields=["gain"], meta_fields=[])
     @dataclass
     class Package:
         gain: jax.Array

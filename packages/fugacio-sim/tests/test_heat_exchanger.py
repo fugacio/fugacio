@@ -10,6 +10,7 @@ implicit gradient of the ``UA``-specified duty against a finite difference.
 """
 
 from dataclasses import dataclass
+from functools import partial
 from importlib import import_module
 from typing import NamedTuple
 
@@ -78,7 +79,7 @@ def test_compatible_curve_models_share_a_flash_body_and_keep_both_parameter_deri
     class Temperature(NamedTuple):
         t: jax.Array
 
-    @jax.tree_util.register_dataclass
+    @partial(jax.tree_util.register_dataclass, data_fields=["cp"], meta_fields=[])
     @dataclass
     class Package:
         cp: jax.Array
