@@ -152,7 +152,7 @@ Compiling the derivative of a large plant can take several gigabytes. If a study
 
 None of these changes the equations or the acceptance checks. The single largest compilation still sets the floor. The [benchmarks](benchmarks.md) give an idea of where that is.
 
-JAX keeps every kernel it compiles until the process ends. A column with a new number of stages, set of components, or kind of specification adds about 300 MB. Before `rigorous_column` compiles another one, it releases the old kernels if the process is close to the number of memory maps that Linux allows, because XLA would otherwise stop the program. Anything you use again then compiles again, or loads from the [cache on disk](#keep-compiled-code-on-disk). To free the memory earlier, call `jax.clear_caches()`.
+JAX keeps every kernel it compiles until the process ends. A column with a new number of stages, set of components, or kind of specification adds about 300 MB. Columns, flowsheets, and optimizers release the old kernels if the process gets close to the number of memory maps that Linux allows, because XLA would otherwise stop the program. Anything you use again then compiles again, or loads from the [cache on disk](#keep-compiled-code-on-disk). To free the memory earlier, call `jax.clear_caches()`.
 
 ## Profile a case
 

@@ -34,7 +34,6 @@ from fugacio.thermo import (
     gamma_phi_package,
     get,
     helmholtz_package,
-    kij_from_database,
     modified_unifac_activity,
     nrtl_from_database,
     reference_fluid,
@@ -154,10 +153,7 @@ def _build(names: tuple[str, ...], key: str, options: dict[str, Any]) -> Propert
     tc, pc, omega, _, cp = _resolve(names)
     if key in CUBICS:
         opts = take(frozenset({"kij", "use_database_kij"}))
-        kij = opts.get("kij")
-        if kij is None and opts.get("use_database_kij", False):
-            kij = kij_from_database(comps)
-        return default_package(comps, eos=CUBICS[key], kij=kij)
+        return default_package(comps, eos=CUBICS[key], **opts)
     if key in _ACTIVITY_METHODS:
         extra = {"alpha_default"} if key == "nrtl" else set()
         opts = take(_GAMMA_PHI_OPTIONS | frozenset(extra))
@@ -233,7 +229,9 @@ def package_for(
         method: One of `METHODS`:
 
             * ``"pr"`` / ``"srk"`` / ``"rk"`` / ``"vdw"``: phi-phi cubic package.
-              ``kij`` is zero unless you pass a matrix or ``use_database_kij=True``;
+              Peng-Robinson and SRK take ``kij`` from the database, which has
+              Peng-Robinson values for 161 pairs. The other two take it as zero. Pass
+              ``kij`` for your own values, or ``use_database_kij`` to choose;
             * ``"ideal"``: Raoult's law, an ideal solution under an ideal gas, with
               measured vapor pressures. Options: as for ``"nrtl"``, without
               ``alpha_default``;
@@ -314,7 +312,7 @@ def package_for(
         names,
         key,
         allow_ideal=allow,
-        use_database_kij=options.get("use_database_kij", key == "pcsaft"),
+        use_database_kij=options.get("use_database_kij"),
         explicit_kij=options.get("kij") is not None,
     )
     _require_parameters(evidence)
