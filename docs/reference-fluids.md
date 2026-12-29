@@ -44,8 +44,8 @@ Properties that aren't defined for a two-phase state, such as the heat capacity,
 
 Two things to watch for:
 
-- **Stay in range.** These functions [don't check the published limits](https://github.com/fugacio/fugacio/issues/44), so compare your state with the [table of ranges](components.md#reference-fluids). A flash through a property package does check them. Above the critical point there's no saturated state, but `saturation_state` still returns one, at a lower pressure than the one you gave.
-- **Don't force a phase that isn't there.** `state_tp` picks the stable phase by itself. If you pass `phase="liquid"` or `phase="vapor"` where that phase doesn't exist, you can get [a density that solves nothing](https://github.com/fugacio/fugacio/issues/43).
+- **Stay in range.** Each equation has [published limits](components.md#reference-fluids). Outside them, every field of the state is NaN, and a unit operation that needs the state fails. `saturation_state` returns NaN above the critical point, where there's no saturated state. The melting curve isn't checked, so a cold, dense state can be a liquid that would really be ice.
+- **Don't force a phase that isn't there.** `state_tp` picks the stable phase by itself. Pass `phase="liquid"` or `phase="vapor"` to follow one phase past the saturation line, as a metastable state. Where that phase no longer exists at all, the state is NaN.
 
 Units are molar SI, so enthalpy is in J/mol. Divide by `water.molar_mass`, in kg/mol, for J/kg.
 

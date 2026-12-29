@@ -84,7 +84,7 @@ JAX can push derivatives forward from inputs or pull them back from outputs. The
 
 An exact derivative is only as good as the point it's taken at. Watch for these cases.
 
-**The solve failed.** A failed solve has no derivative, so Fugacio returns NaN instead of a number that looks usable. This stops an optimizer from walking off on bad information. A single-phase result is [an exception for now](https://github.com/fugacio/fugacio/issues/42): its gradient can be exactly zero, so check the solve's report if you see one.
+**The solve failed.** A failed solve has no derivative, so Fugacio returns NaN instead of a number that looks usable. This stops an optimizer from walking off on bad information.
 
 **A phase appears or disappears.** At a bubble or dew point, the vapor fraction has a kink: its slope is different on each side. Fugacio gives you the slope of the side you're on.
 
