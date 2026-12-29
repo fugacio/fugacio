@@ -142,7 +142,14 @@ A package's fugacities and enthalpies describe the same Gibbs energy, so one can
 
 Every built-in package satisfies both to about 1 part in 10¹⁰. An activity-coefficient package does so with any combination of its options, because the enthalpy and entropy of its liquid are derivatives of the same reference fugacity.
 
-Consistent isn't the same as accurate. With an ideal vapor, the heat of vaporization is 1.5% to 6% too high at 1 atm for water, methanol, ethanol, acetone, benzene, and toluene. It's about 60% too high for acetic acid, whose vapor forms dimers that no option here describes. For the others, three options add the vapor's nonideality and bring the error down to between 0.5% and 4%. They also help the liquid's heat capacity: from 300 K to 350 K, the enthalpy of liquid ethanol rises 9% too little with the defaults, and 1% too much with the options:
+Consistent isn't the same as accurate. With an ideal vapor, the heat of vaporization is 1.5% to 6% too high at 1 atm for water, methanol, ethanol, acetone, benzene, and toluene. It's about 60% too high for acetic acid, whose vapor forms dimers that no option here describes. For the others, three options add the vapor's nonideality and bring the error down to between 0.5% and 4%. They also help the liquid's heat capacity. This is the enthalpy that liquid ethanol and water gain from 300 K to 350 K, in kJ/mol:
+
+| Liquid | Default | With the options | Reference equation |
+| --- | --- | --- | --- |
+| Ethanol | 5.58 | 6.23 | 6.15 |
+| Water | 3.65 | 3.78 | 3.77 |
+
+The first call takes about 2.5 times as long with them, and azeotropes at 1 atm hardly change, so they're off by default. Turn them on when heat duties matter:
 
 ```python
 from fugacio.thermo.consistency import fugacity_enthalpy_residual

@@ -46,10 +46,3 @@ def max_gradient_error(f: ScalarFn, x: Array, eps: float = 1e-6) -> Array:
     ad = jax.grad(f)(jnp.asarray(x, dtype=float))
     fd = finite_difference_gradient(f, x, eps)
     return jnp.max(jnp.abs(ad - fd))
-
-
-def max_jacobian_error(f: VectorFn, x: Array, eps: float = 1e-6) -> Array:
-    """Max absolute difference between ``jax.jacobian(f)`` and finite differences."""
-    ad = jax.jacobian(f)(jnp.asarray(x, dtype=float))
-    fd = finite_difference_jacobian(f, x, eps)
-    return jnp.max(jnp.abs(ad - fd))

@@ -20,6 +20,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from fugacio.thermo.components import canonical_name
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveStatus,
@@ -65,9 +66,9 @@ def component_index(components: Sequence[str], component: int | str) -> int:
         ValueError: If there's no such component.
     """
     if isinstance(component, str):
-        name = component.strip().lower()
-        if name in components:
-            return list(components).index(name)
+        names = [canonical_name(c) for c in components]
+        if canonical_name(component) in names:
+            return names.index(canonical_name(component))
     elif -len(components) <= component < len(components):
         return component % len(components)
     raise ValueError(f"there's no component {component!r} among {', '.join(components)}")

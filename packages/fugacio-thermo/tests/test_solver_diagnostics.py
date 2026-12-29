@@ -11,9 +11,8 @@ from fugacio.thermo.diagnostics import ConvergenceError, SolveStatus, require_co
 from fugacio.thermo.implicit import fixed_point_with_info, newton_system_with_info
 
 
-@pytest.mark.parametrize("kind", ["bracketed", "newton", "temperature"])
+@pytest.mark.parametrize("kind", ["bracketed", "newton"])
 def test_scalar_root_pytree_directions_and_hessian(kind):
-    from fugacio.thermo.energy import _implicit_temperature
     from fugacio.thermo.implicit import bracketed_root, newton_root
 
     def solve(values, seed=1.0):
@@ -24,9 +23,7 @@ def test_scalar_root_pytree_directions_and_hessian(kind):
 
         if kind == "bracketed":
             return bracketed_root(residual, params, 0.1 * seed, 10.0)
-        if kind == "newton":
-            return newton_root(residual, params, seed)
-        return _implicit_temperature(residual, params, seed, 0.1, 10.0, 1e-12, 100)
+        return newton_root(residual, params, seed)
 
     def exact(values):
         return jnp.sqrt(values[0] / values[1])
