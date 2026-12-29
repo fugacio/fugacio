@@ -199,8 +199,16 @@ def phase_compositions(z: Array, k: Array, beta: Array) -> tuple[Array, Array]:
     return x, y
 
 
+#: How far the sum of a composition may be from one. It's wide enough for rounded
+#: fractions and finite differences, and narrow enough to catch flows or percentages.
+COMPOSITION_TOLERANCE = 1e-3
+
+
 def input_report(t: ArrayLike, p: ArrayLike, z: Array) -> Array:
-    """Whether ``(T, P, z)`` is a physical state specification."""
+    """Whether ``(T, P, z)`` is a physical state specification.
+
+    Mole fractions must add up to one within `COMPOSITION_TOLERANCE`.
+    """
     t = jnp.asarray(t)
     p = jnp.asarray(p)
     z = jnp.asarray(z)
@@ -211,7 +219,7 @@ def input_report(t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         & (p > 0)
         & jnp.all(jnp.isfinite(z))
         & jnp.all(z >= 0)
-        & (jnp.sum(z) > 0)
+        & (jnp.abs(jnp.sum(z) - 1.0) <= COMPOSITION_TOLERANCE)
     )
 
 

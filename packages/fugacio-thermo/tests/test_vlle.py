@@ -1,6 +1,7 @@
 """Three-phase VLLE: the 2x2 Rachford-Rice core, a real 3-phase flash, and the
 heterogeneous azeotrope."""
 
+import jax
 import jax.numpy as jnp
 import pytest
 
@@ -66,3 +67,13 @@ def test_heterogeneous_azeotrope_satisfies_defining_condition() -> None:
     a = az.x_i * jnp.exp(model.ln_gamma(az.x_i, az.t))
     psat = saturation_pressures(PR, az.t, BW["tc"], BW["pc"], BW["omega"])
     assert float(jnp.sum(a * psat)) == pytest.approx(p, rel=1e-4)
+
+
+def test_heterogeneous_azeotrope_differentiates_in_the_model_parameters() -> None:
+    def boiling(a: jnp.ndarray) -> jnp.ndarray:
+        return heterogeneous_azeotrope(margules(a, a), 101325.0, BW["tc"], BW["pc"], BW["omega"]).t
+
+    a, h = jnp.asarray(2.6), 1e-4
+    fd = (float(boiling(a + h)) - float(boiling(a - h))) / (2.0 * h)
+    assert float(jax.grad(boiling)(a)) == pytest.approx(fd, rel=1e-4)
+    assert abs(fd) > 0.1
