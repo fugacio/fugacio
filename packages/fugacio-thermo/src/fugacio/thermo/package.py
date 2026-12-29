@@ -638,7 +638,7 @@ class _PackageBase:
         d = feed_potentials(branches, z, support)
         k = jnp.clip(lax.stop_gradient(self.k_seed(t, p, z)), 1e-10, 1e10)
         starts = jnp.concatenate((enrichment_starts(z), (z * k)[None, :], (z / k)[None, :]))
-        return tpd_search(branches, d, support, starts, iterations=iterations, tol=tol)
+        return tpd_search(branches, d, support, starts, z=z, iterations=iterations, tol=tol)
 
     # -- saturation points (generic phi-phi) --------------------------------- #
     def fugacity_and_z(
