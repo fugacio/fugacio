@@ -37,6 +37,7 @@ from jax import Array
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.reaction_units import reaction_parameter_validity
 from fugacio.sim.stream import Stream
+from fugacio.sim.units import warn_if_unstable
 from fugacio.thermo.constants import P_REF
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -141,6 +142,11 @@ def reactive_flash(
         Products preserving phase inventories, reaction extents, heat input,
         generation, and the actual chemical solve report. Process-case audits
         independently assess product equilibrium, stability, and balances.
+
+    Warns:
+        PhysicalAcceptanceWarning: If an outlet is unstable, as for
+            `fugacio.sim.flash_drum`: the liquid splits into two, which one
+            vapor-liquid flash can't represent, and the extents hold for one liquid.
     """
     if not isinstance(reactions, ReactionSet):
         _stack_nu(_as_reactions(reactions), feed.components)
@@ -273,6 +279,7 @@ def reactive_flash(
         vapor, liquid, beta, extent, duty = nan_unless_converged(
             (vapor, liquid, beta, extent, duty), report
         )
+        warn_if_unstable(pkg, vapor, liquid)
     return ReactiveFlashResult(vapor, liquid, beta, extent, duty, extent @ nu, report, phase_report)
 
 

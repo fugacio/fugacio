@@ -11,8 +11,9 @@ columns are covered in ``test_reactive_mesh.py``.
 import jax.numpy as jnp
 import pytest
 
-from fugacio.sim import Stream, reactive_flash
+from fugacio.sim import Stream, package_for, reactive_flash
 from fugacio.thermo import component_arrays, get
+from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 from fugacio.thermo.activity.models import nrtl
 from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.ideal import ideal_gas_coeffs
@@ -102,3 +103,15 @@ def test_reactive_flash_rejects_mismatched_components() -> None:
     bad = Reaction.of(("water", "ethanol"), {"water": 1}, {"ethanol": 1})
     with pytest.raises(ValueError, match="same order"):
         reactive_flash(feed, bad, 355.0, P, model)
+
+
+def test_reactive_flash_warns_about_a_liquid_that_splits() -> None:
+    names = ("methanol", "dimethyl ether", "water")
+    reaction = Reaction.parse("2 methanol = dimethyl ether + water", names)
+    model = package_for(names, "pr")
+    # Peng-Robinson without fitted interactions separates dimethyl ether from water. The
+    # flash inside the reaction balance used to fail at one end of the extent's range.
+    feed = Stream.from_fractions(names, jnp.array([0.22, 0.094, 0.686]), 1.0, 353.2, 21.97e5)
+    with pytest.warns(PhysicalAcceptanceWarning, match="unstable"):
+        result = reactive_flash(feed, reaction, 353.2, 21.97e5, model)
+    assert bool(result.report.converged)
