@@ -41,7 +41,7 @@ from typing import Any
 
 import jax
 import jax.numpy as jnp
-from jax import Array
+from jax import Array, lax
 
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, nan_unless_converged, with_status
@@ -104,6 +104,7 @@ def gamma_phi_k_values(
     vapor: str = "ideal",
     poynting: bool = False,
     phi_saturation: bool = False,
+    psat: Array | None = None,
 ) -> Array:
     """Gamma-phi K-values ``K_i = gamma_i f_i^{0,L} / (phi_i^V P)``.
 
@@ -121,13 +122,14 @@ def gamma_phi_k_values(
         vapor: ``"ideal"`` (phi^V = 1) or ``"eos"``.
         poynting: Include the Poynting pressure correction in the reference.
         phi_saturation: Include the saturation fugacity coefficient in the reference.
+        psat: Saturation pressures at ``t`` (Pa), if they're already known.
 
     Returns:
         K-values aligned with ``x``. Supercritical components carry values built
         on an extrapolated vapor pressure; see `reference_domain`.
     """
     f_ref, _ = liquid_reference_fugacity(
-        eos, t, p, tc, pc, omega, poynting=poynting, phi_saturation=phi_saturation
+        eos, t, p, tc, pc, omega, poynting=poynting, phi_saturation=phi_saturation, psat=psat
     )
     ln_gamma = model.ln_gamma(x, t)
     ln_phi_v = _ln_phi_vapor(eos, t, p, y, tc, pc, omega, kij, vapor)
@@ -488,6 +490,7 @@ def flash_pt_gamma_with_info(
     phi_saturation: bool = False,
     tol: float = 1e-12,
     max_iter: int = 300,
+    saturation: tuple[Array, Array] | None = None,
 ) -> FlashSolveResult:
     """Isothermal-isobaric gamma-phi flash by successive substitution.
 
@@ -496,9 +499,18 @@ def flash_pt_gamma_with_info(
     converged ``beta``, ``x``, ``y`` are differentiable with respect to
     ``(T, P, z)`` and the activity-model parameters. A present supercritical
     component is ``OUT_OF_DOMAIN``.
+
+    An outer search that needs no derivative can pass ``saturation``, the result of
+    `fugacio.thermo.reference.saturation_pressures_with_info` at ``t``. The nested
+    saturation solve is then left out of the iteration.
     """
     z = jnp.asarray(z)
-    psat, _ = saturation_pressures_with_info(eos, t, tc, pc, omega)
+    if saturation is None:
+        known = None
+        psat, has_reference = saturation_pressures_with_info(eos, t, tc, pc, omega)
+    else:
+        known = lax.stop_gradient(saturation[0])
+        psat, has_reference = saturation
     gamma0 = jnp.exp(model.ln_gamma(z, t))
     k0 = gamma0 * psat / jnp.asarray(p)
     theta = (model, jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float), z, tc, pc, omega)
@@ -525,6 +537,7 @@ def flash_pt_gamma_with_info(
             vapor=vapor,
             poynting=poynting,
             phi_saturation=phi_saturation,
+            psat=known,
         )
         return jnp.log(k_new)
 
@@ -532,7 +545,8 @@ def flash_pt_gamma_with_info(
     k = jnp.exp(solved.value)
     beta = rachford_rice(z, k)
     x, y = phase_compositions(z, k, beta)
-    report = _domain_report(solved.report, t, z, tc, eos, pc, omega)
+    valid = lax.stop_gradient(jnp.all(jnp.where(z > 0, has_reference, True)))
+    report = with_status(solved.report, ~valid, SolveStatus.OUT_OF_DOMAIN)
     report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
     value = gate_tree(FlashResult(beta=beta, x=x, y=y, k=k), report.converged, theta)
     return FlashSolveResult(value, report)

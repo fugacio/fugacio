@@ -124,12 +124,14 @@ def liquid_reference_fugacity(
     *,
     poynting: bool = True,
     phi_saturation: bool = True,
+    psat: Array | None = None,
 ) -> tuple[Array, Array]:
     """Pure-liquid reference fugacity ``f_i^{0,L}(T, P)`` (Pa) for every component.
 
     Assembles ``phi^sat * Psat * Poynting``. Disable ``phi_saturation`` and
     ``poynting`` (both default on) to recover the plain ``Psat`` reference of
-    elementary modified Raoult's law.
+    elementary modified Raoult's law. Pass ``psat`` to reuse saturation pressures at
+    ``t`` instead of solving for them again.
 
     Returns:
         ``(f_ref, psat)``: the reference fugacities and the saturation pressures
@@ -137,7 +139,8 @@ def liquid_reference_fugacity(
         Supercritical components carry extrapolated values; gamma-phi callers
         reject states in which such a component is present.
     """
-    psat, _ = saturation_pressures_with_info(eos, t, tc, pc, omega)
+    if psat is None:
+        psat, _ = saturation_pressures_with_info(eos, t, tc, pc, omega)
     f_ref = psat
     if phi_saturation:
         f_ref = f_ref * jax.vmap(
