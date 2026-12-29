@@ -96,6 +96,14 @@ def default_package(
 ) -> CubicPackage:
     """The cubic-EOS package a stream falls back to when no ``model`` is given.
 
+    Args:
+        components: Component names, in order.
+        eos: Cubic equation of state.
+        kij: Binary interaction matrix. ``None`` means zeros.
+
+    Returns:
+        The package.
+
     Raises:
         ValueError: If ``kij`` doesn't have a row and a column for each component.
     """
@@ -126,6 +134,13 @@ def resolve_package(components: Sequence[str], model: Model = None) -> PropertyP
     """Pick the property package a unit should use for ``components``.
 
     ``model`` wins when given; otherwise the Peng-Robinson default.
+
+    Args:
+        components: Component names, in order.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        The package.
 
     Raises:
         TypeError: if ``model`` isn't a property package.
@@ -191,17 +206,41 @@ def _stream_property(stream: Stream, pkg: PropertyPackage, prop: str) -> Array:
 
 
 def molar_enthalpy(stream: Stream, *, model: Model = None) -> Array:
-    """Molar enthalpy of the stream (J/mol), relative to the package's reference."""
+    """Molar enthalpy of the stream (J/mol), relative to the package's reference.
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Enthalpy (J/mol).
+    """
     return _stream_property(stream, resolve_package(stream.components, model), "enthalpy")
 
 
 def molar_entropy(stream: Stream, *, model: Model = None) -> Array:
-    """Molar entropy of the stream (J/mol/K), relative to the package's reference."""
+    """Molar entropy of the stream (J/mol/K), relative to the package's reference.
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Entropy (J/mol/K).
+    """
     return _stream_property(stream, resolve_package(stream.components, model), "entropy")
 
 
 def molar_volume(stream: Stream, *, model: Model = None) -> Array:
-    """Two-phase-aware molar volume of the stream (m^3/mol)."""
+    """Two-phase-aware molar volume of the stream (m^3/mol).
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Molar volume (m^3/mol).
+    """
     return _stream_property(stream, resolve_package(stream.components, model), "volume")
 
 
@@ -216,12 +255,28 @@ def _vapor_fraction(stream: Stream, pkg: PropertyPackage) -> Array:
 
 
 def vapor_fraction(stream: Stream, *, model: Model = None) -> Array:
-    """Molar vapor fraction: the retained inventory, else the equilibrium at ``(T, P)``."""
+    """Molar vapor fraction: the retained inventory, else the equilibrium at ``(T, P)``.
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Vapor fraction, from 0 to 1.
+    """
     return _vapor_fraction(stream, resolve_package(stream.components, model))
 
 
 def enthalpy_flow(stream: Stream, *, model: Model = None) -> Array:
-    """Total enthalpy flow of the stream (W = J/s)."""
+    """Total enthalpy flow of the stream (W = J/s).
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Enthalpy flow (W).
+    """
     return stream.total * molar_enthalpy(stream, model=model)
 
 
@@ -236,23 +291,53 @@ def _phase_enthalpy_flow(product: Stream, phase: str, pkg: PropertyPackage) -> A
 
 
 def entropy_flow(stream: Stream, *, model: Model = None) -> Array:
-    """Total entropy flow of the stream (W/K)."""
+    """Total entropy flow of the stream (W/K).
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Entropy flow (W/K).
+    """
     return stream.total * molar_entropy(stream, model=model)
 
 
 def volumetric_flow(stream: Stream, *, model: Model = None) -> Array:
-    """Actual volumetric flow of the stream at its state (m^3/s)."""
+    """Actual volumetric flow of the stream at its state (m^3/s).
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Flow (m^3/s).
+    """
     return stream.total * molar_volume(stream, model=model)
 
 
 def molar_mass(stream: Stream) -> Array:
-    """Mole-fraction-averaged molar mass of the stream (g/mol)."""
+    """Mole-fraction-averaged molar mass of the stream (g/mol).
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Molar mass (g/mol).
+    """
     _, _, _, mw, _ = _resolve(stream.components)
     return jnp.sum(_composition(stream.n) * mw)
 
 
 def mass_flow(stream: Stream) -> Array:
-    """Total mass flow of the stream (kg/s)."""
+    """Total mass flow of the stream (kg/s).
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Flow (kg/s).
+    """
     _, _, _, mw, _ = _resolve(stream.components)
     return jnp.sum(stream.n * mw) * 1.0e-3
 
@@ -272,49 +357,113 @@ def liquid_density(stream: Stream) -> Array:
     A dissolved gas counts with the volume of its liquid at a lower temperature
     (`fugacio.thermo.correlations.liquid_mixture_temperatures`). The result is NaN
     if the mixture itself is above its estimated critical temperature.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Density (kg/m^3).
     """
     return _liquid_density(_names(stream), stream.t, _composition(stream.n))
 
 
 def vapor_density(stream: Stream, *, model: Model = None) -> Array:
-    """Vapor mass density on the package's vapor branch at the stream's ``(T, P)`` (kg/m^3)."""
+    """Vapor mass density on the package's vapor branch at the stream's ``(T, P)`` (kg/m^3).
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Density (kg/m^3).
+    """
     pkg = resolve_package(stream.components, model)
     volume = pkg.volume(stream.t, stream.p, _composition(stream.n), phase="vapor")
     return molar_mass(stream) * 1.0e-3 / volume
 
 
 def liquid_volumetric_flow(stream: Stream) -> Array:
-    """Volumetric flow if the stream is all liquid (m^3/s)."""
+    """Volumetric flow if the stream is all liquid (m^3/s).
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Flow (m^3/s).
+    """
     return mass_flow(stream) / liquid_density(stream)
 
 
 def vapor_volumetric_flow(stream: Stream, *, model: Model = None) -> Array:
-    """Volumetric flow if the stream is all vapor (m^3/s)."""
+    """Volumetric flow if the stream is all vapor (m^3/s).
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Flow (m^3/s).
+    """
     return mass_flow(stream) / vapor_density(stream, model=model)
 
 
 def liquid_viscosity(stream: Stream) -> Array:
-    """Liquid-mixture viscosity at the stream's ``T`` (Pa*s), Grunberg-Nissan."""
+    """Liquid-mixture viscosity at the stream's ``T`` (Pa*s), Grunberg-Nissan.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Viscosity (Pa*s).
+    """
     return _liquid_mu(_names(stream), stream.t, _composition(stream.n))
 
 
 def vapor_viscosity(stream: Stream) -> Array:
-    """Dilute-gas mixture viscosity at the stream's ``T`` (Pa*s), Wilke."""
+    """Dilute-gas mixture viscosity at the stream's ``T`` (Pa*s), Wilke.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Viscosity (Pa*s).
+    """
     return _gas_mu(_names(stream), stream.t, _composition(stream.n))
 
 
 def liquid_thermal_conductivity(stream: Stream) -> Array:
-    """Liquid-mixture thermal conductivity at the stream's ``T`` (W/m/K), DIPPR9H."""
+    """Liquid-mixture thermal conductivity at the stream's ``T`` (W/m/K), DIPPR9H.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Thermal conductivity (W/m/K).
+    """
     return _liquid_k(_names(stream), stream.t, _composition(stream.n))
 
 
 def vapor_thermal_conductivity(stream: Stream) -> Array:
-    """Gas-mixture thermal conductivity at the stream's ``T`` (W/m/K), Wassiljewa."""
+    """Gas-mixture thermal conductivity at the stream's ``T`` (W/m/K), Wassiljewa.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Thermal conductivity (W/m/K).
+    """
     return _gas_k(_names(stream), stream.t, _composition(stream.n))
 
 
 def surface_tension(stream: Stream) -> Array:
-    """Liquid-mixture surface tension at the stream's ``T`` (N/m)."""
+    """Liquid-mixture surface tension at the stream's ``T`` (N/m).
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Surface tension (N/m).
+    """
     return _surface_tension(_names(stream), stream.t, _composition(stream.n))
 
 
@@ -339,6 +488,9 @@ def column_diameter_for(
         k_drum: Souders-Brown capacity factor (m/s).
         flooding: Design velocity as a fraction of the flooding velocity.
         model: Property package for the vapor density.
+
+    Returns:
+        Diameter (m).
     """
     rho_v = vapor_density(vapor, model=model)
     rho_l = liquid_density(liquid if liquid is not None else vapor)

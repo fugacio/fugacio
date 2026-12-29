@@ -20,16 +20,17 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import partial
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.flatten_util import ravel_pytree
 
 from fugacio.thermo._gating import gate_derivative as gate_derivative
 from fugacio.thermo._gating import gate_tree as gate_tree
 from fugacio.thermo._gating import gated_tangents
-from fugacio.thermo._iteration import primal_call, while_loop
+from fugacio.thermo._iteration import lift_captures, primal_call, while_loop
 from fugacio.thermo.diagnostics import SolveResult, SolveStatus, residual_report
 from fugacio.thermo.linear import DenseJacobian, Jacobian, JacobianFn
 
@@ -119,6 +120,14 @@ def newton_root(
     the returned point (as the SAFT and reference-fluid branch selectors do)
     before accepting it. Use `newton_root_with_info` for a checked scalar root.
 
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual.
+        x0: First estimate; it carries no derivative.
+        tol: Step size that ends the iteration.
+        max_iter: Largest number of iterations.
+        damping: Step multiplier in ``(0, 1]``.
+
     Returns:
         The final iterate; differentiable with respect to ``params``.
     """
@@ -176,6 +185,16 @@ def implicit_solution(
     ``jacobian="sequential"`` builds a dense matrix one direction at a time,
     sharing one residual linearization between state and parameter directions.
     This avoids repeated nested unit linearizations in a recycle residual.
+
+    Args:
+        residual: System ``residual(x, theta)`` that ``value`` solves.
+        value: The detached root.
+        theta: Differentiable parameters.
+        valid: Whether the root may be used; if not, its derivative is NaN.
+        jacobian: Structured Jacobian factory ``(x, theta)``. ``None`` means a dense one.
+
+    Returns:
+        ``value``, with its implicit derivative.
     """
     return value
 
@@ -216,6 +235,14 @@ def attach_derivative(function: ResidualFn, value: Array, params: Any) -> Array:
     Use this for a value that a detached search has already computed. ``function`` is
     traced only if something differentiates the result, so an ordinary evaluation
     doesn't compile it.
+
+    Args:
+        function: Function of ``(value, params)`` with the derivative that's wanted.
+        value: The detached value.
+        params: Differentiable parameters of ``function``.
+
+    Returns:
+        ``value``, with the derivative of ``function``.
     """
     return value
 
@@ -412,6 +439,137 @@ def newton_system_with_info(
 _EXTRAPOLATION_PERIOD = 6
 
 
+def _remaining_steps(r: Array, before: Array, first: Array) -> tuple[Array, Array]:
+    """The sum of all later steps of a substitution, from the last three.
+
+    Fits two modes, so that ``r = -m1 before - m2 first`` holds for every later triple
+    too. Also returns whether both modes contract, and slowly enough to be worth it.
+    """
+    aa, ab, bb = jnp.vdot(before, before), jnp.vdot(before, first), jnp.vdot(first, first)
+    ra, rb = jnp.vdot(r, before), jnp.vdot(r, first)
+    determinant = aa * bb - ab**2
+    two = determinant > 1e-10 * aa * bb
+    safe = jnp.where(two, determinant, 1.0)
+    # Parallel steps show a single mode.
+    m1 = jnp.where(two, (ab * rb - bb * ra) / safe, -ra / jnp.maximum(aa, 1e-300))
+    m2 = jnp.where(two, (ab * ra - aa * rb) / safe, 0.0)
+    # The product of ``1 - ratio`` over the modes, which is also positive if both grow.
+    total = 1.0 + m1 + m2
+    usable = (total > 0.0) & (total < 0.75) & (jnp.abs(m2) < 1.0) & (jnp.abs(m1) < 1.0 + m2)
+    return (r - m2 * before) / jnp.where(usable, total, 1.0), usable
+
+
+class Substitution(NamedTuple):
+    """Where a detached fixed-point iteration ended.
+
+    Attributes:
+        x: Last iterate.
+        residual: ``g(x) - x``.
+        aux: Whatever ``g`` returned beside its value there.
+        iterations: Substitutions in this start.
+        step_norm: Largest change in the last one.
+    """
+
+    x: Array
+    residual: Array
+    aux: Any
+    iterations: Array
+    step_norm: Array
+
+
+def iterate_fixed_point(
+    g: Callable[[Array], tuple[Array, Any]],
+    starts: Array,
+    accept: Callable[[Substitution, Array, Any], Array],
+    *,
+    tol: float,
+    max_iter: int,
+    probe: Array | None = None,
+) -> tuple[Substitution, Array, Any]:
+    """Iterate a map from one start after another, until a result is accepted.
+
+    Everything happens in one loop, so ``g`` is compiled once however many starts there
+    are. The inputs must be detached: no derivative passes through here.
+
+    Args:
+        g: Maps an iterate to its next value and any pytree of results.
+        starts: Initial iterates, shape ``(m, n)``.
+        accept: Judges the end of a start, given the index of the start and the results
+            of ``g`` at the probe.
+        tol: Largest residual of a converged iterate.
+        max_iter: Largest number of substitutions per start.
+        probe: A point at which ``g`` is evaluated once, before the first start.
+
+    Returns:
+        The first accepted end; or, if none is accepted, the first converged one, or
+        that of the first start; whether one was accepted; and the results of ``g`` at the probe.
+    """
+    count, n = starts.shape
+    origin = 0 if probe is None else -1
+    aux_shape = jax.eval_shape(g, starts[0])[1]
+    blank = jax.tree_util.tree_map(lambda leaf: jnp.zeros(leaf.shape, leaf.dtype), aux_shape)
+    flat, restore = ravel_pytree(blank)
+
+    # One vector holds an evaluated iterate, ``(x, residual, aux, iterations, step)``, so
+    # that each choice between two of them is a single operation for the compiler.
+    def unpack(end: Array) -> Substitution:
+        return Substitution(
+            end[:n], end[n : 2 * n], restore(end[2 * n : -2]), end[-2].astype(int), end[-1]
+        )
+
+    def begin(x: Array) -> Array:
+        # The first pass (at iteration -1) evaluates the start.
+        return jnp.concatenate([x, jnp.zeros(n), flat, jnp.asarray([-1.0, 0.0])])
+
+    def body(carry: tuple) -> tuple:
+        run, before, first, index, fallback, known, _, _ = carry
+        x, r, i = run[:n], run[n : 2 * n], run[-2]
+        leap, usable = _remaining_steps(r, before, first)
+        due = jnp.mod(i, _EXTRAPOLATION_PERIOD) == _EXTRAPOLATION_PERIOD - 1
+        extrapolate = (i >= 0) & due & usable
+        step = jnp.where(extrapolate, leap, r)
+        value, aux = g(x + step)
+        r_new = value - (x + step)
+        size = jnp.max(jnp.abs(r_new))
+        # A nonfinite residual ends an ordinary step, but only undoes a long one.
+        undo = extrapolate & ~(size < jnp.max(jnp.abs(r)))
+        size = jnp.where(undo, jnp.max(jnp.abs(r)), size)
+        new = jnp.concatenate([x + step, r_new, ravel_pytree(aux)[0]])
+        counters = jnp.stack([i + 1.0, jnp.max(jnp.abs(step))])
+        end = jnp.concatenate([jnp.where(undo, run[:-2], new), counters])
+
+        probing = index < 0
+        known = jnp.where(probing, end, known)
+        finished = probing | (size <= tol) | ~jnp.isfinite(size) | (i + 1.0 >= max_iter)
+        accepted = finished & ~probing & accept(unpack(end), index, unpack(known).aux)
+        better = (size <= tol) & (jnp.max(jnp.abs(fallback[n : 2 * n])) > tol)
+        fallback = jnp.where((index == 0) | better, end, fallback)
+        restart = finished & ~accepted & (index < count - 1)
+        following = begin(starts[jnp.minimum(index + 1, count - 1)])
+        return (
+            jnp.where(restart, following, end),
+            jnp.where(restart, 0.0, r),
+            jnp.where(restart, 0.0, before),
+            jnp.where(restart, index + 1, index),
+            fallback,
+            known,
+            accepted,
+            finished & ~restart,
+        )
+
+    run, nothing, no = (
+        begin(starts[0] if probe is None else probe),
+        jnp.zeros(n),
+        jnp.asarray(False),
+    )
+    run, _, _, _, fallback, known, accepted, _ = jax.lax.while_loop(
+        lambda carry: ~carry[-1],
+        body,
+        (run, nothing, nothing, jnp.asarray(origin), run, run, no, no),
+    )
+    return unpack(jnp.where(accepted, run, fallback)), accepted, unpack(known).aux
+
+
 def fixed_point_with_info(
     g: Callable[[Array, Any], Array],
     x0: Array,
@@ -421,47 +579,39 @@ def fixed_point_with_info(
 ) -> SolveResult:
     """Converge a contraction and solve its derivative as a linear system.
 
-    Plain substitution slows down where one mode of ``g`` contracts slowly, as in
+    Plain substitution slows down where some modes of ``g`` contract slowly, as in
     a flash close to a critical point. Every few steps, the iteration therefore
-    estimates that mode's ratio from the last two residuals and sums the rest of
-    its geometric series at once (the dominant eigenvalue method). It returns to
-    plain substitution if the residual doesn't shrink.
+    fits its last three residuals to two modes and sums the rest of their geometric
+    series at once (the general dominant eigenvalue method of Crowe and Nishio). It
+    returns to plain substitution if the residual doesn't shrink.
 
     The derivative doesn't repeat the forward fixed-point iteration, so a
     slowly converging adjoint cannot silently exhaust a separate iteration cap.
+
+    Args:
+        g: The map ``g(x, theta)``.
+        x0: First estimate; it carries no derivative.
+        theta: Differentiable parameters.
+        tol: Largest residual ``g(x) - x`` of a fixed point.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The fixed point and its report.
     """
     if tol <= 0 or max_iter < 0:
         raise ValueError("tol must be positive and max_iter must be nonnegative")
+    g, theta = lift_captures(g, jnp.asarray(x0, dtype=float), theta)
     params = jax.lax.stop_gradient(theta)
     start = jax.lax.stop_gradient(jnp.asarray(x0, dtype=float))
-
-    def norm(r: Array) -> Array:
-        return jnp.max(jnp.abs(r))
-
-    # The first pass (``i < 0``) evaluates the start, so that ``g`` is compiled once.
-    def cond(carry: tuple[Array, Array, Array, Array, Array]) -> Array:
-        _, r, _, i, _ = carry
-        return (i < 0) | ((norm(r) > tol) & jnp.all(jnp.isfinite(r)) & (i < max_iter))
-
-    def body(carry: tuple[Array, Array, Array, Array, Array]) -> tuple:
-        x, r, previous, i, _ = carry
-        ratio = jnp.vdot(r, previous) / jnp.maximum(jnp.vdot(previous, previous), 1e-300)
-        extrapolate = (i % _EXTRAPOLATION_PERIOD == _EXTRAPOLATION_PERIOD - 1) & (
-            (i >= 0) & (ratio > 0.5) & (ratio < 1.0)
-        )
-        step = jnp.where(extrapolate, r / jnp.where(extrapolate, 1.0 - ratio, 1.0), r)
-        x_new = x + step
-        r_new = g(x_new, params) - x_new
-        # A nonfinite residual ends an ordinary step, but only undoes a long one.
-        undo = extrapolate & ~(norm(r_new) < norm(r))
-        x_new, r_new = jnp.where(undo, x, x_new), jnp.where(undo, r, r_new)
-        return x_new, r_new, r, i + 1, norm(step)
-
-    nothing = jnp.zeros_like(start)
-    x, r, _, iterations, step = jax.lax.while_loop(
-        cond, body, (start, nothing, nothing, jnp.asarray(-1), jnp.asarray(0.0))
+    end, _, _ = iterate_fixed_point(
+        lambda x: (jnp.ravel(g(x.reshape(start.shape), params)), None),
+        start.reshape(1, -1),
+        lambda *_: jnp.asarray(True),
+        tol=tol,
+        max_iter=max_iter,
     )
-    report = residual_report(r, tol, iterations=iterations, step_norm=step)
+    x = end.x.reshape(start.shape)
+    report = residual_report(end.residual, tol, iterations=end.iterations, step_norm=end.step_norm)
     value = implicit_solution(
         lambda x, th: g(x, th) - x, jax.lax.stop_gradient(x), theta, report.converged
     )
@@ -479,6 +629,16 @@ def fixed_point(
 
     Use `fixed_point_with_info` to inspect termination. An unconverged
     iterate has nonfinite derivatives.
+
+    Args:
+        g: The map ``g(x, theta)``.
+        x0: First estimate; it carries no derivative.
+        theta: Differentiable parameters.
+        tol: Largest residual ``g(x) - x`` of a fixed point.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The last iterate.
     """
     return fixed_point_with_info(g, x0, theta, tol, max_iter).value
 
@@ -669,6 +829,7 @@ def _checked_bracketed_root(
         or options["max_iter"] < 0
     ):
         raise ValueError("tolerances must be positive and max_iter nonnegative")
+    residual, params = lift_captures(residual, points[0], params)
     root, report = primal_call(
         partial(_bracketed_iterations, residual, **options), (params, points)
     )
@@ -701,6 +862,18 @@ def scanned_root_with_info(
     temperature. A grid of ``points`` values finds the first cell whose ends
     are finite with ``f <= 0 < f``; that cell is shrunk as in
     `bracketed_root_with_info`. No such cell is reported as ``INVALID_INPUT``.
+
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual.
+        lo: Lower end of the bracket.
+        hi: Upper end of the bracket.
+        tol: Width of the bracket, or size of the residual, that ends the iteration.
+        max_iter: Largest number of iterations.
+        points: Number of grid points.
+        residual_tol: Absolute residual that a root may have, in the residual's units.
+        relative_tol: Residual that a root may have, relative to the smaller one at the
+            bracket's ends.
 
     Returns:
         The root and its report, differentiable with respect to ``params``.
@@ -736,6 +909,17 @@ def bracketed_root(
     The value is the best estimate of `bracketed_root_with_info`. An
     invalid bracket or an unconverged residual gives nonfinite derivatives; use
     the ``_with_info`` form to accept or reject the value itself.
+
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual.
+        lo: Lower end of the bracket.
+        hi: Upper end of the bracket.
+        tol: Width of the bracket, or size of the residual, that ends the iteration.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The best estimate of the root.
     """
     return bracketed_root_with_info(residual, params, lo, hi, tol, max_iter).value
 
@@ -750,7 +934,20 @@ def newton_root_with_info(
     lower: Array | None = None,
     upper: Array | None = None,
 ) -> SolveResult:
-    """Solve a scalar root with residual-decreasing steps and a checked report."""
+    """Solve a scalar root with residual-decreasing steps and a checked report.
+
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual.
+        x0: First estimate; it carries no derivative.
+        tol: Largest residual of a root.
+        max_iter: Largest number of iterations.
+        lower: Lower bound of the root, for the search only.
+        upper: Upper bound of the root, for the search only.
+
+    Returns:
+        The root and its report.
+    """
     result = newton_system_with_info(
         lambda x, th: jnp.atleast_1d(residual(x[0], th)),
         jnp.atleast_1d(x0),

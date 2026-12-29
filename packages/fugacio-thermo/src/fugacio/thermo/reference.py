@@ -50,6 +50,13 @@ def saturation_pressures_with_info(
     absent supercritical component. Callers must reject states in which an
     unconverged component is present.
 
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+
     Returns:
         ``(psat, converged)``, each aligned with ``tc``.
     """
@@ -66,6 +73,16 @@ def saturation_pressures(eos: CubicEOS, t: ArrayLike, tc: Array, pc: Array, omeg
     The value-only form of `saturation_pressures_with_info`: each entry carries
     Clapeyron ``dPsat/dT`` derivatives, and a component above its critical
     temperature (or whose solve failed) is NaN.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+
+    Returns:
+        Vapor pressures (Pa), shape ``(n,)``.
     """
     return jax.vmap(lambda a, b, c: psat_eos(eos, t, a, b, c))(
         jnp.asarray(tc), jnp.asarray(pc), jnp.asarray(omega)
@@ -73,7 +90,17 @@ def saturation_pressures(eos: CubicEOS, t: ArrayLike, tc: Array, pc: Array, omeg
 
 
 def antoine_psat(t: ArrayLike, a: ArrayLike, b: ArrayLike, c: ArrayLike) -> Array:
-    """Saturation pressure (Pa) from NIST-form Antoine ``log10(P/bar) = a - b/(T + c)``."""
+    """Saturation pressure (Pa) from NIST-form Antoine ``log10(P/bar) = a - b/(T + c)``.
+
+    Args:
+        t: Temperature (K).
+        a: Coefficient ``a``.
+        b: Coefficient ``b`` (K).
+        c: Coefficient ``c`` (K).
+
+    Returns:
+        Vapor pressure (Pa).
+    """
     t = jnp.asarray(t)
     return BAR * jnp.power(10.0, a - b / (t + c))
 
@@ -81,7 +108,19 @@ def antoine_psat(t: ArrayLike, a: ArrayLike, b: ArrayLike, c: ArrayLike) -> Arra
 def saturation_fugacity_coefficient(
     eos: CubicEOS, t: ArrayLike, psat: ArrayLike, tc: ArrayLike, pc: ArrayLike, omega: ArrayLike
 ) -> Array:
-    """Saturation fugacity coefficient ``phi_i^sat`` of pure ``i`` (vapor root at ``Psat``)."""
+    """Saturation fugacity coefficient ``phi_i^sat`` of pure ``i`` (vapor root at ``Psat``).
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        psat: Vapor pressure (Pa).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+
+    Returns:
+        Fugacity coefficient.
+    """
     ln_phi, _ = ln_phi_pure(eos, t, psat, tc, pc, omega, phase="vapor")
     return jnp.exp(ln_phi)
 
@@ -94,6 +133,9 @@ def poynting_factor(v_liquid: Array, p: ArrayLike, psat: Array, t: ArrayLike) ->
         p: System pressure (Pa).
         psat: Saturation pressures ``Psat_i`` (Pa), shape ``(n,)``.
         t: Temperature (K).
+
+    Returns:
+        The factors, shape ``(n,)``.
     """
     v_liquid = jnp.asarray(v_liquid)
     psat = jnp.asarray(psat)
@@ -103,7 +145,19 @@ def poynting_factor(v_liquid: Array, p: ArrayLike, psat: Array, t: ArrayLike) ->
 def pure_liquid_volumes(
     eos: CubicEOS, t: ArrayLike, psat: Array, tc: Array, pc: Array, omega: Array
 ) -> Array:
-    """Pure-liquid molar volumes ``v_i^L`` at each component's saturation point (m^3/mol)."""
+    """Pure-liquid molar volumes ``v_i^L`` at each component's saturation point (m^3/mol).
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        psat: Vapor pressures (Pa), shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+
+    Returns:
+        Molar volumes (m^3/mol), shape ``(n,)``.
+    """
     tc = jnp.asarray(tc)
     pc = jnp.asarray(pc)
     omega = jnp.asarray(omega)
@@ -145,6 +199,9 @@ def ln_liquid_reference_fugacity(
         eos: Cubic EOS that supplies the corrections.
         poynting: Include the Poynting factor.
         phi_saturation: Include the saturation fugacity coefficient.
+
+    Returns:
+        ``ln f`` of each pure liquid, with ``f`` in Pa, shape ``(n,)``.
     """
     ln_f = vapor_pressure.ln_pressure(t)
     if not (poynting or phi_saturation):
@@ -168,6 +225,16 @@ def henry_constant(t: ArrayLike, a: ArrayLike, b: ArrayLike, c: ArrayLike, d: Ar
     ``f_i^L = x_i H_i(T)`` (an unsymmetric reference), replacing the
     saturation-based reference that doesn't exist above the gas's critical
     temperature.
+
+    Args:
+        t: Temperature (K).
+        a: Constant term.
+        b: Coefficient of ``1/T`` (K).
+        c: Coefficient of ``ln T``.
+        d: Coefficient of ``T`` (1/K).
+
+    Returns:
+        Henry's constant (Pa).
     """
     t = jnp.asarray(t)
     return jnp.exp(a + b / t + c * jnp.log(t) + d * t)

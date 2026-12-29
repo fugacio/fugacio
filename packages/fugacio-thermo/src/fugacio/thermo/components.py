@@ -6655,6 +6655,12 @@ def canonical_name(name: str) -> str:
     (``"R-134a"``), and a formula that stands for one substance (``"CO2"``,
     ``"CH3OH"``). Any other name comes back in lowercase, so that a table keyed by
     component reports it as missing.
+
+    Args:
+        name: Any spelling of a component.
+
+    Returns:
+        The database name, or ``name`` in lowercase if nothing matches.
     """
     key = name.strip().lower()
     if key in DATABASE:
@@ -6673,6 +6679,12 @@ def get(name: str) -> Component:
     """Return the `Component` for a name, a common synonym, or a clear formula.
 
     Case doesn't matter. `canonical_name` lists what's accepted.
+
+    Args:
+        name: Any spelling that `canonical_name` accepts.
+
+    Returns:
+        The component's record.
 
     Raises:
         KeyError: If the database has no such component. The message lists the closest
@@ -6695,12 +6707,23 @@ def get(name: str) -> Component:
 
 
 def resolve(components: Sequence[str] | Sequence[Component]) -> list[Component]:
-    """Look up every name in ``components``; records pass through unchanged."""
+    """Look up every name in ``components``; records pass through unchanged.
+
+    Args:
+        components: Component names or records.
+
+    Returns:
+        One record per entry.
+    """
     return [get(c) if isinstance(c, str) else c for c in components]
 
 
 def names() -> list[str]:
-    """Return the sorted list of component names in the database."""
+    """Return the sorted list of component names in the database.
+
+    Returns:
+        The names, in alphabetical order.
+    """
     return sorted(DATABASE)
 
 

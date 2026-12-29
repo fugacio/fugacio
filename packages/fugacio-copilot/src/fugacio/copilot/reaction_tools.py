@@ -249,7 +249,11 @@ def _fit_kinetics(temperature: list[float], rate_constant: list[float]) -> JsonD
 
 
 def reaction_tool_specs() -> list[ToolSpec]:
-    """Tools for reaction thermochemistry, equilibrium, reactors, and kinetics."""
+    """Tools for reaction thermochemistry, equilibrium, reactors, and kinetics.
+
+    Returns:
+        The tools.
+    """
     equation = {
         "type": "string",
         "description": (

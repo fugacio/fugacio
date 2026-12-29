@@ -175,7 +175,11 @@ def _bubble_pressure(components: list[str], x: list[float], temperature: float) 
 
 
 def property_tool_specs() -> list[ToolSpec]:
-    """Tools for pure components, mixture properties, and saturation."""
+    """Tools for pure components, mixture properties, and saturation.
+
+    Returns:
+        The tools.
+    """
     return [
         ToolSpec(
             name="list_components",

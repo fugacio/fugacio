@@ -60,6 +60,14 @@ def levenberg_marquardt(
     (via `jax.jacobian`), shrinking ``lambda`` after an accepted step and
     growing it after a rejected one. Operates on any parameter pytree ``theta0``.
 
+    Args:
+        residual: Function from the parameters to a vector of residuals.
+        theta0: First estimate: any pytree of arrays.
+        max_iter: Largest number of iterations.
+        lambda0: First damping factor.
+        factor: Factor by which the damping grows or shrinks.
+        tol: Decrease of the cost that ends the fit.
+
     Returns:
         ``(theta, cost)``: the fitted parameter pytree and the final
         half-sum-of-squares cost. A `RuntimeWarning` says so if ``max_iter`` ran
@@ -132,6 +140,15 @@ def gradient_descent(
 
     A dependency-free fallback for objectives that aren't least-squares; returns
     ``(theta, objective(theta))``.
+
+    Args:
+        objective: Scalar function of the parameters.
+        theta0: First estimate: any pytree of arrays.
+        learning_rate: Step length per unit of gradient.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        ``(theta, objective)`` after the last step.
     """
     flat0, unravel = ravel_pytree(theta0)
 
@@ -205,6 +222,15 @@ def activity_residuals(
     """Residuals of predicted vs. measured log activity coefficients.
 
     ``t`` is shape ``(m,)``, ``x`` and ``ln_gamma_exp`` are shape ``(m, n)``.
+
+    Args:
+        make_model: Function that builds an activity model from the fitted parameters.
+        t: Temperatures (K), shape ``(m,)``.
+        x: Liquid mole fractions, shape ``(m, n)``.
+        ln_gamma_exp: Measured log activity coefficients, shape ``(m, n)``.
+
+    Returns:
+        Function from the parameters to the residuals, in ``ln gamma``.
     """
     t = jnp.asarray(t)
     x = jnp.asarray(x)
@@ -226,6 +252,15 @@ def lle_residuals(
     A consistent model makes each experimental conjugate pair iso-active:
     ``x_i^I gamma_i^I = x_i^II gamma_i^II``. ``t`` is ``(m,)``; the compositions
     are ``(m, n)``.
+
+    Args:
+        make_model: Function that builds an activity model from the fitted parameters.
+        t: Temperatures (K), shape ``(m,)``.
+        x_i_exp: Measured mole fractions in the first liquid, shape ``(m, n)``.
+        x_ii_exp: Measured mole fractions in the second liquid, shape ``(m, n)``.
+
+    Returns:
+        Function from the parameters to the residuals, in activity.
     """
     t = jnp.asarray(t)
     x_i_exp = jnp.asarray(x_i_exp)
@@ -263,6 +298,22 @@ def fit_nrtl_binary(
     The free parameters are the two ``1/T`` interaction coefficients
     ``b12``, ``b21`` (Kelvin); ``a = 0`` and the non-randomness ``alpha`` are held
     fixed. Returns ``(fitted NRTL, final cost)``.
+
+    Args:
+        t: Temperatures (K), shape ``(m,)``.
+        x: Liquid mole fractions, shape ``(m, n)``.
+        p_exp: Measured bubble pressures (Pa), shape ``(m,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        alpha: Fixed nonrandomness factor.
+        y_exp: Measured vapor mole fractions, shape ``(m, n)``, if any.
+        b0: First estimates (K) of ``b12`` and ``b21``.
+        max_iter: Largest number of iterations.
+        **opts: Options of `bubble_pressure_residuals`.
+
+    Returns:
+        ``(model, cost)``.
     """
     alpha_m = jnp.array([[0.0, alpha], [alpha, 0.0]])
 
@@ -342,6 +393,16 @@ def predict_nrtl_from_unifac(
     are fitted to it by `levenberg_marquardt`. Use it to bootstrap a
     correlative model for a pair without measured data.
 
+    Args:
+        components: The two component names.
+        t: Temperature or temperatures (K) of the grid.
+        alpha: Fixed nonrandomness factor.
+        dortmund: Whether to use modified UNIFAC (Dortmund).
+        points: Number of compositions on the grid.
+        x_min: Distance of the grid from the pure components, as a mole fraction.
+        b0: First estimates (K) of ``b12`` and ``b21``.
+        max_iter: Largest number of iterations.
+
     Returns:
         ``(fitted NRTL, final cost)``.
     """
@@ -378,6 +439,17 @@ def predict_uniquac_from_unifac(
     parameters ``r``, ``q`` default to the curated values
     (`fugacio.thermo.data.uniquac_rq`); the free parameters are the ``1/T``
     coefficients of ``tau = exp(b/T)``.
+
+    Args:
+        components: The two component names.
+        t: Temperature or temperatures (K) of the grid.
+        r: UNIQUAC volume parameters, shape ``(2,)``.
+        q: UNIQUAC surface-area parameters, shape ``(2,)``.
+        dortmund: Whether to use modified UNIFAC (Dortmund).
+        points: Number of compositions on the grid.
+        x_min: Distance of the grid from the pure components, as a mole fraction.
+        b0: First estimates (K) of ``b12`` and ``b21``.
+        max_iter: Largest number of iterations.
 
     Returns:
         ``(fitted UNIQUAC, final cost)``.
@@ -418,6 +490,23 @@ def fit_uniquac_binary(
 
     Free parameters are the ``1/T`` coefficients of ``ln tau = a + b/T`` with
     ``a = 0``. Returns ``(fitted UNIQUAC, final cost)``.
+
+    Args:
+        t: Temperatures (K), shape ``(m,)``.
+        x: Liquid mole fractions, shape ``(m, n)``.
+        p_exp: Measured bubble pressures (Pa), shape ``(m,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        r: UNIQUAC volume parameters, shape ``(2,)``.
+        q: UNIQUAC surface-area parameters, shape ``(2,)``.
+        y_exp: Measured vapor mole fractions, shape ``(m, n)``, if any.
+        b0: First estimates (K) of ``b12`` and ``b21``.
+        max_iter: Largest number of iterations.
+        **opts: Options of `bubble_pressure_residuals`.
+
+    Returns:
+        ``(model, cost)``.
     """
     r = jnp.asarray(r)
     q = jnp.asarray(q)

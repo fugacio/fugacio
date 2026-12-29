@@ -300,6 +300,13 @@ def decanter(
 
     See `decanter_with_info` for the arguments, the duty, and the report.
 
+    Args:
+        feed: Inlet stream.
+        model: Activity-coefficient package.
+        t: Temperature (K). ``None`` keeps the feed's.
+        tol: Largest residual in ``ln K``.
+        max_iter: Largest number of iterations.
+
     Returns:
         ``(liquid_i, liquid_ii)``. The product richer in the first component comes
         first; the second is empty if the feed is a single liquid.
@@ -405,6 +412,14 @@ def three_phase_flash(
     """Vapor-liquid-liquid (V-L-L) flash of ``feed`` at temperature ``t`` and pressure ``p``.
 
     See `three_phase_flash_with_info` for the arguments, the duty, and the report.
+
+    Args:
+        feed: Inlet stream.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        model: Activity-coefficient package.
+        tol: Largest residual in ``ln K``.
+        max_iter: Largest number of iterations.
 
     Returns:
         ``(vapor, liquid_i, liquid_ii)``, with the liquid richer in the first component

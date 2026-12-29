@@ -77,8 +77,8 @@ from fugacio.thermo.equilibrium import (
     flash_pt_with_info,
     input_report,
     phase_compositions,
-    rachford_rice,
     saturation_seed,
+    solve_flash,
     wilson_k,
 )
 from fugacio.thermo.gammaphi import (
@@ -108,7 +108,6 @@ from fugacio.thermo.ideal import (
 from fugacio.thermo.implicit import (
     attach_derivative,
     bracketed_root_with_info,
-    fixed_point_with_info,
     gate_derivative,
     gate_tree,
     implicit_solution,
@@ -587,29 +586,25 @@ class _PackageBase:
         k0 = jnp.clip(lax.stop_gradient(self.k_seed(t_arr, p_arr, z)), 1e-10, 1e10)
         differentiable = _is_pytree(self)
 
-        def g(ln_k: Array, theta: Any) -> Array:
-            pkg, t_, p_, z_ = theta if differentiable else (self, *theta)
-            k = jnp.exp(ln_k)
-            x, y = phase_compositions(z_, k, rachford_rice(z_, k))
-            y = y / jnp.sum(y)
-            x = x / jnp.sum(x)
-            return pkg.ln_phi(t_, p_, x, phase="liquid") - pkg.ln_phi(t_, p_, y, phase="vapor")
+        def phases(theta: Any, x: Array, y: Array) -> tuple[Array, Array, Array]:
+            pkg, t_, p_, _ = theta if differentiable else (self, *theta)
+            ln_phi_v, z_v = pkg.fugacity_and_z(t_, p_, y, phase="vapor")
+            return pkg.ln_phi(t_, p_, x, phase="liquid"), ln_phi_v, z_v
+
+        def single_phase(_: Array) -> Array:
+            support = z > 0
+            ln_z = jnp.log(jnp.where(support, z, 1.0))
+            g_l, g_v = (
+                jnp.sum(jnp.where(support, z * (ln_z + self.ln_phi(t, p, z, phase=phase)), 0.0))
+                for phase in ("liquid", "vapor")
+            )
+            return jnp.where(lax.stop_gradient(g_l <= g_v), 0.0, 1.0)
 
         theta = (self, t_arr, p_arr, z) if differentiable else (t_arr, p_arr, z)
-        solved = fixed_point_with_info(g, jnp.log(k0), theta, tol, max_iter)
-        k = jnp.exp(solved.value)
-        beta = rachford_rice(z, k)
-        support = z > 0
-        trivial = jnp.max(jnp.where(support, jnp.abs(solved.value), 0.0)) < 1e-6
-        ln_z = jnp.log(jnp.where(support, z, 1.0))
-        g_l = jnp.sum(jnp.where(support, z * (ln_z + self.ln_phi(t, p, z, phase="liquid")), 0.0))
-        g_v = jnp.sum(jnp.where(support, z * (ln_z + self.ln_phi(t, p, z, phase="vapor")), 0.0))
-        beta = jnp.where(trivial, jnp.where(lax.stop_gradient(g_l <= g_v), 0.0, 1.0), beta)
-        x, y = phase_compositions(z, k, beta)
+        solved = solve_flash(phases, theta, z, k0, single_phase, tol=tol, max_iter=max_iter)
         report = with_status(solved.report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
         report = with_status(report, ~self.in_domain(t, p, z), SolveStatus.OUT_OF_DOMAIN)
-        value = gate_tree(FlashResult(beta=beta, x=x, y=y, k=k), report.converged, theta)
-        return FlashSolveResult(value, report)
+        return FlashSolveResult(gate_tree(solved.value, report.converged, theta), report)
 
     def flash_pt(self, t: ArrayLike, p: ArrayLike, z: Array) -> FlashResult:
         """Isothermal-isobaric flash; NaN when `flash_pt_with_info` reports failure."""
@@ -1260,7 +1255,16 @@ def excess_enthalpy(activity: ActivityModel, x: Array, t: ArrayLike) -> Array:
 
 
 def excess_entropy(activity: ActivityModel, x: Array, t: ArrayLike) -> Array:
-    """Excess entropy ``s^E = (h^E - g^E) / T`` (J/mol/K)."""
+    """Excess entropy ``s^E = (h^E - g^E) / T`` (J/mol/K).
+
+    Args:
+        activity: Liquid activity model.
+        x: Mole fractions, shape ``(n,)``.
+        t: Temperature (K).
+
+    Returns:
+        Entropy (J/mol/K).
+    """
     t_arr = jnp.asarray(t, dtype=float)
     x = jnp.asarray(x)
     g_e = R * t_arr * _excess_gibbs_over_rt(activity, x, t_arr)
@@ -1860,7 +1864,20 @@ def cubic_package(
     kij: Array | None = None,
     eos: CubicEOS = PR,
 ) -> CubicPackage:
-    """Construct a `CubicPackage` from component constants and ``Cp`` coefficients."""
+    """Construct a `CubicPackage` from component constants and ``Cp`` coefficients.
+
+    Args:
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+        eos: Cubic equation of state.
+
+    Returns:
+        The package.
+    """
     return CubicPackage(
         tc=jnp.asarray(tc, dtype=float),
         pc=jnp.asarray(pc, dtype=float),
@@ -1891,6 +1908,23 @@ def gamma_phi_package(
     it, the vapor pressures are the Ambrose-Walton estimate from ``tc``, ``pc``, and
     ``omega``.
 
+    Args:
+        activity: Liquid activity model.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+        kij: Binary interaction matrix of an EOS vapor.
+        eos: Cubic equation of state for an EOS vapor and for the corrections.
+        vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
+        poynting: Whether to correct the liquid for pressures above its vapor pressure.
+        phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
+        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
+            critical constants.
+
+    Returns:
+        The package.
+
     Raises:
         ValueError: If ``vapor`` isn't ``"ideal"`` or ``"eos"``.
     """
@@ -1916,7 +1950,18 @@ def gamma_phi_package(
 def saft_package(
     params: SaftParameters, tc: Array, pc: Array, omega: Array, cp: CpCoeffs
 ) -> SAFTPackage:
-    """Construct a `SAFTPackage` from PC-SAFT parameters, seeding constants, and ``Cp``."""
+    """Construct a `SAFTPackage` from PC-SAFT parameters, seeding constants, and ``Cp``.
+
+    Args:
+        params: PC-SAFT parameters.
+        tc: Critical temperatures (K), for first estimates.
+        pc: Critical pressures (Pa), for first estimates.
+        omega: Acentric factors, for first estimates.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+
+    Returns:
+        The package.
+    """
     return SAFTPackage(
         params=params,
         tc=jnp.asarray(tc, dtype=float),
@@ -1927,7 +1972,14 @@ def saft_package(
 
 
 def helmholtz_package(fluid: HelmholtzFluid) -> HelmholtzPackage:
-    """Wrap a reference fluid as a one-component `HelmholtzPackage`."""
+    """Wrap a reference fluid as a one-component `HelmholtzPackage`.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+
+    Returns:
+        The package.
+    """
     return HelmholtzPackage(fluid=fluid)
 
 
@@ -1940,6 +1992,15 @@ def equilibrium_split(
     those of an absent phase can have a singular derivative. Here, a single-phase
     result has a constant vapor fraction, and the present phase has the composition of
     the feed, so material balances built on it have regular derivatives everywhere.
+
+    Args:
+        pkg: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+
+    Returns:
+        The split and its report.
     """
     values = tuple(jnp.asarray(v, dtype=float) for v in (t, p, z))
     if _is_pytree(pkg):
@@ -2073,6 +2134,18 @@ def energy_flash_report(
     property. The iteration count is zero because this is a verification of
     the returned state, not its iteration log. A state outside the package's
     domain is ``OUT_OF_DOMAIN``.
+
+    Args:
+        pkg: Property package.
+        result: The state to verify.
+        p: Pressure (Pa).
+        target: Specified molar enthalpy (J/mol) or entropy (J/mol/K).
+        z: Overall mole fractions, shape ``(n,)``.
+        prop: ``"enthalpy"`` or ``"entropy"``.
+        tol: Largest scaled residual that's accepted.
+
+    Returns:
+        The report.
     """
     fn = getattr(pkg, prop)
     beta = result.beta

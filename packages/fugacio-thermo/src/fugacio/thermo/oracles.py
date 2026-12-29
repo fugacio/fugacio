@@ -61,7 +61,14 @@ def _require(name: str, available: bool) -> None:
 
 
 def cas_for(name: str) -> str:
-    """CAS registry number for a component name (via ``chemicals``)."""
+    """CAS registry number for a component name (via ``chemicals``).
+
+    Args:
+        name: Component name.
+
+    Returns:
+        The CAS number.
+    """
     _require("chemicals", HAVE_CHEMICALS)
     from chemicals import CAS_from_any
 
@@ -75,7 +82,17 @@ def _matrix(values: Sequence[Sequence[float]]) -> list[list[float]]:
 def thermo_nrtl_gamma(
     x: Sequence[float], t: float, b: Sequence[Sequence[float]], alpha: Sequence[Sequence[float]]
 ) -> list[float]:
-    """Reference NRTL activity coefficients from ``thermo`` (``tau = b/T``, ``alpha`` const)."""
+    """Reference NRTL activity coefficients from ``thermo`` (``tau = b/T``, ``alpha`` const).
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        t: Temperature (K).
+        b: Coefficients ``b_ij`` (K).
+        alpha: Nonrandomness factors ``alpha_ij``.
+
+    Returns:
+        Activity coefficients.
+    """
     _require("thermo", HAVE_THERMO)
     from thermo.nrtl import NRTL
 
@@ -91,7 +108,19 @@ def thermo_uniquac_gamma(
     a: Sequence[Sequence[float]],
     b: Sequence[Sequence[float]],
 ) -> list[float]:
-    """Reference UNIQUAC activity coefficients from ``thermo`` (``tau = exp(a + b/T)``)."""
+    """Reference UNIQUAC activity coefficients from ``thermo`` (``tau = exp(a + b/T)``).
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        t: Temperature (K).
+        r: UNIQUAC volume parameters.
+        q: UNIQUAC surface-area parameters.
+        a: Constant terms ``a_ij``.
+        b: Coefficients ``b_ij`` (K).
+
+    Returns:
+        Activity coefficients.
+    """
     _require("thermo", HAVE_THERMO)
     from thermo.uniquac import UNIQUAC
 
@@ -114,6 +143,15 @@ def thermo_unifac_gamma(
     Uses Fugacio's own subgroup assignments so the comparison isolates the kernel.
     ``dortmund=True`` selects modified UNIFAC (``version=1``); otherwise classic
     UNIFAC (``version=0``).
+
+    Args:
+        components: Component names.
+        x: Liquid mole fractions, shape ``(n,)``.
+        t: Temperature (K).
+        dortmund: Whether to use modified UNIFAC (Dortmund).
+
+    Returns:
+        Activity coefficients.
     """
     _require("thermo", HAVE_THERMO)
     from thermo.unifac import UNIFAC
@@ -139,6 +177,14 @@ def thermo_wilson_gamma(
     parametrizes ``Lambda_ij = exp(a_ij + b_ij/T + ...)``, so we set
     ``a_ij = ln(Lambda_ij)`` and leave the temperature coefficients at zero; the
     result is then independent of ``t``.
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        lam: Wilson's ``Lambda_ij``.
+        t: Temperature (K).
+
+    Returns:
+        Activity coefficients.
     """
     _require("thermo", HAVE_THERMO)
     import math
@@ -170,6 +216,16 @@ def clapeyron_gamma(
     This bridge isn't exercised by the default suite; its companion test skips
     unless ``juliacall`` is importable. The dedicated CI Julia job uses the
     separately pinned subprocess oracle in ``scripts/julia``.
+
+    Args:
+        components: Component names.
+        x: Liquid mole fractions, shape ``(n,)``.
+        t: Temperature (K).
+        model: Name of Clapeyron's activity model.
+        pressure: Pressure (Pa).
+
+    Returns:
+        Activity coefficients.
     """
     _require("juliacall (with Clapeyron.jl)", HAVE_CLAPEYRON)
     from juliacall import Main as jl
@@ -206,6 +262,15 @@ def clapeyron_pcsaft(
 
     Requires a working Julia with ``Clapeyron.jl`` and the optional ``juliacall``
     package (``HAVE_CLAPEYRON``); the companion test skips unless importable.
+
+    Args:
+        components: Component names.
+        x: Liquid mole fractions, shape ``(n,)``.
+        t: Temperature (K).
+        rho: Molar density (mol/m^3).
+
+    Returns:
+        The pressure (Pa) and the compressibility factor.
     """
     _require("juliacall (with Clapeyron.jl)", HAVE_CLAPEYRON)
     from juliacall import Main as jl
@@ -224,6 +289,13 @@ def clapeyron_pcsaft_saturation_pressure(component: str, t: float) -> float:
 
     Uses Clapeyron's ``saturation_pressure`` (its own Maxwell construction on the
     stock ``PCSAFT`` model), an oracle for `fugacio.thermo.saft.psat_saft`.
+
+    Args:
+        component: Component name in Clapeyron's database.
+        t: Temperature (K).
+
+    Returns:
+        Pressure (Pa).
     """
     _require("juliacall (with Clapeyron.jl)", HAVE_CLAPEYRON)
     from juliacall import Main as jl
@@ -247,6 +319,15 @@ def modified_raoult_bubble_pressure(
     `thermo_nrtl_gamma`) with Fugacio's own vapor pressures, giving
     a check on the gamma-phi bubble-point assembly that is independent of Fugacio's
     activity kernel.
+
+    Args:
+        components: Component names.
+        x: Liquid mole fractions, shape ``(n,)``.
+        t: Temperature (K).
+        gamma: Activity coefficients at ``x`` and ``t``.
+
+    Returns:
+        Pressure (Pa).
     """
     psat = vapor_pressures_for(components).pressure(t)
     x_arr = jnp.asarray([float(v) for v in x])
@@ -283,6 +364,12 @@ def coolprop_fluid(name: str) -> str:
 
     Raises `KeyError` if CoolProp has no reference EOS for the component,
     so tests can build their fluid lists with `coolprop_supports`.
+
+    Args:
+        name: Component name, in any spelling that `canonical_name` accepts.
+
+    Returns:
+        The name.
     """
     _require("CoolProp", HAVE_COOLPROP)
     comp = get(name)
@@ -293,7 +380,14 @@ def coolprop_fluid(name: str) -> str:
 
 
 def coolprop_supports(name: str) -> bool:
-    """Whether CoolProp ships a reference EOS for the named component."""
+    """Whether CoolProp ships a reference EOS for the named component.
+
+    Args:
+        name: Component name, in any spelling that `canonical_name` accepts.
+
+    Returns:
+        Whether it does.
+    """
     if not HAVE_COOLPROP:
         return False
     try:
@@ -304,7 +398,14 @@ def coolprop_supports(name: str) -> bool:
 
 
 def coolprop_triple_temperature(name: str) -> float:
-    """Triple-point temperature (K) from CoolProp, for picking valid test states."""
+    """Triple-point temperature (K) from CoolProp, for picking valid test states.
+
+    Args:
+        name: Component name, in any spelling that `canonical_name` accepts.
+
+    Returns:
+        Temperature (K).
+    """
     _require("CoolProp", HAVE_COOLPROP)
     from CoolProp.CoolProp import PropsSI
 
@@ -318,6 +419,13 @@ def coolprop_saturation(name: str, t: float) -> dict[str, float]:
     ``hvap`` (J/mol), and ``cp_liquid`` (J/mol/K). Transport keys
     (``mu_liquid``, ``mu_vapor``, ``k_liquid``, ``k_vapor``) and ``sigma`` (N/m)
     are included only when CoolProp has the corresponding model for the fluid.
+
+    Args:
+        name: Component name, in any spelling that `canonical_name` accepts.
+        t: Temperature (K).
+
+    Returns:
+        Saturation properties in SI units, by name.
     """
     _require("CoolProp", HAVE_COOLPROP)
     from CoolProp.CoolProp import PropsSI
@@ -354,6 +462,14 @@ def coolprop_gas_state(name: str, t: float, p: float) -> dict[str, float]:
     Returns ``z`` (compressibility factor) and ``rho`` (kg/m^3), plus ``mu``
     (Pa*s) and ``k`` (W/m/K) when CoolProp has transport models for the fluid.
     The caller is responsible for choosing a state that is actually gas.
+
+    Args:
+        name: Component name, in any spelling that `canonical_name` accepts.
+        t: Temperature (K).
+        p: Pressure (Pa).
+
+    Returns:
+        Gas properties in SI units, by name.
     """
     _require("CoolProp", HAVE_COOLPROP)
     from CoolProp.CoolProp import PropsSI
@@ -382,7 +498,16 @@ def coolprop_gas_state(name: str, t: float, p: float) -> dict[str, float]:
 def chemicals_wilke_viscosity(
     y: Sequence[float], mu: Sequence[float], mw: Sequence[float]
 ) -> float:
-    """Reference Wilke gas-mixture viscosity (Pa*s) from ``chemicals``."""
+    """Reference Wilke gas-mixture viscosity (Pa*s) from ``chemicals``.
+
+    Args:
+        y: Vapor mole fractions, shape ``(n,)``.
+        mu: Viscosities of the pure gases (Pa*s).
+        mw: Molar masses (g/mol).
+
+    Returns:
+        Viscosity (Pa*s).
+    """
     _require("chemicals", HAVE_CHEMICALS)
     from chemicals.viscosity import Wilke
 
@@ -393,6 +518,13 @@ def chemicals_dippr9h_conductivity(w: Sequence[float], k: Sequence[float]) -> fl
     """Reference DIPPR9H liquid-mixture thermal conductivity (W/m/K) from ``chemicals``.
 
     Note ``w`` are *mass* fractions, per the DIPPR9H definition.
+
+    Args:
+        w: Mass fractions.
+        k: Conductivities of the pure liquids (W/m/K).
+
+    Returns:
+        Thermal conductivity (W/m/K).
     """
     _require("chemicals", HAVE_CHEMICALS)
     from chemicals.thermal_conductivity import DIPPR9H
@@ -406,6 +538,14 @@ def chemicals_winterfeld_scriven_davis(
     """Reference Winterfeld-Scriven-Davis mixture surface tension (N/m) from ``chemicals``.
 
     ``rhom`` are liquid molar densities (mol/m^3).
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        sigma: Surface tensions of the pure liquids (N/m).
+        rhom: Molar densities of the pure liquids (mol/m^3).
+
+    Returns:
+        Surface tension (N/m).
     """
     _require("chemicals", HAVE_CHEMICALS)
     from chemicals.interface import Winterfeld_Scriven_Davis
@@ -542,6 +682,13 @@ def cantera_reaction_properties(reaction: Reaction, t: float) -> dict[str, float
     from the NASA-9 polynomials built out of Fugacio's formation data; the
     reaction values are the stoichiometric sums. Use to cross-check
     `fugacio.thermo.reactions.reaction_properties`.
+
+    Args:
+        reaction: The reaction.
+        t: Temperature (K).
+
+    Returns:
+        The properties, by name.
     """
     _require("cantera", HAVE_CANTERA)
     gas = _cantera_ideal_gas(reaction.components)
@@ -572,6 +719,15 @@ def cantera_equilibrium_composition(
     feed, giving an equilibrium composition that is independent of Fugacio's
     extent-of-reaction solver. Use to cross-check
     `fugacio.thermo.reaction_equilibrium.equilibrium`.
+
+    Args:
+        components: Component names.
+        n_feed: Amounts in the feed (mol).
+        t: Temperature (K).
+        p: Pressure (Pa).
+
+    Returns:
+        Mole fractions, in the order of ``components``.
     """
     _require("cantera", HAVE_CANTERA)
     gas = _cantera_ideal_gas(components)

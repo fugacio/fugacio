@@ -96,12 +96,31 @@ def _root_alpha(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, omega: ArrayLike) ->
 
 
 def alpha(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, omega: ArrayLike) -> Array:
-    """Temperature-dependent ``alpha(T_r)`` factor of the attractive term."""
+    """Temperature-dependent ``alpha(T_r)`` factor of the attractive term.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        tc: Critical temperatures (K).
+        omega: Acentric factors.
+
+    Returns:
+        ``alpha(T_r)``, dimensionless.
+    """
     return _root_alpha(eos, t, tc, omega) ** 2
 
 
 def b_pure(eos: CubicEOS, tc: ArrayLike, pc: ArrayLike) -> Array:
-    """Repulsive (co-volume) parameter ``b`` for one or more pure components (m^3/mol)."""
+    """Repulsive (co-volume) parameter ``b`` for one or more pure components (m^3/mol).
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+
+    Returns:
+        Covolumes (m^3/mol).
+    """
     return eos.omega_b * R * jnp.asarray(tc) / pc
 
 
@@ -176,7 +195,18 @@ def _real_root(big_a: Array, big_b: Array, u: float, w: float, largest: bool) ->
 
 @partial(jax.custom_jvp, nondiff_argnums=(2, 3, 4))
 def compress_factor(big_a: Array, big_b: Array, u: float, w: float, largest: bool) -> Array:
-    """Compressibility factor ``Z`` from the dimensionless ``A``, ``B`` (implicitly diff'd)."""
+    """Compressibility factor ``Z`` from the dimensionless ``A``, ``B`` (implicitly diff'd).
+
+    Args:
+        big_a: Dimensionless attraction ``a P / (R T)**2``.
+        big_b: Dimensionless covolume ``b P / (R T)``.
+        u: Constant ``u`` of the equation's denominator.
+        w: Constant ``w`` of the equation's denominator.
+        largest: Whether to return the largest real root (a vapor) or the smallest (a liquid).
+
+    Returns:
+        Compressibility factor.
+    """
     return _real_root(big_a, big_b, u, w, largest)
 
 
@@ -251,6 +281,12 @@ def _ab_mixture(
 def is_vapor(phase: str) -> bool:
     """Whether a phase label means the vapor branch.
 
+    Args:
+        phase: ``"liquid"`` or ``"vapor"``.
+
+    Returns:
+        Whether it does.
+
     Raises:
         ValueError: If ``phase`` isn't ``"liquid"`` or ``"vapor"``.
     """
@@ -271,7 +307,23 @@ def compressibility(
     phase: str = "vapor",
     kij: Array | None = None,
 ) -> Array:
-    """Mixture compressibility factor ``Z`` for the requested ``phase``."""
+    """Mixture compressibility factor ``Z`` for the requested ``phase``.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        Compressibility factor.
+    """
     big_a, big_b, *_ = _ab_mixture(eos, t, p, x, tc, pc, omega, kij)
     return compress_factor(big_a, big_b, eos.u, eos.w, is_vapor(phase))
 
@@ -292,6 +344,18 @@ def ln_phi_mixture(
 
     Uses the van der Waals one-fluid mixing rule with binary interaction
     parameters ``kij`` (defaults to all zeros).
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
 
     Returns:
         ``(ln_phi, Z)`` where ``ln_phi`` is a 1-D array aligned with ``x``.
@@ -318,7 +382,20 @@ def ln_phi_pure(
     *,
     phase: str = "vapor",
 ) -> tuple[Array, Array]:
-    """Log fugacity coefficient and ``Z`` of a single pure component."""
+    """Log fugacity coefficient and ``Z`` of a single pure component.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+
+    Returns:
+        ``(ln phi, Z)``.
+    """
     ln_phi, z = ln_phi_mixture(
         eos,
         t,
@@ -344,7 +421,23 @@ def molar_volume(
     phase: str = "vapor",
     kij: Array | None = None,
 ) -> Array:
-    """Mixture molar volume ``V = Z R T / P`` (m^3/mol)."""
+    """Mixture molar volume ``V = Z R T / P`` (m^3/mol).
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        Molar volume (m^3/mol).
+    """
     z = compressibility(eos, t, p, x, tc, pc, omega, phase=phase, kij=kij)
     return z * R * jnp.asarray(t) / jnp.asarray(p)
 
@@ -360,7 +453,22 @@ def pressure(
     *,
     kij: Array | None = None,
 ) -> Array:
-    """Pressure from the explicit cubic EOS at given ``T`` and molar volume ``V``."""
+    """Pressure from the explicit cubic EOS at given ``T`` and molar volume ``V``.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        v: Molar volume (m^3/mol).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        Pressure (Pa).
+    """
     x = jnp.asarray(x)
     b_i = b_pure(eos, tc, pc)
     a_ij = _a_pairs(eos, t, tc, pc, omega, kij)

@@ -85,6 +85,14 @@ def audit_stream(
 
     Empty streams have no meaningful equilibrium composition and are rejected by
     this physical audit. Their structural Stream.report remains available.
+
+    Args:
+        stream: The stream.
+        model: Property package.
+        policy: Tolerances, and which checks to make.
+
+    Returns:
+        The outcome of every check.
     """
     pkg = resolve_package(stream.components, model)
     return _run(_audit_kernel, _audit_impl, pkg, stream, policy=policy)
@@ -107,6 +115,18 @@ def audit_balance(
     enthalpies of formation, so with reactions, also subtract
     ``sum(h_formation * component_generation)`` from ``heat``. All streams must share
     package component order.
+
+    Args:
+        inputs: Streams into the boundary.
+        outputs: Streams out of it.
+        model: Property package.
+        heat: Heat into the fluid (W).
+        work: Shaft work into the fluid (W).
+        component_generation: Net generation of each component by reactions (mol/s).
+        tolerance: Largest scaled error that's accepted.
+
+    Returns:
+        A report whose residual is the largest scaled error.
     """
     if not inputs or not outputs:
         raise ValueError("balance requires input and output streams")
@@ -177,7 +197,17 @@ def heater_checked(
     policy: AcceptancePolicy = DEFAULT_POLICY,
     **options: Any,
 ) -> CheckedUnit:
-    """Run a heater, then verify both states and its component/energy balance."""
+    """Run a heater, then verify both states and its component/energy balance.
+
+    Args:
+        feed: Inlet stream.
+        model: Property package.
+        policy: Tolerances, and which checks to make.
+        **options: Other arguments of the unit.
+
+    Returns:
+        The unit's result, with the evidence for each check.
+    """
     from fugacio.sim.units import heater
 
     options.setdefault("allow_extrapolation", policy.allow_extrapolation)
@@ -194,7 +224,18 @@ def valve_checked(
     policy: AcceptancePolicy = DEFAULT_POLICY,
     **options: Any,
 ) -> CheckedUnit:
-    """Run an isenthalpic valve with independent endpoint and balance checks."""
+    """Run an isenthalpic valve with independent endpoint and balance checks.
+
+    Args:
+        feed: Inlet stream.
+        p_out: Outlet pressure (Pa).
+        model: Property package.
+        policy: Tolerances, and which checks to make.
+        **options: Other arguments of the unit.
+
+    Returns:
+        The unit's result, with the evidence for each check.
+    """
     from fugacio.sim.units import valve
 
     options.setdefault("allow_extrapolation", policy.allow_extrapolation)
@@ -217,6 +258,16 @@ def flash_drum_checked(
     liquid), and applicability. Call ``.check()`` on the result to raise a
     `fugacio.thermo.acceptance.PhysicalAcceptanceError` naming the failed
     criterion; the returned values have nonfinite derivatives when rejected.
+
+    Args:
+        feed: Inlet stream.
+        t: Drum temperature (K).
+        p: Drum pressure (Pa).
+        model: Property package.
+        policy: Tolerances, and which checks to make.
+
+    Returns:
+        The unit's result, with the evidence for each check.
     """
     from fugacio.sim.units import flash_drum_with_info
 
@@ -257,6 +308,15 @@ def audit_flowsheet(
     flowsheet result) plus its explicit values: a list of endpoints alone can't
     establish energy conservation. Numerical failures are retained, and no
     missing boundary is advertised as checked.
+
+    Args:
+        result: The solved flowsheet.
+        model: Property package.
+        boundaries: Process boundaries to check, by name.
+        policy: Tolerances, and which checks to make.
+
+    Returns:
+        The outcome for each stream and boundary, as plain data.
 
     Raises:
         ValueError: With no boundaries, or for a boundary naming a unit whose

@@ -44,14 +44,34 @@ _ETA_MAX = 0.7405
 
 
 def compressibility_factor(params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: Array) -> Array:
-    """Compressibility factor ``Z = 1 + rho (d alpha_res / d rho)`` at ``(rho, T, x)``."""
+    """Compressibility factor ``Z = 1 + rho (d alpha_res / d rho)`` at ``(rho, T, x)``.
+
+    Args:
+        params: PC-SAFT parameters.
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+        x: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        Compressibility factor.
+    """
     rho = jnp.asarray(rho, dtype=float)
     dalpha = jax.grad(lambda r: alpha_residual(params, r, t, x))(rho)
     return 1.0 + rho * dalpha
 
 
 def pressure(params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: Array) -> Array:
-    """Pressure (Pa) at molar density ``rho`` (mol/m^3), temperature ``t`` (K), comp. ``x``."""
+    """Pressure (Pa) at molar density ``rho`` (mol/m^3), temperature ``t`` (K), comp. ``x``.
+
+    Args:
+        params: PC-SAFT parameters.
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+        x: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        Pressure (Pa).
+    """
     rho = jnp.asarray(rho, dtype=float)
     t = jnp.asarray(t, dtype=float)
     return compressibility_factor(params, rho, t, x) * rho * R * t
@@ -157,7 +177,18 @@ def ln_fugacity_coefficients(
 def ln_fugacity_coefficients_at(
     params: SaftParameters, rho: Array, t: Array, p: Array, x: Array
 ) -> Array:
-    """Log fugacity coefficients at a density ``rho`` (mol/m^3) that satisfies ``(T, P, x)``."""
+    """Log fugacity coefficients at a density ``rho`` (mol/m^3) that satisfies ``(T, P, x)``.
+
+    Args:
+        params: PC-SAFT parameters.
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        ``ln phi_i``, shape ``(n,)``.
+    """
     z = p / (rho * R * t)
     volume = 1.0 / rho  # volume holding exactly one mole of mixture
 

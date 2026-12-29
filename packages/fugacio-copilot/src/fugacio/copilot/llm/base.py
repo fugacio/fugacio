@@ -209,7 +209,14 @@ class LLMProvider(Protocol):
 
 
 def openai_tools(schemas: Sequence[JsonDict]) -> list[JsonDict]:
-    """Wrap engine tool schemas in OpenAI's ``{"type": "function", ...}`` envelope."""
+    """Wrap engine tool schemas in OpenAI's ``{"type": "function", ...}`` envelope.
+
+    Args:
+        schemas: The engine's tool schemas.
+
+    Returns:
+        One tool per schema.
+    """
     return [
         {
             "type": "function",
@@ -224,7 +231,14 @@ def openai_tools(schemas: Sequence[JsonDict]) -> list[JsonDict]:
 
 
 def anthropic_tools(schemas: Sequence[JsonDict]) -> list[JsonDict]:
-    """Map engine tool schemas to Anthropic's ``{"name", "description", "input_schema"}``."""
+    """Map engine tool schemas to Anthropic's ``{"name", "description", "input_schema"}``.
+
+    Args:
+        schemas: The engine's tool schemas.
+
+    Returns:
+        One tool per schema.
+    """
     return [
         {
             "name": s["name"],

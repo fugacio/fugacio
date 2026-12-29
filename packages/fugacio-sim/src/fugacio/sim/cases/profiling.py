@@ -35,6 +35,9 @@ def peak_rss_bytes() -> int | None:
 
     This includes compilation and native allocations. It is a high-water mark
     for this process, not an allocation counter or a per-phase memory delta.
+
+    Returns:
+        Memory (bytes), or ``None``.
     """
     try:
         import resource
@@ -183,6 +186,9 @@ def profile(
         warm_repeats: Number of repeated runs and derivatives, from 1 to 10.
         workspace: Where to save the runs and the study. Nothing is saved without one.
         recorder: Timer that observes the phases of the study.
+
+    Returns:
+        The study, with every run it made.
     """
     _repeats(warm_repeats)
     if (parameters is None) != (metrics is None):

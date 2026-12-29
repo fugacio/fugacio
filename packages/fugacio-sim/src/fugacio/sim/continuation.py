@@ -71,6 +71,9 @@ def continuation_solve(
         max_steps: Cap on the number of solves.
         check: Raise if the path doesn't reach the target.
 
+    Returns:
+        The endpoint, its report, and the path.
+
     Raises:
         ValueError: If path controls or parameter tree structures are invalid.
         ConvergenceError: If ``check`` is true and the endpoint can't be reached.

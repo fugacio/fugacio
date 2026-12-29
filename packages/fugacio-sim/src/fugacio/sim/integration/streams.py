@@ -41,7 +41,12 @@ DEFAULT_UTILITY_FILM_COEFFICIENT = 5000.0
 
 
 def require(valid: Array | bool, message: str) -> None:
-    """Raise ``ValueError(message)`` unless ``valid``; a traced value can't be checked."""
+    """Raise ``ValueError(message)`` unless ``valid``; a traced value can't be checked.
+
+    Args:
+        valid: Whether the rule holds.
+        message: The error message.
+    """
     if not isinstance(valid, jax.core.Tracer) and not bool(valid):
         raise ValueError(message)
 
@@ -182,6 +187,15 @@ def utility_range(
 ) -> tuple[Array, Array]:
     """Inlet and outlet temperature (K) of a utility, from one temperature or a pair.
 
+    Args:
+        given: One temperature, or the inlet and outlet temperatures (K). ``None`` uses the
+            default.
+        default: Temperature to use without a given one (K).
+        hot: Whether the utility heats.
+
+    Returns:
+        ``(t_in, t_out)`` of the utility (K).
+
     Raises:
         ValueError: If a hot utility warms up or a cold one cools down.
     """
@@ -195,7 +209,14 @@ def utility_range(
 
 
 def stack(streams: list[HeatStream]) -> tuple[Array, Array, Array, Array]:
-    """Stack a list of streams into ``(t_supply, t_target, cp, h)`` arrays of shape ``(n,)``."""
+    """Stack a list of streams into ``(t_supply, t_target, cp, h)`` arrays of shape ``(n,)``.
+
+    Args:
+        streams: Hot and cold process streams.
+
+    Returns:
+        The arrays, in K, W/K, and W/m^2/K.
+    """
     if not streams:
         raise ValueError("need at least one stream")
     t_supply = jnp.stack([jnp.asarray(s.t_supply, dtype=float) for s in streams])

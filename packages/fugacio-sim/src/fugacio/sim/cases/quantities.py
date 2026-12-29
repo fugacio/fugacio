@@ -134,7 +134,14 @@ class CaseValidationError(ValueError):
 
 
 def shown(value: Any) -> str:
-    """Show a value the way its JSON file does, shortened if it's long."""
+    """Show a value the way its JSON file does, shortened if it's long.
+
+    Args:
+        value: The value.
+
+    Returns:
+        At most 60 characters.
+    """
     try:
         text = json.dumps(value, ensure_ascii=False)
     except (TypeError, ValueError):
@@ -143,7 +150,15 @@ def shown(value: Any) -> str:
 
 
 def closest(value: Any, known: Iterable[str]) -> str:
-    """End a sentence about an unknown name, with the known names that resemble it."""
+    """End a sentence about an unknown name, with the known names that resemble it.
+
+    Args:
+        value: The unknown name.
+        known: Known names.
+
+    Returns:
+        The end of the sentence, with its punctuation.
+    """
     if not isinstance(value, str):
         return "."
     text, names = value.lower(), {k.lower(): k for k in known}
@@ -154,14 +169,33 @@ def closest(value: Any, known: Iterable[str]) -> str:
 
 
 def unknown_name(noun: str, value: Any, known: Iterable[str]) -> str:
-    """Describe a name outside a closed vocabulary, with a suggestion and the vocabulary."""
+    """Describe a name outside a closed vocabulary, with a suggestion and the vocabulary.
+
+    Args:
+        noun: What the name stands for, such as ``"unit"``.
+        value: The unknown name.
+        known: Known names.
+
+    Returns:
+        The error message.
+    """
     names = list(known)
     listed = f"Choose from {', '.join(names)}" if names else "None are declared"
     return f"unknown {noun} {shown(value)}{closest(value, names)} {listed}"
 
 
 def choice(value: Any, options: Iterable[str], path: str, noun: str) -> str:
-    """Read one name out of a closed vocabulary."""
+    """Read one name out of a closed vocabulary.
+
+    Args:
+        value: The value.
+        options: Allowed names.
+        path: Where the value sits in the document, for error messages.
+        noun: What the name stands for, such as ``"unit"``.
+
+    Returns:
+        The name.
+    """
     names = list(options)
     if not isinstance(value, str) or value not in names:
         raise CaseValidationError(path, unknown_name(noun, value, names))
@@ -169,14 +203,30 @@ def choice(value: Any, options: Iterable[str], path: str, noun: str) -> str:
 
 
 def boolean(value: Any, path: str) -> bool:
-    """Read a JSON boolean, rejecting 0, 1, and strings."""
+    """Read a JSON boolean, rejecting 0, 1, and strings.
+
+    Args:
+        value: The value.
+        path: Where the value sits in the document, for error messages.
+
+    Returns:
+        The boolean.
+    """
     if not isinstance(value, bool):
         raise CaseValidationError(path, f"expected true or false, not {shown(value)}")
     return value
 
 
 def number(value: Any, path: str) -> float:
-    """Read a finite JSON number, rejecting booleans and implicit string casts."""
+    """Read a finite JSON number, rejecting booleans and implicit string casts.
+
+    Args:
+        value: The JSON value.
+        path: Where the value sits in the document, for error messages.
+
+    Returns:
+        The number.
+    """
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise CaseValidationError(path, f"expected a finite number, not {shown(value)}")
     try:
@@ -189,7 +239,17 @@ def number(value: Any, path: str) -> float:
 
 
 def integer(value: Any, path: str, minimum: int = 0, maximum: int = 10000) -> int:
-    """Read a bounded JSON integer without truncating floats."""
+    """Read a bounded JSON integer without truncating floats.
+
+    Args:
+        value: The JSON value.
+        path: Where the value sits in the document, for error messages.
+        minimum: Smallest value.
+        maximum: Largest value.
+
+    Returns:
+        The integer.
+    """
     if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
         raise CaseValidationError(
             path, f"expected an integer in [{minimum}, {maximum}], not {shown(value)}"
@@ -200,7 +260,17 @@ def integer(value: Any, path: str, minimum: int = 0, maximum: int = 10000) -> in
 def object_fields(
     value: Any, path: str, *, allowed: Iterable[str], required: Iterable[str] = ()
 ) -> dict[str, Any]:
-    """Reject unknown or missing fields, naming the accepted ones."""
+    """Reject unknown or missing fields, naming the accepted ones.
+
+    Args:
+        value: The JSON object.
+        path: Where the value sits in the document, for error messages.
+        allowed: Names that it may have.
+        required: Names that it must have.
+
+    Returns:
+        The object.
+    """
     if not isinstance(value, dict) or not all(isinstance(k, str) for k in value):
         raise CaseValidationError(path, f"expected an object, not {shown(value)}")
     accepted, needed = sorted(allowed), sorted(set(required) - value.keys())
@@ -215,12 +285,28 @@ def object_fields(
 
 
 def unit_for(symbol: Any, path: str = "unit") -> Unit:
-    """Resolve a unit exactly; a misspelling never becomes a dimensionless value."""
+    """Resolve a unit exactly; a misspelling never becomes a dimensionless value.
+
+    Args:
+        symbol: Symbol of the unit.
+        path: Where the value sits in the document, for error messages.
+
+    Returns:
+        The unit.
+    """
     return UNITS[choice(symbol, UNITS, path, "unit")]
 
 
 def dimension_name(dimension: Dimension, *, difference: bool = False) -> str:
-    """Name what a dimension measures, for an error message."""
+    """Name what a dimension measures, for an error message.
+
+    Args:
+        dimension: The dimension.
+        difference: Whether the quantity is a difference, such as a temperature interval.
+
+    Returns:
+        The name, with an article.
+    """
     if dimension == TEMPERATURE and difference:
         return "a temperature difference"
     return _DIMENSION_NAMES.get(dimension, "a quantity with no named unit")
@@ -244,7 +330,15 @@ def _suitable_units(dimension: Dimension, *, difference: bool = False) -> list[s
 
 
 def expected_unit(dimension: Dimension, *, difference: bool = False) -> str:
-    """Say what a field measures and which units it accepts."""
+    """Say what a field measures and which units it accepts.
+
+    Args:
+        dimension: The dimension.
+        difference: Whether the quantity is a difference, such as a temperature interval.
+
+    Returns:
+        The start of an error message.
+    """
     symbols = _suitable_units(dimension, difference=difference)
     name = dimension_name(dimension, difference=difference)
     return f"expected {name}" + (f" in {', '.join(symbols)}" if symbols else "")
@@ -261,6 +355,15 @@ def quantity(
 
     Dimensional literals require ``{"value": ..., "unit": ...}``. Temperature
     differences reject affine absolute-temperature units.
+
+    Args:
+        value: A mapping with ``"value"`` and ``"unit"``, or a bare number.
+        dimension: Dimension that it must have.
+        path: Where the value sits in the document, for error messages.
+        difference: Whether a temperature is a difference.
+
+    Returns:
+        The value in SI units.
     """
     wanted = expected_unit(dimension, difference=difference)
     if not isinstance(value, dict):
@@ -281,11 +384,28 @@ def quantity(
 
 
 def display_value(value: float, symbol: str) -> float:
-    """Convert an SI result to a requested display unit."""
+    """Convert an SI result to a requested display unit.
+
+    Args:
+        value: The value in SI units.
+        symbol: Symbol of the unit to show.
+
+    Returns:
+        The value in that unit.
+    """
     unit = unit_for(symbol)
     return (value - unit.offset) / unit.factor
 
 
 def multiply_dimensions(left: Dimension, right: Dimension, sign: int = 1) -> Dimension:
-    """Combine dimensions for multiplication or division."""
+    """Combine dimensions for multiplication or division.
+
+    Args:
+        left: First dimension.
+        right: Second dimension.
+        sign: 1 to multiply, or -1 to divide.
+
+    Returns:
+        The combined dimension.
+    """
     return tuple(a + sign * b for a, b in zip(left, right, strict=True))  # type: ignore[return-value]

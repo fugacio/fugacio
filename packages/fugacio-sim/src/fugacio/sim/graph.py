@@ -71,7 +71,16 @@ def connection_edges(
     connections: Sequence[tuple[str, tuple[str, ...], tuple[str, ...]]],
     preferred_tears: Sequence[str] = (),
 ) -> list[Edge]:
-    """Validate unbound port declarations using the canonical graph contract."""
+    """Validate unbound port declarations using the canonical graph contract.
+
+    Args:
+        feeds: Names of the feeds.
+        connections: Name, inlets, and outlets of each unit.
+        preferred_tears: Streams to tear first.
+
+    Returns:
+        The connections between units.
+    """
     if len(set(feeds)) != len(feeds):
         raise ValueError("duplicate feed name")
     if len({name for name, _, _ in connections}) != len(connections):
@@ -274,6 +283,12 @@ def stream_vector(stream: Stream) -> Array:
 
     Keeping both inventories preserves pure-fluid saturation quality without
     embedding an extra PH flash in every process connection.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        The coordinates.
     """
     return jnp.concatenate(
         (stream.n, jnp.atleast_1d(stream.t), jnp.atleast_1d(stream.p), jnp.asarray(stream.vapor_n))
@@ -281,13 +296,28 @@ def stream_vector(stream: Stream) -> Array:
 
 
 def vector_stream(vector: Array, components: tuple[str, ...]) -> Stream:
-    """Reconstruct a stream from its material and phase coordinates."""
+    """Reconstruct a stream from its material and phase coordinates.
+
+    Args:
+        vector: The coordinates that `stream_vector` returned.
+        components: Component names, in order.
+
+    Returns:
+        The stream.
+    """
     n = len(components)
     return Stream(vector[:n], vector[n], vector[n + 1], components, vector[n + 2 :])
 
 
 def unit_outlets(result: Any) -> tuple[Stream, ...]:
-    """Read the shared unit-result contract, including plain stream functions."""
+    """Read the shared unit-result contract, including plain stream functions.
+
+    Args:
+        result: What the unit returned.
+
+    Returns:
+        The outlet streams.
+    """
     if hasattr(result, "outlets"):
         return tuple(result.outlets)
     return tuple(result) if isinstance(result, tuple | list) else (result,)
@@ -323,6 +353,9 @@ def call_unit(
         theta: The flowsheet's parameters.
         trial: Whether a solver chose the inlets. An operating limit that they violate,
             which is otherwise the caller's mistake, is then a failure as well.
+
+    Returns:
+        The outlets of the unit.
     """
     if any(_known_nonfinite(v) for s in inputs for v in (s.n, s.t, s.p)):
         report = residual_report(jnp.full(1, jnp.nan))

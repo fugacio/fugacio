@@ -160,7 +160,19 @@ def flash_lle(
     tol: float = 1e-12,
     max_iter: int = 400,
 ) -> LLEResult:
-    """Two-liquid flash value; NaN when `flash_lle_with_info` reports failure."""
+    """Two-liquid flash value; NaN when `flash_lle_with_info` reports failure.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        z: Overall mole fractions, shape ``(n,)``.
+        k_guess: First estimate of the distribution ratios. ``None`` lets the stability test choose.
+        tol: Largest residual in ``ln K``.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The fraction of the second liquid, and the two compositions.
+    """
     solved = flash_lle_with_info(model, t, z, k_guess=k_guess, tol=tol, max_iter=max_iter)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -179,6 +191,16 @@ def binary_binodal(
     each conjugate liquid (the tie-line ends). Any ``feed`` inside the gap gives the
     same pair; the default 50/50 feed sits squarely in a symmetric gap. Outside
     the gap (no split) both are NaN.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        feed: Mole fraction of component 1 in the feed, which must lie inside the gap.
+        tol: Largest residual in ``ln K``.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The two mole fractions of component 1.
     """
     z = jnp.asarray([feed, 1.0 - feed])
     solved = flash_lle_with_info(model, t, z, tol=tol, max_iter=max_iter)
@@ -200,6 +222,16 @@ def tie_line(
 
     A thin wrapper over `flash_lle` returning the two conjugate-phase
     compositions and the phase fraction, the unit of a ternary LLE diagram.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        z: Overall mole fractions, shape ``(n,)``.
+        tol: Largest residual in ``ln K``.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        ``(x_raffinate, x_extract, psi)``, with the molar fraction ``psi`` of the extract.
     """
     res = flash_lle(model, t, z, tol=tol, max_iter=max_iter)
     return res.x_i, res.x_ii, res.psi
@@ -219,6 +251,16 @@ def binodal_curve(
     ``(x1_phase_I, x1_phase_II)`` arrays aligned with the input, the two branches
     of the solubility envelope that meet at the upper (or lower) critical solution
     temperature (NaN beyond it).
+
+    Args:
+        model: Liquid activity model.
+        temperatures: Temperatures (K), shape ``(m,)``.
+        feed: Mole fraction of component 1 in the feed, which must lie inside the gap.
+        tol: Largest residual in ``ln K``.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The two mole fractions of component 1 at each temperature.
     """
     temperatures = jnp.asarray(temperatures)
 

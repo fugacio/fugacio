@@ -121,6 +121,13 @@ def fit_vle_dataset(
     for its first component, and a pressure column (the layout of every bundled
     VLE sample and of archive isothermal P-x tables).
 
+    Args:
+        data: The parsed document.
+        dataset: The table to fit.
+        alpha: Fixed nonrandomness factor of NRTL.
+        source: Name to record as the origin of the data.
+        max_iter: Largest number of iterations.
+
     Returns:
         The `FittedBinary` record, oriented so component 1 is the
         dataset's first component.
@@ -187,6 +194,13 @@ def fit_bundled_samples(
     Non-VLE samples (pure-component tables, missing columns) are skipped, so the
     driver can be pointed at the whole sample directory. This is the batch
     regression behind the bundled parameter bank.
+
+    Args:
+        names: Samples to fit. ``None`` means all of them.
+        alpha: Fixed nonrandomness factor of NRTL.
+
+    Returns:
+        One fit per dataset.
     """
     fitted: list[FittedBinary] = []
     for name in names if names is not None else list_samples():

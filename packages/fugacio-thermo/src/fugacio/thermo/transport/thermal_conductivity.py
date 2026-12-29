@@ -59,6 +59,17 @@ def chung_thermal_conductivity_gas(
     + 1.3168*omega^2`` and ``Z = 2.0 + 10.5*Tr^2`` (Chung et al. 1984; Poling et
     al., 5th ed., eq. 10-3.14). ``mu_gas`` is the dilute-gas viscosity (Pa*s),
     ``cp_ideal`` the ideal-gas heat capacity (J/mol/K), ``mw`` in g/mol.
+
+    Args:
+        t: Temperature (K).
+        tc: Critical temperatures (K).
+        omega: Acentric factors.
+        mw: Molar masses (g/mol).
+        mu_gas: Viscosity of the gas (Pa*s).
+        cp_ideal: Ideal-gas heat capacity at ``t`` (J/mol/K).
+
+    Returns:
+        Thermal conductivity (W/m/K).
     """
     tr = jnp.asarray(t) / jnp.asarray(tc)
     alpha = (jnp.asarray(cp_ideal) - R) / R - 1.5
@@ -81,6 +92,15 @@ def sato_riedel_thermal_conductivity(
     ``k = (1.1053 / sqrt(MW)) * (3 + 20*(1-Tr)^(2/3)) / (3 + 20*(1-Tbr)^(2/3))``
     (Poling et al., 5th ed., eq. 10-9.2); a rough but robust estimate, typically
     within ~15-25% for organic liquids. ``mw`` in g/mol.
+
+    Args:
+        t: Temperature (K).
+        tc: Critical temperatures (K).
+        tb: Normal boiling points (K).
+        mw: Molar masses (g/mol).
+
+    Returns:
+        Thermal conductivity (W/m/K).
     """
     tc = jnp.asarray(tc)
     tr = jnp.clip(jnp.asarray(t) / tc, 0.0, 1.0)
@@ -102,6 +122,15 @@ def wassiljewa_mixture(y: Array, k: Array, mu: Array, mw: Array) -> Array:
     ``k_m = sum_i y_i k_i / sum_j y_j A_ij`` where ``A_ij`` is the Wilke
     ``phi_ij`` evaluated from the dilute-gas *viscosities* (the Mason-Saxena
     recommendation with the proportionality constant at one).
+
+    Args:
+        y: Vapor mole fractions, shape ``(n,)``.
+        k: Conductivities of the pure gases (W/m/K), shape ``(n,)``.
+        mu: Viscosities of the pure gases (Pa*s), shape ``(n,)``.
+        mw: Molar masses (g/mol).
+
+    Returns:
+        Thermal conductivity (W/m/K).
     """
     y = jnp.asarray(y)
     k = jnp.asarray(k)
@@ -120,6 +149,13 @@ def dippr9h_mixture(w: Array, k: Array) -> Array:
     ``k_m = (sum_i w_i * k_i^-2)^(-1/2)`` with *mass* fractions ``w``: the
     standard recommendation for nonaqueous liquid mixtures (Poling et al., 5th
     ed., eq. 10-12.4).
+
+    Args:
+        w: Mass fractions, shape ``(n,)``.
+        k: Conductivities of the pure liquids (W/m/K), shape ``(n,)``.
+
+    Returns:
+        Thermal conductivity (W/m/K).
     """
     w = jnp.asarray(w)
     k = jnp.asarray(k)
@@ -142,6 +178,13 @@ def gas_thermal_conductivities(components: list[str] | list[Component], t: Array
     """Per-component dilute-gas thermal conductivities ``k_i(T)`` (W/m/K).
 
     Curated DIPPR-102 fit where available, Chung corresponding states otherwise.
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+
+    Returns:
+        Thermal conductivities (W/m/K), shape ``(n,)``.
 
     Raises:
         ValueError: For a component with neither a fit nor an ideal-gas ``Cp``.
@@ -169,6 +212,9 @@ def liquid_thermal_conductivities(components: list[str] | list[Component], t: Ar
     Args:
         components: Component names or records.
         t: Temperature (K), one for all components or one for each.
+
+    Returns:
+        Thermal conductivities (W/m/K), shape ``(n,)``.
     """
     resolved = resolve(components)
     values: list[Array] = []
@@ -191,7 +237,16 @@ def liquid_thermal_conductivities(components: list[str] | list[Component], t: Ar
 def gas_mixture_thermal_conductivity(
     components: list[str] | list[Component], t: ArrayLike, y: Array
 ) -> Array:
-    """Dilute-gas mixture conductivity by Wassiljewa / Mason-Saxena (W/m/K)."""
+    """Dilute-gas mixture conductivity by Wassiljewa / Mason-Saxena (W/m/K).
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+        y: Vapor mole fractions, shape ``(n,)``.
+
+    Returns:
+        Thermal conductivity (W/m/K).
+    """
     resolved = resolve(components)
     k = gas_thermal_conductivities(resolved, t)
     mu = gas_viscosities(resolved, t)
@@ -206,6 +261,14 @@ def liquid_mixture_thermal_conductivity(
 
     A dissolved gas counts with the conductivity of its liquid at a lower
     temperature (`fugacio.thermo.correlations.liquid_mixture_temperatures`).
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+
+    Returns:
+        Thermal conductivity (W/m/K).
     """
     resolved = resolve(components)
     k = liquid_thermal_conductivities(resolved, liquid_mixture_temperatures(resolved, t, x))

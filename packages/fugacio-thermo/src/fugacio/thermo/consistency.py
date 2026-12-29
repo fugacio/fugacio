@@ -50,6 +50,13 @@ def partial_molar_symmetry_residual(ln_coeff_fn: LogActivityFn, x: Array) -> Arr
     respect to *mole numbers* and returns the max-norm of its antisymmetric part.
     A thermodynamically consistent model gives zero (to machine precision),
     because the coefficients are first derivatives of one scalar potential.
+
+    Args:
+        ln_coeff_fn: Function from mole fractions to log activity or fugacity coefficients.
+        x: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        The residual, which is zero for a consistent model.
     """
     x = jnp.asarray(x, dtype=float)
 
@@ -61,7 +68,15 @@ def partial_molar_symmetry_residual(ln_coeff_fn: LogActivityFn, x: Array) -> Arr
 
 
 def gibbs_duhem_residual(ln_gamma_fn: LogActivityFn, x: Array) -> Array:
-    """Gibbs-Duhem residual for an activity-coefficient model (see module docs)."""
+    """Gibbs-Duhem residual for an activity-coefficient model (see module docs).
+
+    Args:
+        ln_gamma_fn: Function from mole fractions to log activity coefficients.
+        x: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        The residual, which is zero for a consistent model.
+    """
     return partial_molar_symmetry_residual(ln_gamma_fn, x)
 
 
@@ -77,7 +92,23 @@ def equifugacity_residual(
     *,
     kij: Array | None = None,
 ) -> Array:
-    """Max equilibrium fugacity mismatch ``|ln(x_i phi_i^L) - ln(y_i phi_i^V)|``."""
+    """Max equilibrium fugacity mismatch ``|ln(x_i phi_i^L) - ln(y_i phi_i^V)|``.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        y: Vapor mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        The largest mismatch over the components.
+    """
     ln_phi_l, _ = ln_phi_mixture(eos, t, p, x, tc, pc, omega, phase="liquid", kij=kij)
     ln_phi_v, _ = ln_phi_mixture(eos, t, p, y, tc, pc, omega, phase="vapor", kij=kij)
     return jnp.max(jnp.abs((jnp.log(x) + ln_phi_l) - (jnp.log(y) + ln_phi_v)))
@@ -93,7 +124,20 @@ def fugacity_pressure_residual(
     *,
     phase: str = "vapor",
 ) -> Array:
-    """Residual of the pure-fluid identity ``(d ln phi / dP)_T = (Z - 1) / P``."""
+    """Residual of the pure-fluid identity ``(d ln phi / dP)_T = (Z - 1) / P``.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+
+    Returns:
+        The residual (1/Pa), which is zero for a consistent equation.
+    """
 
     def ln_phi_of_p(pp: Array) -> Array:
         value, _ = ln_phi_pure(eos, t, pp, tc, pc, omega, phase=phase)
@@ -111,6 +155,16 @@ def gibbs_helmholtz_residual(
 
     ``G = H - T S`` is built from the package's own enthalpy and entropy, so a
     nonzero residual means the two disagree (``(dS/dT)_P != C_P / T``).
+
+    Args:
+        pkg: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        phase: ``"liquid"`` or ``"vapor"``.
+
+    Returns:
+        The relative residual, which is zero for a consistent package.
     """
     t = jnp.asarray(t, dtype=float)
     h = pkg.enthalpy(t, p, x, phase=phase)
@@ -128,6 +182,15 @@ def fugacity_enthalpy_residual(pkg: PropertyPackage, t: ArrayLike, p: ArrayLike,
 
     Evaluate at a ``(T, P, x)`` where both branches exist. A reference fluid
     uses the gas constant of its own formulation.
+
+    Args:
+        pkg: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        The relative residual, which is zero for a consistent package.
     """
     t = jnp.asarray(t, dtype=float)
     x = jnp.asarray(x, dtype=float)

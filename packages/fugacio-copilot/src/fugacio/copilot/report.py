@@ -27,8 +27,14 @@ def summarize_bubble_point(
 ) -> str:
     """Return a one-line summary of a liquid's bubble point at a temperature (K).
 
-    ``x`` holds the liquid mole fractions, and ``method`` is one that
-    `fugacio.sim.package_for` accepts.
+    Args:
+        components: Component names.
+        x: Mole fractions of the liquid.
+        temperature: Temperature (K).
+        method: Property method that `fugacio.sim.package_for` accepts.
+
+    Returns:
+        The summary.
     """
     package = package_for(components, method)
     pressure, y = package.bubble_pressure(temperature, jnp.asarray(x, dtype=float))
@@ -82,6 +88,9 @@ def summarize_optimization(result: Any, *, title: str = "Optimization") -> str:
     Args:
         result: The optimization result.
         title: Heading of the summary.
+
+    Returns:
+        The summary, in Markdown.
     """
     objective = getattr(result, "objective", None)
     if objective is None:
@@ -152,6 +161,12 @@ def summarize_pid_tuning(recommendation: Mapping[str, Any]) -> str:
     Accepts the dict returned by the ``recommend_pid_tuning`` copilot tool (a list
     of candidate rules with their gains and closed-loop metrics) and renders the
     comparison plus the recommended rule.
+
+    Args:
+        recommendation: Result of the tool.
+
+    Returns:
+        The summary, in Markdown.
     """
     candidates = list(recommendation.get("candidates", []))
     controller = recommendation.get("controller", "PI")
@@ -182,6 +197,12 @@ def summarize_heat_integration(targets: Mapping[str, Any]) -> str:
     Accepts the dict returned by the ``heat_integration_targets`` copilot tool
     (minimum utilities, pinch, recovery, area/unit/cost targets) and lays it out
     as a compact engineer-facing report.
+
+    Args:
+        targets: The energy targets.
+
+    Returns:
+        The summary, in Markdown.
     """
     pinch = targets.get("pinch", {})
     lines = [
@@ -216,6 +237,12 @@ def summarize_lqr_design(design: Mapping[str, Any]) -> str:
     """Render an `lqr_design` result (gain, poles, stability) as Markdown.
 
     Accepts the dict returned by the ``lqr_design`` copilot tool.
+
+    Args:
+        design: Result of the tool.
+
+    Returns:
+        The summary, in Markdown.
     """
     continuous = bool(design.get("continuous", False))
     gain = design.get("gain", [])
@@ -242,6 +269,12 @@ def summarize_mpc_simulation(result: Mapping[str, Any]) -> str:
 
     Accepts the dict returned by the ``simulate_mpc`` copilot tool (per-output step
     metrics, setpoint, and final value) and lays it out as an engineer-facing table.
+
+    Args:
+        result: The result to describe.
+
+    Returns:
+        The summary, in Markdown.
     """
     setpoint = list(result.get("setpoint", []))
     final = list(result.get("final_output", []))

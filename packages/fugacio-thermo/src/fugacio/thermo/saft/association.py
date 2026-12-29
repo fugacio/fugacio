@@ -179,6 +179,15 @@ def alpha_association(params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: A
 
     ``sum_i x_i [ n_{A,i}(ln X_{A,i} - X_{A,i}/2) + n_{B,i}(ln X_{B,i} - X_{B,i}/2)
     + (n_{A,i} + n_{B,i}) / 2 ]`` (Chapman-Gubbins-Jackson-Radosz).
+
+    Args:
+        params: PC-SAFT parameters.
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+        x: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        The contribution, dimensionless.
     """
     x = jnp.asarray(x, dtype=float)
     xa, xb = site_fractions(params, rho, t, x)

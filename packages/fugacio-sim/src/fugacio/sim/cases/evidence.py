@@ -17,6 +17,12 @@ def build_package(document: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
     Inline fits can originate outside the bundled corpus. Their provenance is
     then explicitly unverified. Qualification against bundled observations
     requires every training ID and source hash to match that corpus.
+
+    Args:
+        document: The case as plain data.
+
+    Returns:
+        ``(package, qualification)``.
     """
     declaration = document["property_package"]
     options = dict(declaration.get("options", {}))

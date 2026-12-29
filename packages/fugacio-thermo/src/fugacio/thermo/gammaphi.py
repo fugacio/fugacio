@@ -57,8 +57,7 @@ from fugacio.thermo.equilibrium import (
     SaturationResult,
     SaturationSolveResult,
     input_report,
-    phase_compositions,
-    rachford_rice,
+    solve_flash,
 )
 from fugacio.thermo.implicit import fixed_point_with_info, gate_tree, scanned_root_with_info
 from fugacio.thermo.reference import ln_liquid_reference_fugacity
@@ -67,7 +66,7 @@ from fugacio.thermo.vapor_pressure import VaporPressure, ambrose_walton
 ArrayLike = Array | float
 
 
-def _ln_phi_vapor(
+def _vapor_phase(
     eos: CubicEOS,
     t: ArrayLike,
     p: ArrayLike,
@@ -77,18 +76,26 @@ def _ln_phi_vapor(
     omega: Array,
     kij: Array | None,
     vapor: str,
-) -> Array:
-    """Log vapor fugacity coefficients, or zeros for an ideal-gas vapor."""
+) -> tuple[Array, Array]:
+    """``(ln phi, Z)`` of the vapor: zeros and one for an ideal gas."""
     if vapor == "ideal":
-        return jnp.zeros_like(jnp.asarray(y))
+        return jnp.zeros_like(jnp.asarray(y)), jnp.asarray(1.0)
     if vapor == "eos":
-        ln_phi, _ = ln_phi_mixture(eos, t, p, y, tc, pc, omega, phase="vapor", kij=kij)
-        return ln_phi
+        return ln_phi_mixture(eos, t, p, y, tc, pc, omega, phase="vapor", kij=kij)
     raise ValueError(f"unknown vapor model {vapor!r}; use 'ideal' or 'eos'")
 
 
 def reference_domain(t: ArrayLike, composition: Array, vapor_pressure: VaporPressure) -> Array:
-    """Whether every component present in ``composition`` has a vapor pressure at ``t``."""
+    """Whether every component present in ``composition`` has a vapor pressure at ``t``.
+
+    Args:
+        t: Temperature (K).
+        composition: Mole fractions, shape ``(n,)``.
+        vapor_pressure: Vapor pressures of the components.
+
+    Returns:
+        Whether they do.
+    """
     present = jnp.asarray(composition) > 0
     return lax.stop_gradient(jnp.all(jnp.where(present, vapor_pressure.exists(t), True)))
 
@@ -136,12 +143,37 @@ def gamma_phi_k_values(
     """
     if vapor_pressure is None:
         vapor_pressure = ambrose_walton(tc, pc, omega)
+    ln_phi_l, ln_phi_v, _ = _phase_fugacities(
+        model, t, p, x, y, tc, pc, omega, vapor_pressure, eos, kij, vapor, poynting, phi_saturation
+    )
+    return jnp.exp(ln_phi_l - ln_phi_v)
+
+
+def _phase_fugacities(
+    model: ActivityModel,
+    t: ArrayLike,
+    p: ArrayLike,
+    x: Array,
+    y: Array,
+    tc: Array,
+    pc: Array,
+    omega: Array,
+    vapor_pressure: VaporPressure,
+    eos: CubicEOS,
+    kij: Array | None,
+    vapor: str,
+    poynting: bool,
+    phi_saturation: bool,
+) -> tuple[Array, Array, Array]:
+    """``ln phi`` of the liquid and of the vapor, and the vapor's compressibility factor.
+
+    The liquid's fugacity coefficient is ``gamma_i f_i^{0,L} / P``.
+    """
     ln_f_ref = ln_liquid_reference_fugacity(
         vapor_pressure, t, p, omega, eos=eos, poynting=poynting, phi_saturation=phi_saturation
     )
-    ln_gamma = model.ln_gamma(x, t)
-    ln_phi_v = _ln_phi_vapor(eos, t, p, y, tc, pc, omega, kij, vapor)
-    return jnp.exp(ln_gamma + ln_f_ref - ln_phi_v) / jnp.asarray(p)
+    ln_phi_v, z_v = _vapor_phase(eos, t, p, y, tc, pc, omega, kij, vapor)
+    return model.ln_gamma(x, t) + ln_f_ref - jnp.log(p), ln_phi_v, z_v
 
 
 def _domain_report(
@@ -173,6 +205,27 @@ def bubble_pressure_gamma_with_info(
 
     Solved as a coupled fixed point in ``(ln P, y)``: K-values give an unnormalized
     vapor ``y* = K x`` whose sum scales the pressure until it is one.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        eos: Cubic equation of state for an EOS vapor and for the corrections.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+        vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
+        poynting: Whether to correct the liquid for pressures above its vapor pressure.
+        phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
+        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
+            critical constants.
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The pressure (Pa) and the incipient composition, with a report.
     """
     x = jnp.asarray(x)
     source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
@@ -217,7 +270,18 @@ def bubble_pressure_gamma_with_info(
 def bubble_pressure_gamma(
     model: ActivityModel, t: ArrayLike, x: Array, *args: Any, **kwargs: Any
 ) -> SaturationResult:
-    """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure."""
+    """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+        *args: Component constants ``tc``, ``pc``, and ``omega``, as in the ``_with_info`` form.
+        **kwargs: Options of the ``_with_info`` form.
+
+    Returns:
+        The pressure (Pa) and the incipient composition.
+    """
     solved = bubble_pressure_gamma_with_info(model, t, x, *args, **kwargs)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -244,6 +308,27 @@ def dew_pressure_gamma_with_info(
     Coupled fixed point in ``(ln P, x)``: with ``x_i = y_i / K_i`` (and the
     activity coefficients re-evaluated at the updated ``x``), the pressure is
     scaled until the liquid sums to one.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        y: Vapor mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        eos: Cubic equation of state for an EOS vapor and for the corrections.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+        vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
+        poynting: Whether to correct the liquid for pressures above its vapor pressure.
+        phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
+        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
+            critical constants.
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The pressure (Pa) and the incipient composition, with a report.
     """
     y = jnp.asarray(y)
     source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
@@ -288,7 +373,18 @@ def dew_pressure_gamma_with_info(
 def dew_pressure_gamma(
     model: ActivityModel, t: ArrayLike, y: Array, *args: Any, **kwargs: Any
 ) -> SaturationResult:
-    """Dew pressure and incipient liquid ``(P, x)``; NaN on failure."""
+    """Dew pressure and incipient liquid ``(P, x)``; NaN on failure.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        y: Vapor mole fractions, shape ``(n,)``.
+        *args: Component constants ``tc``, ``pc``, and ``omega``, as in the ``_with_info`` form.
+        **kwargs: Options of the ``_with_info`` form.
+
+    Returns:
+        The pressure (Pa) and the incipient composition.
+    """
     solved = dew_pressure_gamma_with_info(model, t, y, *args, **kwargs)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -299,6 +395,13 @@ def default_temperature_bracket(tc: Array, composition: Array) -> tuple[Array, A
     ``[0.2 min Tc, max Tc]`` over the components present in ``composition``: wide
     enough for cryogenic and heavy systems, and scanned for the first finite
     sign change rather than assumed valid.
+
+    Args:
+        tc: Critical temperatures (K).
+        composition: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        ``(lowest, highest)`` temperature (K).
     """
     present = jnp.asarray(composition) > 0
     tc = jnp.asarray(tc)
@@ -359,6 +462,30 @@ def bubble_temperature_gamma_with_info(
     differentiated by the implicit function theorem. For an EOS vapor the
     incipient ``y`` is settled by ``inner_iter`` sweeps (default 30) at every
     trial temperature; an ideal vapor needs none.
+
+    Args:
+        model: Liquid activity model.
+        p: Pressure (Pa).
+        x: Liquid mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        eos: Cubic equation of state for an EOS vapor and for the corrections.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+        vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
+        poynting: Whether to correct the liquid for pressures above its vapor pressure.
+        phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
+        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
+            critical constants.
+        t_min: Lower end of the search (K). Defaults to `default_temperature_bracket`.
+        t_max: Upper end of the search (K).
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
+        inner_iter: Sweeps that settle an EOS vapor's composition at each trial temperature.
+
+    Returns:
+        The temperature (K) and the incipient composition, with a report.
     """
     x = jnp.asarray(x)
     source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
@@ -399,7 +526,18 @@ def bubble_temperature_gamma_with_info(
 def bubble_temperature_gamma(
     model: ActivityModel, p: ArrayLike, x: Array, *args: Any, **kwargs: Any
 ) -> SaturationResult:
-    """Bubble temperature and incipient vapor ``(T, y)``; NaN on failure."""
+    """Bubble temperature and incipient vapor ``(T, y)``; NaN on failure.
+
+    Args:
+        model: Liquid activity model.
+        p: Pressure (Pa).
+        x: Liquid mole fractions, shape ``(n,)``.
+        *args: Component constants ``tc``, ``pc``, and ``omega``, as in the ``_with_info`` form.
+        **kwargs: Options of the ``_with_info`` form.
+
+    Returns:
+        The temperature (K) and the incipient composition.
+    """
     solved = bubble_temperature_gamma_with_info(model, p, x, *args, **kwargs)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -430,6 +568,30 @@ def dew_temperature_gamma_with_info(
     the incipient liquid ``x`` (on which the activity coefficients depend) at each
     trial temperature, on a scanned bracket (see
     `bubble_temperature_gamma_with_info`).
+
+    Args:
+        model: Liquid activity model.
+        p: Pressure (Pa).
+        y: Vapor mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        eos: Cubic equation of state for an EOS vapor and for the corrections.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+        vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
+        poynting: Whether to correct the liquid for pressures above its vapor pressure.
+        phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
+        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
+            critical constants.
+        t_min: Lower end of the search (K). Defaults to `default_temperature_bracket`.
+        t_max: Upper end of the search (K).
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
+        inner_iter: Sweeps that settle an EOS vapor's composition at each trial temperature.
+
+    Returns:
+        The temperature (K) and the incipient composition, with a report.
     """
     y = jnp.asarray(y)
     source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
@@ -482,7 +644,18 @@ def dew_temperature_gamma_with_info(
 def dew_temperature_gamma(
     model: ActivityModel, p: ArrayLike, y: Array, *args: Any, **kwargs: Any
 ) -> SaturationResult:
-    """Dew temperature and incipient liquid ``(T, x)``; NaN on failure."""
+    """Dew temperature and incipient liquid ``(T, x)``; NaN on failure.
+
+    Args:
+        model: Liquid activity model.
+        p: Pressure (Pa).
+        y: Vapor mole fractions, shape ``(n,)``.
+        *args: Component constants ``tc``, ``pc``, and ``omega``, as in the ``_with_info`` form.
+        **kwargs: Options of the ``_with_info`` form.
+
+    Returns:
+        The temperature (K) and the incipient composition.
+    """
     solved = dew_temperature_gamma_with_info(model, p, y, *args, **kwargs)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -490,7 +663,19 @@ def dew_temperature_gamma(
 def flash_pt_gamma(
     model: ActivityModel, t: ArrayLike, p: ArrayLike, z: Array, *args: Any, **kwargs: Any
 ) -> FlashResult:
-    """Isothermal flash value; NaN when `flash_pt_gamma_with_info` reports failure."""
+    """Isothermal flash value; NaN when `flash_pt_gamma_with_info` reports failure.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        *args: Component constants ``tc``, ``pc``, and ``omega``, as in the ``_with_info`` form.
+        **kwargs: Options of the ``_with_info`` form.
+
+    Returns:
+        The vapor fraction, the phase compositions, and the K-values.
+    """
     solved = flash_pt_gamma_with_info(model, t, p, z, *args, **kwargs)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -516,10 +701,33 @@ def flash_pt_gamma_with_info(
     """Isothermal-isobaric gamma-phi flash by successive substitution.
 
     Iterates the gamma-phi K-values to a fixed point in ``ln K`` with the
-    Rachford-Rice material balance closing the phase split at each step. The
+    Rachford-Rice material balance closing the phase split at each step, from more than
+    one starting liquid if necessary (`fugacio.thermo.equilibrium.solve_flash`). The
     converged ``beta``, ``x``, ``y`` are differentiable with respect to
     ``(T, P, z)`` and the activity-model parameters. A present supercritical
     component is ``OUT_OF_DOMAIN``.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        eos: Cubic equation of state for an EOS vapor and for the corrections.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+        vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
+        poynting: Whether to correct the liquid for pressures above its vapor pressure.
+        phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
+        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
+            critical constants.
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The split and its report.
     """
     z = jnp.asarray(z)
     source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
@@ -530,44 +738,21 @@ def flash_pt_gamma_with_info(
         model,
         jnp.asarray(t, dtype=float),
         jnp.asarray(p, dtype=float),
-        z,
         tc,
         pc,
         omega,
         source,
+        z,
     )
 
-    def g(ln_k: Array, theta: Any) -> Array:
-        model_, t_, p_, z_, tc_, pc_, omega_, source_ = theta
-        k = jnp.exp(ln_k)
-        beta = rachford_rice(z_, k)
-        # Normalized trial phases (a no-op at an interior root); activity
-        # coefficients are only defined for mole fractions.
-        x, y = phase_compositions(z_, k, beta)
-        x, y = x / jnp.sum(x), y / jnp.sum(y)
-        k_new = gamma_phi_k_values(
-            model_,
-            t_,
-            p_,
-            x,
-            y,
-            tc_,
-            pc_,
-            omega_,
-            eos=eos,
-            kij=kij,
-            vapor=vapor,
-            poynting=poynting,
-            phi_saturation=phi_saturation,
-            vapor_pressure=source_,
-        )
-        return jnp.log(k_new)
+    def phases(theta: Any, x: Array, y: Array) -> tuple[Array, Array, Array]:
+        model_, t_, p_, tc_, pc_, omega_, source_, _ = theta
+        return _phase_fugacities(
+            model_, t_, p_, x, y, tc_, pc_, omega_, source_, eos, kij, vapor, poynting,
+            phi_saturation,
+        )  # fmt: skip
 
-    solved = fixed_point_with_info(g, jnp.log(k0), theta, tol, max_iter)
-    k = jnp.exp(solved.value)
-    beta = rachford_rice(z, k)
-    x, y = phase_compositions(z, k, beta)
+    solved = solve_flash(phases, theta, z, k0, lambda beta: beta, tol=tol, max_iter=max_iter)
     report = _domain_report(solved.report, t, z, source)
     report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
-    value = gate_tree(FlashResult(beta=beta, x=x, y=y, k=k), report.converged, theta)
-    return FlashSolveResult(value, report)
+    return FlashSolveResult(gate_tree(solved.value, report.converged, theta), report)

@@ -76,7 +76,7 @@ def test_batched_saturation_pressures_terminate_for_extreme_column_trials() -> N
     # is NaN rather than a finite guess; the liquid-vapor lanes all converge.
     assert bool(jnp.all(jnp.isnan(actual) | (actual > 0.0)))
     assert bool(jnp.all(jnp.isfinite(actual[liquid_vapor])))
-    assert actual[liquid_vapor] == pytest.approx(expected, rel=1e-6)
+    assert jnp.allclose(actual[liquid_vapor], expected, rtol=1e-6)
 
 
 def test_rachford_rice_residual_is_zero() -> None:

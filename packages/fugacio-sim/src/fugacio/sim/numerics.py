@@ -261,6 +261,20 @@ def newton_iterations(
     ``jacobian`` supplies a structured matrix. Bounds restrict trial points;
     residual-decreasing backtracking retains the best state on failure. This
     primal routine attaches no derivative to its iteration history.
+
+    Args:
+        residual: Function ``residual(x, parameters)``.
+        jacobian: Function that gives its structured Jacobian.
+        start: First estimate.
+        parameters: Parameters of the residual.
+        scale: Characteristic size of each unknown.
+        tolerance: Largest scaled residual of a solution.
+        max_iterations: Largest number of steps.
+        lower: Lower bounds of the unknowns.
+        upper: Upper bounds of the unknowns.
+
+    Returns:
+        The best iterate and its report. No derivative is attached.
     """
     start, parameters = jax.lax.stop_gradient((start, parameters))
     scale = jnp.maximum(jnp.abs(start), 1.0) if scale is None else scale

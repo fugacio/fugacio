@@ -26,6 +26,15 @@ def derivative_strategy(
     forward mode on a tie. This is a direction-count heuristic, not a promise
     that one orientation is faster for every property package. A batch size
     of one keeps tangent storage bounded for large nested process models.
+
+    Args:
+        inputs: Number of inputs.
+        outputs: Number of outputs.
+        mode: ``"auto"``, ``"forward"``, or ``"reverse"``.
+        batch_size: Directions to evaluate at once.
+
+    Returns:
+        The options, and the number of directions they take.
     """
     if mode not in ("auto", "forward", "reverse"):
         raise ValueError("derivative mode must be auto, forward, or reverse")
@@ -119,6 +128,14 @@ def linearize(
     Use an explicit vector adapter for parameter dictionaries or metric trees.
     The calculation needn't be wrapped in a single JIT; compiled unit kernels
     can retain their own compilation boundaries in a larger flowsheet.
+
+    Args:
+        function: Function from one array to another.
+        point: Point of evaluation.
+        has_aux: Whether ``function`` also returns results that aren't differentiated.
+
+    Returns:
+        The value and its derivative.
     """
     point = jnp.asarray(point)
     if has_aux:

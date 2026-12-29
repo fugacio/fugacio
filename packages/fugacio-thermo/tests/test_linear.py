@@ -234,7 +234,9 @@ def test_matrix_parameter_gradient_including_border_and_transpose():
         return jnp.sum(jnp.sin(value))
 
     for op in (jax.grad, jax.hessian):
-        assert op(objective)(1.1) == pytest.approx(op(lambda t: objective(t, True))(1.1), rel=1e-9)
+        assert op(objective)(1.1) == pytest.approx(
+            float(op(lambda t: objective(t, True))(1.1)), rel=1e-9
+        )
 
 
 def test_sequential_dense_assembly_matches_vectorized_and_higher_derivatives():

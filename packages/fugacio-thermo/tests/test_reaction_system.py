@@ -38,7 +38,7 @@ def test_reference_rate_is_dimensional_and_differentiable():
     )
     assert rate.rate(t, inputs) == pytest.approx(expected)
     f = jax.jit(lambda k: replace(rate, k_forward=k).rate(t, inputs))
-    assert jax.grad(f)(2.0) == pytest.approx((f(2.001) - f(1.999)) / 0.002, rel=1e-8)
+    assert jax.grad(f)(2.0) == pytest.approx(float(f(2.001) - f(1.999)) / 0.002, rel=1e-8)
 
 
 def test_detailed_balance_uses_same_equilibrium_constant():

@@ -224,13 +224,27 @@ def segment_diameter(params: SaftParameters, t: ArrayLike) -> Array:
 
 
 def sigma_ij(params: SaftParameters) -> Array:
-    """Lorentz combining rule ``sigma_ij = (sigma_i + sigma_j) / 2`` (meters)."""
+    """Lorentz combining rule ``sigma_ij = (sigma_i + sigma_j) / 2`` (meters).
+
+    Args:
+        params: PC-SAFT parameters.
+
+    Returns:
+        Diameters (m), shape ``(n, n)``.
+    """
     s = params.sigma
     return 0.5 * (s[:, None] + s[None, :])
 
 
 def epsilon_ij(params: SaftParameters) -> Array:
-    """Berthelot combining rule ``epsilon_ij = sqrt(eps_i eps_j) (1 - k_ij)`` (kelvin)."""
+    """Berthelot combining rule ``epsilon_ij = sqrt(eps_i eps_j) (1 - k_ij)`` (kelvin).
+
+    Args:
+        params: PC-SAFT parameters.
+
+    Returns:
+        Energies over Boltzmann's constant (K), shape ``(n, n)``.
+    """
     e = params.epsilon
     geom = jnp.sqrt(e[:, None] * e[None, :])
     return geom * (1.0 - params.kij)

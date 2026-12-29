@@ -64,7 +64,14 @@ def _failure_detail(check: dict[str, Any]) -> str:
 
 
 def render_report(run: CaseRun) -> str:
-    """Render only recorded values, keeping qualification and acceptance distinct."""
+    """Render only recorded values, keeping qualification and acceptance distinct.
+
+    Args:
+        run: The run.
+
+    Returns:
+        The report, in Markdown.
+    """
     d = run.to_dict()
     lines = [
         f"# {_cell(d['case']['name'])}",
@@ -292,6 +299,12 @@ def render_artifact(artifact: dict[str, Any]) -> str:
 
     A run gets the full engineering report (`render_report`), and a study or a
     comparison gets tables of its results. Nothing is recomputed.
+
+    Args:
+        artifact: The artifact.
+
+    Returns:
+        The report, in Markdown.
     """
     data = verify_artifact(artifact)
     kind = data["kind"]
