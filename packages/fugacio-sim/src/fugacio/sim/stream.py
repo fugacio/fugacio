@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from fugacio.thermo.diagnostics import (
@@ -30,6 +31,30 @@ if TYPE_CHECKING:
     from fugacio.sim.properties import Model
 
 ArrayLike = Array | float
+
+
+def _check_state(z: Array, flow: ArrayLike, t: ArrayLike, p: ArrayLike) -> None:
+    """Reject concrete values that can't describe a stream; traced values pass."""
+
+    def concrete(value: ArrayLike) -> np.ndarray | None:
+        return None if isinstance(value, jax.core.Tracer) else np.asarray(value)
+
+    fractions = concrete(z)
+    if fractions is not None:
+        if not np.all(np.isfinite(fractions)) or np.any(fractions < 0):
+            raise ValueError(f"mole fractions must be nonnegative numbers; got {fractions}")
+        if abs(fractions.sum() - 1.0) > 1e-8:
+            raise ValueError(f"mole fractions must add up to 1, not {fractions.sum():.10g}")
+    for label, value, smallest in (
+        ("flow", concrete(flow), "nonnegative"),
+        ("temperature", concrete(t), "positive"),
+        ("pressure", concrete(p), "positive"),
+    ):
+        if value is None:
+            continue
+        valid = value >= 0 if smallest == "nonnegative" else value > 0
+        if not np.all(np.isfinite(value) & valid):
+            raise ValueError(f"the stream's {label} must be {smallest}; got {value}")
 
 
 @dataclass(frozen=True)
@@ -135,35 +160,33 @@ class Stream:
 
         Args:
             components: Component names.
-            z: Mole fractions, one per component, which must add up to 1.
+            z: Mole fractions, one per component. They can't be negative, and must
+                add up to 1.
             flow: Total molar flow (mol/s).
             t: Temperature (K).
             p: Pressure (Pa).
             phase: ``"liquid"``, ``"vapor"``, or ``None`` to leave the phase open.
 
         Raises:
-            ValueError: If ``phase`` isn't liquid, vapor, or None, or if ``z`` doesn't
-                match a list of distinct components.
-            ConvergenceError: If concrete mole fractions don't add up to 1.
+            ValueError: If ``phase`` isn't liquid, vapor, or None; if ``z`` doesn't
+                match a list of distinct components; or if a concrete fraction, flow,
+                temperature, or pressure is invalid.
         """
         if phase not in (None, "liquid", "vapor"):
             raise ValueError("phase must be 'liquid', 'vapor', or None")
-        z = jnp.asarray(z)
+        z = jnp.asarray(z, dtype=float)
         if (
             z.shape != (len(components),)
             or not components
             or len(set(components)) != len(components)
         ):
             raise ValueError("fractions must match a nonempty unique component basis")
-        fractions_report = residual_report(
-            jnp.atleast_1d(jnp.sum(z) - 1.0), failure=SolveStatus.INVALID_INPUT
-        )
-        require_converged(fractions_report, "stream mole fractions")
+        _check_state(z, flow, t, p)
         n = z * jnp.asarray(flow)
         return cls(
             n=n,
-            t=jnp.asarray(t),
-            p=jnp.asarray(p),
+            t=jnp.asarray(t, dtype=float),
+            p=jnp.asarray(p, dtype=float),
             components=tuple(components),
             vapor_n=None if phase is None else (n if phase == "vapor" else jnp.zeros_like(n)),
         )
