@@ -126,7 +126,7 @@ def _reaction_equilibrium(
 
 def _reactor(
     components: list[str],
-    equation: str,
+    equations: list[str],
     n: list[float],
     temperature: float,
     pressure: float,
@@ -134,7 +134,7 @@ def _reactor(
     adiabatic: bool = False,
     t_out: float | None = None,
     conversion: float | None = None,
-    extent: float | None = None,
+    extents: list[float] | None = None,
     a: float | None = None,
     ea: float | None = None,
     orders: list[float] | None = None,
@@ -142,17 +142,21 @@ def _reactor(
     phase: str = "vapor",
     method: str = "pr",
 ) -> JsonDict:
-    """Single-reaction reactor with material and energy balances."""
+    """Reactor with material and energy balances."""
     if adiabatic and t_out is not None:
         raise ValueError("choose an adiabatic reactor or an outlet temperature, not both")
     kinetic = {"a": a, "ea": ea, "orders": orders, "volume": volume}
-    fixed = {"conversion": conversion, "extent": extent}
+    fixed = {"conversion": conversion, "extents": extents}
     wanted = {"stoichiometric": fixed, "equilibrium": {}}.get(mode, kinetic)
     extra = [k for k, v in (kinetic | fixed).items() if v is not None and k not in wanted]
     if extra:
         raise ValueError(f"mode={mode!r} doesn't use {', '.join(extra)}")
     names = distinct(components)
-    rxn = _reaction(equation, names)
+    rxns = [_reaction(equation, names) for equation in equations]
+    if len(rxns) > 1 and (mode in ("cstr", "pfr") or conversion is not None):
+        raise ValueError(
+            "several reactions need mode='equilibrium', or mode='stoichiometric' with extents"
+        )
     feed = Stream(
         amounts(names, n, "n"), jnp.asarray(temperature), jnp.asarray(pressure), tuple(names)
     )
@@ -160,11 +164,14 @@ def _reactor(
     heat: JsonDict = {"t_out": t_out, "duty": 0.0 if adiabatic else None, "model": model}
     res: Any
     if mode == "equilibrium":
-        res = equilibrium_reactor(feed, rxn, phase=phase, **heat)
+        res = equilibrium_reactor(feed, rxns, phase=phase, **heat)
     elif mode == "stoichiometric":
-        if (conversion is None) == (extent is None):
-            raise ValueError("mode='stoichiometric' takes exactly one of conversion and extent")
-        res = stoichiometric_reactor(feed, rxn, extent=extent, conversion=conversion, **heat)
+        if (conversion is None) == (extents is None):
+            raise ValueError("mode='stoichiometric' takes exactly one of conversion and extents")
+        if extents is not None and len(extents) != len(rxns):
+            raise ValueError("extents needs one entry for each equation")
+        given = None if extents is None else jnp.asarray(extents, dtype=float)
+        res = stoichiometric_reactor(feed, rxns, extent=given, conversion=conversion, **heat)
     else:
         if a is None or ea is None or orders is None or volume is None:
             raise ValueError(f"mode={mode!r} needs a, ea, orders, and volume")
@@ -172,13 +179,13 @@ def _reactor(
             raise ValueError("orders needs one entry per component; use 0 where it has no effect")
         law = PowerLaw(a=jnp.asarray(a), ea=jnp.asarray(ea), orders=jnp.asarray(orders))
         unit = cstr if mode == "cstr" else pfr
-        res = unit(feed, rxn, volume, law, phase=phase, **heat)
+        res = unit(feed, rxns[0], volume, law, phase=phase, **heat)
     result = {
         "mode": mode,
         "components": names,
         "outlet": stream_dict(res.outlet),
         "duty_w": float(res.duty),
-        "extent_mol_s": float(jnp.atleast_1d(res.extent)[0]),
+        "extents_mol_s": floats(jnp.atleast_1d(res.extent)),
         "conversion": [
             (fed - left) / fed if fed > 0.0 else None
             for fed, left in zip(floats(feed.n), floats(res.outlet.n), strict=True)
@@ -189,7 +196,7 @@ def _reactor(
 
 def _reactive_flash(
     components: list[str],
-    equation: str,
+    equations: list[str],
     n: list[float],
     temperature: float,
     pressure: float,
@@ -198,23 +205,23 @@ def _reactive_flash(
     """Flash with simultaneous chemical and vapor-liquid equilibrium (gamma-phi)."""
     names = distinct(components)
     model = package(names, method)
-    rxn = _reaction(equation, names)
+    rxns = [_reaction(equation, names) for equation in equations]
     feed = Stream(
         amounts(names, n, "n"), jnp.asarray(temperature), jnp.asarray(pressure), tuple(names)
     )
-    res = reactive_flash(feed, rxn, temperature, pressure, model=model)
+    res = reactive_flash(feed, rxns, temperature, pressure, model=model)
     products = {
         name: {"flow_mol_s": float(s.total), "composition": floats(s.z) if s.total > 0 else None}
         for name, s in (("vapor", res.vapor), ("liquid", res.liquid))
     }
     result = {
         "components": names,
-        "equation": equation,
+        "equations": equations,
         "temperature_k": temperature,
         "pressure_pa": pressure,
         "method": method,
         "vapor_fraction": float(res.beta),
-        "extent_mol_s": float(jnp.atleast_1d(res.extent)[0]),
+        "extents_mol_s": floats(jnp.atleast_1d(res.extent)),
         "duty_w": float(res.duty),
         **products,
     }
@@ -256,10 +263,17 @@ def reaction_tool_specs() -> list[ToolSpec]:
             "Balanced reaction of components, such as 'nitrogen + 3 hydrogen = 2 ammonia'"
         ),
     }
+    equations = {
+        "type": "array",
+        "items": equation,
+        "minItems": 1,
+        "maxItems": 20,
+        "description": "Independent reactions",
+    }
     flows = numbers("Feed flow of each component (mol/s)", high=20)
     state = {
         "components": component_list(),
-        "equation": equation,
+        "equations": equations,
         "n": flows,
         "temperature": temperature("Feed temperature"),
         "pressure": pressure(),
@@ -286,13 +300,7 @@ def reaction_tool_specs() -> list[ToolSpec]:
             parameters=parameters(
                 {
                     "components": component_list(),
-                    "equations": {
-                        "type": "array",
-                        "items": equation,
-                        "minItems": 1,
-                        "maxItems": 20,
-                        "description": "Independent reactions",
-                    },
+                    "equations": equations,
                     "n": numbers("Feed amount of each component (mol)", high=20),
                     "temperature": temperature(),
                     "pressure": pressure(),
@@ -309,9 +317,10 @@ def reaction_tool_specs() -> list[ToolSpec]:
         ToolSpec(
             name="reactor",
             description=(
-                "Reactor with one reaction and an energy balance. mode='equilibrium' gives "
-                "the equilibrium outlet, 'stoichiometric' takes conversion or extent, and "
-                "'cstr' and 'pfr' take a, ea, orders, and volume. The outlet has the feed's "
+                "Reactor with an energy balance. mode='equilibrium' brings one or more reactions "
+                "to equilibrium, 'stoichiometric' takes extents, or the conversion of one "
+                "reaction, and 'cstr' and 'pfr' take one reaction with a, ea, orders, and "
+                "volume. The outlet has the feed's "
                 "temperature, or t_out, and the duty follows; with adiabatic=true, the outlet "
                 "temperature follows."
             ),
@@ -327,7 +336,7 @@ def reaction_tool_specs() -> list[ToolSpec]:
                     "conversion": number(
                         "Fraction of the limiting reactant that reacts", minimum=0, maximum=1
                     ),
-                    "extent": number("Extent of reaction (mol/s)"),
+                    "extents": numbers("Extent of each reaction (mol/s)", high=20),
                     "a": positive(
                         "Rate constant at infinite temperature, for a rate in mol/(m^3 s) and "
                         "concentrations in mol/m^3"
