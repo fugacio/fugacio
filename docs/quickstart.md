@@ -109,7 +109,7 @@ nrtl = package_for(("ethanol", "water"), "nrtl")
 beer = Stream.from_fractions(
     ("ethanol", "water"), x, flow=100.0, t=300.0, p=101325.0
 )
-heater(beer, t_out=350.0, model=nrtl).duty  # 445,600 W
+heater(beer, t_out=350.0, model=nrtl).duty  # 441,300 W
 ```
 
 [Property packages](property-packages.md) helps you choose one.
@@ -148,7 +148,7 @@ result = plant.solve_with_info({"p_low": 5e5})
 result.converged                        # True
 result.streams["product"].total         # 28.483 mol/s
 result.streams["recycle"].total         # 16.363 mol/s
-result.units["compressor"].work / 1000  # 72.6 kW
+result.units["compressor"].work / 1000  # 72.7 kW
 ```
 
 Each `lambda` is a small function. Its last argument, `th`, is the dictionary of parameters.
@@ -174,7 +174,7 @@ Each run gets an ID and a set of checks, and the report shows what passed:
 | Metric | Value | Unit |
 | --- | ---: | --- |
 | `annual_cost` | 470.31547 | USD/yr |
-| `duty` | 2.0412998 | kW |
+| `duty` | 2.0469345 | kW |
 | `product_temperature` | 350 | K |
 
 ## Where to go next

@@ -206,7 +206,7 @@ def test_hda_lite_plant_closes_and_meets_specs() -> None:
 # 2. Depropanizer with a feed/bottoms economiser loop
 # --------------------------------------------------------------------------- #
 C3 = ("propane", "n-butane", "n-pentane")
-_C3_SPECS = [recovery(0, "distillate", 0.98), purity("distillate", 0, 0.95)]
+_C3_SPECS = [recovery(0, "distillate", 0.98), purity(0, "distillate", 0.95)]
 
 
 def _c3_column(feed: Stream) -> tuple[Stream, Stream]:

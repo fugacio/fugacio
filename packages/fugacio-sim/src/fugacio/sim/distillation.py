@@ -31,12 +31,14 @@ Unknowns are the logarithms of the component liquid and vapor flows leaving
 every stage (so flows stay positive through the Newton iteration) plus the stage
 temperatures and the condenser/reboiler duties; the equilibrium relations are
 written in logarithmic form so trace components are as well conditioned as bulk
-ones. A bubble-point (Wang-Henke) sweep seeds the iteration, then
-`fugacio.thermo.implicit.newton_system_with_info` converges it with a backtracking line
-search. The converged column is differentiable with respect to the feeds, the
-pressure profile, the specifications, the side-draw fractions, the duties, and the
-property package by the implicit function theorem, so column design variables
-can be optimized by gradient descent through a fully rigorous model.
+ones. Newton's method alone converges only from a profile that is already close, so
+the solve starts from an estimate of the products and a few bubble-point sweeps,
+follows the start-up of a column with a set reflux ratio and product rate to its
+steady state, and then moves the specifications to their targets. The converged column
+is differentiable with respect to the feeds, the pressure profile, the specifications,
+the side-draw fractions, the duties, and the property package by the implicit function
+theorem, so column design variables can be optimized by gradient descent through a
+fully rigorous model.
 
 `absorber` and `stripper` are thin wrappers for the two-feed, no-condenser,
 no-reboiler configurations.
@@ -45,7 +47,7 @@ no-reboiler configurations.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import partial
 from typing import Any, NamedTuple
 
@@ -55,17 +57,16 @@ from jax import Array
 
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.reaction_units import reaction_parameter_validity
-from fugacio.sim.stream import Stream
+from fugacio.sim.stream import Stream, component_index
 from fugacio.thermo import PropertyPackage
-from fugacio.thermo.activity.models import NRTL
-from fugacio.thermo.diagnostics import SolveReport, SolveResult, SolveStatus, require_converged
-from fugacio.thermo.implicit import (
-    fixed_point_with_info,
-    gate_derivative,
-    implicit_solution,
-    newton_system_with_info,
+from fugacio.thermo.diagnostics import (
+    SolveReport,
+    SolveStatus,
+    require_converged,
+    residual_report,
 )
-from fugacio.thermo.linear import BlockLayout
+from fugacio.thermo.implicit import fixed_point_with_info, gate_derivative, implicit_solution
+from fugacio.thermo.linear import BlockLayout, DenseJacobian
 from fugacio.thermo.package import GammaPhiPackage
 from fugacio.thermo.reaction_system import ReactionSet
 
@@ -75,8 +76,15 @@ ArrayLike = Array | float
 _T_SCALE = 100.0
 #: Molar enthalpy scale (J/mol) for the stage energy balances.
 _H_MOLAR_SCALE = 1.0e4
+#: Bubble-point sweeps that shape the starting profile.
+_SWEEPS = 4
+#: Changes in mole fraction and in temperature (K) that one relaxation step aims for.
+_RELAX_X, _RELAX_T = 0.15, 20.0
 #: Floor on any component flow used to seed the logarithmic unknowns (mol/s).
 _FLOW_FLOOR = 1.0e-12
+# Least vapor on a stage of the stand-in column, as a share of the feed. A stage that
+# dries out has no equilibrium to solve.
+_LEAST_VAPOR = 0.3
 
 
 # --------------------------------------------------------------------------- #
@@ -145,7 +153,7 @@ class ColumnSpec:
             ``"reboiler_duty"``, ``"mole_fraction"``, ``"recovery"``,
             ``"component_flow"``, ``"stage_temperature"``.
         value: Target value (differentiable).
-        component: Component index for composition / recovery / flow specs.
+        component: Component name or index for composition / recovery / flow specs.
         product: ``"distillate"``, ``"bottoms"``, or ``"draw:<k>"`` (the ``k``-th
             side draw, zero-based) for product-based specs.
         stage: Stage number for ``"stage_temperature"``.
@@ -153,7 +161,7 @@ class ColumnSpec:
 
     kind: str
     value: ArrayLike
-    component: int | None = None
+    component: int | str | None = None
     product: str = "distillate"
     stage: int | None = None
 
@@ -193,25 +201,28 @@ def reboiler_duty(value: ArrayLike) -> ColumnSpec:
     return ColumnSpec("reboiler_duty", value)
 
 
-def purity(product: str, component: int, value: ArrayLike) -> ColumnSpec:
-    """Spec the mole fraction of ``component`` in ``product``.
+def purity(component: int | str, product: str, value: ArrayLike) -> ColumnSpec:
+    """Spec the mole fraction of a component in a product, between 0 and 1.
 
-    ``component`` is the component's index in the feed. ``product`` is ``"distillate"``,
-    ``"bottoms"``, or ``"draw:<k>"`` for side draw ``k``, counting from zero.
+    Args:
+        component: Name or index of the component.
+        product: ``"distillate"``, ``"bottoms"``, or ``"draw:<k>"`` for side draw
+            ``k``, counting from zero.
+        value: Target mole fraction.
     """
     return ColumnSpec("mole_fraction", value, component=component, product=product)
 
 
-def recovery(component: int, product: str, value: ArrayLike) -> ColumnSpec:
-    """Spec the fraction of the fed ``component`` that leaves in ``product``.
+def recovery(component: int | str, product: str, value: ArrayLike) -> ColumnSpec:
+    """Spec the fraction of a fed component that leaves in a product.
 
-    The arguments mean the same as in `purity`, but ``component`` comes first here.
+    The arguments mean the same as in `purity`.
     """
     return ColumnSpec("recovery", value, component=component, product=product)
 
 
-def component_flow(product: str, component: int, value: ArrayLike) -> ColumnSpec:
-    """Spec the molar flow of ``component`` in ``product`` (mol/s).
+def component_flow(component: int | str, product: str, value: ArrayLike) -> ColumnSpec:
+    """Spec the molar flow of a component in a product (mol/s).
 
     The arguments mean the same as in `purity`.
     """
@@ -504,6 +515,119 @@ def _reaction_sources(
     return generation, rates, -generation @ system.formation_enthalpy
 
 
+_FRACTION_SPECS = ("mole_fraction", "recovery")
+
+
+def _spec_goals(theta: dict[str, Any], st: _Structure) -> Array:
+    """Targets of the column specifications, in the coordinates of `_spec_measures`."""
+    goals = []
+    for kind, value in zip(st.spec_kinds, theta["specs"], strict=True):
+        if kind == "mole_fraction" or (kind == "recovery" and not st.reacting):
+            goals.append(jnp.log(value) - jnp.log1p(-value))
+        elif kind in ("recovery", "component_flow"):
+            goals.append(jnp.log(value))
+        else:
+            goals.append(value)
+    return jnp.reshape(jnp.asarray(goals, dtype=float), (len(goals),))
+
+
+def _spec_measures(
+    un: _Unknowns, liq: Array, v: Array, theta: dict[str, Any], st: _Structure
+) -> Array:
+    """What the column makes of each specified quantity.
+
+    A purity or a recovery is measured by the logarithm of its ratio to the rest, and a
+    component flow by its logarithm. Newton's method then sees a tight specification,
+    such as 99.99%, about as easily as a loose one.
+    """
+    top, bottom = jnp.sum(v[0]), jnp.sum(liq[st.n - 1])
+    out = []
+    for kind, comp, prod, stage in zip(
+        st.spec_kinds, st.spec_components, st.spec_products, st.spec_stages, strict=True
+    ):
+        if kind == "reflux_ratio":
+            out.append(jnp.sum(liq[0]) / top)
+        elif kind == "reflux_rate":
+            out.append(jnp.sum(liq[0]))
+        elif kind == "distillate_rate":
+            out.append(top)
+        elif kind == "bottoms_rate":
+            out.append(bottom)
+        elif kind == "boilup_ratio":
+            out.append(jnp.sum(v[st.n - 1]) / bottom)
+        elif kind == "condenser_duty":
+            out.append(un.q_c)
+        elif kind == "reboiler_duty":
+            out.append(un.q_r)
+        elif kind == "stage_temperature":
+            out.append(un.t[stage])
+        elif kind in ("mole_fraction", "recovery", "component_flow"):
+            flows = _product_flows(prod, liq, v, theta["s_l"], theta["s_v"], st)
+            wanted = jnp.log(flows[comp])
+            if kind == "mole_fraction":
+                others = jnp.arange(st.c) != comp
+                out.append(wanted - jnp.log(jnp.sum(jnp.where(others, flows, 0.0))))
+            elif kind == "component_flow":
+                out.append(wanted)
+            elif st.reacting:
+                out.append(wanted - jnp.log(jnp.sum(theta["f"][:, comp])))
+            else:
+                # The other products hold the rest of the component.
+                names = (
+                    "distillate",
+                    "bottoms",
+                    *(f"draw:{k}" for k in range(len(st.draw_stages))),
+                )
+                rest = [
+                    _product_flows(name, liq, v, theta["s_l"], theta["s_v"], st)[comp]
+                    for name in names
+                    if name != prod
+                ]
+                out.append(wanted - jnp.log(jnp.sum(jnp.stack(rest))))
+        else:
+            raise ValueError(f"unknown column spec kind {kind!r}")
+    return jnp.reshape(jnp.asarray(out, dtype=float), (len(out),))
+
+
+def _spec_rows(un: _Unknowns, liq: Array, v: Array, theta: dict[str, Any], st: _Structure) -> Array:
+    """Scaled residual of every column specification."""
+    f_total = theta["f_total"]
+    goals = _spec_goals(theta, st)
+    path = theta.get("path")
+    if path is not None:
+        goals = path["goals"]
+    scales = []
+    for kind, value in zip(st.spec_kinds, theta["specs"], strict=True):
+        if kind in ("reflux_ratio", "boilup_ratio"):
+            scales.append(jnp.maximum(jnp.abs(value), 1.0))
+        elif kind in ("reflux_rate", "distillate_rate", "bottoms_rate"):
+            scales.append(f_total)
+        elif kind in ("condenser_duty", "reboiler_duty"):
+            scales.append(f_total * _H_MOLAR_SCALE)
+        elif kind == "stage_temperature":
+            scales.append(jnp.asarray(_T_SCALE))
+        else:
+            scales.append(jnp.asarray(1.0))
+    rows = (_spec_measures(un, liq, v, theta, st) - goals) / jnp.reshape(
+        jnp.asarray(scales, dtype=float), goals.shape
+    )
+    if path is None:
+        return rows
+    # The stand-in column has a set reflux ratio and product rate.
+    easy = []
+    if st.has_condenser:
+        ratio = theta["traffic"]["reflux_ratio"]
+        easy.append((jnp.sum(liq[0]) / jnp.sum(v[0]) - ratio) / jnp.maximum(ratio, 1.0))
+    if st.has_condenser and st.has_reboiler:
+        easy.append((jnp.sum(v[0]) - theta["traffic"]["distillate_rate"]) / f_total)
+    elif st.has_reboiler:
+        rate = f_total - theta["traffic"]["distillate_rate"]
+        easy.append((jnp.sum(liq[st.n - 1]) - rate) / f_total)
+    return jnp.where(
+        path["relaxing"], jnp.reshape(jnp.asarray(easy, dtype=float), rows.shape), rows
+    )
+
+
 def _residuals(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
     """Scaled MESH residual vector plus the column specifications."""
     pkg: PropertyPackage = theta["pkg"]
@@ -546,6 +670,11 @@ def _residuals(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
         l_above + v_below + f + generation - (1.0 + s_l)[:, None] * liq - (1.0 + s_v)[:, None] * v
     ) / f_total
 
+    if "path" in theta:
+        # Relaxation holds the liquid on each stage back, as its inventory would. The
+        # term is zero here, but its derivative isn't.
+        mat = mat - theta["path"]["rate"] * (x - jax.lax.stop_gradient(x))
+
     # E: Murphree-corrected equilibrium in log form. The vapor from below is
     # the composition leaving the stage underneath; the bottom stage has none, so
     # its efficiency is effectively one.
@@ -579,47 +708,8 @@ def _residuals(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
         - (1.0 + s_v) * big_v * h_v
     ) / (f_total * _H_MOLAR_SCALE)
 
-    # Column specifications.
-    specs = []
-    for kind, comp, prod, stage, value in zip(
-        st.spec_kinds,
-        st.spec_components,
-        st.spec_products,
-        st.spec_stages,
-        theta["specs"],
-        strict=True,
-    ):
-        if kind == "reflux_ratio":
-            specs.append((big_l[0] / big_v[0] - value) / jnp.maximum(jnp.abs(value), 1.0))
-        elif kind == "reflux_rate":
-            specs.append((big_l[0] - value) / f_total)
-        elif kind == "distillate_rate":
-            specs.append((big_v[0] - value) / f_total)
-        elif kind == "bottoms_rate":
-            specs.append((big_l[n - 1] - value) / f_total)
-        elif kind == "boilup_ratio":
-            specs.append((big_v[n - 1] / big_l[n - 1] - value) / jnp.maximum(jnp.abs(value), 1.0))
-        elif kind == "condenser_duty":
-            specs.append((un.q_c - value) / (f_total * _H_MOLAR_SCALE))
-        elif kind == "reboiler_duty":
-            specs.append((un.q_r - value) / (f_total * _H_MOLAR_SCALE))
-        elif kind == "stage_temperature":
-            specs.append((t[stage] - value) / _T_SCALE)
-        else:
-            flows = _product_flows(prod, liq, v, s_l, s_v, st)
-            if kind == "mole_fraction":
-                specs.append(flows[comp] / jnp.sum(flows) - value)
-            elif kind == "recovery":
-                specs.append(flows[comp] / jnp.sum(f[:, comp]) - value)
-            elif kind == "component_flow":
-                specs.append((flows[comp] - value) / f_total)
-            else:
-                raise ValueError(f"unknown column spec kind {kind!r}")
-
-    parts = [mat.reshape(-1), equil.reshape(-1), energy]
-    if specs:
-        parts.append(jnp.stack([jnp.reshape(s, ()) for s in specs]))
-    return jnp.concatenate(parts)
+    specs = _spec_rows(un, liq, v, theta, st)
+    return jnp.concatenate([mat.reshape(-1), equil.reshape(-1), energy, specs])
 
 
 # --------------------------------------------------------------------------- #
@@ -633,28 +723,158 @@ def _k_estimate(pkg: PropertyPackage, t: Array, p: Array, x: Array) -> Array:
     A phi-phi package evaluated with ``y == x`` returns ``K = 1`` wherever the
     EOS has a single density root, so the vapor composition is first estimated
     from the package's composition-light `k_seed` (Wilson for a cubic) and the
-    rigorous K-values are then evaluated against that vapor.
+    rigorous K-values are then evaluated against that vapor. Where even that leaves
+    the EOS with one root, the seed values stand.
     """
-    y = pkg.k_seed(t, p, x) * x
-    y = y / jnp.sum(y)
-    return pkg.k_values(t, p, x, y)
+    seed = pkg.k_seed(t, p, x)
+    y = seed * x
+    k = pkg.k_values(t, p, x, y / jnp.sum(y))
+    present = x > 1e-8
+
+    def spread(values: Array) -> Array:
+        logs = jnp.log(values)
+        return jnp.max(jnp.where(present, logs, -jnp.inf)) - jnp.min(
+            jnp.where(present, logs, jnp.inf)
+        )
+
+    usable = jnp.all(jnp.isfinite(k) & (k > 0.0)) & (spread(k) > 0.4 * spread(seed))
+    return jnp.where(usable, jnp.where(usable, k, 1.0), seed)
 
 
-def _bubble_newton(pkg: PropertyPackage, t: Array, p: Array, x: Array, steps: int = 2) -> Array:
-    """A few damped Newton steps on ``sum_i K_i(T) x_i = 1`` for every stage."""
+def _stage_temperatures(
+    pkg: PropertyPackage,
+    t: Array,
+    p: Array,
+    z: Array,
+    vapor: Array | float = 0.0,
+    steps: int = 3,
+) -> Array:
+    """Temperatures that vaporize a given fraction of the contents ``z`` of each stage.
 
-    def one(tj: Array, pj: Array, xj: Array) -> Array:
-        def g(tt: Array) -> Array:
-            return jnp.log(jnp.sum(_k_estimate(pkg, tt, pj, xj) * xj))
+    Without vapor, these are boiling points. A few bounded Newton steps solve
+    ``ln(sum K_i x_i) = 0``, which is close to linear in ``1/T``.
+    """
 
-        def update(_: int, tj: Array) -> Array:
-            val, slope = jax.value_and_grad(g)(tj)
-            step = -val / jnp.where(jnp.abs(slope) > 1e-12, slope, 1e-12)
-            return tj + jnp.clip(step, -25.0, 25.0)
+    def one(tj: Array, pj: Array, zj: Array, share: Array) -> Array:
+        def g(inverse: Array) -> Array:
+            seed = pkg.k_seed(1.0 / inverse, pj, zj)
+            liquid = zj / (1.0 - share + share * jax.lax.stop_gradient(seed))
+            xj = liquid / jnp.sum(liquid)
+            k = _k_estimate(pkg, 1.0 / inverse, pj, xj)
+            liquid = zj / (1.0 - share + share * k)
+            return jnp.log(jnp.sum(k * liquid) / jnp.sum(liquid))
 
-        return jax.lax.fori_loop(0, steps, update, tj)
+        def update(_: int, inverse: Array) -> Array:
+            val, slope = jax.value_and_grad(g)(inverse)
+            step = -val / jnp.where(slope < -1.0, slope, -1.0e3)
+            bounded = jnp.clip(step, -0.1 * inverse, 0.1 * inverse)
+            return jnp.clip(inverse + bounded, 1.0 / 1500.0, 1.0 / 60.0)
 
-    return jax.vmap(one)(t, p, x)
+        return 1.0 / jax.lax.fori_loop(0, steps, update, 1.0 / tj)
+
+    return jax.vmap(one)(t, p, z, jnp.broadcast_to(vapor, t.shape))
+
+
+def _flash_temperature(pkg: PropertyPackage, p: Array, z: Array, vapor: float) -> Array:
+    """Approximate temperature that vaporizes a fraction of ``z``, from the seed K-values."""
+
+    def halve(_: int, bounds: tuple[Array, Array]) -> tuple[Array, Array]:
+        cold, hot = bounds
+        middle = jnp.sqrt(cold * hot)
+        k = pkg.k_seed(middle, p, z)
+        boils = jnp.sum(z * (k - 1.0) / (1.0 - vapor + vapor * k)) > 0.0
+        return jnp.where(boils, cold, middle), jnp.where(boils, middle, hot)
+
+    cold, hot = jax.lax.fori_loop(0, 30, halve, (jnp.asarray(60.0), jnp.asarray(1500.0)))
+    return jnp.sqrt(cold * hot)
+
+
+def _distillate_estimate(
+    pkg: PropertyPackage, theta: dict[str, Any], rate: Array | None, st: _Structure
+) -> Array:
+    """Component flows of a distillate that agrees with the specifications on the products.
+
+    The components divide as they would at total reflux: ``ln(d/b)`` is linear in the
+    logarithm of the volatility. A search over the volatility that divides equally and
+    over the slope finds the line closest to the specifications, and to ``rate``, if it's
+    known.
+    """
+    f_total = theta["f_total"]
+    fed = jnp.sum(theta["f"], axis=0)
+    z = fed / f_total
+    wanted = []
+    ends: list[tuple[str, Array]] = []
+    for kind, comp, prod, stage, value in zip(
+        st.spec_kinds,
+        st.spec_components,
+        st.spec_products,
+        st.spec_stages,
+        theta["specs"],
+        strict=True,
+    ):
+        if kind in ("mole_fraction", "recovery", "component_flow") and "draw" not in prod:
+            wanted.append((kind, comp, prod, value))
+        # The temperature of an end stage is the boiling or dew point of a product.
+        if kind == "stage_temperature" and stage == 0 and st.has_condenser and not st.subcooled:
+            ends.append((st.condenser or "", pkg.k_seed(value, theta["p"][0], z)))
+        if kind == "stage_temperature" and stage == st.n - 1 and st.has_reboiler:
+            ends.append(("reboiler", pkg.k_seed(value, theta["p"][-1], z)))
+    if not wanted and not ends and rate is None:
+        rate = 0.5 * f_total
+    p = jnp.mean(theta["p"])
+    t = _flash_temperature(pkg, p, z, 0.5)
+    volatility = jnp.log(_k_estimate(pkg, t, p, z))
+    low, high = jnp.min(volatility), jnp.max(volatility)
+
+    def split(cut: Array, slope: Array) -> Array:
+        return fed * jax.nn.sigmoid(slope * (volatility - cut))
+
+    def mismatch(cut: Array, slope: Array) -> Array:
+        top = split(cut, slope)
+        total = jnp.asarray(0.0)
+        for kind, comp, prod, value in wanted:
+            flows = top if prod == "distillate" else fed - top
+            if kind == "mole_fraction":
+                share = flows[comp] / jnp.sum(flows)
+            else:
+                share = flows[comp] / fed[comp]
+                value = value if kind == "recovery" else value / fed[comp]
+            share, value = jnp.clip(share, 1e-9, 1 - 1e-9), jnp.clip(value, 1e-9, 1 - 1e-9)
+            total = total + (jax.scipy.special.logit(share) - jax.scipy.special.logit(value)) ** 2
+        for end, k in ends:
+            product = fed - top if end == "reboiler" else top
+            sums = product / k if end == "partial" else product * k
+            total = total + jnp.log(jnp.sum(sums) / jnp.sum(product)) ** 2
+        if rate is not None:
+            total = total + (20.0 * (jnp.sum(top) - rate) / f_total) ** 2
+        return total
+
+    # Zoom in on the best point of a grid. It's cheap, and the surface has kinks.
+    # One condition leaves the slope open: take half of the stages.
+    conditions = len(wanted) + len(ends) + int(rate is not None)
+    center = jnp.array([0.5 * (low + high), jnp.log(0.5 * st.n)])
+    width = jnp.array([0.5 * (high - low) + 1.0, 3.0 if conditions > 1 else 0.0])
+    unit = jnp.linspace(-1.0, 1.0, 25)
+    offsets = jnp.stack(jnp.meshgrid(unit, unit, indexing="ij"), axis=-1).reshape(-1, 2)
+
+    def zoom(_: int, state: tuple[Array, Array]) -> tuple[Array, Array]:
+        middle, half = state
+        points = middle + offsets * half
+        scores = jax.vmap(lambda q: mismatch(q[0], jnp.exp(q[1])))(points)
+        return points[jnp.nanargmin(scores)], half / 6.0
+
+    best, _ = jax.lax.fori_loop(0, 6, zoom, (center, width))
+    top = split(best[0], jnp.exp(best[1]))
+    total = jnp.sum(top)
+    return top * jnp.clip(total, 0.01 * f_total, 0.99 * f_total) / total
+
+
+class _Traffic(NamedTuple):
+    """Flows on every stage of the starting profile, and the reflux ratio."""
+
+    liquid: Array
+    vapor: Array
+    ratio: Array
 
 
 def _seed(
@@ -663,9 +883,16 @@ def _seed(
     theta: dict[str, Any],
     feeds: Sequence[Stream],
     guess: dict[str, Any],
-    sweeps: int,
-) -> Array:
-    """Initial unknown vector from constant-molar-overflow flows and bubble-point sweeps."""
+) -> tuple[Array, Array, Array]:
+    """Starting profiles, and the reflux ratio of the stand-in column.
+
+    The first profile comes from a few boiling-point sweeps. The second one is a column
+    filled with its feed, flashed on every stage. It's further away, but it's consistent
+    where the sweeps fail, as they do in a section with little more than a gas.
+
+    Unless the specifications set the reflux, the ratio rises as far as it must to keep
+    vapor on every stage.
+    """
     n, c = st.n, st.c
     f = theta["f"]
     f_total = theta["f_total"]
@@ -681,9 +908,8 @@ def _seed(
         f_vap = f_vap.at[j].add(beta * fd.total)
         f_liq = f_liq.at[j].add((1.0 - beta) * fd.total)
 
-    # Column traffic guesses.
-    d_guess = jnp.asarray(guess.get("distillate_rate", 0.5 * f_total), dtype=float)
-    r_guess = jnp.asarray(guess.get("reflux_ratio", 1.5), dtype=float)
+    d_guess = theta["traffic"]["distillate_rate"]
+    r_guess = theta["traffic"]["reflux_ratio"]
     cum_liq = jnp.cumsum(f_liq)
     vap_from_below = jnp.cumsum(f_vap[::-1])[::-1]
     if st.has_condenser:
@@ -703,11 +929,25 @@ def _seed(
     # saturation point for a component above its critical temperature and the
     # brackets would have to be guessed anyway).
     refine_t = st.has_condenser or st.has_reboiler
+    balanced = st.has_condenser and st.has_reboiler
+    coldest, hottest = jnp.asarray(60.0), jnp.asarray(1500.0)
+    if balanced:
+        # The products bracket the stage temperatures.
+        top = theta["traffic"]["distillate"]
+        ends = jnp.stack([top / jnp.sum(top), (jnp.sum(f, axis=0) - top) / (f_total - d_guess)])
+        start_t = jnp.full(2, theta["t_feed"])
+        coldest, hottest = _stage_temperatures(pkg, start_t, p[jnp.array([0, -1])], ends, steps=8)
+        if st.condenser == "partial":
+            coldest = _flash_temperature(pkg, p[0], ends[0], 1.0)
+        coldest, hottest = jnp.minimum(coldest, hottest), jnp.maximum(coldest, hottest)
 
     def cold_temperature(_: Any = None) -> Array:
+        if balanced:
+            return jnp.linspace(coldest, hottest, n)
         if refine_t:
-            t_feed = sum(fd.total * jnp.asarray(fd.t, dtype=float) for fd in feeds) / f_total
-            return _bubble_newton(pkg, jnp.full(n, t_feed), p, jnp.tile(z, (n, 1)), steps=6)
+            return _stage_temperatures(
+                pkg, jnp.full(n, theta["t_feed"]), p, jnp.tile(z, (n, 1)), steps=6
+            )
         # Absorber / stripper: the combined feed has no meaningful bubble point.
         order = sorted(range(len(feeds)), key=lambda i: st.feed_stages[i])
         return jnp.linspace(feeds[order[0]].t, feeds[order[-1]].t, n)
@@ -719,13 +959,50 @@ def _seed(
     else:
         t = cold_temperature()
 
-    def sweep(_: int, state: tuple[Array, Array]) -> tuple[Array, Array]:
-        t, x = state
+    set_reflux = "reflux_ratio" in st.spec_kinds or "reflux_rate" in st.spec_kinds
+
+    def traffic(t: Array, x: Array, y: Array, before: _Traffic) -> _Traffic:
+        """Flows that close the energy balance from the condenser down to each stage."""
+        h_l = jax.vmap(lambda a, b, z: pkg.enthalpy(a, b, z, phase="liquid"))(t, p, x)[:-1]
+        h_v = jax.vmap(lambda a, b, z: pkg.enthalpy(a, b, z, phase="vapor"))(t, p, y)[1:]
+        fed = jnp.cumsum(jnp.sum(f, axis=1))[:-1]
+        brought = jnp.cumsum(theta["hf"] + theta["q"])[:-1] - fed * h_l
+        latent = jnp.maximum(h_v - h_l, 0.1 * _H_MOLAR_SCALE)
+        carried = brought - d_guess * (h_l[0] - h_l)
+        per_cooling = d_guess * latent[0]
+        ratio = before.ratio
+        if not set_reflux:
+            least = jnp.max(_LEAST_VAPOR * f_total * latent + carried) / per_cooling - 1.0
+            ratio = jnp.clip(least, r_guess, 1e3)
+        vapor = ((ratio + 1.0) * per_cooling - carried) / latent
+        vapor = jnp.clip(vapor, 0.02 * f_total, 3.0 * (ratio + 1.0) * d_guess + f_total)
+        liquid = jnp.maximum(vapor + fed - d_guess, 0.02 * f_total)
+        after = _Traffic(
+            before.liquid.at[:-1].set(liquid).at[0].set(ratio * d_guess),
+            before.vapor.at[1:].set(vapor),
+            ratio,
+        )
+        sound = jnp.all(jnp.isfinite(vapor)) & jnp.isfinite(ratio)
+        return jax.tree_util.tree_map(partial(jnp.where, sound), after, before)
+
+    def liquid_part(t: Array, held: Array, share: Array) -> Array:
+        """Liquid that a stage's contents leave when the given fraction vaporizes."""
+
+        def one(tj: Array, pj: Array, zj: Array, b: Array) -> Array:
+            liquid = zj / (1.0 - b + b * pkg.k_seed(tj, pj, zj))
+            k = _k_estimate(pkg, tj, pj, liquid / jnp.sum(liquid))
+            liquid = zj / (1.0 - b + b * k)
+            return liquid / jnp.sum(liquid)
+
+        return jax.vmap(one)(t, p, held, share)
+
+    def sweep(_: int, state: tuple[Array, Array, _Traffic]) -> tuple[Array, Array, _Traffic]:
+        t, x, flow = state
         k = jax.vmap(lambda tj, pj, xj: _k_estimate(pkg, tj, pj, xj))(t, p, x)
         if st.condenser == "total":
             k = k.at[0].set(jnp.ones(c))
         # Tridiagonal component balances with v_ji = K_ji (V_j / L_j) l_ji.
-        ratio = k * (big_v / big_l)[:, None]
+        ratio = k * (flow.vapor / flow.liquid)[:, None]
         l_new = []
         for i in range(c):
             diag = -((1.0 + s_l) + (1.0 + s_v) * ratio[:, i])
@@ -735,34 +1012,50 @@ def _seed(
         l_mat = jnp.clip(jnp.stack(l_new, axis=1), _FLOW_FLOOR, None)
         x = l_mat / jnp.sum(l_mat, axis=1)[:, None]
         if refine_t:
-            t = _bubble_newton(pkg, t, p, x, steps=3)
-        return t, x
+            # The flows and contents of a stage set its temperature. The boiling point of
+            # its liquid alone doesn't exist if the liquid holds too much of a gas.
+            held = l_mat * (1.0 + ratio)
+            share = flow.vapor / (flow.vapor + flow.liquid)
+            if st.condenser == "total":
+                held, share = held.at[0].set(l_mat[0]), share.at[0].set(0.0)
+            held = held / jnp.sum(held, axis=1)[:, None]
+            t = _stage_temperatures(pkg, t, p, held, share)
+            t = jnp.clip(t, coldest - 10.0, hottest + 10.0)
+            x = liquid_part(t, held, share)
+        if balanced:
+            y = k * x
+            flow = traffic(t, x, y / jnp.sum(y, axis=1)[:, None], flow)
+        return t, x, flow
 
     # Keep initialization loops compact: unrolling the nested EOS derivatives
     # duplicates large graphs and can exhaust a cold CI runner during compilation.
-    t, x = jax.lax.fori_loop(0, sweeps, sweep, (t, jnp.tile(z, (n, 1))))
+    start = _Traffic(big_l, big_v, r_guess)
+    x = jnp.tile(z, (n, 1))
+    if refine_t:
+        share = big_v / (big_v + big_l)
+        if st.condenser == "total":
+            share = share.at[0].set(0.0)
+        t = _stage_temperatures(pkg, t, p, x, share, steps=6)
+        x = liquid_part(t, x, share)
+    swept, x_swept, flow = jax.lax.fori_loop(0, _SWEEPS, sweep, (t, x, start))
 
-    k = jax.vmap(lambda tj, pj, xj: _k_estimate(pkg, tj, pj, xj))(t, p, x)
-    if st.condenser == "total":
-        k = k.at[0].set(jnp.ones(c))
-    y = k * x
-    y = y / jnp.sum(y, axis=1)[:, None]
-    l_mat = jnp.clip(x * big_l[:, None], _FLOW_FLOOR, None)
-    v_mat = jnp.clip(y * big_v[:, None], _FLOW_FLOOR, None)
+    def profile(t: Array, x: Array, traffic: _Traffic) -> Array:
+        k = jax.vmap(lambda tj, pj, xj: _k_estimate(pkg, tj, pj, xj))(t, p, x)
+        if st.condenser == "total":
+            k = k.at[0].set(jnp.ones(c))
+        y = k * x
+        y = y / jnp.sum(y, axis=1)[:, None]
+        l_mat = jnp.clip(x * traffic.liquid[:, None], _FLOW_FLOOR, None)
+        v_mat = jnp.clip(y * traffic.vapor[:, None], _FLOW_FLOOR, None)
+        # The equations are linear in the duties, so any start will do.
+        idle = jnp.asarray(0.0)
+        return _pack(jnp.log(l_mat), jnp.log(v_mat), t, idle, idle, st)
 
-    # Duty seeds from the top/bottom energy balances at the seeded state.
-    q_c = jnp.asarray(0.0)
-    q_r = jnp.asarray(0.0)
-    if st.has_condenser:
-        h_v1 = pkg.enthalpy(t[1], p[1], y[1], phase="vapor") if n > 1 else 0.0
-        h_top = pkg.enthalpy(t[0], p[0], x[0], phase="liquid")
-        q_c = -(big_v[1] * (h_v1 - h_top)) if n > 1 else jnp.asarray(0.0)
-    if st.has_reboiler:
-        h_l_prev = pkg.enthalpy(t[n - 2], p[n - 2], x[n - 2], phase="liquid") if n > 1 else 0.0
-        h_v_bot = pkg.enthalpy(t[n - 1], p[n - 1], y[n - 1], phase="vapor")
-        q_r = big_v[n - 1] * (h_v_bot - h_l_prev) if n > 1 else jnp.asarray(0.0)
-
-    return _pack(jnp.log(l_mat), jnp.log(v_mat), t, q_c, q_r, st)
+    starts = jax.tree_util.tree_map(
+        lambda a, b: jnp.stack([a, b]), (swept, x_swept, flow), (t, x, start)
+    )
+    best, plain = jax.vmap(profile)(*starts)
+    return best, plain, flow.ratio
 
 
 def _structured_system(st: _Structure, theta: dict[str, Any]) -> tuple[Any, ...]:
@@ -821,29 +1114,74 @@ def _structured_system(st: _Structure, theta: dict[str, Any]) -> tuple[Any, ...]
     return encode, decode, residual, jacobian, rows, columns, scales
 
 
-@partial(jax.jit, static_argnames=("st", "sweeps", "tol", "max_iter", "homotopy", "linear_solver"))
+class _March(NamedTuple):
+    """Progress of a column from its starting profile to its specifications."""
+
+    u: Array
+    accepted: Array  # the last converged column, or the starting profile
+    relaxing: Array
+    restarted: Array  # whether the first starting profile failed
+    relaxed: Array  # whether `accepted` is a converged column
+    rate: Array  # inverse of the relaxation step
+    origin: Array  # what the relaxed column makes of the specified quantities
+    reached: Array  # share of the way from there to the specifications
+    goal: Array
+    stride: Array
+    tries: Array  # Newton steps taken toward the goal
+    iterations: Array
+    done: Array
+    failed: Array
+
+
+@partial(jax.jit, static_argnames=("st", "tol", "max_iter", "linear_solver"))
 def _solve(
     theta: dict[str, Any],
     feeds: list[Stream],
     hints: dict[str, Any],
     st: _Structure,
-    sweeps: int,
     tol: float,
     max_iter: int,
-    homotopy: bool,
     linear_solver: str = "block",
 ) -> tuple[Array, SolveReport]:
-    """Seed and converge the MESH system; compiled once per column *structure*.
+    """Converge the MESH system; compiled once per column *structure*.
+
+    Newton's method on the full system only converges from a profile that is already
+    close, so the solver gets there in two stages:
+
+    1. *Relaxation.* A column with a set reflux ratio and product rate settles into its
+       steady state when it runs, whatever it starts from. Implicit steps that grow as
+       the changes shrink follow it there. The last steps are plain Newton steps.
+    2. *Continuation.* The specified quantities move from their values in that column to
+       their targets. The first attempt goes all the way. If Newton's method fails, the
+       stride gets shorter.
+
+    A full warm start tries the specifications directly first.
 
     Everything that varies between calls (feeds, pressures, spec values, the
     package parameters) is a pytree argument, so a column of the same shape,
     say the same unit evaluated at another point of a recycle iteration or an
-    optimization, reuses the compiled Newton solver instead of retracing it.
+    optimization, reuses the compiled solver instead of retracing it.
     """
     pkg = theta["pkg"]
-    theta_seed = jax.lax.stop_gradient(theta)
+    fixed = jax.lax.stop_gradient(theta)
+    fixed["t_feed"] = sum(fd.total * fd.t for fd in jax.lax.stop_gradient(feeds)) / fixed["f_total"]
+    known = hints.get("distillate_rate")
+    top = _distillate_estimate(jax.lax.stop_gradient(pkg), fixed, known, st)
+    rate = jnp.sum(top) if known is None else known
+    ratio = hints.get("reflux_ratio", jnp.asarray(1.5))
+    if "reflux_rate" in st.spec_kinds:
+        ratio = fixed["specs"][st.spec_kinds.index("reflux_rate")] / rate
+    fixed["traffic"] = jax.lax.stop_gradient(
+        {"distillate": top * rate / jnp.sum(top), "distillate_rate": rate, "reflux_ratio": ratio}
+    )
+
+    def cold(_: Any = None) -> tuple[Array, Array, Array]:
+        return _seed(fixed["pkg"], st, fixed, jax.lax.stop_gradient(feeds), hints)
+
+    warm = jnp.asarray(False)
     if "liquid" in hints and "vapor" in hints:
-        u0 = _pack(
+        warm = hints.get("_use_profile", jnp.asarray(1.0)) > 0.5
+        profile = _pack(
             jnp.log(jnp.maximum(hints["liquid"], 1e-300)),
             jnp.log(jnp.maximum(hints["vapor"], 1e-300)),
             hints["t"],
@@ -851,147 +1189,251 @@ def _solve(
             hints["reboiler_duty"],
             st,
         )
-        if "_use_profile" in hints:
-            u0 = jax.lax.cond(
-                hints["_use_profile"] > 0.5,
-                lambda _: u0,
-                lambda _: _seed(pkg, st, theta_seed, feeds, hints, sweeps),
-                None,
-            )
+        u0, plain, ratio = (
+            jax.lax.cond(warm, lambda _: (profile, profile, ratio), cold, None)
+            if "_use_profile" in hints
+            else (profile, profile, ratio)
+        )
     else:
-        u0 = _seed(pkg, st, theta_seed, feeds, hints, sweeps)
-    u0 = jax.lax.stop_gradient(u0)
+        u0, plain, ratio = cold()
+    u0, plain = jax.lax.stop_gradient((u0, plain))
+    fixed["traffic"]["reflux_ratio"] = jax.lax.stop_gradient(ratio)
 
-    lower = jnp.full_like(u0, -jnp.inf).at[: 2 * st.n * st.c].set(-700.0)
-    upper = jnp.full_like(u0, jnp.inf).at[: 2 * st.n * st.c].set(700.0)
-    lower = lower.at[2 * st.n * st.c : 2 * st.n * st.c + st.n].set(50.0 / _T_SCALE)
-    upper = upper.at[2 * st.n * st.c : 2 * st.n * st.c + st.n].set(2000.0 / _T_SCALE)
+    flows = 2 * st.n * st.c
+    is_flow = jnp.arange(u0.size) < flows
+    is_t = (jnp.arange(u0.size) >= flows) & (jnp.arange(u0.size) < flows + st.n)
+    lower = jnp.where(is_flow, -700.0, jnp.where(is_t, 50.0 / _T_SCALE, -jnp.inf))
+    upper = jnp.where(is_flow, 700.0, jnp.where(is_t, 2000.0 / _T_SCALE, jnp.inf))
 
     if linear_solver == "block":
-        encode, decode, residual, jacobian, rows, columns, scales = _structured_system(
-            st, theta_seed
-        )
-        lower, upper = lower[columns] / scales, upper[columns] / scales
-        theta = {**theta, "_column_columns": columns, "_column_scales": scales}
-        theta_seed = jax.lax.stop_gradient(theta)
+        encode, decode, residual, jacobian, rows, columns, scales = _structured_system(st, fixed)
+        extra = {"_column_columns": columns, "_column_scales": scales}
+        theta, fixed = {**theta, **extra}, {**fixed, **extra}
     else:
 
-        def identity(u: Array) -> Array:
+        def encode(u: Array) -> Array:
             return u
 
-        encode = decode = identity
+        decode = encode
 
         def residual(u: Array, th: Any) -> Array:
             return _residuals(u, th, st)
 
-        jacobian = None
+        def jacobian(u: Array, th: Any) -> Any:
+            return DenseJacobian(jax.jacfwd(residual)(u, th))
+
         rows = jnp.arange(st.n_unknowns)
 
-    def converge(seed: Array, th: dict[str, Any]) -> SolveResult:
-        solved = newton_system_with_info(
-            residual,
-            encode(seed),
-            th,
-            tol,
-            max_iter,
-            lower=lower,
-            upper=upper,
-            jacobian=jacobian,
+    targets = _spec_goals(fixed, st)
+
+    def composition(u: Array) -> Array:
+        return jax.nn.softmax(_unpack(u, st).ln_l, axis=1)
+
+    def measures(u: Array) -> Array:
+        un = _unpack(u, st)
+        return _spec_measures(un, jnp.exp(un.ln_l), jnp.exp(un.ln_v), fixed, st)
+
+    def settle(u: Array) -> Array:
+        """Bring each stage to the boiling point of its liquid."""
+        un = _unpack(u, st)
+        x = jax.nn.softmax(un.ln_l, axis=1)
+        t = _stage_temperatures(fixed["pkg"], un.t, fixed["p"], x, steps=3)
+        t = jnp.where(jnp.isfinite(t), t, un.t)
+        if st.subcooled:
+            t = t.at[0].set(un.t[0])
+        return u.at[flows : flows + st.n].set(t / _T_SCALE)
+
+    def equations(m: _March) -> dict[str, Any]:
+        goals = jnp.where(m.goal < 1.0, m.origin + m.goal * (targets - m.origin), targets)
+        rate = jnp.where(m.relaxing, m.rate, 0.0)
+        return {**fixed, "path": {"relaxing": m.relaxing, "goals": goals, "rate": rate}}
+
+    def arrive(m: _March) -> _March:
+        """Go on from a converged column: to the specifications, or closer to them."""
+        stride = jnp.where(m.relaxing, 1.0, jnp.where(m.tries <= 5, 3.0, 1.5) * m.stride)
+        reached = jnp.where(m.relaxing, 0.0, m.goal)
+        return m._replace(
+            accepted=m.u,
+            origin=jnp.where(m.relaxing, measures(m.u), m.origin),
+            done=~m.relaxing & (m.goal >= 1.0),
+            relaxing=jnp.asarray(False),
+            relaxed=jnp.asarray(True),
+            reached=reached,
+            stride=stride,
+            goal=jnp.minimum(reached + stride, 1.0),
+            tries=jnp.asarray(0),
         )
-        return solved._replace(value=decode(solved.value))
 
-    if (
-        homotopy
-        and max_iter > 0
-        and (st.reacting or (isinstance(pkg, GammaPhiPackage) and isinstance(pkg.activity, NRTL)))
-    ):
-        feed_seed = jax.lax.stop_gradient(feeds)
+    def step(m: _March, th: dict[str, Any], r: Array) -> _March:
+        newton = decode(jacobian(encode(m.u), th).solve(-r))
+        usable = jnp.all(jnp.isfinite(newton))
+        newton = jnp.where(usable, newton, 0.0)
 
-        def softened(fraction: Array) -> dict[str, Any]:
-            target = theta_seed["pkg"]
-            if isinstance(target, GammaPhiPackage) and isinstance(target.activity, NRTL):
-                activity = jax.tree_util.tree_map(lambda a: fraction * a, target.activity)
-                model = replace(target, activity=activity)
-            else:
-                model = target
-            hf = jnp.zeros(st.n)
-            for feed, stage in zip(feed_seed, st.feed_stages, strict=True):
-                hf = hf.at[stage].add(feed.total * molar_enthalpy(feed, model=model))
-            softened_theta = {**theta_seed, "pkg": model, "hf": hf}
-            if st.reacting:
-                softened_theta["reaction_volumes"] = fraction * theta_seed["reaction_volumes"]
-            return softened_theta
+        def move(alpha: Array, linear: Array) -> Array:
+            # Two updates agree to first order: the step in the logarithm of a flow, and
+            # the same step in the flow itself. The logarithm suits a trace component,
+            # whose equations are linear in it. A flow that has to grow needs the other
+            # one, because its logarithm overshoots.
+            d = alpha * newton
+            grown = is_flow & (d > 0.0) & linear
+            return jnp.clip(m.u + jnp.where(grown, jnp.log1p(jnp.abs(d)), d), lower, upper)
 
-        def cond(state: tuple[Array, SolveResult, SolveResult]) -> Array:
-            attempt, direct, _ = state
-            return (attempt == 0) | ((attempt < 6) & ~direct.report.converged)
+        def merit(u: Array) -> Array:
+            values = residual(encode(u), th)
+            score = jnp.sum(values * values)
+            return jnp.where(jnp.isfinite(score), score, jnp.inf)
 
-        def step(
-            state: tuple[Array, SolveResult, SolveResult],
-        ) -> tuple[Array, SolveResult, SolveResult]:
-            attempt, direct, previous = state
-            # Attempt 0 uses the original model. If it fails, start from ideal
-            # NRTL activity and zero reaction volume, then restore both through attempt 5.
-            th = jax.lax.cond(
-                attempt == 0,
-                lambda _: theta_seed,
-                lambda _: softened((attempt - 1) / 4.0),
-                None,
+        before = jnp.sum(r * r)
+
+        def unsatisfied(state: tuple[Array, Array, Array]) -> Array:
+            trial, _, score = state
+            shortest = jnp.where(m.relaxing, 1, 16)
+            both = m.relaxing | (trial % 2 == 0)
+            return (trial < shortest) & ~(both & (trial > 0) & (score < 0.9 * before))
+
+        def search(state: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
+            trial, best, score = state
+            u = move(0.4 ** (trial // 2), trial % 2 == 0)
+            value = merit(u)
+            better = (trial == 0) | (value < score)
+            return trial + 1, jnp.where(better, u, best), jnp.where(better, value, score)
+
+        _, u, score = jax.lax.while_loop(
+            unsatisfied, search, (jnp.asarray(0), m.u, jnp.asarray(jnp.inf))
+        )
+
+        def relax(_: None) -> _March:
+            # The column's own dynamics are stable, so its residual may grow for a while.
+            # Only a step that changes the profile too much is taken again.
+            change = jnp.maximum(
+                jnp.max(jnp.abs(composition(u) - composition(m.u))) / _RELAX_X,
+                jnp.max(jnp.abs(jnp.where(is_t, newton, 0.0))) * _T_SCALE / _RELAX_T,
             )
-            seed = jax.lax.cond(
-                attempt == 1,
-                lambda _: _seed(th["pkg"], st, th, feed_seed, jax.lax.stop_gradient(hints), sweeps),
-                lambda _: previous.value,
-                None,
+            good = usable & jnp.isfinite(score) & (change <= 2.0)
+            faster = m.rate / jnp.clip(1.0 / jnp.maximum(change, 1e-9), 0.3, 10.0)
+            rate = jnp.where(good, faster, jnp.maximum(10.0 * m.rate, 1e-4))
+            # The temperatures of a long step miss the boiling points of its liquid.
+            settled = jax.lax.cond(change > 0.3, settle, lambda w: w, u)
+            stuck = rate > 1e9
+            again = stuck & ~m.restarted
+            return m._replace(
+                u=jnp.where(again, plain, jnp.where(good, settled, m.u)),
+                rate=jnp.where(again, 1e-6, rate),
+                restarted=m.restarted | again,
+                failed=stuck & m.restarted,
             )
-            solved = converge(seed, th)
-            solved = solved._replace(
-                report=solved.report._replace(
-                    iterations=previous.report.iterations + solved.report.iterations
-                )
-            )
-            direct = jax.tree_util.tree_map(
-                lambda new, old: jnp.where(attempt == 0, new, old), solved, direct
-            )
-            return attempt + 1, direct, solved
 
-        initial = SolveResult(
-            u0,
-            SolveReport(
-                jnp.asarray(SolveStatus.MAX_ITERATIONS),
-                jnp.asarray(0),
-                jnp.asarray(jnp.inf),
-                jnp.asarray(0.0),
-                jnp.asarray(0),
+        def track(_: None) -> _March:
+            tries = m.tries + 1
+            good = usable & (score < before) & (tries < 15)
+            stride = 0.25 * m.stride
+            retry = m._replace(
+                u=m.accepted,
+                # A warm start that fails goes through the relaxed column after all.
+                relaxing=~m.relaxed,
+                stride=stride,
+                goal=jnp.where(m.relaxed, jnp.minimum(m.reached + stride, 1.0), 1.0),
+                tries=jnp.asarray(0),
+                failed=m.relaxed & (stride < 1e-3),
+            )
+            return jax.tree_util.tree_map(
+                partial(jnp.where, good), m._replace(u=u, tries=tries), retry
+            )
+
+        after = jax.lax.cond(m.relaxing, relax, track, None)
+        return after._replace(iterations=m.iterations + 1)
+
+    def cond(m: _March) -> Array:
+        return ~m.done & ~m.failed & (m.iterations <= max_iter)
+
+    def body(m: _March) -> _March:
+        th = equations(m)
+        r = residual(encode(m.u), th)
+        close = jnp.max(jnp.abs(r)) <= jnp.where(m.relaxing, 1e-6, tol)
+        spent = m._replace(failed=jnp.asarray(True))
+        return jax.lax.cond(
+            close,
+            lambda _: arrive(m),
+            lambda _: jax.lax.cond(
+                m.iterations < max_iter, lambda _: step(m, th, r), lambda _: spent, None
             ),
+            None,
         )
-        # Share one Newton graph between the direct solve and recovery. A
-        # data-dependent loop also prevents XLA from unrolling five copies of
-        # the nested saturation solvers during cold NRTL compilation.
-        _, direct, recovered = jax.lax.while_loop(cond, step, (jnp.asarray(0), initial, initial))
-        # Recovery always ends at the original model, so only endpoint reports
-        # compete with the direct result, never intermediate activity models.
-        better = recovered.report.converged | (
-            recovered.report.residual_norm < direct.report.residual_norm
-        )
-        result = jax.tree_util.tree_map(
-            lambda good, original: jnp.where(better, good, original), recovered, direct
-        )
-    else:
-        result = converge(u0, theta_seed)
-    report = jax.lax.stop_gradient(result.report)
-    value = decode(
-        implicit_solution(
-            residual, encode(jax.lax.stop_gradient(result.value)), theta, report.converged, jacobian
-        )
+
+    zero, one = jnp.asarray(0.0), jnp.asarray(1.0)
+    march = jax.lax.while_loop(
+        cond,
+        body,
+        _March(
+            u=u0,
+            accepted=u0,
+            relaxing=~warm,
+            restarted=jnp.asarray(False),
+            relaxed=jnp.asarray(False),
+            rate=jnp.asarray(1e-6),
+            origin=targets,
+            reached=zero,
+            goal=one,
+            stride=one,
+            tries=jnp.asarray(0),
+            iterations=jnp.asarray(0),
+            done=jnp.asarray(False),
+            failed=jnp.asarray(False),
+        ),
     )
-    report = report._replace(worst_equation=rows[jnp.maximum(report.worst_equation, 0)])
-    return value, report
+    best = encode(jnp.where(march.done | ~march.relaxed, march.u, march.accepted))
+    failure = jnp.where(
+        march.iterations >= max_iter, SolveStatus.MAX_ITERATIONS, SolveStatus.STALLED
+    )
+    report = residual_report(residual(best, fixed), tol, iterations=march.iterations)
+    report = report._replace(
+        status=jnp.where(report.status == SolveStatus.MAX_ITERATIONS, failure, report.status),
+        worst_equation=rows[report.worst_equation],
+    )
+    value = decode(implicit_solution(residual, best, theta, report.converged, jacobian))
+    return value, jax.lax.stop_gradient(report)
 
 
 # --------------------------------------------------------------------------- #
 # Public solver
 # --------------------------------------------------------------------------- #
+
+
+def _check_request(theta: dict[str, Any], st: _Structure) -> None:
+    """Reject values that no column can have. Traced values pass."""
+
+    def known(value: Array) -> bool:
+        return not isinstance(value, jax.core.Tracer)
+
+    if known(theta["p"]) and not bool(jnp.all(theta["p"] > 0.0)):
+        raise ValueError("the column pressure must be positive")
+    if known(theta["eta"]) and not bool(jnp.all((theta["eta"] > 0.0) & (theta["eta"] <= 1.0))):
+        raise ValueError("the stage efficiency must be above 0 and at most 1")
+    if known(theta["s_l"] + theta["s_v"]) and bool(jnp.any(theta["s_l"] + theta["s_v"] < 0.0)):
+        raise ValueError("a side draw can't be negative")
+    described = list(zip(st.spec_kinds, st.spec_components, st.spec_products, strict=True))
+    if len(set(zip(described, st.spec_stages, strict=True))) < len(described):
+        raise ValueError("the two specifications set the same quantity")
+    rates = {"distillate_rate", "bottoms_rate"}
+    if rates == set(st.spec_kinds) and not st.draw_stages and not st.reacting:
+        raise ValueError(
+            "distillate_rate and bottoms_rate say the same thing, because they add up to the "
+            "feed; replace one, for example with a reflux ratio"
+        )
+    for kind, comp, value in zip(st.spec_kinds, st.spec_components, theta["specs"], strict=True):
+        if not known(value):
+            continue
+        number, name = float(value), kind.replace("_", " ")
+        if comp is not None:
+            name = f"{name} of {st.components[comp]}"
+        if kind in _FRACTION_SPECS and not (0.0 < number < 1.0) and not st.reacting:
+            raise ValueError(f"the {name} must be between 0 and 1, exclusive; got {number:g}")
+        if not kind.endswith("_duty") and not number > 0.0:
+            raise ValueError(f"the {name} must be positive; got {number:g}")
+        fed = theta["f_total"] if comp is None else jnp.sum(theta["f"][:, comp])
+        limited = kind in (*rates, "component_flow") and not st.reacting
+        if limited and known(fed) and number >= float(fed):
+            raise ValueError(f"the {name}, {number:g} mol/s, must be below the {fed:g} mol/s fed")
 
 
 def rigorous_column(
@@ -1012,11 +1454,9 @@ def rigorous_column(
     reaction_volumes: ArrayLike = 0.0,
     model: Model = None,
     guess: dict[str, Any] | None = None,
-    sweeps: int = 4,
     tol: float = 1e-9,
-    max_iter: int = 80,
+    max_iter: int = 300,
     check: bool = True,
-    homotopy: bool = True,
     linear_solver: str = "block",
 ) -> RigorousColumnResult:
     """Solve a rigorous multistage column by simultaneous correction (MESH).
@@ -1055,12 +1495,9 @@ def rigorous_column(
             (used for the internal-traffic seed) and ``"t"`` (a stage temperature
             profile). Specs of those kinds are used automatically. A previous
             result's ``warm_start()`` also works.
-        sweeps: Bubble-point sweeps used to seed the Newton solve.
         check: Raise for a failed concrete solve; compiled failures return NaNs.
         tol: Maximum accepted scaled equation residual.
-        max_iter: Iteration cap for each Newton solve, including homotopy increments.
-        homotopy: Retry by gradually restoring NRTL activity effects and reaction
-            volumes. The final report checks the original full model.
+        max_iter: Cap on the number of linear solves on the way to the specifications.
         linear_solver: ``"block"`` uses colored stage Jacobians and checked block
             elimination with a pivoted dense fallback. ``"dense"`` selects the
             original dense reference equations and linearization.
@@ -1073,7 +1510,7 @@ def rigorous_column(
     Raises:
         ValueError: for an inconsistent description (bad stage numbers, wrong
             number of specs, unknown condenser/reboiler type, mismatched
-            components).
+            components) or a value that no column can have, such as a purity above 1.
         ConvergenceError: if a concrete solve fails and ``check`` is true.
     """
     if not feeds:
@@ -1119,7 +1556,10 @@ def rigorous_column(
         draw_phases=tuple(sd.phase for sd in side_draws),
         duty_stages=tuple(_stage_index(sq.stage, n, "stage duty") for sq in stage_duties),
         spec_kinds=tuple(sp.kind for sp in specs),
-        spec_components=tuple(sp.component for sp in specs),
+        spec_components=tuple(
+            None if sp.component is None else component_index(components, sp.component)
+            for sp in specs
+        ),
         spec_products=tuple(sp.product for sp in specs),
         spec_stages=tuple(
             None if sp.stage is None else _stage_index(sp.stage, n, "spec") for sp in specs
@@ -1180,6 +1620,8 @@ def rigorous_column(
         ),
     }
 
+    _check_request(theta, st)
+
     raw_volumes = jnp.asarray(reaction_volumes, dtype=float)
     volumes = raw_volumes
     if volumes.ndim == 0:
@@ -1211,9 +1653,7 @@ def rigorous_column(
         for s in feed_streams
     ]
     hints = {k: jnp.asarray(v, dtype=float) for k, v in hints.items()}
-    u_star, solve_report = _solve(
-        theta, canon, hints, st, sweeps, tol, max_iter, homotopy, linear_solver
-    )
+    u_star, solve_report = _solve(theta, canon, hints, st, tol, max_iter, linear_solver)
     valid = jnp.all(jnp.isfinite(raw_volumes)) & jnp.all(raw_volumes >= 0)
     if reactions is not None:
         valid &= reaction_parameter_validity(reactions)
@@ -1236,7 +1676,10 @@ def rigorous_column(
             + [f"stage {stage + 1}: energy" for stage in range(n)]
             + [f"specification: {sp.kind}" for sp in specs]
         )
-        require_converged(solve_report, "rigorous column", labels)
+        context = "rigorous column"
+        if not isinstance(solve_report.status, jax.core.Tracer) and not solve_report.converged:
+            context += _closest_column(u_star, theta, st)
+        require_converged(solve_report, context, labels)
         u_star = jnp.where(solve_report.converged, u_star, jnp.nan)
 
     # Assemble the result.
@@ -1304,6 +1747,27 @@ def rigorous_column(
         reaction_volumes=volumes,
         stage_duties=q,
     )
+
+
+def _closest_column(u: Array, theta: dict[str, Any], st: _Structure) -> str:
+    """Describe the last column that converged on the way to unmet specifications."""
+    un = _unpack(u, st)
+    liq, v = jnp.exp(un.ln_l), jnp.exp(un.ln_v)
+    settled = dict(theta, specs=[jnp.asarray(0.5)] * len(theta["specs"]))
+    balances = _residuals(u, settled, st)[: st.n * (2 * st.c + 1)]
+    if not st.spec_kinds or not float(jnp.max(jnp.abs(balances))) < 1e-5:
+        return ""
+    made = []
+    pairs = zip(st.spec_kinds, _spec_measures(un, liq, v, theta, st), theta["specs"], strict=True)
+    for kind, measure, target in pairs:
+        if kind == "mole_fraction" or (kind == "recovery" and not st.reacting):
+            measure = jax.nn.sigmoid(measure)
+        elif kind in ("recovery", "component_flow"):
+            measure = jnp.exp(measure)
+        made.append(f"{kind} {float(measure):.6g} instead of {float(target):.6g}")
+    ratio = float(jnp.sum(liq[0]) / jnp.sum(v[0]))
+    reflux = f", at a reflux ratio of {ratio:.3g}" if st.has_condenser else ""
+    return f" (the closest column makes {' and '.join(made)}{reflux})"
 
 
 def absorber(
