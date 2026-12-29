@@ -60,6 +60,7 @@ from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.reaction_units import reaction_parameter_validity
 from fugacio.sim.stream import Stream, component_index
 from fugacio.thermo import PropertyPackage
+from fugacio.thermo.components import get
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveStatus,
@@ -1811,10 +1812,11 @@ def rigorous_column(
             + [f"stage {stage + 1}: energy" for stage in range(n)]
             + [f"specification: {sp.kind}" for sp in specs]
         )
-        context = "rigorous column"
+        hint = ""
         if not isinstance(solve_report.status, jax.core.Tracer) and not solve_report.converged:
-            context += _closest_column(*jax.lax.stop_gradient((u_star, theta)), st)
-        require_converged(solve_report, context, labels)
+            attempt = jax.lax.stop_gradient((u_star, theta))
+            hint = _closest_column(*attempt, st) or _uncondensed(*attempt, st)
+        require_converged(solve_report, "rigorous column", labels, hint)
         u_star = jnp.where(solve_report.converged, u_star, jnp.nan)
     # After the mask, which would hide the derivative of a failed solve.
     u_star = gate_derivative(u_star, solve_report.converged, theta)
@@ -1905,7 +1907,23 @@ def _closest_column(u: Array, theta: dict[str, Any], st: _Structure) -> str:
         made.append(f"{kind} {float(measure):.6g} instead of {float(target):.6g}")
     ratio = float(jnp.sum(liq[0]) / jnp.sum(v[0]))
     reflux = f", at a reflux ratio of {ratio:.3g}" if st.has_condenser else ""
-    return f" (the closest column makes {' and '.join(made)}{reflux})"
+    return f"The closest column makes {' and '.join(made)}{reflux}."
+
+
+def _uncondensed(u: Array, theta: dict[str, Any], st: _Structure) -> str:
+    """Name the gases that keep a total condenser from making a liquid."""
+    if st.condenser != "total":
+        return ""
+    top = float(_unpack(u, st).t[0])
+    fed = jnp.sum(theta["f"], axis=0) / theta["f_total"]
+    gases = [
+        name
+        for name, share in zip(st.components, fed, strict=True)
+        if float(share) > 1e-6 and get(name).tc < top
+    ]
+    if not gases:
+        return ""
+    return f"A total condenser can't condense {' or '.join(gases)}; use condenser='partial'."
 
 
 def absorber(
