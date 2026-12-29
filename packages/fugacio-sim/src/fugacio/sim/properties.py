@@ -258,6 +258,9 @@ def molar_enthalpy(stream: Stream, *, model: Model = None) -> Array:
 def molar_entropy(stream: Stream, *, model: Model = None) -> Array:
     """Molar entropy of the stream (J/mol/K), relative to the package's reference.
 
+    The first trace of an absent component changes the entropy of mixing infinitely fast.
+    The derivative with respect to its flow leaves that term out.
+
     Args:
         stream: The stream.
         model: Property package. ``None`` means Peng-Robinson over the stream's components.
@@ -329,6 +332,8 @@ def _phase_enthalpy_flow(product: Stream, phase: str, pkg: PropertyPackage) -> A
 
 def entropy_flow(stream: Stream, *, model: Model = None) -> Array:
     """Total entropy flow of the stream (W/K).
+
+    See `molar_entropy` about the derivative with respect to an absent component.
 
     Args:
         stream: The stream.
