@@ -74,13 +74,15 @@ A case holds a whole process in one JSON file, with units of measure. Run it fro
 terminal, with no Python:
 
 ```bash
-fugacio example depropanizer depropanizer.json
+fugacio example depropanizer
 fugacio run depropanizer.json
+fugacio run depropanizer.json --set "pressure=15 bar" --csv streams.csv
 ```
 
-The command prints a report with the checks, metrics, streams, and duties, and saves the
-run. `fugacio sweep`, `optimize`, and `compare` work on the same file. Compiled solvers
-stay in your user cache directory, so later commands start faster.
+Each run prints a report with the checks, metrics, streams, and duties, and is saved.
+`fugacio sweep`, `optimize`, and `compare` work on the same file. The first run takes about
+a minute to compile. The solvers then stay in your user cache directory, so later commands
+take about ten seconds.
 [Saved process cases](https://fugacio.com/process-cases/) covers the format.
 
 ## Limits

@@ -74,7 +74,7 @@ The first two are for `ReferenceRate`. The third is for `PowerLaw`, `MassActionR
 
 ### Keep the reverse rate consistent
 
-With `detailed_balance=True`, the reverse rate is computed from the equilibrium constant, so the reaction stops at true equilibrium. It needs the activity basis, and reaction orders equal to the stoichiometric coefficients.
+With `detailed_balance=True`, the reverse rate is computed from the equilibrium constant, so the reaction stops at true equilibrium. It works with both bases of `ReferenceRate`, and needs reaction orders equal to the stoichiometric coefficients.
 
 If you supply your own reverse coefficient instead, nothing ties it to thermodynamics. That's fine for an empirical fit inside its range, but don't extrapolate it.
 

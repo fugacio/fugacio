@@ -511,7 +511,7 @@ class AdiabaticFlash(Block):
 
 @dataclass(frozen=True)
 class Decanter(Block):
-    """Liquid-liquid settler; the flowsheet needs an activity-coefficient model.
+    """Liquid-liquid settler.
 
     ``outlets`` must be ``(liquid_i, liquid_ii)``, richest in the first component first.
 
@@ -535,7 +535,7 @@ class Decanter(Block):
 
 @dataclass(frozen=True)
 class ThreePhaseFlash(Block):
-    """Vapor-liquid-liquid drum; the flowsheet needs an activity-coefficient model.
+    """Vapor-liquid-liquid drum.
 
     ``outlets`` must be ``(vapor, liquid_i, liquid_ii)``.
 

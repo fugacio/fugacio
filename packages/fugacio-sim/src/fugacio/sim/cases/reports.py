@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import itertools
 import math
 import re
@@ -170,13 +172,13 @@ def render_report(run: CaseRun) -> str:
         "",
         f"Empirical qualification: `{d['qualification']['status']}`. {d['qualification']['scope']}",
         "",
-        d["checks"]["physical"]["scope"],
+        "The physical check covers: " + d["checks"]["physical"]["scope"],
         "",
         d["checks"]["economics"]["scope"],
         "",
         (
-            "Unknown validation ranges remain unknown. Process acceptance "
-            "doesn't qualify an entire plant or property-model family."
+            "These checks show that the solution is consistent. They don't show that the models "
+            "match a real plant."
         ),
         "",
     ]
@@ -185,6 +187,59 @@ def render_report(run: CaseRun) -> str:
     lines += ["- " + _cell(a) for a in d["parameter_evidence"].get("assumptions", [])]
     lines += ["- " + _cell(u["assumption"]) for u in d["units"].values() if "assumption" in u]
     return _aligned(lines)
+
+
+def artifact_csv(artifact: dict[str, Any]) -> str:
+    """The streams of a run, or the points of a sweep, as a table for a spreadsheet.
+
+    Args:
+        artifact: The verified artifact of a run or a sweep.
+
+    Returns:
+        Comma-separated values, with units in the header and full precision. A value that a
+        failed solve doesn't have is empty.
+
+    Raises:
+        ValueError: For any other kind of artifact.
+    """
+    data = verify_artifact(artifact)
+    rows: list[dict[str, Any]]
+    if data["kind"] == "run":
+        components = data["case"]["components"]
+        rows = [
+            {
+                "stream": name,
+                "flow, mol/s": s["flow_mol_s"],
+                "temperature, K": s["temperature_k"],
+                "pressure, Pa": s["pressure_pa"],
+                "vapor fraction": s.get("vapor_fraction"),
+                "enthalpy, W": s["enthalpy_flow_w"],
+                **{
+                    f"{c}, mol/s": n
+                    for c, n in zip(components, s["component_flow_mol_s"], strict=True)
+                },
+            }
+            for name, s in data["streams"].items()
+        ]
+    elif data["kind"] == "sweep":
+        rows = []
+        for point in data["points"]:
+            row: dict[str, Any] = {"accepted": point["accepted"]}
+            for name, q in point["parameters"].items():
+                given = q if isinstance(q, dict) else {"value": q, "unit": "1"}
+                row[name if given["unit"] == "1" else f"{name}, {given['unit']}"] = given["value"]
+            for name, m in point.get("metrics", {}).items():
+                row[name if m["unit"] == "1" else f"{name}, {m['unit']}"] = m["value"]
+            rows.append(row)
+    else:
+        raise ValueError(f"only a run or a sweep has a table to export, not a {data['kind']}")
+    text = io.StringIO()
+    # The first point of a sweep can lack the metrics of a later one.
+    header = list(dict.fromkeys(name for row in rows for name in row))
+    writer = csv.DictWriter(text, header, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    return text.getvalue()
 
 
 def _quantity(value: Any, unit: str | None) -> str:

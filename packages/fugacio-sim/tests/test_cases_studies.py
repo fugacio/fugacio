@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import stat
@@ -18,6 +20,7 @@ from fugacio.sim.cases import (
 from fugacio.sim.cases.cli import main
 from fugacio.sim.cases.examples import example_case
 from fugacio.sim.cases.jsonio import write_json
+from fugacio.sim.cases.reports import artifact_csv
 
 
 @pytest.fixture(scope="module")
@@ -256,7 +259,7 @@ def test_cli_complete_saved_workflow(tmp_path, capsys):
     write_json(request, {"grid": {"temperature": [{"value": 600, "unit": "K"}]}})
     assert main(["sweep", str(case), str(request), "--workspace", str(workspace)]) == 2
     assert main(["inspect", "../bad", "--workspace", str(workspace)]) == 1
-    assert "artifact IDs" in capsys.readouterr().err
+    assert "isn't an artifact ID" in capsys.readouterr().err
 
 
 def test_cli_reports_every_artifact_kind_with_readable_files(tmp_path, capsys):
@@ -281,6 +284,45 @@ def test_cli_reports_every_artifact_kind_with_readable_files(tmp_path, capsys):
     sweep = json.loads(capsys.readouterr().out)
     assert main(["inspect", sweep["artifact_id"], "--workspace", str(workspace)]) == 0
     assert capsys.readouterr().out.startswith("# Sweep\n")
+
+
+def test_cli_changes_a_parameter_and_finds_runs_by_a_short_id(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert main(["example", "heater"]) == 0
+    capsys.readouterr()
+    runs = []
+    for assignment in ("temperature=340", "temperature = 66.85 degC", "temperature=3.6e2K"):
+        assert main(["run", "heater.json", "--set", assignment, "--json", "--csv", "run.csv"]) == 0
+        runs.append(json.loads(capsys.readouterr().out))
+    reached = [run["metrics"]["product_temperature"]["value"] for run in runs]
+    assert reached == pytest.approx([340.0, 340.0, 360.0])
+
+    with open("run.csv", newline="") as file:
+        streams = {row["stream"]: row for row in csv.DictReader(file)}
+    assert float(streams["product"]["temperature, K"]) == pytest.approx(360.0)
+    assert float(streams["product"]["methane, mol/s"]) == pytest.approx(0.8)
+
+    short = [run["artifact_id"][:8] for run in runs]
+    assert main(["compare", short[0], short[2]]) == 0
+    assert "Comparison" in capsys.readouterr().out
+    for argv, message in (
+        (["run", "heater.json", "--set", "pressure=2"], "no parameter 'pressure'; it has temp"),
+        (["run", "heater.json", "--set", "temperature"], "NAME=VALUE"),
+        (["run", "heater.json", "--set", "temperature=340 bar"], "temperature"),
+        (["inspect", "0000"], "no artifact 0000"),
+        (["example", "recycle", "heater.json"], "has a different case"),
+    ):
+        assert main(argv) == 1
+        assert message in capsys.readouterr().err
+
+
+def test_sweep_table_for_a_spreadsheet(runner):
+    grid = [{"value": t, "unit": "K"} for t in (340, 600)]  # The second is out of bounds.
+    table = artifact_csv(sweep(runner, {"temperature": grid}).artifact)
+    first, second = csv.DictReader(io.StringIO(table))
+    assert first["accepted"] == "True" and second["accepted"] == "False"
+    assert float(first["temperature, K"]) == 340 and float(first["duty, kW"]) > 0
+    assert second["duty, kW"] == ""
 
 
 def test_cli_describes_every_command_and_offers_overrides_only_to_run(capsys):

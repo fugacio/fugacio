@@ -84,6 +84,30 @@ class CaseWorkspace:
             raise ValueError("stored artifact identity mismatch")
         return d
 
+    def find_artifact(self, start: str) -> str:
+        """Complete an artifact ID from its first characters.
+
+        Args:
+            start: At least four characters of the ID, or all of them.
+
+        Returns:
+            The whole ID.
+
+        Raises:
+            FileNotFoundError: If no saved artifact starts like that.
+            ValueError: If several do, or if ``start`` isn't the start of an ID.
+        """
+        if not re.fullmatch(r"[0-9a-f]{4,64}", start):
+            raise ValueError(
+                f"{start!r} isn't an artifact ID; give at least its first 4 hexadecimal characters"
+            )
+        found = sorted(p.stem for p in (self.root / "artifacts").glob(start + "*.json"))
+        if not found:
+            raise FileNotFoundError(f"no artifact {start} in {self.root}")
+        if len(found) > 1:
+            raise ValueError(f"{len(found)} artifacts start with {start}; give more characters")
+        return found[0]
+
     def list_cases(self) -> list[dict[str, str]]:
         """List verified case revisions in deterministic identity order."""
         result = []

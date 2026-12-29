@@ -149,7 +149,7 @@ The solver tests stability first. A stable feed comes back as one phase with `ps
 | --- | --- |
 | One tie line | `tie_line` |
 | The miscibility boundary of a pair, wherever the gap lies | `binodal_curve`, `binary_binodal` |
-| Vapor and two liquids together | `flash_vlle` |
+| Vapor and two liquids together | `flash_vlle`, or `flash_vlle_package_with_info` for an equation of state |
 | The outlet streams of a drum or a decanter | `three_phase_flash`, `decanter` |
 | The boiling point of two liquids | `azeotrope_temperature`, or `heterogeneous_azeotrope` for a bare activity model |
 
@@ -170,6 +170,23 @@ organic.total  # 6.096 mol/s
 ```
 
 `decanter_with_info` and `three_phase_flash_with_info` also return the duty and a report. The decanter doesn't make any vapor, so it warns you if a product would boil at the feed's pressure.
+
+Natural gas often leaves both condensate and water, and an activity model can't describe methane above its critical temperature. Give these units an equation of state instead, which is also what they use by default:
+
+```python
+from fugacio.sim import three_phase_flash
+
+gas = Stream.from_fractions(
+    ("methane", "ethane", "propane", "n-butane", "water"),
+    jnp.array([0.85, 0.07, 0.05, 0.025, 0.005]),
+    flow=100.0, t=313.0, p=70e5,
+)
+vapor, condensate, water = three_phase_flash(gas, 258.0, 69e5)
+condensate.total  # 4.58 mol/s
+water.total       # 0.483 mol/s
+```
+
+If the feed doesn't have three phases at these conditions, the flash raises an error that names the unit to use. The amounts of condensate and free water are sound, but the traces are rough: water in the gas can be off by a factor of two, because Peng-Robinson has no fitted parameters for water with hydrocarbons. Fugacio doesn't check for ice or hydrates, either of which can form here.
 
 ## Test phase stability
 
