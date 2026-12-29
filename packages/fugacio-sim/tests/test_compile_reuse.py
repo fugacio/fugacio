@@ -28,6 +28,7 @@ from fugacio.sim import (
 from fugacio.sim.cases.examples import example_case
 from fugacio.sim.cases.runtime import CaseRunner
 from fugacio.sim.cases.schema import ProcessCase
+from fugacio.sim.properties import resolve_package
 from fugacio.thermo._iteration import primal_call
 from fugacio.thermo.sensitivity import linearize
 
@@ -233,3 +234,30 @@ def test_case_column_cold_and_profile_starts_share_the_compiled_solver() -> None
     changed = {"reflux": jnp.asarray(2.6)}
     assert _compiles_during(lambda: kernel(inputs, changed, runner.package, seed)) == 0
     assert kernel(inputs, changed, runner.package, seed).report.converged
+
+
+def test_a_method_name_makes_the_same_package_once():
+    pair = ("ethanol", "water")
+    feed = Stream.from_fractions(pair, jnp.array([0.1, 0.9]), 10.0, 300.0, 1.5e5)
+    package = package_for(pair, "nrtl")
+    expected = float(heater(feed, t_out=350.0, model=package).duty)
+    # A package that's first built inside a trace must not hold on to its tracers.
+    resolve_package.__globals__["_named_package"].cache_clear()
+    slope = jax.grad(lambda t: heater(feed, t_out=t, model="nrtl").duty)(350.0)
+    assert float(slope) > 0.0
+    assert resolve_package(pair, "nrtl") is resolve_package(pair, "nrtl")
+    assert float(heater(feed, t_out=350.0, model="nrtl").duty) == expected
+    assert _compiles_during(lambda t: heater(feed, t_out=t, model="nrtl").duty, 345.0) == 0
+    fs = Flowsheet(model="nrtl")
+    fs.feed("feed", feed)
+    fs.unit("h", lambda s, th: heater(s, t_out=th, model="nrtl"), inputs="feed", outputs="out")
+    assert fs.solve_with_info(350.0).accepted
+
+
+def test_an_unknown_method_name_lists_the_known_ones():
+    with pytest.raises(ValueError, match=r"unknown thermodynamic method 'nrlt'.*nrtl"):
+        heater(FEED, t_out=330.0, model="nrlt")
+    with pytest.raises(KeyError, match="no curated NRTL parameters"):
+        heater(FEED, t_out=330.0, model="nrtl")
+    with pytest.raises(TypeError, match="pass a method name"):
+        heater(FEED, t_out=330.0, model=3)

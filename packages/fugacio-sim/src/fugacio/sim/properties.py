@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
-from functools import cache, partial
+from functools import cache, lru_cache, partial
 
 import jax
 import jax.numpy as jnp
@@ -75,9 +75,10 @@ from fugacio.thermo.ideal import CpCoeffs
 
 ArrayLike = Array | float
 
-#: What a unit accepts as its thermodynamic method: a property package, or
-#: ``None`` for the Peng-Robinson default over the stream's components.
-Model = PropertyPackage | None
+#: What a unit accepts as its thermodynamic method: a property package, the name of a
+#: method, which `package_for` turns into one with its default options, or ``None`` for
+#: Peng-Robinson.
+Model = PropertyPackage | str | None
 
 
 @cache
@@ -122,19 +123,35 @@ def default_package(
     )
 
 
+@lru_cache(maxsize=128)
+def _named_package(components: tuple[str, ...], method: str) -> PropertyPackage:
+    """Build a package by name once, with concrete constants even inside a trace."""
+    from fugacio.sim.models import package_for
+
+    with jax.ensure_compile_time_eval():
+        return package_for(components, method)
+
+
 def resolve_package(components: Sequence[str], model: Model = None) -> PropertyPackage:
     """Pick the property package a unit should use for ``components``.
 
-    ``model`` wins when given; otherwise the Peng-Robinson default.
+    Args:
+        components: Component names, in the stream's order.
+        model: A property package, or the name of a method such as ``"nrtl"``, which
+            means ``package_for(components, "nrtl")``. ``None`` is Peng-Robinson.
 
     Raises:
-        TypeError: if ``model`` isn't a property package.
-        ValueError: if the package's components don't match the stream's.
+        TypeError: if ``model`` is neither a property package nor a name.
+        ValueError: if the method is unknown, or the package's components don't match
+            the stream's.
+        KeyError: if the method lacks parameters for the components.
     """
+    if isinstance(model, str):
+        return _named_package(tuple(components), model)
     if model is not None and not isinstance(model, PropertyPackage):
         raise TypeError(
-            f"unsupported thermodynamic model {type(model).__name__}; pass a PropertyPackage "
-            "(for example, fugacio.sim.package_for(components, 'nrtl'))"
+            f"unsupported thermodynamic model {type(model).__name__}; pass a method name such "
+            "as 'nrtl', or a package from fugacio.sim.package_for"
         )
     pkg = default_package(components) if model is None else model
     if pkg.n_components != len(components):
