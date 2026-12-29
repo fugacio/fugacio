@@ -59,6 +59,7 @@ from fugacio.sim.compilation import make_room, share_kernels
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.reaction_units import reaction_parameter_validity
 from fugacio.sim.stream import Stream, component_index
+from fugacio.sim.unit_limits import COLUMN_PRESSURE_FALLS
 from fugacio.thermo import PropertyPackage
 from fugacio.thermo.components import get
 from fugacio.thermo.diagnostics import (
@@ -775,16 +776,18 @@ def _residuals(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
     y_eq = y_below + eta[:, None] * (k * x - y_below)
     equil = un.ln_v - jnp.log(big_v)[:, None] - jnp.log(jnp.clip(y_eq, 1e-300, None))
     if st.condenser == "total":
-        # Total condenser: distillate and reflux share one composition (C - 1
-        # independent equalities) and the reflux is saturated (bubble point) or
-        # at the specified subcooled temperature.
+        # Total condenser: distillate and reflux share one composition, and the reflux is
+        # saturated or at the specified subcooled temperature. The fractions add up to 1,
+        # so one equality is redundant. Leave out the largest fraction's, because the
+        # others can't be found from it when they're traces.
         equality = (un.ln_v[0] - jnp.log(big_v[0])) - (un.ln_l[0] - jnp.log(big_l[0]))
         top = (
             (t[0] - theta["t_reflux"]) / _T_SCALE
             if st.subcooled
             else _bubble_sum(pkg, t[0], p[0], x[0]) - 1.0
         )
-        equil = equil.at[0].set(jnp.concatenate([equality[: c - 1], jnp.reshape(top, (1,))]))
+        largest = jnp.arange(c) == jnp.argmax(x[0])
+        equil = equil.at[0].set(jnp.where(largest, top, equality))
 
     # H: stage energy balances (scaled by the feed enthalpy-flow scale).
     energy = (
@@ -1240,6 +1243,43 @@ class _March(NamedTuple):
     failed: Array
 
 
+def _system(st: _Structure, theta: dict[str, Any], linear_solver: str) -> tuple[Any, ...]:
+    """The equations of a column in the coordinates of its linear solver.
+
+    Returns the maps to and from those coordinates, the residual and its Jacobian there,
+    the original number of each equation, and what the residual needs in ``theta``.
+    """
+    if linear_solver == "block":
+        *system, columns, scales = _structured_system(st, theta)
+        return *system, {"_column_columns": columns, "_column_scales": scales}
+
+    def same(u: Array) -> Array:
+        return u
+
+    def residual(u: Array, th: Any) -> Array:
+        return _residuals(u, th, st)
+
+    def jacobian(u: Array, th: Any) -> Any:
+        return DenseJacobian(jax.jacfwd(residual)(u, th))
+
+    return same, same, residual, jacobian, jnp.arange(st.n_unknowns), {}
+
+
+@partial(jax.jit, static_argnames=("st", "linear_solver"))
+@share_kernels
+def _attach_derivative(
+    u: Array, theta: dict[str, Any], converged: Array, st: _Structure, linear_solver: str
+) -> Array:
+    """Give a converged column the derivative that its equations imply.
+
+    This is apart from `_solve` so that a gradient doesn't compile the solver again.
+    """
+    detached = jax.lax.stop_gradient(theta)
+    encode, decode, residual, jacobian, _, extra = _system(st, detached, linear_solver)
+    root = implicit_solution(residual, encode(u), {**theta, **extra}, converged, jacobian)
+    return decode(root)
+
+
 @partial(jax.jit, static_argnames=("st", "tol", "max_iter", "linear_solver"))
 @share_kernels
 def _solve(
@@ -1268,24 +1308,27 @@ def _solve(
     Everything that varies between calls (feeds, pressures, spec values, the
     package parameters) is a pytree argument, so a column of the same shape,
     say the same unit evaluated at another point of a recycle iteration or an
-    optimization, reuses the compiled solver instead of retracing it.
+    optimization, reuses the compiled solver instead of retracing it. The arguments
+    are detached: `_attach_derivative` adds the derivative.
     """
     pkg = theta["pkg"]
-    fixed = jax.lax.stop_gradient(theta)
-    fixed["t_feed"] = sum(fd.total * fd.t for fd in jax.lax.stop_gradient(feeds)) / fixed["f_total"]
+    fixed = dict(theta)
+    fixed["t_feed"] = sum(fd.total * fd.t for fd in feeds) / fixed["f_total"]
     known = hints.get("distillate_rate")
-    top = _distillate_estimate(jax.lax.stop_gradient(pkg), fixed, known, st)
+    top = _distillate_estimate(pkg, fixed, known, st)
     rate = jnp.sum(top) if known is None else known
     ratio = hints.get("reflux_ratio", jnp.asarray(1.5))
     if "reflux_rate" in st.spec_kinds:
         ratio = fixed["specs"][st.spec_kinds.index("reflux_rate")] / rate
-    fixed["traffic"] = jax.lax.stop_gradient(
-        {"distillate": top * rate / jnp.sum(top), "distillate_rate": rate, "reflux_ratio": ratio}
-    )
+    fixed["traffic"] = {
+        "distillate": top * rate / jnp.sum(top),
+        "distillate_rate": rate,
+        "reflux_ratio": ratio,
+    }
 
     def cold(_: Any = None) -> tuple[Array, Array, Array]:
         start = {**fixed, "draws": _sustainable_draws(fixed, ratio, st)}
-        return _seed(fixed["pkg"], st, start, jax.lax.stop_gradient(feeds), hints)
+        return _seed(pkg, st, start, feeds, hints)
 
     warm = jnp.asarray(False)
     if "liquid" in hints and "vapor" in hints:
@@ -1305,8 +1348,7 @@ def _solve(
         )
     else:
         u0, plain, ratio = cold()
-    u0, plain = jax.lax.stop_gradient((u0, plain))
-    fixed["traffic"]["reflux_ratio"] = jax.lax.stop_gradient(ratio)
+    fixed["traffic"]["reflux_ratio"] = ratio
 
     flows = 2 * st.n * st.c
     is_flow = jnp.arange(u0.size) < flows
@@ -1314,24 +1356,8 @@ def _solve(
     lower = jnp.where(is_flow, -700.0, jnp.where(is_t, 50.0 / _T_SCALE, -jnp.inf))
     upper = jnp.where(is_flow, 700.0, jnp.where(is_t, 2000.0 / _T_SCALE, jnp.inf))
 
-    if linear_solver == "block":
-        encode, decode, residual, jacobian, rows, columns, scales = _structured_system(st, fixed)
-        extra = {"_column_columns": columns, "_column_scales": scales}
-        theta, fixed = {**theta, **extra}, {**fixed, **extra}
-    else:
-
-        def encode(u: Array) -> Array:
-            return u
-
-        decode = encode
-
-        def residual(u: Array, th: Any) -> Array:
-            return _residuals(u, th, st)
-
-        def jacobian(u: Array, th: Any) -> Any:
-            return DenseJacobian(jax.jacfwd(residual)(u, th))
-
-        rows = jnp.arange(st.n_unknowns)
+    encode, decode, residual, jacobian, rows, extra = _system(st, fixed, linear_solver)
+    fixed = {**fixed, **extra}
 
     targets = _spec_goals(fixed, st)
     first_draws = _sustainable_draws(fixed, fixed["traffic"]["reflux_ratio"], st)
@@ -1515,8 +1541,7 @@ def _solve(
         status=jnp.where(report.status == SolveStatus.MAX_ITERATIONS, failure, report.status),
         worst_equation=rows[report.worst_equation],
     )
-    value = decode(implicit_solution(residual, best, theta, report.converged, jacobian))
-    return value, jax.lax.stop_gradient(report)
+    return decode(best), report
 
 
 # --------------------------------------------------------------------------- #
@@ -1532,6 +1557,8 @@ def _check_request(theta: dict[str, Any], st: _Structure) -> None:
 
     if known(theta["p"]) and not bool(jnp.all(theta["p"] > 0.0)):
         raise ValueError("the column pressure must be positive")
+    if known(theta["p"]) and float(theta["p"][-1]) < float(theta["p"][0]):
+        raise ValueError(f"{COLUMN_PRESSURE_FALLS}; p_bottom must be at least p_top")
     if known(theta["eta"]) and not bool(jnp.all((theta["eta"] > 0.0) & (theta["eta"] <= 1.0))):
         raise ValueError("the stage efficiency must be above 0 and at most 1")
     draws = theta["draws"]
@@ -1704,6 +1731,8 @@ def rigorous_column(
     )
 
     # Pressure profile.
+    if p is not None and (p_top is not None or p_bottom is not None):
+        raise ValueError("give either p (uniform) or both p_top and p_bottom")
     if p is not None:
         p_prof = jnp.full(n, jnp.asarray(p, dtype=float))
     elif p_top is not None and p_bottom is not None:
@@ -1768,7 +1797,7 @@ def rigorous_column(
     elif not isinstance(raw_volumes, jax.core.Tracer) and bool(jnp.any(raw_volumes != 0)):
         raise ValueError("reaction volumes require a reaction set")
 
-    # Seed (detached: the iteration's starting point carries no gradient).
+    # The iteration's starting point, which carries no gradient.
     hints = dict(guess or {})
     for sp in specs:
         if sp.kind in ("reflux_ratio", "distillate_rate") and sp.kind not in hints:
@@ -1790,7 +1819,9 @@ def rigorous_column(
     ]
     hints = {k: jnp.asarray(v, dtype=float) for k, v in hints.items()}
     make_room()
-    u_star, solve_report = _solve(theta, canon, hints, st, tol, max_iter, linear_solver)
+    detached = jax.lax.stop_gradient((theta, canon, hints))
+    u_star, solve_report = _solve(*detached, st, tol, max_iter, linear_solver)
+    u_star = _attach_derivative(u_star, theta, solve_report.converged, st, linear_solver)
     valid = jnp.all(jnp.isfinite(raw_volumes)) & jnp.all(raw_volumes >= 0)
     if reactions is not None:
         valid &= reaction_parameter_validity(reactions)
