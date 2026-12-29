@@ -60,7 +60,7 @@ The curves come closest at the *pinch*. It divides the problem in two: above it,
 - Don't cool with a utility above it.
 - Don't heat with a utility below it.
 
-`composite_curves` returns the two curves in the figure. `grand_composite_curve` returns the net heat flow at each temperature, which shows where a cheaper utility, such as low-pressure steam, would do. Some problems have no pinch, because they need only heating or only cooling. `has_pinch` tells you.
+`composite_curves` returns the two curves in the figure. `grand_composite_curve` returns the net heat flow at each temperature, which shows where a cheaper utility, such as low-pressure steam, would do. Some problems have no pinch, because they need only heating or only cooling. `has_pinch` tells you, and the pinch temperatures are then NaN.
 
 The targets are differentiable. How much more steam does each extra degree of approach cost?
 
@@ -100,7 +100,18 @@ The curve jumps because the number of exchangers is a whole number. `optimal_dt_
 
 The area target assumes that heat flows straight down between the curves, and it uses the film coefficient `h` of each stream. Set those coefficients in `make_stream` if you want a meaningful cost. The default is 500 W/(m²·K).
 
-The costs here are tiny because the example's streams are. By default, heating comes from high-pressure steam and cooling from cooling water, for 8,000 hours a year. Each unit costs \(1200 A^{0.6}\) dollars for an area \(A\) in square meters, spread over 10 years at 10% interest. Every one of these is an argument.
+The costs here are tiny because the example's streams are. By default, heating comes from high-pressure steam and cooling from cooling water, for 8,000 hours a year. Each unit costs \(1200 A^{0.6}\) dollars for an area \(A\) in square meters, spread over 10 years at 10% interest. Every one of these is an argument. To use your own price, pass a `Utility` as `hot_utility` or `cold_utility`.
+
+By default, each utility stays at one temperature, just far enough from the streams to work. Give the real ones for a better area, as one temperature or as a pair of inlet and outlet temperatures:
+
+```python
+from fugacio.sim import area_target
+
+area_target(
+    streams, 10.0,
+    hot_utility_t=180.0, cold_utility_t=(15.0, 25.0),
+)  # 0.1012 m^2
+```
 
 ## Design the network
 

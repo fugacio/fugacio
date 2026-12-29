@@ -18,8 +18,14 @@ def test_lmtd_known_and_equal_limit() -> None:
     assert float(ec.lmtd(100.0, 50.0)) == pytest.approx(72.134752, abs=1e-3)
     # Equal approaches -> the common value, with a finite gradient.
     assert float(ec.lmtd(30.0, 30.0)) == pytest.approx(30.0, abs=1e-6)
-    g = jax.grad(lambda d: ec.lmtd(d, 30.0))(30.0)
-    assert jnp.isfinite(g)
+    assert float(jax.grad(lambda d: ec.lmtd(d, 30.0))(30.0)) == pytest.approx(0.5)
+    # Curvature -1/(6 dT) at equal approaches, and no seam where the series takes over.
+    curvature = jax.jit(jax.hessian(lambda d: ec.lmtd(d, 30.0)))
+    assert float(curvature(30.0)) == pytest.approx(-1.0 / 180.0)
+    assert float(curvature(30.0599)) == pytest.approx(float(curvature(30.0601)), rel=1e-5)
+    # A zero approach at either end leaves no driving force.
+    assert float(ec.lmtd(40.0, 0.0)) == float(ec.lmtd(0.0, 40.0)) == float(ec.lmtd(0.0, 0.0)) == 0.0
+    assert float(ec.lmtd(1e3, 1e-9)) == pytest.approx(1e3 / float(jnp.log(1e12)))
 
 
 def test_heat_exchanger_area() -> None:
@@ -57,6 +63,8 @@ def test_utility_cost_formula() -> None:
     cost = ec.utility_cost(1.0e6, "cooling_water")
     expected = 1.0e6 * 8000.0 * 3600.0 / 1e9 * ec.UTILITIES["cooling_water"].price_per_gj
     assert float(cost) == pytest.approx(expected, rel=1e-9)
+    own = ec.Utility("river water", 0.1)
+    assert float(ec.utility_cost(1.0e6, own)) == pytest.approx(2880.0)
     # Steam (heating) is far pricier than cooling water for the same duty.
     assert float(ec.utility_cost(1e6, "hp_steam")) > float(ec.utility_cost(1e6, "cooling_water"))
 

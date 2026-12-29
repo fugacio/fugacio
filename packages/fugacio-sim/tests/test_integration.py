@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 from fugacio.sim import Stream, heater, package_for
+from fugacio.sim.economics import UTILITIES, Utility, utility_cost
 from fugacio.sim.integration import (
     Exchanger,
     HeatExchangerNetwork,
@@ -39,6 +40,7 @@ from fugacio.sim.integration import (
     units_target,
     verify_network,
 )
+from fugacio.sim.integration.area import _tac_kernel
 
 # The classic four-stream problem (Smith, *Chemical Process Design*; Kemp, *Pinch
 # Analysis*). CP in kW/K, temperatures in degrees: the energy targets are
@@ -87,6 +89,7 @@ def test_threshold_problem_has_no_pinch() -> None:
     ]
     res = pinch_analysis(streams, 10.0)
     assert not bool(res.has_pinch)
+    assert jnp.isnan(res.pinch_temperature)
     assert min(float(res.hot_utility), float(res.cold_utility)) == pytest.approx(0.0, abs=1e-6)
 
 
@@ -430,6 +433,58 @@ def test_negative_approach_and_bad_bounds_are_rejected() -> None:
         optimal_dt_min(FOUR_STREAM, bounds=(40.0, 1.0))
     with pytest.raises(ValueError, match="finite cost"):
         optimal_dt_min(FOUR_STREAM, bounds=(20.0, 40.0), area_kwargs={"hot_utility_t": 50.0})
+
+
+def test_area_of_the_published_four_stream_problem() -> None:
+    """Smith's four streams, in MW and degrees C, with an area of 7410 m^2."""
+    streams = [
+        make_stream(20.0, 180.0, 0.20, h=0.0006, name="1"),
+        make_stream(250.0, 40.0, 0.15, h=0.0010, name="2"),
+        make_stream(140.0, 230.0, 0.30, h=0.0008, name="3"),
+        make_stream(200.0, 80.0, 0.25, h=0.0008, name="4"),
+    ]
+    utilities = {
+        "hot_utility_t": (240.0, 239.0),
+        "cold_utility_t": (20.0, 30.0),
+        "hot_utility_h": 0.0030,
+        "cold_utility_h": 0.0010,
+    }
+    assert float(area_target(streams, 10.0, **utilities)) == pytest.approx(7410.0, abs=1.0)
+    # The same utilities as ordinary streams give a problem that needs no utility.
+    closed = [
+        *streams,
+        make_stream(240.0, 239.0, 7.5, h=0.0030, name="steam"),
+        make_stream(20.0, 30.0, 1.0, h=0.0010, name="water"),
+    ]
+    assert float(area_target(closed, 10.0)) == pytest.approx(7410.0, abs=1.0)
+    # A pair of equal temperatures and a single one mean the same.
+    single = area_target(streams, 10.0, hot_utility_t=260.0, cold_utility_t=10.0)
+    pair = area_target(streams, 10.0, hot_utility_t=(260.0, 260.0), cold_utility_t=(10.0, 10.0))
+    assert float(pair) == pytest.approx(float(single), rel=1e-6)
+    net = synthesize_network(
+        streams, 10.0, hot_utility_t=(260.0, 255.0), cold_utility_t=(20.0, 30.0)
+    )
+    assert net.feasible
+    assert {(e.t_cold_in, e.t_cold_out) for e in net.exchangers if e.kind == "cooler"} == {
+        (20.0, 30.0)
+    }
+    for call in (area_target, synthesize_network, total_annual_cost_target):
+        wrong = {"cold_utility_t": (30.0, 20.0)}
+        wrong = {"area_kwargs": wrong} if call is total_annual_cost_target else wrong
+        with pytest.raises(ValueError, match="leave warmer"):
+            call(streams, 10.0, **wrong)
+
+
+def test_cost_targets_compile_once_and_follow_a_custom_price() -> None:
+    base = total_annual_cost_target(FOUR_STREAM, 10.0)
+    size = _tac_kernel._cache_size()
+    dear = Utility("steam", 2.0 * UTILITIES["hp_steam"].price_per_gj)
+    double = total_annual_cost_target(FOUR_STREAM, 10.0, hot_utility=dear, years=10)
+    assert _tac_kernel._cache_size() == size
+    steam = utility_cost(base.hot_utility, "hp_steam")
+    assert float(double.utility_cost - base.utility_cost) == pytest.approx(float(steam))
+    curve = supertarget(FOUR_STREAM, [5.0, 10.0])
+    assert float(curve.total_annual_cost[1]) == pytest.approx(float(base.total_annual_cost))
 
 
 def test_area_is_nan_when_a_utility_cannot_deliver_its_heat() -> None:
