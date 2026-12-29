@@ -142,6 +142,47 @@ Uncertainties are kept as the source reported them. If a paper doesn't say how t
 
 These records remain under the archive's own terms, not Fugacio's license. They're separate from the [parameter bank](physical-properties.md#the-thermoml-parameter-bank), whose samples are synthetic.
 
+## Ten systems outside the package's data
+
+The corpus above helped to shape the package, so it isn't a fresh test. This comparison is. It picked ten systems and a method for each one before looking at any result, and it uses every table of those systems that the search of the archive returned. For the eight pairs of vapor and liquid, it calculates the bubble pressure at the measured temperature and liquid composition:
+
+| Pair | Method | Points | Papers | Temperature, K | Median error | RMS error | RMS error in y |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Acetone, methanol | NRTL | 179 | 8 | 323-338 | 0.4% | 0.9% | 0.004 |
+| Methanol, water | NRTL | 215 | 12 | 296-397 | 1.2% | 3.3% | 0.017 |
+| 2-propanol, water | UNIQUAC | 297 | 17 | 352-584 | 1.3% | 4.7% | 0.021 |
+| Ethyl acetate, ethanol | NRTL | 155 | 8 | 323-353 | 0.4% | 1.5% | 0.008 |
+| Ethanol, benzene | NRTL | 21 | 1 | 341-353 | 1.6% | 1.8% | 0.006 |
+| n-hexane, ethanol | NRTL | 19 | 1 | 332-351 | 6.9% | 9.0% | 0.091 |
+| n-heptane, toluene | Peng-Robinson | 40 | 2 | 313-363 | 0.6% | 1.1% | 0.010 |
+| Methane, CO2 | Peng-Robinson with the database's `kij` | 8 | 1 | 233-263 | 0.5% | 0.5% | |
+
+What the table doesn't show:
+
+- **Set the interaction parameter.** Without `use_database_kij=True`, Peng-Robinson takes `kij` as 0, and the RMS error for methane and CO2 is 14.6%, not 0.5%. For methanol and water, it's 63%, not 4.7%.
+- **The paper on n-hexane and ethanol is doubtful.** All four activity models miss it in the same way, and its vapor is implausibly rich in the dilute component. One paper can't settle it.
+- **Sixteen points for 2-propanol and water have no result**, because they're above a component's critical temperature.
+- **Three papers are left out.** One gives a pressure above that of both pure components by a factor of about two, one gives pressures slightly above both, and one labels methane and CO2 the wrong way round.
+
+1-butanol and water split into two liquids. These are the average mole fractions of butanol in 76 measurements from 24 papers, between 288 and 366 K:
+
+| Method | Water-rich liquid (measured: 0.0185) | Butanol-rich liquid (measured: 0.466) |
+| --- | --- | --- |
+| NRTL | 0.0081 | 0.405 |
+| UNIQUAC | 0.0122 | 0.598 |
+| UNIFAC | 0.0225 | 0.474 |
+| Modified UNIFAC (Dortmund) | 0.0287 | 0.622 |
+
+None of them is accurate for both liquids, so treat a decanter's solubilities as rough. If the losses matter, fit parameters to measured solubilities.
+
+The reference equation for R134a has a median error of 0.2% and an RMS error of 0.5% for 276 vapor pressures, and a median error below 0.1% and an RMS error of 0.5% for 249 liquid and gas densities. The other 29 densities are at 80 MPa, above the equation's published limit of 70 MPa, so it gives no result.
+
+To repeat the comparison, which downloads the papers' files and prints these tables, run:
+
+```bash
+uv run python scripts/compare_archive.py
+```
+
 ## Reproduce the whole study
 
 One command verifies the data, fits the model, tests the held-out paper, and runs a small process on the result:
