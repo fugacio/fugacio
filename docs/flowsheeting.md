@@ -58,6 +58,8 @@ result.converged                        # True
 result.units["compressor"].work / 1000  # 72.7 kW
 ```
 
+`solve_with_info` doesn't raise an error when a unit fails. `result.converged` is then false, the report `unit:` with the unit's name says what went wrong, and the units after it aren't run.
+
 [Reliability](reliability.md#accept-a-flowsheet-calculation) explains the reports, and the physical audit that you get with `Flowsheet(model=pkg)`.
 
 !!! warning "Give each unit its package"
@@ -157,7 +159,10 @@ raw = Stream.from_fractions(
     ("propane", "n-butane", "n-pentane"),
     jnp.array([0.40, 0.35, 0.25]), flow=100.0, t=300.0, p=16e5,
 )
-specs = [recovery("propane", "distillate", 0.98), purity("propane", "distillate", 0.95)]
+specs = [
+    recovery("propane", "distillate", 0.98),
+    purity("propane", "distillate", 0.95),
+]
 
 def economizer(cold, hot, th):
     result = heat_exchanger(hot, cold, min_approach=th["approach"])
