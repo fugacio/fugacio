@@ -40,10 +40,10 @@ def gated_tangents(value_dots: list[Any], valid: Array, param_dots: list[Any]) -
 
     def active(dot: Any) -> bool:
         symbolic = isinstance(dot, jax.custom_derivatives.SymbolicZero)
-        return not symbolic and dot.dtype != jax.dtypes.float0
+        return not symbolic and getattr(dot, "dtype", None) != jax.dtypes.float0
 
     signal = sum(
-        (jnp.sum(_poison(dot)) for dot in (*value_dots, *param_dots) if active(dot)),
+        (jnp.sum(_poison(jnp.asarray(dot))) for dot in (*value_dots, *param_dots) if active(dot)),
         start=jnp.asarray(0.0),
     )
 
