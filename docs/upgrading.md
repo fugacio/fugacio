@@ -58,8 +58,14 @@ Some results change too:
 | `psat_seeds` | `psat_eos_with_info` for one component; the saturation functions seed themselves |
 | `joback_estimate(groups, n_atoms, name, formula, mw)` | `joback_estimate(groups, name=name)`; the groups give the rest |
 | Unpacking `ideal_gas_coeffs(...)` into five arrays | Keep the tuple whole and pass it on, because it now holds seven arrays |
+| `liquid_reference_fugacity(eos, t, p, tc, pc, omega)` | `ln_liquid_reference_fugacity(vapor_pressure, t, p, omega)`, which returns the logarithm; get the first argument from `vapor_pressures_for(components)` |
+| `reference_domain(t, composition, tc, eos, pc, omega)` | `reference_domain(t, composition, vapor_pressure)` |
+| `heterogeneous_azeotrope(..., eos=)` | Remove the argument |
 
 - Ideal-gas heat capacities of the common gases and solvents follow the TRC tables within 0.4% from cryogenic temperatures to 1500 K. They were up to four times too low in the cold.
+- NRTL, UNIQUAC, and UNIFAC packages use measured vapor pressures. They used to take them from Peng-Robinson, which is off by up to 10% for water and alcohols. The ethanol and water azeotrope at 1 atm moves from 96% to 88% ethanol, and the measured value is 89%.
+- UNIQUAC parameters from the database come with the molecular sizes that they were fitted with, so ethanol and water have an azeotrope in UNIQUAC too.
+- If you call `gamma_phi_package` yourself, pass `vapor_pressure=vapor_pressures_for(names)`. Without it, the vapor pressures are estimates. Refit any parameters of your own against the new ones.
 - About 90 other wrong values in the component database are fixed, mostly liquid viscosities and surface tensions.
 - UNIFAC covers 362 components instead of 97, and the NRTL table 299 pairs instead of 186. A UNIFAC mixture whose groups have no interaction parameters now raises `KeyError`.
 - A phase that doesn't exist at a temperature and pressure gives NaN, and so does a reference fluid outside its published range. Both used to give a plausible number.
