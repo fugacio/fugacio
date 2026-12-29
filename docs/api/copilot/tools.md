@@ -35,5 +35,3 @@ Guide: [Copilot tools](../../copilot-tools.md)
 ::: fugacio.copilot.saft_tools
 
 ::: fugacio.copilot.evidence_tools
-
-::: fugacio.copilot.case_tools
