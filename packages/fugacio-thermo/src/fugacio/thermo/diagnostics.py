@@ -36,6 +36,24 @@ class SolveStatus(IntEnum):
     OUT_OF_DOMAIN = 7
     TRIVIAL = 8
 
+    @property
+    def meaning(self) -> str:
+        """What the status says about a calculation, such as "didn't converge"."""
+        return _MEANINGS[self]
+
+
+_MEANINGS = {
+    SolveStatus.CONVERGED: "converged",
+    SolveStatus.MAX_ITERATIONS: "didn't converge",
+    SolveStatus.NONFINITE: "has no finite solution",
+    SolveStatus.SINGULAR: "has a singular system of equations",
+    SolveStatus.STALLED: "stopped before it converged",
+    SolveStatus.INVALID_INPUT: "can't work with this input",
+    SolveStatus.INFEASIBLE: "can't meet its specification",
+    SolveStatus.OUT_OF_DOMAIN: "is outside the range of the property model",
+    SolveStatus.TRIVIAL: "found no separate phases",
+}
+
 
 class SolveReport(NamedTuple):
     """Termination information for a nonlinear or linear calculation.
@@ -152,13 +170,17 @@ class ConvergenceError(RuntimeError):
     ) -> None:
         self.report = report
         self.context = context
-        index = int(report.worst_equation)
-        equation = labels[index] if 0 <= index < len(labels) else str(index)
-        status = SolveStatus(int(report.status)).name.lower()
-        super().__init__(
-            f"{context} failed: {status} after {int(report.iterations)} iterations; "
-            f"scaled residual {float(report.residual_norm):.6g}, equation {equation}"
-        )
+        status = SolveStatus(int(report.status))
+        if status == SolveStatus.CONVERGED:  # The residual isn't finite.
+            status = SolveStatus.NONFINITE
+        index, count = int(report.worst_equation), int(report.iterations)
+        where = labels[index] if 0 <= index < len(labels) else f"equation {index}"
+        details = [
+            f"status {status.name.lower()}",
+            *([f"{count} iteration{'s' * (count != 1)}"] if count > 0 else []),
+            f"scaled residual {float(report.residual_norm):.3g}" + f" in {where}" * (index >= 0),
+        ]
+        super().__init__(f"{context} failed: it {status.meaning} ({', '.join(details)})")
 
 
 def require_converged(
