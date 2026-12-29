@@ -33,7 +33,7 @@ for plotting and area targeting.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import jax.numpy as jnp
 from jax import Array, lax
@@ -69,6 +69,7 @@ def nudged(streams: list[HeatStream], dt_min: Array) -> tuple[list[HeatStream], 
         ``(streams, dt_min)`` of the copy, which no derivative passes through.
     """
     copy = []
+    trace = 1e-10 * lax.stop_gradient(jnp.sum(stack(streams)[2]))
     for i, s in enumerate(streams):
         t_supply, t_target = (
             lax.stop_gradient(jnp.asarray(t, dtype=float)) for t in (s.t_supply, s.t_target)
@@ -81,7 +82,8 @@ def nudged(streams: list[HeatStream], dt_min: Array) -> tuple[list[HeatStream], 
             HeatStream(
                 t_supply + jnp.where(is_hot, top, bottom),
                 t_target + jnp.where(is_hot, bottom, top),
-                lax.stop_gradient(jnp.asarray(s.cp, dtype=float)),
+                # A stream without a ``CP`` is about to get one.
+                lax.stop_gradient(jnp.asarray(s.cp, dtype=float)) + trace,
                 lax.stop_gradient(jnp.asarray(s.h, dtype=float)),
                 s.name,
             )
@@ -350,7 +352,7 @@ def side_segments(
 
     order, present = _intervals(*ends(copy))
 
-    def segments(problem: list[HeatStream]) -> CompositeSegments:
+    def segments(problem: list[HeatStream], empty: Array) -> CompositeSegments:
         _, _, cp_s, h_s = stack(problem)
         cp_s = jnp.where(member, cp_s, 0.0)
         temps = jnp.concatenate(ends(problem))[order]
@@ -364,10 +366,11 @@ def side_segments(
             h_lo=enthalpy[:-1],
             h_hi=enthalpy[1:],
             cp=cp,
-            inv_h=cp_over_h / jnp.where(cp > 0.0, cp, 1.0),
+            inv_h=jnp.where(cp > 0.0, cp_over_h / jnp.where(cp > 0.0, cp, 1.0), empty),
         )
 
-    return segments(streams), segments(copy)
+    other = segments(copy, jnp.zeros(()))
+    return segments(streams, other.inv_h), other
 
 
 class ApproachGrid(NamedTuple):
@@ -417,20 +420,29 @@ def approach_grids(
         for side in copy
     ]
 
-    def temperature(side: Sequence[Array], index: Array, enthalpy: Array) -> Array:
-        h_lo, h_hi, t_lo, t_hi = (a[index] for a in side)
-        span = h_hi - h_lo
-        wide = span > 1e-12
-        part = jnp.where(wide, (enthalpy - h_lo) / jnp.where(wide, span, 1.0), 0.0)
-        return t_lo + (t_hi - t_lo) * part
-
-    def grid(pair: tuple[Sequence[Array], Sequence[Array]]) -> ApproachGrid:
+    def grid(
+        pair: tuple[Sequence[Array], Sequence[Array]], parts: Any, narrow: float
+    ) -> tuple[ApproachGrid, Any]:
+        """The grid, and how far along its segment each end of an interval is on each curve."""
         points = jnp.concatenate([*pair[0][:2], *pair[1][:2]])[order]
         ends = (points[:-1], points[1:])
-        gaps = [temperature(pair[0], index[0], h) - temperature(pair[1], index[1], h) for h in ends]
-        return ApproachGrid(ends[0], ends[1] - ends[0], *gaps, *index)
+        found, temperatures = [], []
+        for k, (side, i) in enumerate(zip(pair, index, strict=True)):
+            h_lo, h_hi, t_lo, t_hi = (a[i] for a in side)
+            wide = h_hi - h_lo > narrow
+            span = jnp.where(wide, h_hi - h_lo, 1.0)
+            # A segment without heat still has two temperatures.
+            part = [
+                jnp.where(wide, (h - h_lo) / span, 0.0 if parts is None else parts[k][n])
+                for n, h in enumerate(ends)
+            ]
+            found.append(part)
+            temperatures.append([t_lo + (t_hi - t_lo) * p for p in part])
+        gaps = [hot - cold for hot, cold in zip(*temperatures, strict=True)]
+        return ApproachGrid(ends[0], ends[1] - ends[0], *gaps, *index), found
 
-    return grid(curves), grid(copy)
+    copy_grid, parts = grid(copy, None, 0.0)
+    return grid(curves, parts, 1e-12)[0], copy_grid
 
 
 class CompositeCurves(NamedTuple):
