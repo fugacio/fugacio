@@ -192,3 +192,9 @@ def test_decanter_split_is_differentiable_in_parameters() -> None:
 
     grad = float(jax.grad(water_purity)(1500.0))
     assert jnp.isfinite(grad)
+
+
+def test_package_for_takes_one_name_and_checks_the_shape_of_kij() -> None:
+    assert package_for("water").n_components == 1
+    with pytest.raises(ValueError, match=r"\(2, 2\)"):
+        package_for(("methane", "propane"), kij=jnp.zeros((3, 3)))

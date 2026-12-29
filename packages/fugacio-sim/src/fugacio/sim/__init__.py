@@ -48,9 +48,7 @@ The layer provides:
 * physical steam/cooling-water utilities on IAPWS-95 steam tables
   (`steam_heating`, `cooling_water`, `steam_turbine`,
   `condensate_flash_fraction`) for utility balances with real latent
-  heats, differentiable end to end;
-* the original lightweight modified-Raoult helpers (`bubble_pressure`,
-  `antoine_psat`).
+  heats, differentiable end to end.
 """
 
 from fugacio.sim.column import (
@@ -376,7 +374,6 @@ from fugacio.sim.utilities import (
     steam_quality_after_letdown,
     steam_turbine,
 )
-from fugacio.sim.vle import antoine_psat, bubble_pressure
 from fugacio.thermo.diagnostics import (
     ConvergenceError,
     SolveReport,
@@ -502,7 +499,6 @@ __all__ = [
     "adiabatic_flash",
     "amigo",
     "annualized_capital",
-    "antoine_psat",
     "area_target",
     "argmin",
     "azeotrope_pressure",
@@ -512,7 +508,6 @@ __all__ = [
     "bode",
     "boilup_ratio",
     "bottoms_rate",
-    "bubble_pressure",
     "c2d",
     "capital_cost_target",
     "capital_recovery_factor",

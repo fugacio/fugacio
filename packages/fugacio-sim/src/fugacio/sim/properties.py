@@ -94,8 +94,16 @@ def _resolve(components: tuple[str, ...]) -> tuple[Array, Array, Array, Array, C
 def default_package(
     components: Sequence[str], *, eos: CubicEOS = PR, kij: Array | None = None
 ) -> CubicPackage:
-    """The cubic-EOS package a stream falls back to when no ``model`` is given."""
+    """The cubic-EOS package a stream falls back to when no ``model`` is given.
+
+    Raises:
+        ValueError: If ``kij`` doesn't have a row and a column for each component.
+    """
     from fugacio.thermo.provenance import database_evidence
+
+    count = len(components)
+    if kij is not None and jnp.shape(kij) != (count, count):
+        raise ValueError(f"kij must have shape ({count}, {count}), got {jnp.shape(kij)}")
 
     tc, pc, omega, _, cp = _resolve(tuple(components))
     return replace(
@@ -194,15 +202,19 @@ def molar_volume(stream: Stream, *, model: Model = None) -> Array:
     return _stream_property(stream, resolve_package(stream.components, model), "volume")
 
 
-def vapor_fraction(stream: Stream, *, model: Model = None) -> Array:
-    """Molar vapor fraction: the retained inventory, else the equilibrium at ``(T, P)``."""
-    pkg = resolve_package(stream.components, model)
+@jax.jit
+def _vapor_fraction(stream: Stream, pkg: PropertyPackage) -> Array:
     return jax.lax.cond(
         stream.phase_known,
         lambda _: jnp.sum(jnp.asarray(stream.vapor_n)) / jnp.maximum(stream.total, 1e-300),
         lambda _: pkg.flash_pt(stream.t, stream.p, _composition(stream.n)).beta,
         None,
     )
+
+
+def vapor_fraction(stream: Stream, *, model: Model = None) -> Array:
+    """Molar vapor fraction: the retained inventory, else the equilibrium at ``(T, P)``."""
+    return _vapor_fraction(stream, resolve_package(stream.components, model))
 
 
 def enthalpy_flow(stream: Stream, *, model: Model = None) -> Array:
