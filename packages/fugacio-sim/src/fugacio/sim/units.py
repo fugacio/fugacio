@@ -63,7 +63,7 @@ from fugacio.thermo.diagnostics import (
     residual_report,
     with_status,
 )
-from fugacio.thermo.package import _is_pytree, _phase_classification
+from fugacio.thermo.package import _is_pytree, _phase_classification, equilibrium_split
 
 ArrayLike = Array | float
 
@@ -252,22 +252,11 @@ def _energy_state(
 def _flash_drum_impl(feed: Stream, t: Array, p: Array, pkg: Any, *, duty: bool) -> FlashDrumResult:
     z = _composition(feed.n)
     total = feed.total
-    detached = _detached_flash(pkg, t, p, z)
-    beta = detached.value.beta
-
-    def single_phase(_: None) -> tuple[Array, Array]:
-        vapor_flow = jnp.where(beta <= 0.0, jnp.zeros_like(feed.n), feed.n)
-        return vapor_flow, feed.n - vapor_flow
-
-    def two_phase(_: None) -> tuple[Array, Array]:
-        # Differentiate the equilibrium split only when both phases exist.
-        result = pkg.flash_pt(t, p, z)
-        return result.y * result.beta * total, result.x * (1.0 - result.beta) * total
-
-    vapor_flow, liquid_flow = jax.lax.cond(
-        jnp.isfinite(beta) & ((beta <= 0.0) | (beta >= 1.0)), single_phase, two_phase, None
-    )
-    report = detached.report
+    solved = equilibrium_split(pkg, t, p, z)
+    split, report = solved.value, solved.report
+    beta = split.beta
+    vapor_flow = jnp.where(beta <= 0.0, 0.0, split.y * beta * total)
+    liquid_flow = jnp.where(beta >= 1.0, 0.0, split.x * (1.0 - beta) * total)
     if pkg.n_components == 1:
         # A pure fluid at its own resolved saturation state (a valve outlet, a
         # PH stream) keeps its inventory: a PT specification on the saturation
@@ -295,20 +284,6 @@ def _flash_drum_impl(feed: Stream, t: Array, p: Array, pkg: Any, *, duty: bool) 
     report = _state_report((vapor, liquid), report)
     vapor, liquid, heat = nan_unless_converged((vapor, liquid, heat), report)
     return FlashDrumResult(vapor, liquid, heat, report)
-
-
-def _detached_flash(pkg: Any, t: Array, p: Array, z: Array) -> Any:
-    """Locate the phase regime and report without tracing an unused flash derivative.
-
-    Inputs are detached before the flash (stopping only its output is too late:
-    its implicit rule would already have been linearized). Opaque packages pass
-    through unchanged.
-    """
-    package, temperature, pressure, composition = jax.tree_util.tree_map(
-        lambda v: jax.lax.stop_gradient(v) if isinstance(v, Array | jax.core.Tracer) else v,
-        (pkg, t, p, z),
-    )
-    return jax.lax.stop_gradient(package.flash_pt_with_info(temperature, pressure, composition))
 
 
 _flash_drum_kernel = jax.jit(_flash_drum_impl, static_argnames=("duty",))
