@@ -9,7 +9,8 @@ pytree with one global right-hand side, which is handed to the differentiable
 `fugacio.sim.dynamics.odeint`. The result is end-to-end differentiable: you
 can take a gradient of any trajectory feature (a settling time proxy, an off-spec
 integral, a peak temperature) with respect to controller gains, setpoints, feed
-schedules, equipment parameters carried in ``theta``, or the initial state.
+schedules, equipment parameters, or the initial state. Pass such values through
+``theta``, or build the flowsheet inside the function that you differentiate.
 
 There's no tear solver, because a holdup breaks a recycle. The outlets of a `LevelTank`,
 for example, follow from its contents, so they're known before its inlets are. Units are
