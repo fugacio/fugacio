@@ -28,6 +28,11 @@ temperature. Every calculation here reports ``OUT_OF_DOMAIN`` when a component
 present in the relevant phase is supercritical, instead of returning a number
 built on an extrapolated vapor pressure; absent components are harmless.
 
+Vapor pressures come from ``vapor_pressure`` (see
+`fugacio.thermo.vapor_pressure.vapor_pressures_for`). Pass it: the parameters of an
+activity model were fitted together with measured vapor pressures, and an estimate
+that's 5% off moves an azeotrope by several mole percent.
+
 Each routine has a checked ``_with_info`` form and a value-only form that
 returns NaN on failure. Converged results are differentiable end-to-end with
 respect to ``T``, ``P``, composition, *and* the activity-model parameters, which
@@ -56,7 +61,8 @@ from fugacio.thermo.equilibrium import (
     rachford_rice,
 )
 from fugacio.thermo.implicit import fixed_point_with_info, gate_tree, scanned_root_with_info
-from fugacio.thermo.reference import liquid_reference_fugacity, saturation_pressures_with_info
+from fugacio.thermo.reference import ln_liquid_reference_fugacity
+from fugacio.thermo.vapor_pressure import VaporPressure, ambrose_walton
 
 ArrayLike = Array | float
 
@@ -81,12 +87,10 @@ def _ln_phi_vapor(
     raise ValueError(f"unknown vapor model {vapor!r}; use 'ideal' or 'eos'")
 
 
-def reference_domain(
-    t: ArrayLike, composition: Array, tc: Array, eos: CubicEOS, pc: Array, omega: Array
-) -> Array:
-    """Whether every component present in ``composition`` has a saturation reference at ``t``."""
-    _, converged = saturation_pressures_with_info(eos, t, tc, pc, omega)
-    return jax.lax.stop_gradient(jnp.all(jnp.where(jnp.asarray(composition) > 0, converged, True)))
+def reference_domain(t: ArrayLike, composition: Array, vapor_pressure: VaporPressure) -> Array:
+    """Whether every component present in ``composition`` has a vapor pressure at ``t``."""
+    present = jnp.asarray(composition) > 0
+    return lax.stop_gradient(jnp.all(jnp.where(present, vapor_pressure.exists(t), True)))
 
 
 def gamma_phi_k_values(
@@ -104,7 +108,7 @@ def gamma_phi_k_values(
     vapor: str = "ideal",
     poynting: bool = False,
     phi_saturation: bool = False,
-    psat: Array | None = None,
+    vapor_pressure: VaporPressure | None = None,
 ) -> Array:
     """Gamma-phi K-values ``K_i = gamma_i f_i^{0,L} / (phi_i^V P)``.
 
@@ -122,31 +126,29 @@ def gamma_phi_k_values(
         vapor: ``"ideal"`` (phi^V = 1) or ``"eos"``.
         poynting: Include the Poynting pressure correction in the reference.
         phi_saturation: Include the saturation fugacity coefficient in the reference.
-        psat: Saturation pressures at ``t`` (Pa), if they're already known.
+        vapor_pressure: Vapor pressures of the components. Without it, they're
+            estimated from the critical constants (`ambrose_walton`), which is not
+            accurate enough to compare with measurements.
 
     Returns:
         K-values aligned with ``x``. Supercritical components carry values built
         on an extrapolated vapor pressure; see `reference_domain`.
     """
-    f_ref, _ = liquid_reference_fugacity(
-        eos, t, p, tc, pc, omega, poynting=poynting, phi_saturation=phi_saturation, psat=psat
+    if vapor_pressure is None:
+        vapor_pressure = ambrose_walton(tc, pc, omega)
+    ln_f_ref = ln_liquid_reference_fugacity(
+        vapor_pressure, t, p, omega, eos=eos, poynting=poynting, phi_saturation=phi_saturation
     )
     ln_gamma = model.ln_gamma(x, t)
     ln_phi_v = _ln_phi_vapor(eos, t, p, y, tc, pc, omega, kij, vapor)
-    return jnp.exp(ln_gamma) * f_ref / (jnp.exp(ln_phi_v) * jnp.asarray(p))
+    return jnp.exp(ln_gamma + ln_f_ref - ln_phi_v) / jnp.asarray(p)
 
 
 def _domain_report(
-    report: SolveReport,
-    t: ArrayLike,
-    composition: Array,
-    tc: Array,
-    eos: CubicEOS,
-    pc: Array,
-    omega: Array,
+    report: SolveReport, t: ArrayLike, composition: Array, vapor_pressure: VaporPressure
 ) -> SolveReport:
     """Mark a report out of domain when a present component lacks a reference."""
-    valid = reference_domain(t, composition, tc, eos, pc, omega)
+    valid = reference_domain(t, composition, vapor_pressure)
     return with_status(report, ~valid, SolveStatus.OUT_OF_DOMAIN)
 
 
@@ -163,6 +165,7 @@ def bubble_pressure_gamma_with_info(
     vapor: str = "ideal",
     poynting: bool = False,
     phi_saturation: bool = False,
+    vapor_pressure: VaporPressure | None = None,
     tol: float = 1e-12,
     max_iter: int = 200,
 ) -> SaturationSolveResult:
@@ -172,15 +175,16 @@ def bubble_pressure_gamma_with_info(
     vapor ``y* = K x`` whose sum scales the pressure until it is one.
     """
     x = jnp.asarray(x)
-    psat, _ = saturation_pressures_with_info(eos, t, tc, pc, omega)
+    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
+    psat = source.pressure(t)
     gamma0 = jnp.exp(model.ln_gamma(x, t))
     p0 = jnp.sum(x * gamma0 * psat)
     y0 = x * gamma0 * psat / p0
     state0 = jnp.concatenate([jnp.log(p0)[None], y0])
-    theta = (model, jnp.asarray(t, dtype=float), x, tc, pc, omega)
+    theta = (model, jnp.asarray(t, dtype=float), x, tc, pc, omega, source)
 
     def g(state: Array, theta: Any) -> Array:
-        model_, t_, x_, tc_, pc_, omega_ = theta
+        model_, t_, x_, tc_, pc_, omega_, source_ = theta
         p = jnp.exp(state[0])
         y = state[1:]
         k = gamma_phi_k_values(
@@ -197,13 +201,14 @@ def bubble_pressure_gamma_with_info(
             vapor=vapor,
             poynting=poynting,
             phi_saturation=phi_saturation,
+            vapor_pressure=source_,
         )
         y_unnorm = k * x_
         s = jnp.sum(y_unnorm)
         return jnp.concatenate([(state[0] + jnp.log(s))[None], y_unnorm / s])
 
     solved = fixed_point_with_info(g, state0, theta, tol, max_iter)
-    report = _domain_report(solved.report, t, x, tc, eos, pc, omega)
+    report = _domain_report(solved.report, t, x, source)
     report = with_status(report, ~input_report(t, 1.0, x), SolveStatus.INVALID_INPUT)
     value = SaturationResult(jnp.exp(solved.value[0]), solved.value[1:])
     return SaturationSolveResult(gate_tree(value, report.converged, theta), report)
@@ -230,6 +235,7 @@ def dew_pressure_gamma_with_info(
     vapor: str = "ideal",
     poynting: bool = False,
     phi_saturation: bool = False,
+    vapor_pressure: VaporPressure | None = None,
     tol: float = 1e-12,
     max_iter: int = 200,
 ) -> SaturationSolveResult:
@@ -240,15 +246,16 @@ def dew_pressure_gamma_with_info(
     scaled until the liquid sums to one.
     """
     y = jnp.asarray(y)
-    psat, _ = saturation_pressures_with_info(eos, t, tc, pc, omega)
+    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
+    psat = source.pressure(t)
     p0 = 1.0 / jnp.sum(y / psat)
     x0 = y * p0 / psat
     x0 = x0 / jnp.sum(x0)
     state0 = jnp.concatenate([jnp.log(p0)[None], x0])
-    theta = (model, jnp.asarray(t, dtype=float), y, tc, pc, omega)
+    theta = (model, jnp.asarray(t, dtype=float), y, tc, pc, omega, source)
 
     def g(state: Array, theta: Any) -> Array:
-        model_, t_, y_, tc_, pc_, omega_ = theta
+        model_, t_, y_, tc_, pc_, omega_, source_ = theta
         p = jnp.exp(state[0])
         x = state[1:]
         k = gamma_phi_k_values(
@@ -265,13 +272,14 @@ def dew_pressure_gamma_with_info(
             vapor=vapor,
             poynting=poynting,
             phi_saturation=phi_saturation,
+            vapor_pressure=source_,
         )
         x_unnorm = y_ / k
         s = jnp.sum(x_unnorm)
         return jnp.concatenate([(state[0] - jnp.log(s))[None], x_unnorm / s])
 
     solved = fixed_point_with_info(g, state0, theta, tol, max_iter)
-    report = _domain_report(solved.report, t, y, tc, eos, pc, omega)
+    report = _domain_report(solved.report, t, y, source)
     report = with_status(report, ~input_report(t, 1.0, y), SolveStatus.INVALID_INPUT)
     value = SaturationResult(jnp.exp(solved.value[0]), solved.value[1:])
     return SaturationSolveResult(gate_tree(value, report.converged, theta), report)
@@ -307,13 +315,16 @@ def _incipient_vapor(
     tc_: Array,
     pc_: Array,
     omega_: Array,
+    source_: VaporPressure,
     options: dict[str, Any],
     inner_iter: int,
 ) -> Array:
     """Incipient vapor at ``(T, P, x)``, settled by ``inner_iter`` sweeps for an EOS vapor."""
 
     def step(_: int, y_cur: Array) -> Array:
-        k = gamma_phi_k_values(model_, t, p_, x_, y_cur, tc_, pc_, omega_, **options)
+        k = gamma_phi_k_values(
+            model_, t, p_, x_, y_cur, tc_, pc_, omega_, vapor_pressure=source_, **options
+        )
         yn = k * x_
         return yn / jnp.sum(yn)
 
@@ -333,6 +344,7 @@ def bubble_temperature_gamma_with_info(
     vapor: str = "ideal",
     poynting: bool = False,
     phi_saturation: bool = False,
+    vapor_pressure: VaporPressure | None = None,
     t_min: ArrayLike | None = None,
     t_max: ArrayLike | None = None,
     tol: float = 1e-9,
@@ -349,6 +361,7 @@ def bubble_temperature_gamma_with_info(
     trial temperature; an ideal vapor needs none.
     """
     x = jnp.asarray(x)
+    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
     options: dict[str, Any] = {
         "eos": eos,
         "kij": kij,
@@ -362,20 +375,22 @@ def bubble_temperature_gamma_with_info(
     hi = hi if t_max is None else jnp.asarray(t_max, dtype=float)
 
     def residual(t: Array, params: Any) -> Array:
-        model_, p_, x_, tc_, pc_, omega_ = params
-        y = _incipient_vapor(model_, t, p_, x_, tc_, pc_, omega_, options, sweeps)
-        k = gamma_phi_k_values(model_, t, p_, x_, y, tc_, pc_, omega_, **options)
+        model_, p_, x_, tc_, pc_, omega_, source_ = params
+        y = _incipient_vapor(model_, t, p_, x_, tc_, pc_, omega_, source_, options, sweeps)
+        k = gamma_phi_k_values(
+            model_, t, p_, x_, y, tc_, pc_, omega_, vapor_pressure=source_, **options
+        )
         # Undefined wherever a present component has no saturation reference.
-        valid = reference_domain(t, x_, tc_, eos, pc_, omega_)
+        valid = reference_domain(t, x_, source_)
         return jnp.where(valid, jnp.log(jnp.sum(k * x_)), jnp.nan)
 
-    params = (model, jnp.asarray(p, dtype=float), x, tc, pc, omega)
+    params = (model, jnp.asarray(p, dtype=float), x, tc, pc, omega, source)
     solved = scanned_root_with_info(residual, params, lo, hi, tol, max_iter)
     t_star = solved.value
     y = _incipient_vapor(
-        model, t_star, jnp.asarray(p, dtype=float), x, tc, pc, omega, options, sweeps
+        model, t_star, jnp.asarray(p, dtype=float), x, tc, pc, omega, source, options, sweeps
     )
-    report = _domain_report(solved.report, t_star, x, tc, eos, pc, omega)
+    report = _domain_report(solved.report, t_star, x, source)
     report = with_status(report, ~input_report(1.0, p, x), SolveStatus.INVALID_INPUT)
     value = SaturationResult(t_star, y)
     return SaturationSolveResult(gate_tree(value, report.converged, params), report)
@@ -402,6 +417,7 @@ def dew_temperature_gamma_with_info(
     vapor: str = "ideal",
     poynting: bool = False,
     phi_saturation: bool = False,
+    vapor_pressure: VaporPressure | None = None,
     t_min: ArrayLike | None = None,
     t_max: ArrayLike | None = None,
     tol: float = 1e-9,
@@ -416,6 +432,7 @@ def dew_temperature_gamma_with_info(
     `bubble_temperature_gamma_with_info`).
     """
     y = jnp.asarray(y)
+    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
     options: dict[str, Any] = {
         "eos": eos,
         "kij": kij,
@@ -428,31 +445,35 @@ def dew_temperature_gamma_with_info(
     hi = hi if t_max is None else jnp.asarray(t_max, dtype=float)
 
     def liquid_at(t: Array, params: Any) -> Array:
-        model_, p_, y_, tc_, pc_, omega_ = params
-        psat, _ = saturation_pressures_with_info(eos, t, tc_, pc_, omega_)
+        model_, p_, y_, tc_, pc_, omega_, source_ = params
+        psat = source_.pressure(t)
         x = y_ * (1.0 / jnp.sum(y_ / psat)) / psat
         x = x / jnp.sum(x)
 
         def step(_: int, x_cur: Array) -> Array:
-            k = gamma_phi_k_values(model_, t, p_, x_cur, y_, tc_, pc_, omega_, **options)
+            k = gamma_phi_k_values(
+                model_, t, p_, x_cur, y_, tc_, pc_, omega_, vapor_pressure=source_, **options
+            )
             xn = y_ / k
             return xn / jnp.sum(xn)
 
         return jax.lax.fori_loop(0, inner_iter, step, x)
 
     def residual(t: Array, params: Any) -> Array:
-        model_, p_, y_, tc_, pc_, omega_ = params
+        model_, p_, y_, tc_, pc_, omega_, source_ = params
         x = liquid_at(t, params)
-        k = gamma_phi_k_values(model_, t, p_, x, y_, tc_, pc_, omega_, **options)
-        valid = reference_domain(t, y_, tc_, eos, pc_, omega_)
+        k = gamma_phi_k_values(
+            model_, t, p_, x, y_, tc_, pc_, omega_, vapor_pressure=source_, **options
+        )
+        valid = reference_domain(t, y_, source_)
         # ln(sum y/K) decreases with T; negate it so the root is a rising crossing.
         return jnp.where(valid, -jnp.log(jnp.sum(y_ / k)), jnp.nan)
 
-    params = (model, jnp.asarray(p, dtype=float), y, tc, pc, omega)
+    params = (model, jnp.asarray(p, dtype=float), y, tc, pc, omega, source)
     solved = scanned_root_with_info(residual, params, lo, hi, tol, max_iter)
     t_star = solved.value
     x = liquid_at(t_star, params)
-    report = _domain_report(solved.report, t_star, y, tc, eos, pc, omega)
+    report = _domain_report(solved.report, t_star, y, source)
     report = with_status(report, ~input_report(1.0, p, y), SolveStatus.INVALID_INPUT)
     value = SaturationResult(t_star, x)
     return SaturationSolveResult(gate_tree(value, report.converged, params), report)
@@ -488,9 +509,9 @@ def flash_pt_gamma_with_info(
     vapor: str = "ideal",
     poynting: bool = False,
     phi_saturation: bool = False,
+    vapor_pressure: VaporPressure | None = None,
     tol: float = 1e-12,
     max_iter: int = 300,
-    saturation: tuple[Array, Array] | None = None,
 ) -> FlashSolveResult:
     """Isothermal-isobaric gamma-phi flash by successive substitution.
 
@@ -499,24 +520,25 @@ def flash_pt_gamma_with_info(
     converged ``beta``, ``x``, ``y`` are differentiable with respect to
     ``(T, P, z)`` and the activity-model parameters. A present supercritical
     component is ``OUT_OF_DOMAIN``.
-
-    An outer search that needs no derivative can pass ``saturation``, the result of
-    `fugacio.thermo.reference.saturation_pressures_with_info` at ``t``. The nested
-    saturation solve is then left out of the iteration.
     """
     z = jnp.asarray(z)
-    if saturation is None:
-        known = None
-        psat, has_reference = saturation_pressures_with_info(eos, t, tc, pc, omega)
-    else:
-        known = lax.stop_gradient(saturation[0])
-        psat, has_reference = saturation
+    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
+    psat = source.pressure(t)
     gamma0 = jnp.exp(model.ln_gamma(z, t))
     k0 = gamma0 * psat / jnp.asarray(p)
-    theta = (model, jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float), z, tc, pc, omega)
+    theta = (
+        model,
+        jnp.asarray(t, dtype=float),
+        jnp.asarray(p, dtype=float),
+        z,
+        tc,
+        pc,
+        omega,
+        source,
+    )
 
     def g(ln_k: Array, theta: Any) -> Array:
-        model_, t_, p_, z_, tc_, pc_, omega_ = theta
+        model_, t_, p_, z_, tc_, pc_, omega_, source_ = theta
         k = jnp.exp(ln_k)
         beta = rachford_rice(z_, k)
         # Normalized trial phases (a no-op at an interior root); activity
@@ -537,7 +559,7 @@ def flash_pt_gamma_with_info(
             vapor=vapor,
             poynting=poynting,
             phi_saturation=phi_saturation,
-            psat=known,
+            vapor_pressure=source_,
         )
         return jnp.log(k_new)
 
@@ -545,8 +567,7 @@ def flash_pt_gamma_with_info(
     k = jnp.exp(solved.value)
     beta = rachford_rice(z, k)
     x, y = phase_compositions(z, k, beta)
-    valid = lax.stop_gradient(jnp.all(jnp.where(z > 0, has_reference, True)))
-    report = with_status(solved.report, ~valid, SolveStatus.OUT_OF_DOMAIN)
+    report = _domain_report(solved.report, t, z, source)
     report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
     value = gate_tree(FlashResult(beta=beta, x=x, y=y, k=k), report.converged, theta)
     return FlashSolveResult(value, report)

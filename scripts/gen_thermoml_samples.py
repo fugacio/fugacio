@@ -29,6 +29,7 @@ import jax.numpy as jnp  # noqa: E402
 from fugacio.thermo.activity.models import NRTL  # noqa: E402
 from fugacio.thermo.components import component_arrays, get  # noqa: E402
 from fugacio.thermo.gammaphi import bubble_pressure_gamma  # noqa: E402
+from fugacio.thermo.vapor_pressure import vapor_pressures_for  # noqa: E402
 
 OUT_DIR = Path("packages/fugacio-thermo/src/fugacio/thermo/thermoml_samples")
 
@@ -128,6 +129,7 @@ def _num_values_block(t: float, x1: float, p_kpa: float) -> str:
 def _pressures(sample: Sample) -> list[float]:
     """Bubble pressures (kPa) over the composition grid from the NRTL model."""
     arr = component_arrays(list(sample.components))
+    reference = vapor_pressures_for(sample.components)
     zeros = jnp.zeros((2, 2))
     model = NRTL(
         a=zeros,
@@ -138,7 +140,9 @@ def _pressures(sample: Sample) -> list[float]:
     out = []
     for x1 in X1_GRID:
         x = jnp.array([x1, 1.0 - x1])
-        p, _y = bubble_pressure_gamma(model, sample.t, x, arr["tc"], arr["pc"], arr["omega"])
+        p, _y = bubble_pressure_gamma(
+            model, sample.t, x, arr["tc"], arr["pc"], arr["omega"], vapor_pressure=reference
+        )
         out.append(float(p) / 1.0e3)
     return out
 

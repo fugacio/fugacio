@@ -58,7 +58,7 @@ from fugacio.thermo.implicit import (
     scanned_root_with_info,
 )
 from fugacio.thermo.lle import flash_lle_with_info
-from fugacio.thermo.reference import saturation_pressures_with_info
+from fugacio.thermo.vapor_pressure import VaporPressure, ambrose_walton
 
 ArrayLike = Array | float
 
@@ -156,6 +156,7 @@ def flash_vlle_with_info(
     vapor: str = "ideal",
     poynting: bool = False,
     phi_saturation: bool = False,
+    vapor_pressure: VaporPressure | None = None,
     tol: float = 1e-11,
     max_iter: int = 300,
 ) -> VLLESolveResult:
@@ -173,6 +174,7 @@ def flash_vlle_with_info(
         ``[0, 1]``, i.e., the feed isn't three-phase at ``(T, P)``.
     """
     z = jnp.asarray(z)
+    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
     options: dict[str, Any] = {
         "eos": eos,
         "kij": kij,
@@ -180,12 +182,23 @@ def flash_vlle_with_info(
         "poynting": poynting,
         "phi_saturation": phi_saturation,
     }
-    vle = flash_pt_gamma_with_info(model, t, p, z, tc, pc, omega, **options).value
+    vle = flash_pt_gamma_with_info(
+        model, t, p, z, tc, pc, omega, vapor_pressure=source, **options
+    ).value
     x_bulk = jnp.where(vle.beta < 1.0, vle.x, z)
     split = flash_lle_with_info(model, t, x_bulk).value
     kv0 = jax.lax.stop_gradient(vle.y / jnp.clip(split.x_i, 1e-12, None))
     kl0 = jax.lax.stop_gradient(split.k)
-    theta = (model, jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float), z, tc, pc, omega)
+    theta = (
+        model,
+        jnp.asarray(t, dtype=float),
+        jnp.asarray(p, dtype=float),
+        z,
+        tc,
+        pc,
+        omega,
+        source,
+    )
 
     def phases(z_: Array, kv: Array, kl: Array) -> tuple[Array, Array, Array, Array, Array]:
         beta = _two_phase_rr(z_, kv, kl)
@@ -193,10 +206,12 @@ def flash_vlle_with_info(
         return beta[0], beta[1], z_ / d, kl * z_ / d, kv * z_ / d
 
     def g(state: Array, theta: Any) -> Array:
-        model_, t_, p_, z_, tc_, pc_, omega_ = theta
+        model_, t_, p_, z_, tc_, pc_, omega_, source_ = theta
         _, _, x_i, x_ii, y = phases(z_, jnp.exp(state[0]), jnp.exp(state[1]))
         x_i, x_ii, y = x_i / jnp.sum(x_i), x_ii / jnp.sum(x_ii), y / jnp.sum(y)
-        kv_new = gamma_phi_k_values(model_, t_, p_, x_i, y, tc_, pc_, omega_, **options)
+        kv_new = gamma_phi_k_values(
+            model_, t_, p_, x_i, y, tc_, pc_, omega_, vapor_pressure=source_, **options
+        )
         kl_new = jnp.exp(model_.ln_gamma(x_i, t_) - model_.ln_gamma(x_ii, t_))
         return jnp.stack([jnp.log(kv_new), jnp.log(kl_new)])
 
@@ -219,7 +234,7 @@ def flash_vlle_with_info(
     )
     report = with_status(solved.report, ~closure.converged, SolveStatus.MAX_ITERATIONS)
     report = with_status(report, ~three_phase, SolveStatus.INFEASIBLE)
-    domain = reference_domain(t, z, tc, eos, pc, omega)
+    domain = reference_domain(t, z, source)
     report = with_status(report, ~domain, SolveStatus.OUT_OF_DOMAIN)
     report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
     value = VLLEResult(
@@ -243,7 +258,7 @@ def flash_vlle(
     return nan_unless_converged(solved.value, solved.report)
 
 
-@partial(jax.jit, static_argnames=("eos", "tol", "max_iter"))
+@partial(jax.jit, static_argnames=("tol", "max_iter"))
 def heterogeneous_azeotrope(
     model: ActivityModel,
     p: ArrayLike,
@@ -251,7 +266,7 @@ def heterogeneous_azeotrope(
     pc: Array,
     omega: Array,
     *,
-    eos: CubicEOS = PR,
+    vapor_pressure: VaporPressure | None = None,
     feed: ArrayLike = 0.5,
     t_min: float = 250.0,
     t_max: float = 500.0,
@@ -284,13 +299,14 @@ def heterogeneous_azeotrope(
         return jnp.where(ok, a, jnp.nan), split.value.x_i, split.value.x_ii
 
     def residual(t: Array, params: Any) -> Array:
-        p_, model_, tc_, pc_, omega_ = params
+        p_, model_, source_ = params
         a, _, _ = activities(t, model_)
-        psat, _ = saturation_pressures_with_info(eos, t, tc_, pc_, omega_)
-        valid = reference_domain(t, z0, tc_, eos, pc_, omega_)
+        psat = source_.pressure(t)
+        valid = reference_domain(t, z0, source_)
         return jnp.where(valid, jnp.log(jnp.sum(a * psat) / p_), jnp.nan)
 
-    params = (jnp.asarray(p, dtype=float), model, tc, pc, omega)
+    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
+    params = (jnp.asarray(p, dtype=float), model, source)
     searched = jax.lax.stop_gradient(params)
     solved = scanned_root_with_info(
         residual, searched, jnp.asarray(t_min), jnp.asarray(t_max), tol, max_iter
@@ -299,11 +315,11 @@ def heterogeneous_azeotrope(
 
     def equilibrium(state: Array, params_: Any) -> Array:
         """Equal activities in both liquids, whose vapor has the system pressure."""
-        p_, model_, tc_, pc_, omega_ = params_
+        p_, model_, source_ = params_
         t, first, second = state
         a, b = jnp.stack([first, 1.0 - first]), jnp.stack([second, 1.0 - second])
         ln_a = jnp.log(a) + model_.ln_gamma(a, t)
-        psat, _ = saturation_pressures_with_info(eos, t, tc_, pc_, omega_)
+        psat = source_.pressure(t)
         gap = ln_a - jnp.log(b) - model_.ln_gamma(b, t)
         return jnp.append(gap, jnp.log(jnp.sum(jnp.exp(ln_a) * psat) / p_))
 
@@ -312,7 +328,7 @@ def heterogeneous_azeotrope(
     t_star, first, second = implicit_solution(equilibrium, root, params, solved.report.converged)
     x_i = jnp.stack([first, 1.0 - first])
     x_ii = jnp.stack([second, 1.0 - second])
-    psat, _ = saturation_pressures_with_info(eos, t_star, tc, pc, omega)
+    psat = source.pressure(t_star)
     y = x_i * jnp.exp(model.ln_gamma(x_i, t_star)) * psat
     result = HeterogeneousAzeotrope(t=t_star, x_i=x_i, x_ii=x_ii, y=y / jnp.sum(y))
     return nan_unless_converged(result, solved.report)
