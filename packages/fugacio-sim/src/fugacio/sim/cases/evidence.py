@@ -8,7 +8,7 @@ import jax.numpy as jnp
 
 from fugacio.sim.cases.jsonio import digest
 from fugacio.sim.cases.quantities import CaseValidationError
-from fugacio.sim.models import package_for
+from fugacio.sim.models import CUBICS, package_for
 
 
 def build_package(document: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
@@ -22,6 +22,8 @@ def build_package(document: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
     options = dict(declaration.get("options", {}))
     if "kij" in options:
         options["kij"] = jnp.asarray(options["kij"])
+    if "eos" in options:
+        options["eos"] = CUBICS[options["eos"]]
     qualification: dict[str, Any] = {
         "status": "not_evaluated",
         "accepted": None,

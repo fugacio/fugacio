@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any, NoReturn
+
+import jax
 
 from fugacio.sim.cases.examples import EXAMPLES, example_case
 from fugacio.sim.cases.jsonio import read_json, write_json
@@ -20,11 +23,12 @@ from fugacio.sim.cases.runtime import CaseRunner, SolverOptions
 from fugacio.sim.cases.schema import ProcessCase
 from fugacio.sim.cases.studies import optimize, sensitivities, study_request, sweep
 from fugacio.sim.cases.workspace import CaseWorkspace
-from fugacio.sim.compilation import enable_compilation_cache
+from fugacio.sim.compilation import default_cache_directory, enable_compilation_cache
 
 _CACHE_HELP = (
-    "keep compiled kernels in this directory, so that later commands skip compilation; "
-    "the FUGACIO_JAX_CACHE environment variable sets the default"
+    "keep compiled kernels in this directory, so that later commands skip compilation, or "
+    "off to keep none; the FUGACIO_JAX_CACHE environment variable sets the default, which is "
+    "otherwise the user's cache directory"
 )
 
 
@@ -43,6 +47,19 @@ _STUDIES: dict[str, Any] = {
     "profile": profile,
 }
 _WORKSPACE_HELP = "the directory that stores runs and studies"
+
+
+def _enable_cache(directory: str | None) -> None:
+    """Keep compiled kernels in a directory, by default in the user's cache directory."""
+    if directory == "off":
+        return
+    # XLA logs an error, meant for its developers, for each kernel that it reads back.
+    jax.config.update("jax_logging_level", "CRITICAL")
+    if directory:
+        enable_compilation_cache(directory)
+    elif getattr(jax.config, "jax_compilation_cache_dir", None) is None:
+        with contextlib.suppress(OSError):  # A home directory can be read-only.
+            enable_compilation_cache(default_cache_directory())
 
 
 class _Parser(argparse.ArgumentParser):
@@ -125,9 +142,8 @@ def main(argv: list[str] | None = None) -> int:
     replay.add_argument("--jax-cache", metavar="DIR", help=_CACHE_HELP)
     args = parser.parse_args(argv)
     try:
-        cache = getattr(args, "jax_cache", None) or os.environ.get("FUGACIO_JAX_CACHE")
-        if cache and hasattr(args, "jax_cache"):
-            enable_compilation_cache(cache)
+        if hasattr(args, "jax_cache"):
+            _enable_cache(args.jax_cache or os.environ.get("FUGACIO_JAX_CACHE"))
         result: Any
         if args.command == "example":
             case = example_case(args.name)

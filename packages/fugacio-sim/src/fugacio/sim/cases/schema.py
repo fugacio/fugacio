@@ -306,7 +306,7 @@ def validate_feed_values(feeds: tuple[FeedDefinition, ...], parameters: dict[str
 
 
 def _package_schema(raw: Any, components: tuple[str, ...]) -> None:
-    from fugacio.sim.models import METHODS
+    from fugacio.sim.models import CUBICS, METHODS
 
     d = object_fields(
         raw,
@@ -319,7 +319,8 @@ def _package_schema(raw: Any, components: tuple[str, ...]) -> None:
     if method in ("pr", "srk", "rk", "vdw", "pcsaft"):
         supported |= {"kij", "use_database_kij"}
     elif method in ("nrtl", "uniquac", "unifac", "dortmund"):
-        supported |= {"kij", "vapor", "poynting", "phi_saturation"}
+        supported |= {"eos", "kij", "vapor", "poynting", "phi_saturation"}
+        supported |= {"alpha_default"} if method == "nrtl" else set()
     opts = object_fields(d.get("options", {}), "property_package.options", allowed=supported)
     if method == "iapws" and len(components) != 1:
         raise CaseValidationError(
@@ -334,10 +335,17 @@ def _package_schema(raw: Any, components: tuple[str, ...]) -> None:
             boolean(opts[key], "property_package.options." + key)
     for key, options in (
         ("vapor", ("ideal", "eos")),
+        ("eos", CUBICS),
         ("parameter_policy", ("strict", "allow_ideal")),
     ):
         if key in opts:
             choice(opts[key], options, "property_package.options." + key, "value")
+    if "alpha_default" in opts:
+        alpha = number(opts["alpha_default"], "property_package.options.alpha_default")
+        if not 0 < alpha < 1:
+            raise CaseValidationError(
+                "property_package.options.alpha_default", f"must be between 0 and 1, not {alpha:g}"
+            )
     if "kij" in opts:
         path, n = "property_package.options.kij", len(components)
         for i, row in enumerate(sequence(opts["kij"], path, minimum=n, maximum=n)):
@@ -418,9 +426,7 @@ class ProcessCase:
             for i, n in enumerate(sequence(d["components"], "components", minimum=1, maximum=100))
         )
         if len(set(canonical)) != len(canonical):
-            raise CaseValidationError(
-                "components", "component aliases must not duplicate a species"
-            )
+            raise CaseValidationError("components", "each component can appear only once")
         d["components"] = list(canonical)
         _package_schema(d["property_package"], canonical)
         params = parse_parameters(d.setdefault("parameters", {}))

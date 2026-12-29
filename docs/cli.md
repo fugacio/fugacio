@@ -14,10 +14,10 @@ fugacio example heater heater.json
 ```
 
 ```bash
-fugacio run heater.json --report report.md --jax-cache .jax_cache
+fugacio run heater.json --report report.md
 ```
 
-The first command writes a built-in case. The second solves it, checks it, saves the run in `.fugacio-cases`, prints the result as JSON, and writes a report you can read. Each command starts a new process, so `--jax-cache` saves most of the compile time from the second run on.
+The first command writes a built-in case. The second solves it, checks it, saves the run in `.fugacio-cases`, prints the result as JSON, and writes a report you can read. Compiling the solvers takes most of a first run. Later commands reuse them from your user cache directory, which you can move with `--jax-cache` or turn off with `--jax-cache off`.
 
 From a clone of the repository, put `uv run` in front of each command.
 

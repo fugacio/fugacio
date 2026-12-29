@@ -5,20 +5,22 @@ from __future__ import annotations
 import math
 import platform
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from fugacio.sim import unit_limits as limits
-from fugacio.sim.acceptance import audit_stream
+from fugacio.sim.acceptance import _audited_split
 from fugacio.sim.cases.expressions import output_derived
 from fugacio.sim.cases.jsonio import canonical_json, digest, loads, read_json, write_json
 from fugacio.sim.cases.quantities import display_value
 from fugacio.sim.cases.schema import resolve_value
-from fugacio.sim.properties import enthalpy_flow, vapor_fraction
+from fugacio.sim.properties import _split_property
+from fugacio.sim.stream import Stream
 from fugacio.thermo.acceptance import AcceptancePolicy
 
 
@@ -153,13 +155,20 @@ class CaseAcceptanceError(RuntimeError):
         super().__init__(f"case run {run.run_id[:12]} failed: {', '.join(failed)}")
 
 
-@lru_cache(maxsize=16)
-def _auditor(policy: AcceptancePolicy) -> Any:
-    return jax.jit(lambda s, p: audit_stream(s, p, policy=policy))
-
-
-_enthalpy = jax.jit(lambda s, p: enthalpy_flow(s, model=p))
-_vapor_fraction = jax.jit(lambda s, p: vapor_fraction(s, model=p))
+@partial(jax.jit, static_argnames="policy")
+def _audit(stream: Stream, package: Any, policy: AcceptancePolicy) -> dict[str, Any]:
+    """Audit a stream, and give what a run records about its state."""
+    report, vapor_n = _audited_split(stream, package, policy)
+    return {
+        "report": report,
+        "stream": stream,
+        "structure": stream.report,
+        "total": stream.total,
+        "z": stream.z,
+        "phase_known": stream.phase_known,
+        "enthalpy": stream.total * _split_property(stream, vapor_n, package, "enthalpy"),
+        "vapor_fraction": jnp.sum(vapor_n) / stream.total,
+    }
 
 
 def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> list[str]:
@@ -226,13 +235,22 @@ def build_run(
     from fugacio.sim import __version__ as sim_version
     from fugacio.thermo import __version__ as thermo_version
 
-    numerical = {k: r.to_dict() for k, r in evaluation.reports.items()}
+    reports = jax.device_get(evaluation.reports)
+    evaluation = evaluation._replace(
+        **{
+            k: jax.device_get(getattr(evaluation, k))
+            for k in ("units", "parameters", "plant", "equipment", "metrics")
+        },
+        reports=reports,
+    )
+    numerical = {k: r.to_dict() for k, r in reports.items()}
     numerical_ok = all(bool(r.converged) for r in evaluation.reports.values())
-    streams, states, enthalpies = {}, {}, {}
-    audit = _auditor(runner.policy)
-    for name, s in evaluation.streams.items():
-        structural = bool(s.report.converged)
-        empty = structural and float(s.total) == 0
+    streams, states, enthalpies, flows = {}, {}, {}, {}
+    for name, stream in evaluation.streams.items():
+        audit = jax.device_get(_audit(stream, runner.package, runner.policy))
+        s, structure, known = audit["stream"], audit["structure"], bool(audit["phase_known"])
+        structural = bool(structure.converged)
+        empty = structural and float(audit["total"]) == 0
         if empty:
             state = {
                 "accepted": True,
@@ -241,58 +259,57 @@ def build_run(
                 "scope": "Zero material inventory; no phase composition exists.",
             }
         elif structural:
-            state = audit(s, runner.package).to_dict()
+            state = audit["report"].to_dict()
         else:
             state = {
                 "accepted": False,
                 "status": "invalid_stream",
-                "structural": s.report.to_dict(),
+                "structural": structure.to_dict(),
             }
         states[name] = state
-        h = 0.0 if empty else float(_enthalpy(s, runner.package)) if structural else math.nan
+        flows[name] = s.n
+        h = 0.0 if empty else float(audit["enthalpy"]) if structural else math.nan
         enthalpies[name] = h
         streams[name] = {
             "component_flow_mol_s": s.n,
-            "flow_mol_s": s.total,
+            "flow_mol_s": audit["total"],
             "temperature_k": s.t,
             "pressure_pa": s.p,
-            "mole_fractions": s.z if not empty else None,
-            "vapor_component_flow_mol_s": s.vapor_n if bool(s.phase_known) else None,
+            "mole_fractions": audit["z"] if not empty else None,
+            "vapor_component_flow_mol_s": s.vapor_n if known else None,
             "enthalpy_flow_w": h,
-            "phase_inventory": "preserved" if bool(s.phase_known) else "resolved_by_PT_audit",
+            "phase_inventory": "preserved" if known else "resolved_by_PT_audit",
+            "vapor_fraction": audit["vapor_fraction"] if structural and not empty else None,
         }
-        streams[name]["vapor_fraction"] = (
-            float(_vapor_fraction(s, runner.package)) if structural and not empty else None
-        )
     reactive = any(
         u.kind == "stoichiometric_reactor" or "reactions" in u.structure for u in runner.units
     )
-    formation = jnp.zeros(len(runner.case.components))
+    formation = np.zeros(len(runner.case.components))
     atom_matrix = None
     if reactive:
         from fugacio.sim.cases.registry import element_matrix
         from fugacio.thermo.reactions import reaction_arrays
 
-        formation, _, _ = reaction_arrays(list(runner.case.components))
+        formation = np.asarray(reaction_arrays(list(runner.case.components))[0])
         _, rows = element_matrix(runner.case.components)
-        atom_matrix = jnp.asarray(rows)
+        atom_matrix = np.asarray(rows)
 
     def boundary(
         inputs: tuple[str, ...], outputs: tuple[str, ...], heat: Any, work: Any, generation: Any
     ) -> dict[str, Any]:
-        n_in = sum((evaluation.streams[k].n for k in inputs), jnp.zeros_like(formation))
-        n_out = sum((evaluation.streams[k].n for k in outputs), jnp.zeros_like(formation))
+        n_in = sum((flows[k] for k in inputs), np.zeros_like(formation))
+        n_out = sum((flows[k] for k in outputs), np.zeros_like(formation))
         hin = sum(enthalpies[k] for k in inputs) + float(n_in @ formation)
         hout = sum(enthalpies[k] for k in outputs) + float(n_out @ formation)
-        material = float(jnp.max(jnp.abs(n_out - n_in - generation))) / max(
-            float(jnp.sum(jnp.abs(n_in))), 1
+        material = float(np.max(np.abs(n_out - n_in - generation))) / max(
+            float(np.sum(np.abs(n_in))), 1
         )
         energy = abs(hout - hin - float(heat) - float(work)) / max(
             abs(hin) + abs(float(heat)) + abs(float(work)), 1e4
         )
         atoms = (
-            float(jnp.max(jnp.abs(atom_matrix @ (n_out - n_in))))
-            / max(float(jnp.sum(jnp.abs(n_in))), 1)
+            float(np.max(np.abs(atom_matrix @ (n_out - n_in))))
+            / max(float(np.sum(np.abs(n_in))), 1)
             if atom_matrix is not None
             else None
         )
@@ -316,12 +333,13 @@ def build_run(
         }
 
     balances, units = {}, {}
-    generation = jnp.zeros_like(formation)
+    generation = np.zeros_like(formation)
     for definition in runner.units:
         u = evaluation.units[definition.name]
-        generation = generation + u.generation
+        made = np.asarray(u.generation)
+        generation = generation + made
         balances[definition.name] = boundary(
-            definition.inlets, definition.outlets, u.heat, u.work, u.generation
+            definition.inlets, definition.outlets, u.heat, u.work, made
         )
         units[definition.name] = {
             "kind": definition.kind,
@@ -373,7 +391,7 @@ def build_run(
             "value_si": v,
             "value": display_value(v, runner.document["metrics"][k]["unit"]),
             "unit": runner.document["metrics"][k]["unit"],
-            "finite": bool(jnp.isfinite(v)),
+            "finite": bool(np.isfinite(v)),
             "source": "process_expression"
             if output_derived(runner.document["metrics"][k]["expression"], runner.document)
             else "declared_input",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 
 from fugacio.sim.cases.expressions import evaluate_expression, expression_dimension
@@ -174,6 +175,32 @@ def validate_economics(
             raise CaseValidationError(path + ".cepci", "CEPCI must be positive")
 
 
+_UTILITIES = ("heating", "cooling", "electricity")
+
+
+@jax.jit
+def _annual_costs(use: dict[str, Any], options: dict[str, Any], capital: Any) -> dict[str, Any]:
+    """Price the utilities and spread the capital over the life of the plant, in USD/s."""
+    operating = options["operating_time"] / YEAR_SECONDS
+    utility = sum(use[k] * options[k + "_price"] for k in _UTILITIES) * operating
+    rate, years = options["interest_rate"], options["years"]
+    # Stable zero-interest limit; avoid differentiating an unused 0/0 branch.
+    safe_rate = jnp.where(jnp.abs(rate) < 1e-7, 1e-7, rate)
+    growth = jnp.expm1(years * jnp.log1p(safe_rate))
+    crf = jnp.where(
+        jnp.abs(rate) < 1e-7,
+        1 / years + rate * (years + 1) / (2 * years),
+        safe_rate * (1 + growth) / growth,
+    )
+    annual_capital = capital * crf / YEAR_SECONDS
+    return {
+        "installed_capital": capital,
+        "annual_utility_cost": utility,
+        "annualized_capital": annual_capital,
+        "annual_cost": utility + annual_capital,
+    }
+
+
 def evaluate_economics(
     evaluation: Any,
     document: dict[str, Any],
@@ -195,15 +222,6 @@ def evaluate_economics(
     options = {
         k: resolve_value(v, evaluation.parameters) for k, v in compiled.items() if k != "equipment"
     }
-    seconds = options["operating_time"]
-    utility = (
-        sum(
-            evaluation.plant[k] * options[k + "_price"]
-            for k in ("heating", "cooling", "electricity")
-        )
-        * seconds
-        / YEAR_SECONDS
-    )
     capital = options["fixed_capital"]
     items = {}
     valid = jnp.asarray(True)
@@ -243,20 +261,5 @@ def evaluate_economics(
             "in_range": accepted,
             "cepci": cepci,
         }
-    rate, years = options["interest_rate"], options["years"]
-    # Stable zero-interest limit; avoid differentiating an unused 0/0 branch.
-    safe_rate = jnp.where(jnp.abs(rate) < 1e-7, 1e-7, rate)
-    growth = jnp.expm1(years * jnp.log1p(safe_rate))
-    crf = jnp.where(
-        jnp.abs(rate) < 1e-7,
-        1 / years + rate * (years + 1) / (2 * years),
-        safe_rate * (1 + growth) / growth,
-    )
-    annual_capital = capital * crf / YEAR_SECONDS
-    return {
-        "installed_capital": capital,
-        "annual_utility_cost": utility,
-        "annualized_capital": annual_capital,
-        "annual_cost": utility + annual_capital,
-        "cost_valid": valid & jnp.isfinite(utility + annual_capital),
-    }, items
+    costs = _annual_costs({k: evaluation.plant[k] for k in _UTILITIES}, options, capital)
+    return {**costs, "cost_valid": valid & jnp.isfinite(costs["annual_cost"])}, items
