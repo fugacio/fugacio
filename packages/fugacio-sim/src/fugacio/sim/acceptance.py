@@ -17,6 +17,7 @@ from jax import Array, lax
 
 from fugacio.sim.properties import _composition, enthalpy_flow, resolve_package
 from fugacio.sim.stream import Stream
+from fugacio.sim.units import _run
 from fugacio.thermo.acceptance import (
     DEFAULT_POLICY,
     AcceptancePolicy,
@@ -33,15 +34,9 @@ from fugacio.thermo.package import PropertyPackage
 from fugacio.thermo.provenance import PackageEvidence
 
 
-def audit_stream(
-    stream: Stream, model: PropertyPackage, *, policy: AcceptancePolicy = DEFAULT_POLICY
+def _audit_impl(
+    stream: Stream, pkg: PropertyPackage, *, policy: AcceptancePolicy
 ) -> PhysicalReport:
-    """Verify a stream's preserved phase inventory, or resolve an unspecified PT state.
-
-    Empty streams have no meaningful equilibrium composition and are rejected by
-    this physical audit. Their structural Stream.report remains available.
-    """
-    pkg = resolve_package(stream.components, model)
     z = _composition(stream.n)
 
     def resolved(_: None) -> PhysicalReport:
@@ -58,6 +53,21 @@ def audit_stream(
     report = lax.cond(stream.phase_known, resolved, unspecified, None)
     valid = stream.report.converged & (stream.total > 0)
     return report._replace(input_valid=report.input_valid & valid, accepted=report.accepted & valid)
+
+
+_audit_kernel = jax.jit(_audit_impl, static_argnames=("policy",))
+
+
+def audit_stream(
+    stream: Stream, model: PropertyPackage, *, policy: AcceptancePolicy = DEFAULT_POLICY
+) -> PhysicalReport:
+    """Verify a stream's preserved phase inventory, or resolve an unspecified PT state.
+
+    Empty streams have no meaningful equilibrium composition and are rejected by
+    this physical audit. Their structural Stream.report remains available.
+    """
+    pkg = resolve_package(stream.components, model)
+    return _run(_audit_kernel, _audit_impl, pkg, stream, policy=policy)
 
 
 def audit_balance(

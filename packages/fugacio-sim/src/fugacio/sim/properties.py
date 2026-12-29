@@ -94,8 +94,16 @@ def _resolve(components: tuple[str, ...]) -> tuple[Array, Array, Array, Array, C
 def default_package(
     components: Sequence[str], *, eos: CubicEOS = PR, kij: Array | None = None
 ) -> CubicPackage:
-    """The cubic-EOS package a stream falls back to when no ``model`` is given."""
+    """The cubic-EOS package a stream falls back to when no ``model`` is given.
+
+    Raises:
+        ValueError: If ``kij`` doesn't have a row and a column for each component.
+    """
     from fugacio.thermo.provenance import database_evidence
+
+    count = len(components)
+    if kij is not None and jnp.shape(kij) != (count, count):
+        raise ValueError(f"kij must have shape ({count}, {count}), got {jnp.shape(kij)}")
 
     tc, pc, omega, _, cp = _resolve(tuple(components))
     return replace(
@@ -194,9 +202,8 @@ def molar_volume(stream: Stream, *, model: Model = None) -> Array:
     return _stream_property(stream, resolve_package(stream.components, model), "volume")
 
 
-def vapor_fraction(stream: Stream, *, model: Model = None) -> Array:
-    """Molar vapor fraction: the retained inventory, else the equilibrium at ``(T, P)``."""
-    pkg = resolve_package(stream.components, model)
+@jax.jit
+def _vapor_fraction(stream: Stream, pkg: PropertyPackage) -> Array:
     return jax.lax.cond(
         stream.phase_known,
         lambda _: jnp.sum(jnp.asarray(stream.vapor_n)) / jnp.maximum(stream.total, 1e-300),
@@ -205,9 +212,24 @@ def vapor_fraction(stream: Stream, *, model: Model = None) -> Array:
     )
 
 
+def vapor_fraction(stream: Stream, *, model: Model = None) -> Array:
+    """Molar vapor fraction: the retained inventory, else the equilibrium at ``(T, P)``."""
+    return _vapor_fraction(stream, resolve_package(stream.components, model))
+
+
 def enthalpy_flow(stream: Stream, *, model: Model = None) -> Array:
     """Total enthalpy flow of the stream (W = J/s)."""
     return stream.total * molar_enthalpy(stream, model=model)
+
+
+def _phase_enthalpy_flow(product: Stream, phase: str, pkg: PropertyPackage) -> Array:
+    """Enthalpy flow (W) of a product that's known to be one phase, which may be absent."""
+    return jax.lax.cond(
+        product.total > 0.0,
+        lambda s: s.total * pkg.enthalpy(s.t, s.p, _composition(s.n), phase=phase),
+        lambda s: jnp.asarray(0.0),
+        product,
+    )
 
 
 def entropy_flow(stream: Stream, *, model: Model = None) -> Array:

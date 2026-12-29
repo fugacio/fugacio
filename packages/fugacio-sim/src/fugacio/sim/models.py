@@ -184,7 +184,7 @@ def package_for(
     ``model`` argument.
 
     Args:
-        components: Component names (from the curated database).
+        components: Component names (from the curated database), or one name.
         method: One of `METHODS`:
 
             * ``"pr"`` / ``"srk"`` / ``"rk"`` / ``"vdw"``: phi-phi cubic package.
@@ -220,6 +220,7 @@ def package_for(
 
     if parameter_policy not in ("strict", "allow_ideal"):
         raise ValueError("parameter_policy must be strict or allow_ideal")
+    components = (components,) if isinstance(components, str) else components
     names = tuple(get(c).name for c in components)
     if len(set(names)) != len(names) or not names:
         raise ValueError("package needs distinct components")

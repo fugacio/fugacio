@@ -76,7 +76,7 @@ def test_decanter_splits_immiscible_binary() -> None:
     gp = _strong_water_benzene()
     z = jnp.array([0.5, 0.5])
     feed = Stream.from_fractions(("water", "benzene"), z, 100.0, 330.0, 101325.0)
-    liq_i, liq_ii = decanter(feed, gp, t=330.0)
+    liq_i, liq_ii = decanter(feed, model=gp, t=330.0)
     # Conjugate liquids are nearly pure and mirror-symmetric for the symmetric model.
     assert float(liq_i.z[0]) > 0.9
     assert float(liq_ii.z[1]) > 0.9
@@ -96,7 +96,7 @@ def test_three_phase_flash_balance_and_positive_flows() -> None:
     gp = _ternary_vlle_model()
     z = jnp.array([0.47, 0.47, 0.06])
     feed = Stream.from_fractions(("water", "benzene", "ethanol"), z, 100.0, 341.0, 101325.0)
-    vapor, liq_i, liq_ii = three_phase_flash(feed, 341.0, 101325.0, gp)
+    vapor, liq_i, liq_ii = three_phase_flash(feed, 341.0, 101325.0, model=gp)
     for stream in (vapor, liq_i, liq_ii):
         assert float(stream.total) > 0.0
     total = vapor.n + liq_i.n + liq_ii.n
@@ -112,7 +112,8 @@ def test_pxy_diagram_shapes_and_vapor_enrichment() -> None:
     assert pxy.y1.shape == (11,)
     assert pxy.p.shape == (11,)
     # On the ethanol-dilute side the vapour is ethanol-enriched.
-    assert float(pxy.y1[0]) > float(pxy.x1[0])
+    assert float(pxy.y1[1]) > float(pxy.x1[1])
+    assert float(pxy.y1[0]) == float(pxy.x1[0]) == 0.0
 
 
 def test_txy_diagram_brackets_pure_boiling_points() -> None:
@@ -186,8 +187,15 @@ def test_decanter_split_is_differentiable_in_parameters() -> None:
             b=jnp.array([[0.0, b12], [b12, 0.0]]),
             alpha=jnp.array([[0.0, 0.2], [0.2, 0.0]]),
         )
-        liq_i, _ = decanter(feed, _activity_package(["water", "benzene"], activity), t=330.0)
+        pkg = _activity_package(["water", "benzene"], activity)
+        liq_i, _ = decanter(feed, model=pkg, t=330.0)
         return liq_i.z[0]
 
     grad = float(jax.grad(water_purity)(1500.0))
     assert jnp.isfinite(grad)
+
+
+def test_package_for_takes_one_name_and_checks_the_shape_of_kij() -> None:
+    assert package_for("water").n_components == 1
+    with pytest.raises(ValueError, match=r"\(2, 2\)"):
+        package_for(("methane", "propane"), kij=jnp.zeros((3, 3)))

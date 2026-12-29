@@ -33,53 +33,30 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim import unit_limits as limits
+from fugacio.sim._reaction_equilibrium import temperature_range
 from fugacio.sim.properties import Model, enthalpy_flow, resolve_package
-from fugacio.sim.reaction_units import ReactionResult, batch_reaction, reaction_reactor
+from fugacio.sim.reaction_units import (
+    ReactionResult,
+    as_reaction_set,
+    batch_reaction,
+    reaction_reactor,
+    require_reaction,
+)
 from fugacio.sim.stream import Stream, component_index
+from fugacio.sim.units import _f, _run
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveStatus,
     nan_unless_converged,
-    require_converged,
     residual_report,
     with_status,
 )
-from fugacio.thermo.package import HelmholtzPackage
+from fugacio.thermo.implicit import gate_tree
 from fugacio.thermo.reaction_system import ReactionSet
-from fugacio.thermo.reactions import Reaction, reaction_arrays
+from fugacio.thermo.reactions import Reaction
 
 ArrayLike = Array | float
-
-
-def _as_reactions(reactions: Reaction | Sequence[Reaction]) -> list[Reaction]:
-    return [reactions] if isinstance(reactions, Reaction) else list(reactions)
-
-
-def _stack_nu(reactions: Sequence[Reaction], components: tuple[str, ...]) -> Array:
-    """Stack reaction stoichiometries into an ``(n_reactions, n_components)`` matrix."""
-    rows = []
-    for r in reactions:
-        if tuple(r.components) != tuple(components):
-            raise ValueError(
-                "each reaction must be defined over the reactor feed's components in the same order"
-            )
-        rows.append(jnp.asarray(r.nu))
-    return jnp.stack(rows)
-
-
-def _system(
-    reactions: Reaction | Sequence[Reaction] | ReactionSet,
-    rate_laws: Any,
-    phase: str,
-    rate_basis: str,
-) -> ReactionSet:
-    if isinstance(reactions, ReactionSet):
-        if rate_laws is not None:
-            raise ValueError("a ReactionSet already supplies its rate laws")
-        return reactions
-    return ReactionSet.from_reactions(
-        reactions, () if rate_laws is None else rate_laws, phase=phase, rate_basis=rate_basis
-    )
 
 
 def _nan_on_failure(result: ReactionResult, check: bool) -> ReactionResult:
@@ -128,7 +105,7 @@ def equilibrium_reactor(
     return _nan_on_failure(
         reaction_reactor(
             feed,
-            _system(reactions, None, phase, "concentration"),
+            as_reaction_set(reactions, feed.components, phase=phase),
             kind="equilibrium",
             model=model,
             t_out=t_out,
@@ -196,7 +173,9 @@ def cstr(
     return _nan_on_failure(
         reaction_reactor(
             feed,
-            _system(reactions, rate_laws, phase, rate_basis),
+            as_reaction_set(
+                reactions, feed.components, rate_laws, phase=phase, rate_basis=rate_basis
+            ),
             kind="cstr",
             model=model,
             volume=volume,
@@ -252,7 +231,9 @@ def pfr(
     return _nan_on_failure(
         reaction_reactor(
             feed,
-            _system(reactions, rate_laws, phase, rate_basis),
+            as_reaction_set(
+                reactions, feed.components, rate_laws, phase=phase, rate_basis=rate_basis
+            ),
             kind="pfr",
             model=model,
             volume=volume,
@@ -294,84 +275,188 @@ class StoichiometricResult(NamedTuple):
         return self.duty
 
 
+def _stoichiometric_impl(
+    feed: Stream,
+    amount: Array,
+    energy: Array | None,
+    dp: Array,
+    nu: Array,
+    keys: Array,
+    hf: Array,
+    pkg: Any,
+    *,
+    by_conversion: bool,
+    adiabatic: bool,
+) -> StoichiometricResult:
+    """``amount`` holds conversions of ``keys`` or extents; ``energy`` a duty or a temperature."""
+    valid = jnp.all(jnp.isfinite(amount)) & (dp >= 0.0)
+    if by_conversion:
+        valid &= jnp.all((amount >= 0.0) & (amount <= 1.0))
+        extent = amount * jnp.min(jnp.where(keys, feed.n / jnp.where(keys, -nu, 1.0), jnp.inf), 1)
+    else:
+        extent = amount
+    generation = extent @ nu
+    n_out = feed.n + generation
+    slack = 1e-12 * jnp.maximum(feed.total, 1.0)
+    highest = temperature_range(feed.components)[1]
+    valid &= jnp.all(n_out >= -slack)
+    n_out = jnp.maximum(n_out, 0.0)
+    total = jnp.sum(n_out)
+    p = feed.p - dp
+    h_in = enthalpy_flow(feed, model=pkg) + feed.n @ hf
+    report = residual_report(jnp.zeros(1))
+    if adiabatic:
+        assert energy is not None
+        heat = energy
+        flow = jnp.where(total > 0.0, total, 1.0)
+        z = jnp.where(total > 0.0, n_out / flow, 1.0 / n_out.size)
+        target = (h_in + heat - n_out @ hf) / flow
+        solved = pkg.flash_ph_with_info(p, target, z, t_init=feed.t, t_max=highest)
+        state = solved.value
+        hot = ~solved.report.converged & (state.t >= highest - 1e-3)
+        found = with_status(solved.report, hot, SolveStatus.OUT_OF_DOMAIN)
+        # An empty feed has no temperature to find, and takes no heat.
+        empty = total <= 0.0
+        report = jax.tree_util.tree_map(lambda a, b: jnp.where(empty, a, b), report, found)
+        report = with_status(report, empty & (heat != 0.0), SolveStatus.INFEASIBLE)
+        t = jnp.where(empty, feed.t, state.t)
+        outlet = Stream(n_out, t, p, feed.components, state.beta * total * state.y)
+        outlet = jax.tree_util.tree_map(
+            lambda a, b: jnp.where(empty, a, b), Stream(n_out, t, p, feed.components), outlet
+        )
+    else:
+        t = feed.t if energy is None else energy
+        outlet = Stream(n_out, t, p, feed.components)
+        heat = enthalpy_flow(outlet, model=pkg) + n_out @ hf - h_in
+        report = with_status(report, t > highest, SolveStatus.OUT_OF_DOMAIN)
+    sound = outlet.report.converged & jnp.isfinite(heat)
+    report = with_status(report, report.converged & ~sound, SolveStatus.NONFINITE)
+    report = with_status(report, ~valid, SolveStatus.INVALID_INPUT)
+    return gate_tree(
+        StoichiometricResult(outlet, heat, extent, generation, report), report.converged
+    )
+
+
+_stoichiometric_kernel = jax.jit(
+    _stoichiometric_impl, static_argnames=("by_conversion", "adiabatic")
+)
+
+
+def _key_reactants(system: ReactionSet, key: str | int | Sequence[str | int] | None) -> Array:
+    """Mark the reactants that limit each reaction's conversion: its key, or all of them."""
+    count = system.nu.shape[0]
+    if key is None:
+        if count != 1:
+            raise ValueError(
+                "conversion refers to one reactant of each reaction; name them with key, "
+                "or define a single reaction"
+            )
+        return system.nu < 0.0
+    names = [key] if isinstance(key, str | int) else list(key)
+    if len(names) != count:
+        raise ValueError(f"key needs one reactant per reaction ({count}), got {len(names)}")
+    columns = jnp.asarray([component_index(system.components, name) for name in names])
+    marks = columns[:, None] == jnp.arange(len(system.components))
+    for j, name in enumerate(names):
+        nu = system.nu[j, columns[j]]
+        limits.require(nu < 0.0, f"key {name!r} isn't a reactant of reaction {j + 1}")
+    return marks & (system.nu < 0.0)
+
+
 def stoichiometric_reactor(
     feed: Stream,
-    reactions: Reaction | Sequence[Reaction],
+    reactions: Reaction | Sequence[Reaction] | ReactionSet,
     *,
     extent: ArrayLike | None = None,
     conversion: ArrayLike | None = None,
+    key: str | int | Sequence[str | int] | None = None,
     t_out: ArrayLike | None = None,
     duty: ArrayLike | None = None,
     dp: ArrayLike = 0.0,
     model: Model = None,
+    check: bool = True,
 ) -> StoichiometricResult:
     """Reactor with a *specified* extent or key-reactant conversion (no equilibrium).
 
-    Provide exactly one of ``extent`` (per reaction, mol/s) or ``conversion`` (a
-    single reaction's fractional conversion of its limiting reactant, in
-    ``[0, 1]``). The outlet is ``n = n_feed + extent @ nu`` and every outlet flow
-    must stay non-negative. Energy uses the package's sensible and residual
-    enthalpies plus ideal-gas formation enthalpies: with ``t_out`` (default: the
-    feed temperature) the duty follows; with ``duty`` (zero is adiabatic) the
-    outlet temperature follows from a PH flash.
+    The outlet is ``n = n_feed + extent @ nu``, and no outlet flow can be negative.
+    Energy uses the package's sensible and residual enthalpies plus ideal-gas formation
+    enthalpies. The outlet can be in any phase, or in two.
+
+    Args:
+        feed: Inlet stream; reactions must be defined over ``feed.components``.
+        reactions: One reaction, several sharing the feed's component order, or a
+            `ReactionSet`.
+        extent: Extent of each reaction (mol/s).
+        conversion: Instead of ``extent``, the fractional conversion of each reaction's
+            key reactant, between 0 and 1: that reaction's extent, relative to the one
+            that would use up what the feed holds.
+        key: The key reactant of each reaction, by name or index. A single reaction's
+            default is its limiting reactant; several reactions need it.
+        t_out: Outlet temperature (K); the default is the feed's. The duty follows.
+        duty: Heat added (W) instead of ``t_out``; zero is adiabatic. The outlet
+            temperature follows from a PH flash.
+        dp: Pressure drop (Pa), zero or more.
+        model: Property package; defaults to Peng-Robinson over the feed.
+        check: Raise for a failed concrete solve, and return NaN products for a traced
+            one. ``False`` returns the best attempt with its report.
+
+    Returns:
+        A `StoichiometricResult`.
 
     Raises:
-        ValueError: For conflicting or missing specifications, a conversion
-            outside ``[0, 1]``, a negative outlet flow, or a reference-fluid package.
-        ConvergenceError: If an eager adiabatic energy solve fails.
+        ValueError: For conflicting or missing specifications, a conversion outside
+            ``[0, 1]``, a negative pressure drop, more extent than a reactant allows, a
+            reaction that doesn't conserve the elements, or a reference-fluid package.
+        ConvergenceError: If an eager energy solve fails.
     """
     if (extent is None) == (conversion is None):
         raise ValueError("provide exactly one of 'extent' or 'conversion'")
     if t_out is not None and duty is not None:
         raise ValueError("provide at most one of 't_out' or 'duty'")
-    comps = feed.components
-    nu = _stack_nu(_as_reactions(reactions), comps)
-    pkg = resolve_package(comps, model)
-    if isinstance(pkg, HelmholtzPackage):
-        raise ValueError("reaction energy requires the ideal-gas reference of a mixture package")
-    hf, _gf, _coeffs = reaction_arrays(list(comps))
-    n_feed = feed.n
+    system = as_reaction_set(reactions, feed.components)
+    count = system.nu.shape[0]
+    pkg = resolve_package(feed.components, model)
+    system.check_package(pkg)
     if conversion is not None:
-        if nu.shape[0] != 1:
-            raise ValueError("'conversion' is only defined for a single reaction")
-        fraction = jnp.asarray(conversion, dtype=float)
-        valid = (fraction >= 0.0) & (fraction <= 1.0)
-        if not isinstance(valid, jax.core.Tracer) and not bool(valid):
-            raise ValueError("conversion must lie in [0, 1]")
-        row = nu[0]
-        reactant = row < 0.0
-        extent_max = jnp.min(jnp.where(reactant, n_feed / jnp.where(reactant, -row, 1.0), jnp.inf))
-        extent_arr = jnp.reshape(fraction * extent_max, (1,))
+        keys = _key_reactants(system, key)
+        amount = _f(conversion)
+        if amount.shape not in ((), (1,), (count,)):
+            raise ValueError(f"conversion needs one entry per reaction ({count})")
+        amount = jnp.broadcast_to(amount, (count,))
     else:
-        extent_arr = jnp.atleast_1d(jnp.asarray(extent, dtype=float))
-        valid = jnp.asarray(True)
-    generation = extent_arr @ nu
-    n_out = n_feed + generation
-    inventory = jnp.all(n_out >= -1e-12 * jnp.maximum(jnp.sum(n_feed), 1.0))
-    if not isinstance(inventory, jax.core.Tracer) and not bool(inventory):
-        raise ValueError("the specified extent consumes more of a reactant than the feed holds")
-    p = jnp.asarray(feed.p - jnp.asarray(dp), dtype=float)
-    h_in = enthalpy_flow(feed, model=pkg) + n_feed @ hf
-    report = residual_report(jnp.zeros(1))
-    if duty is None:
-        t = jnp.asarray(feed.t if t_out is None else t_out, dtype=float)
-        outlet = Stream(n_out, t, p, comps)
-        heat = enthalpy_flow(outlet, model=pkg) + n_out @ hf - h_in
-    else:
-        heat = jnp.asarray(duty, dtype=float)
-        flow = jnp.sum(n_out)
-        target = (h_in + heat - n_out @ hf) / flow
-        solved = pkg.flash_ph_with_info(p, target, n_out / flow, t_init=feed.t)
-        state = solved.value
-        report = solved.report
-        outlet = Stream(n_out, state.t, p, comps, state.beta * flow * state.y)
-    report = with_status(report, ~(valid & inventory), SolveStatus.INVALID_INPUT)
-    report = with_status(report, report.converged & ~outlet.report.converged, SolveStatus.NONFINITE)
-    require_converged(report, "stoichiometric reactor")
-    outlet, heat, extent_arr, generation = nan_unless_converged(
-        (outlet, heat, extent_arr, generation), report
+        assert extent is not None
+        if key is not None:
+            raise ValueError("key applies to conversion, not to extent")
+        keys = jnp.zeros(system.nu.shape, dtype=bool)
+        amount = jnp.atleast_1d(_f(extent))
+        if amount.shape != (count,):
+            raise ValueError(f"extent needs one entry per reaction ({count}), got {amount.shape}")
+    result = _run(
+        _stoichiometric_kernel,
+        _stoichiometric_impl,
+        pkg,
+        feed,
+        amount,
+        _f(duty) if duty is not None else (None if t_out is None else _f(t_out)),
+        _f(dp),
+        system.nu,
+        keys,
+        system.formation_enthalpy,
+        by_conversion=conversion is not None,
+        adiabatic=duty is not None,
     )
-    return StoichiometricResult(outlet, heat, extent_arr, generation, report)
+    if not check:
+        return result
+    status = result.report.status
+    if not isinstance(status, jax.core.Tracer) and int(status) == int(SolveStatus.INVALID_INPUT):
+        limits.require(jnp.asarray(dp) >= 0.0, "reactor: the pressure drop can't be negative")
+        if conversion is not None:
+            inside = jnp.all((amount >= 0.0) & (amount <= 1.0))
+            limits.require(inside, "conversion must lie in [0, 1]")
+        raise ValueError("the specified extent consumes more of a reactant than the feed holds")
+    require_reaction(result.report, "stoichiometric reactor", feed.components)
+    products = nan_unless_converged(result, result.report)
+    return products._replace(report=result.report)
 
 
 class BatchResult(NamedTuple):
@@ -455,7 +540,9 @@ def batch_reactor(
     result = _nan_on_failure(
         batch_reaction(
             feed,
-            _system(reactions, rate_laws, phase, rate_basis),
+            as_reaction_set(
+                reactions, feed.components, rate_laws, phase=phase, rate_basis=rate_basis
+            ),
             time,
             model=model,
             volume=volume,
@@ -480,16 +567,16 @@ def batch_reactor(
     )
 
 
-def conversion(feed: Stream, outlet: Stream, component: int | str) -> Array:
-    """Fractional conversion of a fed component, ``(n_in - n_out) / n_in``.
+def conversion(feed: Stream, outlet: Stream, component: str | int) -> Array:
+    """Fractional conversion of a feed component, ``(n_in - n_out) / n_in``.
 
-    Args:
-        feed: Reactor feed.
-        outlet: Reactor outlet on the same components.
-        component: Name or index of the component.
+    ``component`` is a name or an index. The result is NaN if the feed has none of it.
     """
-    i = component_index(feed.components, component)
-    return (feed.n[i] - outlet.n[i]) / feed.n[i]
+    index = component_index(feed.components, component)
+    if outlet.components != feed.components:
+        raise ValueError("the feed and the outlet have different components")
+    n0 = feed.n[index]
+    return jnp.where(n0 > 0.0, (n0 - outlet.n[index]) / jnp.where(n0 > 0.0, n0, 1.0), jnp.nan)
 
 
 __all__ = [

@@ -59,11 +59,13 @@ estimate = shortcut_column(
 estimate.n_min       # 10.4 stages, with all the liquid returned
 estimate.r_min       # 1.36, with infinitely many stages
 estimate.r           # 1.77, which is 1.3 times the minimum
-estimate.n_stages    # 21.6
-estimate.feed_stage  # 10.8 stages above the feed
+estimate.n_stages    # 22.1
+estimate.feed_stage  # 11.1 stages above the feed
 ```
 
-`lk` and `hk` are the light and heavy key components, the two that you want to separate. `q` is 1 for a feed of saturated liquid. The count includes the reboiler but not the condenser, so round it up and add one for `rigorous_column`.
+`lk` and `hk` are the positions of the light and heavy key components, the two that you want to separate. Other components can have a volatility between theirs. `q` is 1 for a feed of saturated liquid. The count includes the reboiler but not the condenser, so round it up and add one for `rigorous_column`.
+
+The number of stages is infinite at the minimum reflux, and NaN below it.
 
 The estimate is close. With 23 stages and the feed on stage 13, the rigorous column needs a reflux ratio of 1.83 for the same split.
 

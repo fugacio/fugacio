@@ -65,12 +65,12 @@ feed = Stream.from_fractions(
 )
 
 isothermal = equilibrium_reactor(feed, synthesis, t_out=700.0)
-isothermal.duty / 1e3                     # -910.4 kW must be removed
-conversion(feed, isothermal.outlet, 0)    # 0.341 of the nitrogen
+isothermal.duty / 1e3                           # -910.4 kW must be removed
+conversion(feed, isothermal.outlet, "nitrogen")  # 0.341
 
 adiabatic = equilibrium_reactor(feed, synthesis, duty=0.0)
-adiabatic.outlet.t                        # 820.3 K
-conversion(feed, adiabatic.outlet, 0)     # 0.133
+adiabatic.outlet.t                              # 820.3 K
+conversion(feed, adiabatic.outlet, "nitrogen")   # 0.133
 ```
 
 Without cooling, the reaction heats the gas by 120 K, and the conversion drops from 34% to 13%. That's why ammonia converters cool the gas between beds.
@@ -84,6 +84,10 @@ Without cooling, the reaction heats the gas by 120 K, and the conversion drops f
 | `batch_reactor` | A closed batch over time, at a constant volume or pressure |
 
 They use Peng-Robinson unless you pass a [property package](property-packages.md) as `model`, and they all take `t_out` or `duty`, but not both. With neither, the reactor stays at the feed's temperature.
+
+The equilibrium solver doesn't need a good starting point. The feed can lack a reactant or a product, and a reaction can run to completion. An adiabatic reactor can reach 3500 K with the common gases, whose heat capacities stay physical when they're hot. With other components, the limit is 2000 K. A flame that would be hotter raises an error, and its report says `OUT_OF_DOMAIN`.
+
+Several reactions can each have their own conversion in a `stoichiometric_reactor`. Name the reactant that each one refers to, as in `conversion=[0.8, 0.1], key=["methane", "water"]`.
 
 ### Add kinetics
 
@@ -105,8 +109,8 @@ kinetics = ReactionSet.from_reactions(
 
 tank = cstr(feed, kinetics, 10.0, t_out=700.0)   # 10 m^3
 tube = pfr(feed, kinetics, 10.0, t_out=700.0)
-conversion(feed, tank.outlet, 0)  # 0.215
-conversion(feed, tube.outlet, 0)  # 0.274
+conversion(feed, tank.outlet, "nitrogen")  # 0.215
+conversion(feed, tube.outlet, "nitrogen")  # 0.274
 ```
 
 Both fall short of the 34% limit. The tube does better than the tank at the same volume, because most of its gas sees a higher reactant concentration. Here, `k_forward` is in mol/(m³ s), and `ea_forward` is in J/mol. The values are made up for the example, so use your own for real work.
@@ -121,7 +125,7 @@ irreversible = PowerLaw(
     orders=jnp.array([1.0, 1.0, 0.0]),
 )
 runaway = cstr(feed, synthesis, 10.0, irreversible, t_out=700.0)
-conversion(feed, runaway.outlet, 0)  # 0.9995, far past the 34% limit
+conversion(feed, runaway.outlet, "nitrogen")  # 0.9995, far past the 34% limit
 ```
 
 Nothing warns you, because the solve is correct for the rate law it was given. Use `detailed_balance=True`, or a rate law with a reverse term, whenever equilibrium matters.
@@ -164,7 +168,23 @@ When products leave as they form, the reaction keeps going:
 - `reactive_flash` finds chemical and phase equilibrium together in one drum.
 - `reactive_column` is a [rigorous column](distillation.md) with a reacting volume on each stage. The classic example makes methyl acetate, which leaves overhead while water leaves at the bottom.
 
-Both take a property package and a `ReactionSet`.
+Both take a property package as `model`. This drum makes ethyl acetate from ethanol and acetic acid, and most of the ester leaves in the vapor:
+
+```python
+from fugacio.sim import package_for, reactive_flash
+
+names = ("acetic acid", "ethanol", "ethyl acetate", "water")
+ester = Reaction.parse("acetic acid + ethanol = ethyl acetate + water", names)
+acid = Stream.from_fractions(
+    names, jnp.array([0.5, 0.5, 0.0, 0.0]), flow=2.0, t=350.0, p=101325.0,
+)
+drum = reactive_flash(
+    acid, ester, 352.0, 101325.0, model=package_for(names, "unifac"),
+)
+drum.extent   # 0.914 mol/s, of at most 1
+drum.beta     # 0.900 of the products are vapor
+drum.vapor.z  # [0.0386, 0.0460, 0.5044, 0.4110]
+```
 
 ## How it's checked
 
