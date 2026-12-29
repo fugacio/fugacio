@@ -9,8 +9,11 @@ gas almost completely; and the distillate purity must be differentiable in the
 reflux ratio with the implicit gradient matching a finite difference.
 """
 
+from functools import partial
+
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from fugacio.sim import (
@@ -306,3 +309,19 @@ def test_a_condenser_temperature_sets_what_leaves_with_a_noncondensable_gas() ->
 def test_impossible_specifications_are_rejected_before_the_solve(specs, message) -> None:
     with pytest.raises(ValueError, match=message):
         rigorous_column([ColumnFeed(_bt_feed(), 6)], 12, p=ATM, specs=specs)
+
+
+def test_components_missing_from_the_feed_change_nothing() -> None:
+    def column(names: tuple[str, ...], fractions: list[float], ratio: float) -> jax.Array:
+        feed = Stream.from_fractions(names, jnp.array(fractions), 100.0, 350.0, 1.5e5)
+        return rigorous_column(
+            [ColumnFeed(feed, 6)],
+            12,
+            p=1.5e5,
+            specs=[reflux_ratio(ratio), recovery("benzene", "distillate", 0.99)],
+        ).reboiler_duty
+
+    duty = jax.value_and_grad(partial(column, ("benzene", "toluene"), [0.75, 0.25]))(2.5)
+    names = ("hydrogen", "methane", "benzene", "toluene")
+    padded = jax.value_and_grad(partial(column, names, [0.0, 0.0, 0.75, 0.25]))(2.5)
+    np.testing.assert_allclose(padded, duty, rtol=1e-7)
