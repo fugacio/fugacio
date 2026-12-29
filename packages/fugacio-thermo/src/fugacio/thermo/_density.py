@@ -67,7 +67,10 @@ def follow_branch(
         ratio = jnp.where(logarithmic, 1.0 + f, 1.0)
         excess = jnp.where(logarithmic, jnp.log(ratio) * ratio, f)
         newton = jnp.clip(-excess / slope, -0.5, 0.5)
-        inside = (x + newton > lo) & (x + newton < hi)
+        # At the root, the step rounds to zero and ``x`` itself is an end of the
+        # bracket. Bisecting from there would leave for another branch.
+        arrived = jnp.abs(newton) <= _SMALLEST_STEP
+        inside = arrived | ((x + newton > lo) & (x + newton < hi))
         bound = jnp.where(newton > 0.0, hi, lo)
         halfway = jnp.where(jnp.isfinite(bound), 0.5 * (bound - x), newton)
         step = jnp.where(on_branch & inside, newton, halfway)
