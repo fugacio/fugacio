@@ -44,6 +44,7 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 from jax.flatten_util import ravel_pytree
 from jax.scipy.linalg import lu_factor, lu_solve
@@ -87,95 +88,68 @@ def _flatten(func: RHS, y0: Any, theta: Any) -> tuple[_FlatRHS, Array, Callable[
 # --------------------------------------------------------------------------- #
 # Explicit steppers (operate on a flat state vector)
 # --------------------------------------------------------------------------- #
-def _euler_step(f: _FlatRHS, t: Array, y: Array, dt: Array) -> Array:
-    """One explicit (forward) Euler step. First order; cheap but only for smooth, non-stiff RHS."""
-    return y + dt * f(t, y)
+class _Tableau(NamedTuple):
+    """Butcher tableau of an explicit Runge-Kutta method."""
+
+    c: np.ndarray
+    a: np.ndarray
+    b: np.ndarray
 
 
-def _rk4_step(f: _FlatRHS, t: Array, y: Array, dt: Array) -> Array:
-    """One classical four-stage Runge-Kutta step (fourth order)."""
-    k1 = f(t, y)
-    k2 = f(t + 0.5 * dt, y + 0.5 * dt * k1)
-    k3 = f(t + 0.5 * dt, y + 0.5 * dt * k2)
-    k4 = f(t + dt, y + dt * k3)
-    return y + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-
-
-# Dormand-Prince 5(4) Butcher tableau (the method behind MATLAB's ``ode45``).
-_DP_C = (1.0 / 5.0, 3.0 / 10.0, 4.0 / 5.0, 8.0 / 9.0, 1.0, 1.0)
-_DP_A = (
-    (1.0 / 5.0,),
-    (3.0 / 40.0, 9.0 / 40.0),
-    (44.0 / 45.0, -56.0 / 15.0, 32.0 / 9.0),
-    (19372.0 / 6561.0, -25360.0 / 2187.0, 64448.0 / 6561.0, -212.0 / 729.0),
-    (9017.0 / 3168.0, -355.0 / 33.0, 46732.0 / 5247.0, 49.0 / 176.0, -5103.0 / 18656.0),
-    (35.0 / 384.0, 0.0, 500.0 / 1113.0, 125.0 / 192.0, -2187.0 / 6784.0, 11.0 / 84.0),
+_EULER = _Tableau(np.zeros(1), np.zeros((1, 1)), np.ones(1))
+_RK4 = _Tableau(
+    np.array([0.0, 0.5, 0.5, 1.0]),
+    np.diag([0.5, 0.5, 1.0], k=-1),
+    np.array([1.0, 2.0, 2.0, 1.0]) / 6.0,
 )
-_DP_B5 = (35.0 / 384.0, 0.0, 500.0 / 1113.0, 125.0 / 192.0, -2187.0 / 6784.0, 11.0 / 84.0, 0.0)
-_DP_B4 = (
-    5179.0 / 57600.0,
-    0.0,
-    7571.0 / 16695.0,
-    393.0 / 640.0,
-    -92097.0 / 339200.0,
-    187.0 / 2100.0,
-    1.0 / 40.0,
+# Dormand-Prince 5(4), the method behind MATLAB's ``ode45``.
+_DOPRI5 = _Tableau(
+    np.array([0.0, 1 / 5, 3 / 10, 4 / 5, 8 / 9, 1.0, 1.0]),
+    np.array(
+        [
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [1 / 5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [3 / 40, 9 / 40, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [44 / 45, -56 / 15, 32 / 9, 0.0, 0.0, 0.0, 0.0],
+            [19372 / 6561, -25360 / 2187, 64448 / 6561, -212 / 729, 0.0, 0.0, 0.0],
+            [9017 / 3168, -355 / 33, 46732 / 5247, 49 / 176, -5103 / 18656, 0.0, 0.0],
+            [35 / 384, 0.0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84, 0.0],
+        ]
+    ),
+    np.array([35 / 384, 0.0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84, 0.0]),
+)
+#: Weights of the embedded fourth-order solution.
+_DOPRI5_B4 = np.array(
+    [5179 / 57600, 0.0, 7571 / 16695, 393 / 640, -92097 / 339200, 187 / 2100, 1 / 40]
 )
 
 
-def _dopri5_stages(f: _FlatRHS, t: Array, y: Array, dt: Array) -> list[Array]:
-    """The seven Dormand-Prince stage derivatives at ``(t, y)`` over a step ``dt``."""
-    k1 = f(t, y)
-    k2 = f(t + _DP_C[0] * dt, y + dt * (_DP_A[0][0] * k1))
-    k3 = f(t + _DP_C[1] * dt, y + dt * (_DP_A[1][0] * k1 + _DP_A[1][1] * k2))
-    k4 = f(
-        t + _DP_C[2] * dt,
-        y + dt * (_DP_A[2][0] * k1 + _DP_A[2][1] * k2 + _DP_A[2][2] * k3),
-    )
-    k5 = f(
-        t + _DP_C[3] * dt,
-        y + dt * (_DP_A[3][0] * k1 + _DP_A[3][1] * k2 + _DP_A[3][2] * k3 + _DP_A[3][3] * k4),
-    )
-    k6 = f(
-        t + _DP_C[4] * dt,
-        y
-        + dt
-        * (
-            _DP_A[4][0] * k1
-            + _DP_A[4][1] * k2
-            + _DP_A[4][2] * k3
-            + _DP_A[4][3] * k4
-            + _DP_A[4][4] * k5
-        ),
-    )
-    k7 = f(
-        t + _DP_C[5] * dt,
-        y
-        + dt
-        * (
-            _DP_A[5][0] * k1
-            + _DP_A[5][1] * k2
-            + _DP_A[5][2] * k3
-            + _DP_A[5][3] * k4
-            + _DP_A[5][4] * k5
-            + _DP_A[5][5] * k6
-        ),
-    )
-    return [k1, k2, k3, k4, k5, k6, k7]
+def _stages(tableau: _Tableau, f: _FlatRHS, t: Array, y: Array, dt: Array) -> Array:
+    """Stage derivatives ``(stages, n)`` of one step.
+
+    A scan over the stages compiles ``f`` once. Unrolled stages would compile it once
+    each, which takes far longer than the integration when ``f`` contains a flash.
+    """
+
+    def stage(k: Array, row: tuple[Array, Array, Array]) -> tuple[Array, None]:
+        i, c, a = row
+        return k.at[i].set(f(t + c * dt, y + dt * (a @ k))), None
+
+    size = tableau.c.shape[0]
+    rows = (jnp.arange(size), jnp.asarray(tableau.c), jnp.asarray(tableau.a))
+    k, _ = jax.lax.scan(stage, jnp.zeros((size, y.shape[0]), y.dtype), rows)
+    return k
 
 
-def _dopri5_step(f: _FlatRHS, t: Array, y: Array, dt: Array) -> Array:
-    """One fixed Dormand-Prince step, taking the fifth-order solution."""
-    k = _dopri5_stages(f, t, y, dt)
-    return y + dt * sum(_DP_B5[i] * k[i] for i in range(7))
+def _explicit_step(tableau: _Tableau, f: _FlatRHS, t: Array, y: Array, dt: Array) -> Array:
+    """One step of an explicit Runge-Kutta method."""
+    return y + dt * (jnp.asarray(tableau.b) @ _stages(tableau, f, t, y, dt))
 
 
 def _dopri5_step_err(f: _FlatRHS, t: Array, y: Array, dt: Array) -> tuple[Array, Array]:
     """One Dormand-Prince step returning ``(y5, error)`` (5th-order step, embedded estimate)."""
-    k = _dopri5_stages(f, t, y, dt)
-    y5 = y + dt * sum(_DP_B5[i] * k[i] for i in range(7))
-    err = dt * sum((_DP_B5[i] - _DP_B4[i]) * k[i] for i in range(7))
-    return y5, err
+    k = _stages(_DOPRI5, f, t, y, dt)
+    return y + dt * (_DOPRI5.b @ k), dt * ((_DOPRI5.b - _DOPRI5_B4) @ k)
 
 
 # --------------------------------------------------------------------------- #
@@ -265,9 +239,9 @@ def _trapezoidal_step(f: _FlatRHS, t: Array, y: Array, dt: Array) -> Array:
 
 
 _FIXED_STEPPERS: dict[str, Callable[..., Array]] = {
-    "euler": _euler_step,
-    "rk4": _rk4_step,
-    "dopri5": _dopri5_step,
+    "euler": partial(_explicit_step, _EULER),
+    "rk4": partial(_explicit_step, _RK4),
+    "dopri5": partial(_explicit_step, _DOPRI5),
     "implicit_euler": _implicit_euler_step,
     "trapezoidal": _trapezoidal_step,
 }
@@ -514,7 +488,9 @@ def _adaptive_flat_bwd(
         k, a, total = carry
         t, dt, y = jax.tree_util.tree_map(lambda store: store[k - 1], march.tape)
         _, pull = jax.vjp(
-            lambda yy, vals: _dopri5_step(lambda s, v: f(s, v, *vals), t, yy, dt), y, values
+            lambda yy, vals: _explicit_step(_DOPRI5, lambda s, v: f(s, v, *vals), t, yy, dt),
+            y,
+            values,
         )
         a, share = pull(a)
         return k - 1, a, jax.tree_util.tree_map(jnp.add, total, share)

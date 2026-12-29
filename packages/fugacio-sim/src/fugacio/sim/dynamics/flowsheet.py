@@ -11,11 +11,14 @@ can take a gradient of any trajectory feature (a settling time proxy, an off-spe
 integral, a peak temperature) with respect to controller gains, setpoints, feed
 schedules, equipment parameters carried in ``theta``, or the initial state.
 
-There's no tear solver: units are evaluated in registration order each instant, so a
-unit can take a stream only from a feed or from a unit registered before it, and a
-recycle between units isn't supported. Controlled
-measurements (level, temperature, pressure, composition) are functions of unit
-state alone, so the controller outputs for the instant are computed first, then the
+There's no tear solver, because a holdup breaks a recycle. The outlets of a `LevelTank`,
+for example, follow from its contents, so they're known before its inlets are. Units are
+ordered so that such outlets are evaluated first, and the order in which you add units
+doesn't matter. A loop in which every unit passes its inlets straight through (see
+`DynamicUnit.feedthrough`) has nothing to break it, and is rejected.
+
+Controlled measurements (level, temperature, pressure, composition) are functions of
+unit state alone, so the controller outputs for the instant are computed first, then the
 units are advanced with those manipulated variables, keeping the instantaneous
 system explicit and cheap.
 """
@@ -101,6 +104,9 @@ def _read_measurement(spec: MeasurementSpec, meas: dict[str, dict[str, Array]]) 
     if callable(spec):
         return jnp.asarray(spec(meas))
     unit, key, *rest = spec
+    if key not in meas.get(unit, {}):
+        known = [(name, k) for name, values in meas.items() for k in values]
+        raise ValueError(f"no controller can read {(unit, key)!r}; available: {known}")
     value = meas[unit][key]
     if rest:
         return value[rest[0]]
@@ -121,28 +127,44 @@ class DynamicFlowsheet:
         result = fs.simulate(ts=jnp.linspace(0, 100, 201))
         level = result.measurement("tank", "level")
 
-    Units are advanced in registration order; reference an upstream outlet as
-    ``"unit.port"`` (port index) and a feed by its name.
+    Reference another unit's outlet as ``"unit.port"`` (port index) and a feed by its
+    name. Units can be added in any order, and can form a recycle if at least one unit in
+    the loop has outlets that don't depend on its inlets.
     """
 
     feeds: dict[str, FeedSpec] = field(default_factory=dict)
     units: dict[str, _Unit] = field(default_factory=dict)
     loops: list[_Loop] = field(default_factory=list)
     manips: list[_Manip] = field(default_factory=list)
-    _order: list[str] = field(default_factory=list)
 
     def feed(self, name: str, spec: FeedSpec) -> DynamicFlowsheet:
-        """Register a feed stream (a fixed `Stream` or ``(t, theta) -> Stream``)."""
+        """Register a feed stream (a fixed `Stream` or ``(t, theta) -> Stream``).
+
+        Raises:
+            ValueError: If the name is taken.
+        """
+        self._claim(name, "feed")
         self.feeds[name] = spec
         return self
 
     def add(self, unit: DynamicUnit, *, inputs: Sequence[str] = ()) -> DynamicFlowsheet:
-        """Register a dynamic ``unit`` with its inlet sources (feeds or ``"unit.port"``)."""
-        if unit.name in self.units:
-            raise ValueError(f"duplicate unit name {unit.name!r}")
+        """Register a dynamic ``unit`` with its inlet sources (feeds or ``"unit.port"``).
+
+        Raises:
+            ValueError: If the name is taken or contains a period, or if ``inputs`` is a
+                single string.
+        """
+        self._claim(unit.name, "unit")
+        if "." in unit.name:
+            raise ValueError(f"unit name {unit.name!r} can't contain a period")
+        if isinstance(inputs, str):
+            raise ValueError(f"inputs must be a list of sources, such as [{inputs!r}]")
         self.units[unit.name] = _Unit(unit=unit, inputs=tuple(inputs))
-        self._order.append(unit.name)
         return self
+
+    def _claim(self, name: str, kind: str) -> None:
+        if name in self.feeds or name in self.units:
+            raise ValueError(f"duplicate {kind} name {name!r}")
 
     def control(
         self,
@@ -153,7 +175,20 @@ class DynamicFlowsheet:
         actuator: tuple[str, str],
         u0: ArrayLike | None = None,
     ) -> DynamicFlowsheet:
-        """Close a feedback loop: ``pid`` drives ``actuator`` to hold ``measurement``."""
+        """Close a feedback loop: ``pid`` drives ``actuator`` to hold ``measurement``.
+
+        Args:
+            pid: The controller.
+            measurement: ``(unit, key)`` or ``(unit, key, index)`` for one of the values
+                that the unit's `DynamicUnit.measured` returns, or a function of the
+                dictionary of all of them.
+            setpoint: A constant or a function ``(t, theta) -> value``.
+            actuator: ``(unit, name)`` of the manipulated variable.
+            u0: Controller output to start from. It defaults to the controller's bias.
+
+        Returns:
+            The flowsheet. An unknown name raises an error when you simulate it.
+        """
         self.loops.append(
             _Loop(pid=pid, measurement=measurement, setpoint=setpoint, actuator=actuator, u0=u0)
         )
@@ -163,6 +198,76 @@ class DynamicFlowsheet:
         """Drive a manipulated variable open-loop from a schedule ``fn(t, theta)``."""
         self.manips.append(_Manip(unit=unit, mv=mv, fn=fn))
         return self
+
+    # ------------------------------------------------------------------ #
+    # Structure
+    # ------------------------------------------------------------------ #
+    def _plan(self) -> tuple[list[str], list[str]]:
+        """Check the wiring, and order the units for evaluation.
+
+        Returns the units in order, and those whose outlets must be evaluated before their
+        inlets are known.
+        """
+        needs = {name: self._upstream(name, u.inputs) for name, u in self.units.items()}
+        self._check_actuators()
+        order: list[str] = []
+        early: list[str] = []
+        waiting = list(self.units)
+        while waiting:
+            known = {*order, *early}
+            ready = next((name for name in waiting if needs[name] <= known), None)
+            if ready is not None:
+                order.append(ready)
+                waiting.remove(ready)
+                continue
+            missing = {source for name in waiting for source in needs[name] - known}
+            source = next(
+                (n for n in waiting if n in missing and not self.units[n].unit.feedthrough), None
+            )
+            if source is None:
+                raise ValueError(
+                    "every unit in the loop "
+                    + " -> ".join(
+                        self._loop(waiting[0], {name: needs[name] - known for name in waiting})
+                    )
+                    + " passes its inlets straight through, so its flows aren't defined; add a "
+                    "unit with an independent outlet flow, such as a LevelTank"
+                )
+            early.append(source)
+        return order, early
+
+    def _upstream(self, name: str, inputs: tuple[str, ...]) -> set[str]:
+        """The units that feed ``name``, after checking that every source exists."""
+        found = set()
+        for source in inputs:
+            if source in self.feeds:
+                continue
+            unit, _, port = source.partition(".")
+            if unit not in self.units or not (port == "" or port.isdecimal()):
+                known = ", ".join([*self.feeds, *(f"{u}.0" for u in self.units)])
+                raise ValueError(f"unit {name!r} has unknown source {source!r}; known: {known}")
+            found.add(unit)
+        return found
+
+    @staticmethod
+    def _loop(start: str, needs: dict[str, set[str]]) -> list[str]:
+        """Units along one closed loop, each feeding the next."""
+        path = [start]
+        while True:
+            source = min(needs[path[-1]])
+            if source in path:
+                return [source, *reversed(path[path.index(source) :])]
+            path.append(source)
+
+    def _check_actuators(self) -> None:
+        """Check that every manipulated variable exists and has only one driver."""
+        driven = [loop.actuator for loop in self.loops] + [(m.unit, m.mv) for m in self.manips]
+        for unit, mv in driven:
+            if unit not in self.units:
+                raise ValueError(f"no unit {unit!r} to manipulate; units: {', '.join(self.units)}")
+            self.units[unit].unit.check_controls({mv: None})
+            if driven.count((unit, mv)) > 1:
+                raise ValueError(f"{unit}.{mv} is driven more than once")
 
     # ------------------------------------------------------------------ #
     # State assembly
@@ -185,16 +290,17 @@ class DynamicFlowsheet:
         if src in feeds_now:
             return feeds_now[src]
         unit_name, _, port = src.partition(".")
-        if unit_name not in outlets:
-            raise ValueError(
-                f"source {src!r} is not available yet; register {unit_name!r} before its consumer"
-            )
-        return outlets[unit_name][int(port) if port else 0]
+        ports = outlets[unit_name]
+        index = int(port) if port else 0
+        if index >= len(ports):
+            raise ValueError(f"unit {unit_name!r} has {len(ports)} outlets, so there's no {src!r}")
+        return ports[index]
 
     def _evaluate(
         self, t: Array, state: dict[str, Any], theta: Any
     ) -> tuple[dict[str, Any], dict[str, dict[str, Array]], dict[str, Array]]:
         """One instant: returns ``(dstate, measurements, control_outputs)``."""
+        order, early = self._plan()
         meas = self._measure(state)
         controls_by_unit: dict[str, dict[str, Array]] = {name: {} for name in self.units}
         control_outputs: dict[str, Array] = {}
@@ -216,7 +322,10 @@ class DynamicFlowsheet:
         feeds_now = {name: _eval_feed(spec, t, theta) for name, spec in self.feeds.items()}
         outlets: dict[str, tuple[Stream, ...]] = {}
         dstate: dict[str, Any] = {}
-        for name in self._order:
+        for name in early:
+            unit = self.units[name].unit
+            outlets[name] = unit.evaluate(state[name], (), controls_by_unit[name], theta).outlets
+        for name in order:
             unit_entry = self.units[name]
             inlets = tuple(
                 self._resolve_source(src, feeds_now, outlets) for src in unit_entry.inputs
@@ -256,7 +365,12 @@ class DynamicFlowsheet:
 
         The returned trajectories of measurements and controller outputs are
         recomputed from the state trajectory, so they are differentiable in
-        ``theta`` and ``y0`` as well.
+        ``theta`` and ``y0`` as well. If an integration step fails, they're NaN from
+        there on.
+
+        Raises:
+            ValueError: If a source, an actuator, or a measurement doesn't exist, an
+                actuator has two drivers, or a recycle has no holdup to break it.
         """
         ts = jnp.asarray(ts, dtype=float)
         state0 = self.initial_state(ts[0], theta) if y0 is None else y0
