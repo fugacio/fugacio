@@ -28,7 +28,7 @@ from jax.flatten_util import ravel_pytree
 from fugacio.sim.graph import CompiledGraph, Partition, ProcessGraph, ProcessUnit
 from fugacio.sim.numerics import is_traced, newton_iterations, while_loop
 from fugacio.sim.stream import Stream
-from fugacio.thermo._iteration import primal_call
+from fugacio.thermo._iteration import captures_tracer, primal_call
 from fugacio.thermo.diagnostics import (
     ConvergenceError,
     SolveReport,
@@ -419,7 +419,12 @@ class Flowsheet:
     _graphs: dict[Any, CompiledGraph] = field(default_factory=dict, repr=False, compare=False)
 
     def feed(self, name: str, stream: Stream) -> Flowsheet:
-        """Register a fresh feed stream by name. Returns ``self`` for chaining."""
+        """Register a fresh feed stream by name. Returns ``self`` for chaining.
+
+        Raises:
+            ValueError: If the name is already taken. To change an existing feed,
+                assign to ``feeds[name]``.
+        """
         if name in self.feeds:
             raise ValueError(f"duplicate feed name {name!r}")
         self.feeds[name] = stream
@@ -430,18 +435,34 @@ class Flowsheet:
         name: str,
         fn: UnitFn,
         *,
-        inputs: Sequence[str],
-        outputs: Sequence[str],
+        inputs: str | Sequence[str],
+        outputs: str | Sequence[str],
     ) -> Flowsheet:
         """Register a unit ``fn(*input_streams, theta) -> output stream(s)``.
 
         ``fn`` receives the named input streams positionally followed by the shared
         ``theta`` pytree, and returns either a single `Stream` (for one
-        output name) or a tuple/list of streams aligned with ``outputs``.
+        output name) or a tuple/list of streams aligned with ``outputs``. A unit
+        may close over constants, but anything you differentiate has to arrive
+        through ``theta`` or a feed.
+
+        Args:
+            name: Unique unit name, used in reports and errors.
+            fn: The unit's calculation.
+            inputs: Input stream names, or one name.
+            outputs: Output stream names, or one name.
+
+        Returns:
+            ``self`` for chaining.
+
+        Raises:
+            ValueError: If the unit name is already taken.
         """
+        inputs = (inputs,) if isinstance(inputs, str) else tuple(inputs)
+        outputs = (outputs,) if isinstance(outputs, str) else tuple(outputs)
         if any(u.name == name for u in self.units):
             raise ValueError(f"duplicate unit name {name!r}")
-        self.units.append(ProcessUnit(name, fn, tuple(inputs), tuple(outputs)))
+        self.units.append(ProcessUnit(name, fn, inputs, outputs))
         self._maps.clear()
         self._graphs.clear()
         return self
@@ -534,7 +555,9 @@ class Flowsheet:
         guess: Mapping[str, Stream] | None,
         strategy: str,
         linear_solver: str,
-        tear_solve_kwargs: dict[str, Any],
+        method: str,
+        tol: float,
+        max_iter: int,
     ) -> tuple[dict[str, Stream], dict[str, SolveReport], dict[str, UnitRecord]]:
         """Converge numerical states independently of the surrounding AD trace."""
         raw_theta, raw_feeds = jax.lax.stop_gradient(parameters)
@@ -559,7 +582,12 @@ class Flowsheet:
                     self._run_units(block.units, streams, raw_theta, records)
                     continue
                 converged = tear_solve_with_info(
-                    self._block_map(block), guesses, (raw_theta, dict(streams)), **tear_solve_kwargs
+                    self._block_map(block),
+                    guesses,
+                    (raw_theta, dict(streams)),
+                    method=method,
+                    tol=tol,
+                    max_iter=max_iter,
                 )
                 reports["recycle:" + ",".join(block.units)] = converged.report
                 streams.update(zip(block.tears, converged.value, strict=True))
@@ -575,8 +603,8 @@ class Flowsheet:
                     lambda x, p: graph.linearize(x, p)[0],
                     value,
                     (raw_theta, raw_feeds),
-                    tolerance=tear_solve_kwargs.get("tol", 1e-9),
-                    max_iterations=tear_solve_kwargs.get("max_iter", 100),
+                    tolerance=tol,
+                    max_iterations=max_iter,
                 )
                 value = solved.value
                 reports["process"] = solved.report
@@ -591,34 +619,65 @@ class Flowsheet:
         audit: bool = True,
         strategy: str = "sequential",
         linear_solver: str = "sparse",
+        method: str = "broyden",
+        tol: float = 1e-10,
+        max_iter: int = 200,
         retain_results: bool = False,
-        **tear_solve_kwargs: Any,
     ) -> FlowsheetResult:
         """Solve every block and retain reports, unit evidence, and stream audits.
 
         A recycle that doesn't converge keeps its best iterate for diagnosis, but a
         unit that fails in an eager call still raises. Use ``result.check()`` at an
         application boundary, or inspect ``result.converged`` and ``result.accepted``
-        inside JIT. ``guess`` gives starting streams by name. With a flowsheet
-        ``model`` and ``audit``, every stream is audited for physical acceptance;
-        ``model`` isn't passed to the units.
+        inside JIT.
 
-        ``strategy`` selects ``sequential`` or ``simultaneous`` on the same graph.
-        ``linear_solver="dense"`` explicitly selects the small reference solver;
-        the default sparse CPU solver never falls back to a dense plant matrix. Other
-        keywords go to the recycle solver (see `tear_solve`); the simultaneous
-        strategy uses only ``tol`` and ``max_iter``.
+        Args:
+            theta: Differentiable parameters, passed to every unit.
+            guess: Starting streams by name.
+            audit: With a flowsheet ``model``, audit every stream for physical
+                acceptance. ``model`` isn't passed to the units.
+            strategy: ``"sequential"`` runs the units in order and converges each
+                recycle; ``"simultaneous"`` solves all connections together by
+                Newton's method on the same graph.
+            linear_solver: ``"sparse"``, or ``"dense"`` for a small reference solve.
+                The sparse solver never falls back to a dense plant matrix.
+            method: How the sequential strategy converges a recycle:
+                ``"broyden"``, ``"wegstein"``, or ``"newton"``.
+            tol: Scaled residual tolerance of a recycle, or of the simultaneous solve.
+            max_iter: Iteration cap of a recycle, or of the simultaneous solve.
+            retain_results: Keep each unit's complete result in ``unit_results``.
+
+        Returns:
+            A `FlowsheetResult`.
+
+        Raises:
+            ValueError: If an option is unknown, or if a unit closes over a value
+                that's being differentiated.
+            ConvergenceError: If a unit fails in an eager call.
         """
         if strategy not in ("sequential", "simultaneous"):
             raise ValueError("strategy must be sequential or simultaneous")
+        if method not in TEAR_METHODS:
+            raise ValueError(f"unknown recycle method {method!r}; choose from {TEAR_METHODS}")
+        if tol <= 0 or max_iter < 0:
+            raise ValueError("tol must be positive and max_iter must be nonnegative")
         parameters = (theta, self.feeds)
 
         def forward(parameters: Any, guesses: Any) -> Any:
             return self._solve_primal(
-                parameters, guesses, strategy, linear_solver, tear_solve_kwargs
+                parameters, guesses, strategy, linear_solver, method, tol, max_iter
             )
 
-        streams, reports, records = primal_call(forward, (parameters, guess))
+        try:
+            streams, reports, records = primal_call(forward, (parameters, guess))
+        except jax.errors.UnexpectedTracerError as exc:
+            captured = [u.name for u in self.units if captures_tracer(u.fn)]
+            if not captured:
+                raise
+            raise ValueError(
+                f"unit {captured[0]!r} closes over a value that's being differentiated; "
+                "pass it through theta instead"
+            ) from exc
         unit_results: dict[str, Any] = {}
         if self.units:
             graph = self.compile(streams, linear_solver=linear_solver)
@@ -670,21 +729,19 @@ class Flowsheet:
             self._graphs[key] = graph.compile(streams, linear_solver=linear_solver)
         return self._graphs[key]
 
-    def solve(
-        self, theta: Any = None, *, check: bool = True, **tear_solve_kwargs: Any
-    ) -> dict[str, Stream]:
+    def solve(self, theta: Any = None, *, check: bool = True, **options: Any) -> dict[str, Stream]:
         """Return named streams after checked recycle convergence and acceptance.
 
         Eager failures identify the responsible block, unit, or stream. Compiled
         failures produce nonfinite streams; `solve_with_info` retains the
         reports and best iterates for inspection. Set ``check=False`` to return
-        best iterates. Other keywords are those of `solve_with_info`.
+        best iterates. ``options`` are the keywords of `solve_with_info`.
 
         Raises:
             ConvergenceError: If an eager block, unit, or stream check fails.
             PhysicalAcceptanceError: If an audited stream fails acceptance.
         """
-        result = self.solve_with_info(theta, **tear_solve_kwargs)
+        result = self.solve_with_info(theta, **options)
         if not check:
             return result.streams
         result.check()
