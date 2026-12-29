@@ -13,7 +13,7 @@ function. Two payoffs follow directly:
   ``lambda s, y, r: pid.step(s, r[0], y[0], dt)``, with the input returned as a 1-D array.
 * **Tuning by descent, not grid search.** Because the loop is differentiable and
   the MPC step differentiates *through its own QP* (see
-  `fugacio.sim.mpc.qp`), the gradient of a closed-loop performance index with
+  `fugacio.sim.qp`), the gradient of a closed-loop performance index with
   respect to the controller weights flows straight through the optimization.
   `tune_mpc` hands that gradient to `fugacio.sim.minimize`, so the
   weights ``Q, R, ...`` are tuned the same way PID gains are in
@@ -117,7 +117,10 @@ def simulate_closed_loop(
         setpoint trajectories.
     """
     x0 = jnp.asarray(x0, dtype=float)
-    obs = measure if measure is not None else (lambda x: x)
+
+    def obs(x: Array) -> Array:
+        return jnp.atleast_1d(x if measure is None else measure(x))
+
     sp = _as_setpoints(setpoints)
     n_steps = sp.shape[0]
     p = obs(x0).shape[0]
@@ -190,7 +193,16 @@ def closed_loop_cost(
 
     Each weight may be a scalar, a per-channel vector, or a full matrix. This is the
     natural objective for `tune_mpc`.
+
+    Raises:
+        ValueError: If there isn't one setpoint per output, as when only some of the
+            outputs are controlled. Score such a loop with a function of your own.
     """
+    if loop.setpoints.shape != loop.measurements.shape:
+        raise ValueError(
+            f"the setpoints have shape {loop.setpoints.shape}, but the outputs have shape "
+            f"{loop.measurements.shape}"
+        )
     err = loop.outputs[1:] - loop.setpoints
     cost = _quad(error_weight, err)
     u_ref_a = jnp.asarray(u_ref, dtype=float)
@@ -275,7 +287,8 @@ def tune_mpc(
         performance: Scalar score ``ClosedLoop -> ()`` to minimize.
         bounds: Optional ``(lower, upper)`` box on ``params`` (recommended: keeps
             weights positive).
-        method: Unconstrained optimizer forwarded to `fugacio.sim.minimize`.
+        method: Source of the Hessian, ``"bfgs"`` or ``"newton"`` (see
+            `fugacio.sim.optimize.minimize`).
         max_iter: Maximum optimizer iterations forwarded to `fugacio.sim.minimize`.
 
     Returns:

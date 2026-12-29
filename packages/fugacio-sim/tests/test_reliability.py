@@ -65,10 +65,16 @@ def test_failed_optimization_cannot_supply_a_solution_gradient():
     assert not result.report.converged
     with pytest.raises(ConvergenceError):
         argmin(lambda x, th: jnp.sum((x - th) ** 2), jnp.array([0.0]), jnp.array([4.0]), max_iter=0)
-    derivative = jax.jacrev(
-        lambda th: argmin(lambda x, p: jnp.sum((x - p) ** 2), jnp.array([0.0]), th, max_iter=0)
-    )(jnp.array([4.0]))
-    assert not jnp.isfinite(derivative).all()
+    with pytest.raises(ConvergenceError):
+        jax.jacrev(
+            lambda th: argmin(lambda x, p: jnp.sum((x - p) ** 2), jnp.array([0.0]), th, max_iter=0)
+        )(jnp.array([4.0]))
+
+    def unchecked(th):
+        return minimize(lambda x, p: jnp.sum((x - p) ** 2), jnp.array([0.0]), th, max_iter=0).x
+
+    for derivative in (jax.jacfwd, jax.jacrev, lambda f: jax.jit(jax.jacrev(f))):
+        assert jnp.isnan(derivative(unchecked)(jnp.array([4.0]))).all()
 
 
 def test_named_package_rejects_reversed_component_order():

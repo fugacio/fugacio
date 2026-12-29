@@ -1,59 +1,51 @@
 """Differentiable numerical optimization for process design.
 
-Fugacio's whole premise is that a flowsheet is *end-to-end differentiable*, so a
-design problem (minimize a cost, maximize a yield, hit a purity at least
-operating cost) is a smooth optimization that gradients can solve directly.
-This module supplies the optimizers, written against `jax.numpy` so they
-compose with the rest of the engine, and (crucially) it differentiates
-*through the optimum*: the solution ``x*(theta)`` of a parametric optimization
-problem carries exact derivatives with respect to the parameters ``theta`` by the
-implicit function theorem applied to the optimality (KKT) conditions, exactly as
-`fugacio.thermo.implicit` differentiates a converged flash.
+A flowsheet is differentiable end to end, so a design problem (minimize a cost,
+maximize a yield, meet a purity at the least operating cost) is a smooth
+optimization that gradients can solve directly. This module supplies the
+optimizers, and it differentiates *through the optimum*: the solution
+``x*(theta)`` of a parametric problem carries exact derivatives with respect to
+the parameters ``theta``, by the implicit function theorem applied to the
+optimality (KKT) conditions, exactly as `fugacio.thermo.implicit` differentiates a
+converged flash.
 
-The numeric core operates on a flat parameter vector, but every public entry
-point accepts an arbitrary JAX pytree as the decision variable (a dict of
-operating conditions, a `Stream`, ...) and flattens it
-internally with `jax.flatten_util.ravel_pytree`, so you optimize in the
-natural shape of your problem.
+Every entry point accepts an arbitrary JAX pytree as the decision variable (a dict
+of operating conditions, a `Stream`, ...), so you optimize in the natural shape of
+your problem.
 
-Algorithms
-----------
-* **BFGS** (dense inverse-Hessian quasi-Newton): the robust default for smooth
-  unconstrained problems of modest dimension, with an Armijo backtracking line
-  search and a curvature-safeguarded update.
-* **Gradient descent** with optional momentum and a line search: a simple,
-  dependable fallback.
-* **Newton**: full-Hessian steps with a line search, for cheap, well-behaved
-  Hessians (small design problems).
-* **Spectral projected gradient (SPG)**: Barzilai-Borwein steps projected onto
-  box bounds with a non-monotone line search, for bound-constrained problems.
-* **Augmented Lagrangian**: equality and inequality constraints wrapped around
-  an inner solver, which is SPG when there are bounds and BFGS otherwise (the
-  workhorse for constrained design).
-* **Levenberg-Marquardt**: damped Gauss-Newton for nonlinear least squares
-  (data fitting, multi-spec reconciliation).
+* `minimize` handles bounds, equalities, and inequalities with one method,
+  **sequential quadratic programming** (SQP). Each step solves a quadratic model of
+  the Lagrangian under linearized constraints, with a quasi-Newton (BFGS) or an
+  exact (Newton) Hessian, and a line search on a penalty function keeps the
+  iteration from diverging. A trial point where the objective isn't finite is
+  rejected, and no trial leaves the bounds.
+* `least_squares` is a **Levenberg-Marquardt** method for sums of squares: data
+  fitting, reconciliation, and several specifications at once.
+* `argmin` returns just the optimal decision, and raises if there isn't one.
 
-Differentiation
----------------
-`argmin` returns just the optimal decision variable and attaches an
-implicit-function-theorem ``custom_jvp``: for an unconstrained minimum the
-stationarity condition ``grad_x f(x*, theta) = 0`` is differentiated; with box
-bounds and other constraints, the full KKT system includes active constraints
-and identity equations for inactive multipliers. Both forward and reverse
-sensitivities solve the linearized optimality equations. The primal iteration
-history doesn't enter those derivatives.
+Variables, objective, and constraints are scaled internally, so the tolerances mean
+the same for a temperature as for a flow, and for a cost in dollars as for one in
+millions.
+
+An eager call runs the iteration in Python around compiled evaluations. Pass
+``jit=False`` to call the functions as they are instead, which is faster when they
+run a whole flowsheet out of units that are already compiled.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 from jax.flatten_util import ravel_pytree
 
+from fugacio.sim.qp import solve_qp_canonical
+from fugacio.thermo._iteration import is_traced, lift_captures, primal_call, while_loop
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, require_converged
 from fugacio.thermo.implicit import implicit_solution
 
@@ -68,42 +60,63 @@ Constraint = Callable[[Any, Any], Array]
 #: A residual map ``r(x, theta) -> (m,)`` for least squares.
 Residual = Callable[[Any, Any], Array]
 
-_FlatObjective = Callable[[Array], Array]
+_RUNNING = -1
+_STEPS = 30
+
+
+class Multipliers(NamedTuple):
+    """Shadow prices: what relaxing each constraint would save.
+
+    Relaxing constraint ``i`` by a small ``e`` lowers the optimal objective by
+    ``e`` times its multiplier. An inactive constraint has a multiplier of zero.
+
+    Attributes:
+        equality: One per equality ``h = 0``; the objective changes by ``-e`` times it
+            when the equality becomes ``h = e``.
+        inequality: One per inequality ``g <= 0``, zero or more.
+        lower: One per decision, in its shape, for the lower bound.
+        upper: One per decision, in its shape, for the upper bound.
+    """
+
+    equality: Array
+    inequality: Array
+    lower: Any
+    upper: Any
 
 
 class OptimizeResult(NamedTuple):
     """Outcome of an optimization run.
 
     Attributes:
-        x: The optimal decision variable, in the pytree structure of ``x0``.
+        x: The optimal decision variable, in the pytree structure of ``x0``. It's
+            differentiable in ``theta``, and nonfinite in its derivatives when the
+            optimization failed.
         fun: Objective value at ``x``.
-        grad_norm: Max-norm of the (projected) gradient at ``x``, the
-            first-order optimality residual.
-        n_iter: Number of outer iterations taken.
-        converged: Whether the optimality/feasibility tolerances were met.
-        constraint_violation: Max constraint violation (``0`` when unconstrained).
+        grad_norm: Largest entry of the projected gradient of the Lagrangian, in the
+            scaled variables and relative to the size of the first gradient.
+        constraint_violation: Largest constraint violation, in the constraint's own
+            units (``0`` when unconstrained).
+        report: A `SolveReport`. Its residual is the larger of the scaled optimality and
+            feasibility errors.
+        multipliers: Shadow prices of the constraints and bounds.
     """
 
     x: Any
     fun: Array
     grad_norm: Array
-    n_iter: Array
-    converged: Array
     constraint_violation: Array
+    report: SolveReport
+    multipliers: Multipliers
 
     @property
-    def report(self) -> SolveReport:
-        """Shared report of optimality and feasibility, with finite-value checks."""
-        residuals = jnp.array([self.grad_norm, self.constraint_violation])
-        finite = jnp.all(jnp.isfinite(residuals)) & jnp.isfinite(self.fun)
-        status = jnp.where(
-            finite,
-            jnp.where(self.converged, SolveStatus.CONVERGED, SolveStatus.MAX_ITERATIONS),
-            SolveStatus.NONFINITE,
-        )
-        return SolveReport(
-            status, self.n_iter, jnp.max(residuals), jnp.asarray(0.0), jnp.argmax(residuals)
-        )
+    def converged(self) -> Array:
+        """Whether ``x`` is feasible and satisfies the optimality conditions."""
+        return self.report.converged
+
+    @property
+    def n_iter(self) -> Array:
+        """Number of iterations taken."""
+        return self.report.iterations
 
     def check(self) -> None:
         """Raise when optimization didn't reach a finite feasible stationary point."""
@@ -111,452 +124,36 @@ class OptimizeResult(NamedTuple):
 
 
 # --------------------------------------------------------------------------- #
-# Line search
+# Problem setup
 # --------------------------------------------------------------------------- #
-def _armijo(
-    f: _FlatObjective,
-    x: Array,
-    p: Array,
-    f0: Array,
-    g0: Array,
-    *,
-    alpha0: float = 1.0,
-    c1: float = 1e-4,
-    shrink: float = 0.5,
-    max_ls: int = 40,
-) -> tuple[Array, Array]:
-    """Backtracking line search satisfying the Armijo sufficient-decrease rule.
+class _Scales(NamedTuple):
+    """Characteristic sizes: ``x = x_s * y``, ``f = f_s * F``, and ``c = c_s * C``."""
 
-    Shrinks the step ``alpha`` from ``alpha0`` by ``shrink`` until
-    ``f(x + alpha p) <= f0 + c1 alpha (g0 . p)`` or ``max_ls`` trials elapse.
-    Returns ``(alpha, f_new)``. The search uses only function values, so it is
-    safe across the kinks an EOS flash can produce; it is never differentiated
-    (the optimum is differentiated implicitly).
-    """
-    slope = jnp.vdot(g0, p)
-
-    def cond(carry: tuple[Array, Array, Array]) -> Array:
-        alpha, f_new, i = carry
-        armijo = f_new <= f0 + c1 * alpha * slope
-        return (~armijo & jnp.isfinite(f0)) & (i < max_ls)
-
-    def body(carry: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
-        alpha, _f_new, i = carry
-        alpha_new = alpha * shrink
-        return alpha_new, f(x + alpha_new * p), i + 1
-
-    a0 = jnp.asarray(alpha0)
-    init = (a0, f(x + a0 * p), jnp.asarray(0))
-    alpha, f_new, _ = jax.lax.while_loop(cond, body, init)
-    return alpha, f_new
+    x: Array
+    f: Array
+    c: Array
 
 
-# --------------------------------------------------------------------------- #
-# Unconstrained inner solvers (operate on a flat vector)
-# --------------------------------------------------------------------------- #
-def _bfgs(
-    f: _FlatObjective,
-    x0: Array,
-    *,
-    tol: float,
-    max_iter: int,
-) -> tuple[Array, Array, Array]:
-    """Dense BFGS with Armijo line search. Returns ``(x*, n_iter, grad_norm)``.
+class _Point(NamedTuple):
+    """Scaled objective, constraints, and their derivatives at one point."""
 
-    Maintains an explicit inverse-Hessian approximation ``H`` and takes the
-    quasi-Newton step ``p = -H g``. The rank-two BFGS update is applied only when
-    the curvature condition ``s . y > 0`` holds (otherwise ``H`` is kept), which
-    keeps ``H`` positive definite without a trust region.
-    """
-    n = x0.shape[0]
-    grad = jax.grad(f)
-
-    def cond(carry: tuple[Array, Array, Array, Array, Array]) -> Array:
-        _x, g, _h, i, _ = carry
-        return (jnp.max(jnp.abs(g)) > tol) & (i < max_iter)
-
-    def body(
-        carry: tuple[Array, Array, Array, Array, Array],
-    ) -> tuple[Array, Array, Array, Array, Array]:
-        x, g, h, i, _ = carry
-        p = -h @ g
-        # Guard against a non-descent direction from a stale Hessian estimate.
-        p = jnp.where(jnp.vdot(g, p) < 0.0, p, -g)
-        f0 = f(x)
-        alpha, _ = _armijo(f, x, p, f0, g)
-        s = alpha * p
-        x_new = x + s
-        g_new = grad(x_new)
-        y = g_new - g
-        sy = jnp.vdot(s, y)
-        rho = jnp.where(jnp.abs(sy) > 1e-12, 1.0 / sy, 0.0)
-        eye = jnp.eye(n)
-        v = eye - rho * jnp.outer(s, y)
-        h_new = v @ h @ v.T + rho * jnp.outer(s, s)
-        # Only accept the update when curvature is positive (Wolfe-safe).
-        h_new = jnp.where(sy > 1e-12, h_new, h)
-        return x_new, g_new, h_new, i + 1, jnp.max(jnp.abs(g_new))
-
-    g0 = grad(x0)
-    init = (x0, g0, jnp.eye(n), jnp.asarray(0), jnp.max(jnp.abs(g0)))
-    x_star, g_star, _, n_iter, _ = jax.lax.while_loop(cond, body, init)
-    return x_star, n_iter, jnp.max(jnp.abs(g_star))
-
-
-def _gradient_descent(
-    f: _FlatObjective,
-    x0: Array,
-    *,
-    tol: float,
-    max_iter: int,
-    momentum: float = 0.9,
-) -> tuple[Array, Array, Array]:
-    """Momentum gradient descent with a line search. Returns ``(x*, n_iter, grad_norm)``."""
-    grad = jax.grad(f)
-
-    def cond(carry: tuple[Array, Array, Array, Array]) -> Array:
-        _x, _v, g, i = carry
-        return (jnp.max(jnp.abs(g)) > tol) & (i < max_iter)
-
-    def body(
-        carry: tuple[Array, Array, Array, Array],
-    ) -> tuple[Array, Array, Array, Array]:
-        x, v, g, i = carry
-        v_new = momentum * v - g
-        p = jnp.where(jnp.vdot(g, v_new) < 0.0, v_new, -g)
-        alpha, _ = _armijo(f, x, p, f(x), g)
-        x_new = x + alpha * p
-        return x_new, v_new, grad(x_new), i + 1
-
-    g0 = grad(x0)
-    init = (x0, jnp.zeros_like(x0), g0, jnp.asarray(0))
-    x_star, _, g_star, n_iter = jax.lax.while_loop(cond, body, init)
-    return x_star, n_iter, jnp.max(jnp.abs(g_star))
-
-
-def _newton_min(
-    f: _FlatObjective,
-    x0: Array,
-    *,
-    tol: float,
-    max_iter: int,
-) -> tuple[Array, Array, Array]:
-    """Newton minimization with Hessian regularization and a line search."""
-    grad = jax.grad(f)
-    hess = jax.hessian(f)
-    n = x0.shape[0]
-
-    def cond(carry: tuple[Array, Array, Array]) -> Array:
-        _x, g, i = carry
-        return (jnp.max(jnp.abs(g)) > tol) & (i < max_iter)
-
-    def body(carry: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
-        x, g, i = carry
-        hmat = hess(x)
-        # Levenberg-style regularization to keep the step a descent direction.
-        lam = 1e-8 * (1.0 + jnp.max(jnp.abs(hmat)))
-        p = jnp.linalg.solve(hmat + lam * jnp.eye(n), -g)
-        p = jnp.where(jnp.vdot(g, p) < 0.0, p, -g)
-        alpha, _ = _armijo(f, x, p, f(x), g)
-        x_new = x + alpha * p
-        return x_new, grad(x_new), i + 1
-
-    g0 = grad(x0)
-    x_star, g_star, n_iter = jax.lax.while_loop(cond, body, (x0, g0, jnp.asarray(0)))
-    return x_star, n_iter, jnp.max(jnp.abs(g_star))
-
-
-def _spg(
-    f: _FlatObjective,
-    x0: Array,
-    lower: Array,
-    upper: Array,
-    *,
-    tol: float,
-    max_iter: int,
-    mem: int = 10,
-) -> tuple[Array, Array, Array]:
-    """Spectral projected gradient (Barzilai-Borwein + non-monotone line search).
-
-    Bound-constrained minimization on the box ``[lower, upper]``. The projected
-    gradient max-norm is the optimality residual. Robust and matrix-free, so it
-    scales to large bound-constrained design vectors.
-    """
-    grad = jax.grad(f)
-
-    def project(x: Array) -> Array:
-        return jnp.clip(x, lower, upper)
-
-    def pg_norm(x: Array, g: Array) -> Array:
-        return jnp.max(jnp.abs(project(x - g) - x))
-
-    def cond(carry: tuple[Array, Array, Array, Array, Array]) -> Array:
-        x, g, _bb, i, _fhist = carry
-        return (pg_norm(x, g) > tol) & (i < max_iter)
-
-    def body(
-        carry: tuple[Array, Array, Array, Array, Array],
-    ) -> tuple[Array, Array, Array, Array, Array]:
-        x, g, bb, i, fhist = carry
-        d = project(x - bb * g) - x
-        # A non-finite gradient component would make ``x + alpha d`` non-finite
-        # for *every* ``alpha``, defeating the line search; freeze those entries.
-        d = jnp.where(jnp.isfinite(d), d, 0.0)
-        f_ref = jnp.max(fhist)
-        slope = jnp.vdot(g, d)
-
-        def ls_cond(c: tuple[Array, Array]) -> Array:
-            alpha, fa = c
-            # Accept only a *finite* point that meets the non-monotone Armijo
-            # rule; a NaN/Inf objective (the EOS enthalpy integral evaluated in a
-            # non-physical region the step overshot into) must be rejected, not
-            # silently accepted because ``NaN > x`` is ``False``. Keep shrinking
-            # toward ``x`` (which is finite) until the step is admissible.
-            accept = (fa <= f_ref + 1e-4 * alpha * slope) & jnp.isfinite(fa)
-            return (~accept) & (alpha > 1e-10)
-
-        def ls_body(c: tuple[Array, Array]) -> tuple[Array, Array]:
-            alpha, _ = c
-            a_new = 0.5 * alpha
-            return a_new, f(x + a_new * d)
-
-        alpha, _ = jax.lax.while_loop(ls_cond, ls_body, (jnp.asarray(1.0), f(x + d)))
-        x_new = x + alpha * d
-        g_new = grad(x_new)
-        s = x_new - x
-        y = g_new - g
-        sy = jnp.vdot(s, y)
-        ss = jnp.vdot(s, s)
-        bb_new = jnp.where(sy > 1e-12, jnp.clip(ss / sy, 1e-10, 1e10), 1.0)
-        fhist_new = jnp.concatenate([fhist[1:], f(x_new)[None]])
-        return x_new, g_new, bb_new, i + 1, fhist_new
-
-    x_init = project(x0)
-    g0 = grad(x_init)
-    f0 = f(x_init)
-    fhist0 = jnp.full((mem,), f0)
-    init = (x_init, g0, jnp.asarray(1.0), jnp.asarray(0), fhist0)
-    x_star, g_star, _, n_iter, _ = jax.lax.while_loop(cond, body, init)
-    return x_star, n_iter, pg_norm(x_star, g_star)
-
-
-# --------------------------------------------------------------------------- #
-# Constrained: augmented Lagrangian
-# --------------------------------------------------------------------------- #
-def _auglag(
-    f: _FlatObjective,
-    x0: Array,
-    eq: Callable[[Array], Array] | None,
-    ineq: Callable[[Array], Array] | None,
-    lower: Array | None,
-    upper: Array | None,
-    *,
-    tol: float,
-    max_iter: int,
-    inner_iter: int,
-    penalty0: float = 10.0,
-    penalty_growth: float = 5.0,
-) -> tuple[Array, Array, Array, Array, Array]:
-    """Bound-aware augmented-Lagrangian solver for equality/inequality constraints.
-
-    Minimizes ``f`` subject to ``eq(x) = 0`` and ``ineq(x) <= 0`` (and optional
-    box bounds) by minimizing the augmented Lagrangian
-
-        ``L_A = f + lam_eq . h + (mu/2)||h||^2``
-              ``+ (1/2mu) sum[max(0, lam_in + mu g)^2 - lam_in^2]``
-
-    over ``x`` for fixed multipliers, then updating the multipliers and growing
-    the penalty ``mu`` until the constraints are satisfied. Inner minimizations
-    use SPG when bounds are present, BFGS otherwise. Termination requires both
-    feasibility *and* a settled inner solution, so a feasible-but-suboptimal
-    start doesn't stop the iteration prematurely.
-
-    Returns ``(x*, n_outer, grad_norm, constraint_violation, converged)``.
-    """
-    n_eq = 0 if eq is None else int(eq(x0).shape[0])
-    n_in = 0 if ineq is None else int(ineq(x0).shape[0])
-    has_bounds = lower is not None and upper is not None
-
-    def violation(x: Array) -> Array:
-        v = jnp.asarray(0.0)
-        if eq is not None:
-            v = jnp.maximum(v, jnp.max(jnp.abs(eq(x))))
-        if ineq is not None:
-            v = jnp.maximum(v, jnp.max(jnp.maximum(ineq(x), 0.0)))
-        return v
-
-    def make_la(lam_eq: Array, lam_in: Array, mu: Array) -> _FlatObjective:
-        def la(x: Array) -> Array:
-            val = f(x)
-            if eq is not None:
-                h = eq(x)
-                val = val + jnp.vdot(lam_eq, h) + 0.5 * mu * jnp.vdot(h, h)
-            if ineq is not None:
-                g = ineq(x)
-                t = jnp.maximum(0.0, lam_in + mu * g)
-                val = val + (0.5 / mu) * jnp.sum(t**2 - lam_in**2)
-            return val
-
-        return la
-
-    def inner_solve(la: _FlatObjective, x_start: Array) -> Array:
-        if has_bounds:
-            assert lower is not None and upper is not None
-            x_new, _, _ = _spg(la, x_start, lower, upper, tol=tol, max_iter=inner_iter)
-        else:
-            x_new, _, _ = _bfgs(la, x_start, tol=tol, max_iter=inner_iter)
-        return x_new
-
-    def optimality(x: Array, le: Array, li: Array) -> Array:
-        def lagrangian(xx: Array) -> Array:
-            value = f(xx)
-            if eq is not None:
-                value = value + jnp.vdot(le, eq(xx))
-            if ineq is not None:
-                value = value + jnp.vdot(li, ineq(xx))
-            return value
-
-        gradient = jax.grad(lagrangian)(x)
-        if has_bounds:
-            gradient = x - jnp.clip(x - gradient, lower, upper)
-        norm = jnp.max(jnp.abs(gradient))
-        if ineq is not None:
-            norm = jnp.maximum(norm, jnp.max(jnp.abs(li * ineq(x)), initial=0.0))
-        return norm
-
-    def cond(carry: tuple[Array, Array, Array, Array, Array, Array]) -> Array:
-        _x, _le, _li, _mu, i, done = carry
-        return (~done) & (i < max_iter)
-
-    def body(
-        carry: tuple[Array, Array, Array, Array, Array, Array],
-    ) -> tuple[Array, Array, Array, Array, Array, Array]:
-        x, lam_eq, lam_in, mu, i, _done = carry
-        la = make_la(lam_eq, lam_in, mu)
-        x_new = inner_solve(la, x)
-        lam_eq_new = lam_eq + mu * eq(x_new) if eq is not None else lam_eq
-        lam_in_new = jnp.maximum(0.0, lam_in + mu * ineq(x_new)) if ineq is not None else lam_in
-        mu_new = jnp.minimum(mu * penalty_growth, 1e12)
-        done = (violation(x_new) <= tol) & (
-            optimality(x_new, lam_eq_new, lam_in_new) <= jnp.sqrt(tol)
-        )
-        return x_new, lam_eq_new, lam_in_new, mu_new, i + 1, done
-
-    init = (
-        x0,
-        jnp.zeros((n_eq,)),
-        jnp.zeros((n_in,)),
-        jnp.asarray(penalty0),
-        jnp.asarray(0),
-        jnp.asarray(False),
-    )
-    x_star, le, li, _, n_outer, done = jax.lax.while_loop(cond, body, init)
-    grad_norm = optimality(x_star, le, li)
-    return x_star, n_outer, grad_norm, violation(x_star), done
-
-
-def _levenberg_marquardt(
-    r: Callable[[Array], Array],
-    x0: Array,
-    *,
-    tol: float,
-    max_iter: int,
-    lam0: float = 1e-2,
-) -> tuple[Array, Array, Array]:
-    """Damped Gauss-Newton for ``min ||r(x)||^2``. Returns ``(x*, n_iter, grad_norm)``."""
-    n = x0.shape[0]
-    jac = jax.jacobian(r)
-
-    def cost(x: Array) -> Array:
-        rr = r(x)
-        return 0.5 * jnp.vdot(rr, rr)
-
-    def cond(carry: tuple[Array, Array, Array]) -> Array:
-        x, lam, i = carry
-        g = jac(x).T @ r(x)
-        return (jnp.max(jnp.abs(g)) > tol) & (i < max_iter) & (lam < 1e12)
-
-    def body(carry: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
-        x, lam, i = carry
-        j = jac(x)
-        rr = r(x)
-        jtj = j.T @ j
-        g = j.T @ rr
-        step = jnp.linalg.solve(jtj + lam * jnp.eye(n), -g)
-        x_try = x + step
-        improved = cost(x_try) < cost(x)
-        x_new = jnp.where(improved, x_try, x)
-        lam_new = jnp.where(improved, jnp.maximum(lam / 3.0, 1e-12), jnp.minimum(lam * 3.0, 1e12))
-        return x_new, lam_new, i + 1
-
-    x_star, _, n_iter = jax.lax.while_loop(cond, body, (x0, jnp.asarray(lam0), jnp.asarray(0)))
-    grad_norm = jnp.max(jnp.abs(jac(x_star).T @ r(x_star)))
-    return x_star, n_iter, grad_norm
-
-
-# --------------------------------------------------------------------------- #
-# Flat dispatch
-# --------------------------------------------------------------------------- #
-def _solve_flat(
-    f: _FlatObjective,
-    x0: Array,
-    *,
-    method: str,
-    lower: Array | None,
-    upper: Array | None,
-    eq: Callable[[Array], Array] | None,
-    ineq: Callable[[Array], Array] | None,
-    tol: float,
-    max_iter: int,
-    inner_iter: int,
-) -> tuple[Array, Array, Array, Array, Array]:
-    """Run the requested flat solver. Returns ``(x*, n_iter, grad_norm, violation, converged)``."""
-    constrained = eq is not None or ineq is not None
-    has_bounds = lower is not None and upper is not None
-    # Report convergence by the same test that stops the iteration, so a run
-    # that exhausts max_iter short of tol isn't called converged.
-    opt_tol = jnp.asarray(tol)
-    if constrained:
-        return _auglag(
-            f, x0, eq, ineq, lower, upper, tol=tol, max_iter=max_iter, inner_iter=inner_iter
-        )
-    if has_bounds:
-        assert lower is not None and upper is not None
-        x_star, n_iter, gnorm = _spg(f, x0, lower, upper, tol=tol, max_iter=max_iter)
-        return x_star, n_iter, gnorm, jnp.asarray(0.0), gnorm <= opt_tol
-    if method == "bfgs":
-        x_star, n_iter, gnorm = _bfgs(f, x0, tol=tol, max_iter=max_iter)
-    elif method == "gradient-descent":
-        x_star, n_iter, gnorm = _gradient_descent(f, x0, tol=tol, max_iter=max_iter)
-    elif method == "newton":
-        x_star, n_iter, gnorm = _newton_min(f, x0, tol=tol, max_iter=max_iter)
-    else:
-        raise ValueError(
-            f"unknown method {method!r}; choose 'bfgs', 'gradient-descent', or 'newton'"
-        )
-    return x_star, n_iter, gnorm, jnp.asarray(0.0), gnorm <= opt_tol
+    f: Array
+    c: Array
+    g: Array
+    jac: Array
 
 
 def _bounds_to_flat(
-    bounds: tuple[Any, Any] | None,
-    unravel: Callable[[Array], Any],
-    n: int,
-) -> tuple[Array | None, Array | None]:
-    """Flatten a ``(lower, upper)`` bound pytree pair to flat vectors (or ``None``)."""
-    if bounds is None:
-        return None, None
-    lo_tree, hi_tree = bounds
-    lo = _broadcast_bound(lo_tree, unravel, n, -jnp.inf)
-    hi = _broadcast_bound(hi_tree, unravel, n, jnp.inf)
-    return lo, hi
+    bounds: tuple[Any, Any] | None, unravel: Callable[[Array], Any], n: int
+) -> tuple[Array, Array]:
+    """Flatten a ``(lower, upper)`` bound pytree pair to flat vectors."""
+    lower, upper = (None, None) if bounds is None else bounds
+    return _broadcast_bound(lower, unravel, n, -jnp.inf), _broadcast_bound(
+        upper, unravel, n, jnp.inf
+    )
 
 
-def _broadcast_bound(
-    bound: Any,
-    unravel: Callable[[Array], Any],
-    n: int,
-    fill: ArrayLike,
-) -> Array:
+def _broadcast_bound(bound: Any, unravel: Callable[[Array], Any], n: int, fill: ArrayLike) -> Array:
     """Turn a scalar or pytree bound into a flat vector aligned with the decision vector.
 
     A single scalar broadcasts to every variable. A pytree bound matches the
@@ -583,6 +180,292 @@ def _broadcast_bound(
     return flat
 
 
+def _variable_scales(x0: Array, lower: Array, upper: Array) -> Array:
+    """A typical size of each variable, from its starting value and its bounds."""
+    width = upper - lower
+    bounded = jnp.isfinite(width) & (width > 0.0)
+    size = jnp.maximum(jnp.abs(x0), jnp.where(bounded, 1e-3 * width, 0.0))
+    size = jnp.where(bounded, jnp.minimum(size, width), size)
+    return jnp.where(size > 0.0, size, 1.0)
+
+
+def _outward(size: Array) -> Array:
+    """Reciprocal of a size, or 1 where there's nothing to scale."""
+    return jnp.where(size > 0.0, size, 1.0)
+
+
+# --------------------------------------------------------------------------- #
+# Sequential quadratic programming
+# --------------------------------------------------------------------------- #
+class _State(NamedTuple):
+    y: Array  # scaled variables
+    at: _Point
+    hessian: Array  # quasi-Newton model of the Lagrangian's Hessian
+    fresh: Array  # whether that model is still the initial multiple of the identity
+    lam: Array  # multipliers of the scaled constraints
+    penalty: Array  # weight of each constraint in the merit function
+    relax: Array  # price of relaxing the linearized constraints
+    hopeless: Array  # whether no step reduces a violation that remains
+    status: Array
+    iterations: Array
+    errors: Array  # scaled stationarity and feasibility
+    step: Array
+
+
+class _Trial(NamedTuple):
+    y: Array
+    at: _Point
+    alpha: Array
+    accepted: Array
+    tries: Array
+
+
+def _violation(c: Array, equality: Array) -> Array:
+    """How far each constraint is from being met."""
+    return jnp.where(equality, jnp.abs(c), jnp.maximum(c, 0.0))
+
+
+@jax.jit
+def _quadratic_step(
+    y: Array,
+    at: _Point,
+    hessian: Array,
+    lower: Array,
+    upper: Array,
+    equality: Array,
+    relax: Array,
+) -> tuple[Array, Array, Array, Array]:
+    """Minimize the quadratic model under the linearized constraints.
+
+    One extra variable ``r`` between 0 and 1 relaxes every violated constraint by
+    the same fraction, at a price, so that the step exists even where the
+    linearized constraints contradict each other. Returns the step, the
+    multipliers, ``r``, and whether the quadratic program converged.
+    """
+    n, m = y.size, at.c.size
+    short = jnp.where(equality, at.c, jnp.maximum(at.c, 0.0))
+    p = jnp.zeros((n + 1, n + 1)).at[:n, :n].set(hessian)
+    p = p.at[n, n].set(1e-8 * relax)
+    rows = jnp.zeros((m + n + 1, n + 1))
+    rows = rows.at[:m, :n].set(at.jac).at[:m, n].set(-short)
+    rows = rows.at[m:, :].set(jnp.eye(n + 1))
+    # A model without curvature would otherwise send the step to infinity.
+    reach = 10.0 * jnp.maximum(jnp.abs(y), 1.0)
+    below, above = jnp.maximum(lower - y, -reach), jnp.minimum(upper - y, reach)
+    low = jnp.concatenate([jnp.where(equality, -at.c, -jnp.inf), below, jnp.zeros(1)])
+    high = jnp.concatenate([-at.c, above, jnp.ones(1)])
+    solved = solve_qp_canonical(p, jnp.append(at.g, relax), rows, low, high, tol=1e-9)
+    step = jnp.clip(solved.x[:n], lower - y, upper - y)
+    # A solution that's merely good still makes a good step.
+    usable = solved.report.converged | (solved.report.residual_norm <= 1e-5)
+    return step, solved.multipliers[:m], jnp.clip(solved.x[n], 0.0, 1.0), usable
+
+
+@jax.jit
+def _second_order_correction(trial_c: Array, at: _Point, lam: Array, equality: Array) -> Array:
+    """The smallest step that takes the curvature out of the active constraints."""
+    active = equality | (lam > 0.0) | (trial_c > 0.0)
+    rows = jnp.where(active[:, None], at.jac, 0.0)
+    return -jnp.linalg.lstsq(rows, jnp.where(active, trial_c, 0.0))[0]
+
+
+@jax.jit
+def _quasi_newton(hessian: Array, fresh: Array, s: Array, change: Array) -> Array:
+    """Powell's damped BFGS update, which stays positive definite."""
+    sy, ss, yy = jnp.vdot(s, change), jnp.vdot(s, s), jnp.vdot(change, change)
+    # Give the first model the curvature that the first step measured.
+    start = jnp.where(sy > 1e-10 * jnp.sqrt(ss * yy), yy / jnp.where(sy > 0.0, sy, 1.0), 0.0)
+    hessian = jnp.where(fresh & (start > 0.0), start * jnp.eye(s.size), hessian)
+    bs = hessian @ s
+    sbs = jnp.vdot(s, bs)
+    theta = jnp.where(sy >= 0.2 * sbs, 1.0, 0.8 * sbs / jnp.where(sbs == sy, 1.0, sbs - sy))
+    blend = theta * change + (1.0 - theta) * bs
+    updated = (
+        hessian
+        - jnp.outer(bs, bs) / jnp.where(sbs > 0.0, sbs, 1.0)
+        + jnp.outer(blend, blend) / jnp.where(sbs > 0.0, jnp.vdot(s, blend), 1.0)
+    )
+    ok = (sbs > 0.0) & jnp.all(jnp.isfinite(updated))
+    return jnp.where(ok, updated, hessian)
+
+
+@jax.jit
+def _convexify(hessian: Array) -> Array:
+    """The nearest matrix with the same eigenvectors and usefully positive curvature."""
+    values, vectors = jnp.linalg.eigh(0.5 * (hessian + hessian.T))
+    floor = 1e-8 * jnp.maximum(jnp.max(jnp.abs(values)), 1e-8)
+    return (vectors * jnp.maximum(jnp.abs(values), floor)) @ vectors.T
+
+
+def _sqp(
+    evaluate: Callable[[Array], _Point],
+    exact: Callable[[Array, Array], Array] | None,
+    y0: Array,
+    lower: Array,
+    upper: Array,
+    equality: Array,
+    *,
+    tol: float,
+    max_iter: int,
+) -> _State:
+    """Run the SQP iteration on the scaled problem."""
+    n, m = y0.size, equality.size
+
+    def initial_model(g: Array) -> Array:
+        """A model that sends the first step about a tenth of a characteristic size."""
+        return jnp.eye(n) * jnp.maximum(10.0 * jnp.max(jnp.abs(g)), 1e-8)
+
+    def begin(state: _State) -> tuple[Array, Array, Array, _State]:
+        """Solve the quadratic model, and test the current point with its multipliers."""
+        y, at = state.y, state.at
+        model = state.hessian if exact is None else _convexify(exact(y, state.lam))
+        step, lam, relax, usable = _quadratic_step(
+            y, at, model, lower, upper, equality, state.relax
+        )
+        slope = at.g + at.jac.T @ lam
+        stationarity = jnp.max(jnp.abs(y - jnp.clip(y - slope, lower, upper)))
+        gap = jnp.where(equality, 0.0, jnp.minimum(jnp.abs(lam), jnp.abs(at.c)))
+        stationarity = jnp.maximum(stationarity, jnp.max(gap, initial=0.0))
+        short = _violation(at.c, equality)
+        feasibility = jnp.max(short, initial=0.0)
+        gain = -(jnp.vdot(at.g, step) + 0.5 * jnp.vdot(step, model @ step))
+        # A model that promises less than the objective can resolve is a stationary point.
+        resolved = jnp.abs(gain) <= 1e-13 * (1.0 + jnp.abs(at.f))
+        settled = (jnp.max(jnp.abs(step)) <= tol) | resolved
+        done = usable & (feasibility <= tol) & (stationarity <= np.sqrt(tol)) & settled
+        hopeless = settled & (feasibility > tol) & (relax > 1e-3) & (state.relax >= 1e6)
+        penalty = jnp.maximum(jnp.abs(lam), 0.5 * (state.penalty + jnp.abs(lam)))
+        descent = jnp.vdot(at.g, step) - (1.0 - relax) * jnp.vdot(penalty, short)
+        state = state._replace(
+            lam=jnp.where(usable, lam, state.lam),
+            penalty=jnp.where(usable, penalty, state.penalty),
+            # Relaxing is a last resort, so raise its price until it stops.
+            relax=jnp.where(relax > 1e-3, jnp.minimum(10.0 * state.relax, 1e10), state.relax),
+            hopeless=usable & hopeless,
+            errors=jnp.stack([stationarity, feasibility]),
+            step=jnp.max(jnp.abs(step)),
+        )
+        # Fall back to the projected gradient when there's no usable model.
+        plain = jnp.clip(y - at.g / initial_model(at.g)[0, 0], lower, upper) - y
+        step = jnp.where(usable, step, plain)
+        descent = jnp.where(usable, descent, jnp.vdot(at.g, plain))
+        return step, descent, done, state
+
+    def search(step: Array, descent: Array, done: Array, state: _State) -> _Trial:
+        """Back off from the full step until the merit function falls enough."""
+
+        def merit(at: _Point) -> Array:
+            return at.f + jnp.vdot(state.penalty, _violation(at.c, equality))
+
+        now = merit(state.at)
+        slack = 1e-14 * (1.0 + jnp.abs(now))
+
+        def attempt(y: Array, alpha: Array, tries: Array) -> _Trial:
+            y = jnp.clip(y, lower, upper)
+            at = evaluate(y)
+            finite = jnp.isfinite(at.f) & jnp.all(jnp.isfinite(at.c))
+            finite &= jnp.all(jnp.isfinite(at.g)) & jnp.all(jnp.isfinite(at.jac))
+            enough = merit(at) <= now + 1e-4 * alpha * jnp.minimum(descent, 0.0) + slack
+            return _Trial(y, at, alpha, finite & enough, tries + 1)
+
+        def unfinished(trial: _Trial) -> Array:
+            return ~trial.accepted & (trial.tries < _STEPS) & ~done
+
+        def shorten(trial: _Trial) -> _Trial:
+            correct = (trial.tries == 1) & jnp.all(jnp.isfinite(trial.at.c)) if m else False
+            if m:
+                fix = _second_order_correction(
+                    jnp.where(jnp.isfinite(trial.at.c), trial.at.c, 0.0),
+                    state.at,
+                    state.lam,
+                    equality,
+                )
+                small = jnp.linalg.norm(fix) <= jnp.linalg.norm(step)
+                correct = correct & small & jnp.all(jnp.isfinite(fix))
+            else:
+                fix = jnp.zeros(n)
+            # The minimum of a parabola through what's known, within limits.
+            rise = merit(trial.at) - now - trial.alpha * descent
+            ideal = -0.5 * descent * trial.alpha**2 / jnp.where(rise > 0.0, rise, 1.0)
+            ideal = jnp.where(jnp.isfinite(rise) & (rise > 0.0), ideal, 0.25 * trial.alpha)
+            alpha = jnp.clip(ideal, 0.1 * trial.alpha, 0.5 * trial.alpha)
+            alpha = jnp.where(correct, trial.alpha, alpha)
+            y = state.y + alpha * step + jnp.where(correct, fix, 0.0)
+            return attempt(y, alpha, trial.tries)
+
+        first = attempt(jnp.where(done, state.y, state.y + step), jnp.asarray(1.0), jnp.asarray(0))
+        return while_loop(unfinished, shorten, first)
+
+    def running(state: _State) -> Array:
+        return state.status == _RUNNING
+
+    def advance(state: _State) -> _State:
+        step, descent, done, state = begin(state)
+        if not is_traced(done) and bool(done):
+            return state._replace(status=jnp.asarray(int(SolveStatus.CONVERGED)))
+        trial = search(step, descent, done, state)
+        moved = trial.accepted & ~done
+        s = trial.y - state.y
+        slope_change = (trial.at.g + trial.at.jac.T @ state.lam) - (
+            state.at.g + state.at.jac.T @ state.lam
+        )
+        safe = jnp.where(moved, slope_change, 0.0)
+        hessian = _quasi_newton(state.hessian, state.fresh, jnp.where(moved, s, 0.0), safe)
+        # A failed search means a poor model: start it over once before giving up.
+        stuck = ~moved & (state.fresh | (exact is not None))
+        near = (state.errors[0] <= np.sqrt(tol)) & (state.errors[1] <= tol)
+        i = state.iterations + 1
+        status = jnp.where(i >= max_iter, int(SolveStatus.MAX_ITERATIONS), _RUNNING)
+        status = jnp.where(
+            stuck, jnp.where(near, int(SolveStatus.CONVERGED), int(SolveStatus.STALLED)), status
+        )
+        status = jnp.where(state.hopeless, int(SolveStatus.INFEASIBLE), status)
+        status = jnp.where(done, int(SolveStatus.CONVERGED), status)
+        at = jax.tree_util.tree_map(lambda new, old: jnp.where(moved, new, old), trial.at, state.at)
+        return state._replace(
+            y=jnp.where(moved, trial.y, state.y),
+            at=at,
+            hessian=jnp.where(moved, hessian, initial_model(state.at.g)),
+            fresh=~moved,
+            status=status,
+            iterations=jnp.where(done, state.iterations, i),
+        )
+
+    at = evaluate(y0)
+    finite = jnp.isfinite(at.f) & jnp.all(jnp.isfinite(at.c)) & jnp.all(jnp.isfinite(at.g))
+    finite &= jnp.all(jnp.isfinite(at.jac))
+    status = jnp.asarray(_RUNNING if max_iter else int(SolveStatus.MAX_ITERATIONS))
+    status = jnp.where(finite, status, int(SolveStatus.NONFINITE))
+    status = jnp.where(jnp.any(lower > upper), int(SolveStatus.INVALID_INPUT), status)
+    start = _State(
+        y0,
+        at,
+        initial_model(at.g),
+        jnp.asarray(True),
+        jnp.zeros(m),
+        jnp.zeros(m),
+        jnp.asarray(1e3),
+        jnp.asarray(False),
+        status,
+        jnp.asarray(0),
+        jnp.full(2, jnp.inf),
+        jnp.asarray(0.0),
+    )
+    return while_loop(running, advance, start)
+
+
+def _derivatives(function: Callable[[Array], Array], x: Array, rows: int) -> tuple[Array, Array]:
+    """Values and the Jacobian by whichever mode takes fewer sweeps."""
+
+    def twice(x: Array) -> tuple[Array, Array]:
+        value = function(x)
+        return value, value
+
+    jacobian = jax.jacfwd if x.size < rows else jax.jacrev
+    jac, value = jacobian(twice, has_aux=True)(x)
+    return value, jac
+
+
 # --------------------------------------------------------------------------- #
 # Public API
 # --------------------------------------------------------------------------- #
@@ -597,66 +480,201 @@ def minimize(
     ineq_constraints: Constraint | None = None,
     tol: float = 1e-6,
     max_iter: int = 200,
-    inner_iter: int = 100,
+    jit: bool = True,
 ) -> OptimizeResult:
     """Minimize ``fun(x, theta)`` over the decision pytree ``x``.
 
+    The result is a local optimum. It's differentiable in ``theta``, and in any
+    traced value that the functions or bounds use, however the iteration got there:
+    the derivative comes from the optimality conditions, with the active bounds and
+    inequalities held active.
+
     Args:
         fun: Scalar objective ``fun(x, theta) -> ()``.
-        x0: Initial decision pytree (its structure defines the unknown).
+        x0: Initial decision pytree (its structure defines the unknown). It's moved
+            into the bounds if necessary.
         theta: Optional parameter pytree forwarded to ``fun`` and the constraints.
-        method: Unconstrained inner method, one of ``"bfgs"`` (default),
-            ``"gradient-descent"``, or ``"newton"``. Ignored when bounds or
-            constraints are present (SPG / augmented Lagrangian take over).
+        method: ``"bfgs"`` builds a Hessian from gradients. ``"newton"`` computes the
+            exact one, which takes fewer iterations when second derivatives are cheap.
         bounds: Optional ``(lower, upper)`` box. Each side may be a scalar or a
             pytree matching ``x0``; ``None`` on a side means unbounded.
         eq_constraints: Optional ``h(x, theta) -> (m,)`` enforced ``= 0``.
         ineq_constraints: Optional ``g(x, theta) -> (k,)`` enforced ``<= 0``.
-        tol: First-order optimality tolerance. With constraints, it's the feasibility
-            tolerance, and optimality is accepted at ``sqrt(tol)``.
-        max_iter: Outer iteration cap.
-        inner_iter: Inner-solve iteration cap (constrained problems only).
+        tol: Tolerance on the relative change that the next step would make in any
+            variable, and on the scaled constraint violation.
+        max_iter: Iteration cap.
+        jit: Compile the functions. Pass ``False`` for functions that solve a flowsheet
+            or another set of units that are compiled already.
 
     Returns:
-        An `OptimizeResult`. A failure doesn't raise, so check ``converged``. For
-        gradients of the *solution* with respect to ``theta``, use `argmin`.
+        An `OptimizeResult`. A failure doesn't raise, so check ``converged`` or call
+        ``check()``.
     """
+    if method not in ("bfgs", "newton"):
+        raise ValueError(f"unknown method {method!r}; choose 'bfgs' or 'newton'")
+    if tol <= 0.0 or max_iter < 0:
+        raise ValueError("tol must be positive and max_iter must be nonnegative")
     flat0, unravel = ravel_pytree(x0)
-    n = flat0.shape[0]
+    flat0 = jnp.asarray(flat0, dtype=float)
+    n = flat0.size
     lower, upper = _bounds_to_flat(bounds, unravel, n)
 
-    def f_flat(x: Array) -> Array:
-        return fun(unravel(x), theta)
+    def values(x: Array, theta: Any) -> Array:
+        """The objective, then the equalities, then the inequalities."""
+        point = unravel(x)
+        parts = [jnp.reshape(fun(point, theta), (1,))]
+        for constraint in (eq_constraints, ineq_constraints):
+            if constraint is not None:
+                parts.append(jnp.ravel(jnp.asarray(constraint(point, theta), dtype=float)))
+        return jnp.concatenate(parts)
 
-    eq_flat = (lambda x: eq_constraints(unravel(x), theta)) if eq_constraints else None
-    ineq_flat = (lambda x: ineq_constraints(unravel(x), theta)) if ineq_constraints else None
+    def count(constraint: Constraint | None) -> int:
+        if constraint is None:
+            return 0
+        return int(jax.eval_shape(lambda x: jnp.ravel(constraint(unravel(x), theta)), flat0).size)
 
-    x_star, n_iter, grad_norm, violation, converged = _solve_flat(
-        f_flat,
-        flat0,
-        method=method,
-        lower=lower,
-        upper=upper,
-        eq=eq_flat,
-        ineq=ineq_flat,
+    n_eq, n_in = count(eq_constraints), count(ineq_constraints)
+    equality = jnp.arange(n_eq + n_in) < n_eq
+    lifted, joint = lift_captures(values, flat0, theta)
+    end = primal_call(
+        partial(
+            _solve_scaled,
+            jax.jit(lifted) if jit else lifted,
+            n_eq,
+            n_in,
+            method == "newton",
+            tol,
+            max_iter,
+        ),
+        (flat0, joint, lower, upper),
+    )
+
+    # Attach the derivative of the optimality conditions, in the scaled variables.
+    scales, at_low, at_high = end.scales, end.at_low, end.at_high
+    held = jnp.concatenate([at_low | at_high, equality | (end.lam > 0.0)])
+    side = jnp.where(at_low, lower, jnp.where(at_high, upper, 0.0))
+
+    def optimality(u: Array, theta: Any) -> Array:
+        joint, side, scales, held = theta
+        y, lam = u[:n], u[n:]
+        stationary = _lagrangian_slope(lifted, scales, y, lam, joint)
+        c = lifted(y * scales.x, joint)[1:] / scales.c
+        return jnp.concatenate(
+            [
+                jnp.where(held[:n], y - side / scales.x, stationary),
+                jnp.where(held[n:], c, lam),
+            ]
+        )
+
+    root = implicit_solution(
+        optimality,
+        jnp.concatenate([end.y, end.lam]),
+        (joint, side, scales, held),
+        end.report.converged,
+    )
+    x, lam = root[:n] * scales.x, root[n:]
+    final, slope = end.values, end.slope
+    if is_traced((joint, lower, upper)):
+        final = lifted(x, joint)
+        slope = _lagrangian_slope(lifted, scales, root[:n], lam, joint)
+    shadow = lam * scales.f / scales.c
+    pull = slope * scales.f / scales.x
+    return OptimizeResult(
+        x=unravel(x),
+        fun=final[0],
+        grad_norm=end.errors[0],
+        constraint_violation=jnp.max(_violation(final[1:], equality), initial=0.0),
+        report=end.report,
+        multipliers=Multipliers(
+            shadow[:n_eq],
+            shadow[n_eq:],
+            unravel(jnp.where(at_low, pull, 0.0)),
+            unravel(jnp.where(at_high, -pull, 0.0)),
+        ),
+    )
+
+
+class _Solved(NamedTuple):
+    """A detached solution of the scaled problem, with its active bounds."""
+
+    scales: _Scales
+    y: Array
+    lam: Array
+    values: Array  # objective and constraints, unscaled
+    slope: Array  # gradient of the scaled Lagrangian
+    at_low: Array
+    at_high: Array
+    report: SolveReport
+    errors: Array
+
+
+def _lagrangian_slope(
+    values: Callable[[Array, Any], Array], scales: _Scales, y: Array, lam: Array, theta: Any
+) -> Array:
+    """Gradient of the scaled Lagrangian in the scaled variables."""
+    _, pull = jax.vjp(lambda y: values(y * scales.x, theta), y)
+    return pull(jnp.concatenate([jnp.reshape(1.0 / scales.f, (1,)), lam / scales.c]))[0]
+
+
+def _solve_scaled(
+    values: Callable[[Array, Any], Array],
+    n_eq: int,
+    n_in: int,
+    newton: bool,
+    tol: float,
+    max_iter: int,
+    x0: Array,
+    theta: Any,
+    lower: Array,
+    upper: Array,
+) -> _Solved:
+    """Scale the problem from its first evaluation, and solve it."""
+    m = n_eq + n_in
+    x_s = _variable_scales(jnp.clip(x0, lower, upper), lower, upper)
+    low, high = lower / x_s, upper / x_s
+    y0 = jnp.clip(x0 / x_s, low, high)
+    first, slopes = _derivatives(lambda y: values(y * x_s, theta), y0, m + 1)
+    # A gradient below the roundoff of the objective says nothing about its size.
+    f_s = jnp.maximum(jnp.max(jnp.abs(slopes[0])), 1e-8 * jnp.abs(first[0]))
+    c_s = jnp.max(jnp.abs(slopes[1:]), axis=1, initial=0.0)
+    scales = _Scales(x_s, _outward(f_s), _outward(c_s))
+    weights = jnp.concatenate([jnp.reshape(1.0 / scales.f, (1,)), 1.0 / scales.c])
+
+    def scaled(y: Array) -> Array:
+        return weights * values(y * x_s, theta)
+
+    def evaluate(y: Array) -> _Point:
+        value, jac = _derivatives(scaled, y, m + 1)
+        return _Point(value[0], value[1:], jac[0], jac[1:])
+
+    def exact(y: Array, lam: Array) -> Array:
+        slope = partial(_lagrangian_slope, values, scales)
+        return jax.jacfwd(lambda y: slope(y, lam, theta))(y)
+
+    end = _sqp(
+        evaluate,
+        exact if newton else None,
+        y0,
+        low,
+        high,
+        jnp.arange(m) < n_eq,
         tol=tol,
         max_iter=max_iter,
-        inner_iter=inner_iter,
     )
-    return OptimizeResult(
-        x=unravel(x_star),
-        fun=f_flat(x_star),
-        grad_norm=grad_norm,
-        n_iter=n_iter,
-        converged=converged & (violation <= jnp.sqrt(jnp.asarray(tol))),
-        constraint_violation=violation,
+    slope = end.at.g + end.at.jac.T @ end.lam
+    at_low = slope > end.y - low
+    at_high = ~at_low & (-slope > high - end.y)
+    values_at = jnp.concatenate([jnp.reshape(end.at.f, (1,)), end.at.c]) / weights
+    report = SolveReport(
+        end.status, end.iterations, jnp.max(end.errors), end.step, jnp.argmax(end.errors)
     )
+    return _Solved(scales, end.y, end.lam, values_at, slope, at_low, at_high, report, end.errors)
 
 
 def argmin(
     fun: Objective,
     x0: Any,
-    theta: Any,
+    theta: Any = None,
     *,
     method: str = "bfgs",
     bounds: tuple[Any, Any] | None = None,
@@ -664,18 +682,19 @@ def argmin(
     ineq_constraints: Constraint | None = None,
     tol: float = 1e-7,
     max_iter: int = 200,
-    inner_iter: int = 100,
+    jit: bool = True,
 ) -> Any:
     """The minimizer ``x*(theta) = argmin_x fun(x, theta)``, differentiable in ``theta``.
 
-    `argmin_with_info` without the diagnostics. An eager call raises when the
-    optimization fails; a traced call returns the best iterate with nonfinite
-    derivatives.
+    This is the ``x`` of `minimize`, which describes the arguments. Use it to
+    differentiate an optimized design with respect to prices, feed specifications,
+    or the parameters of a thermodynamic model.
 
     Raises:
-        ConvergenceError: If an eager optimization doesn't converge.
+        ConvergenceError: If an eager optimization fails. A traced one returns the
+            best iterate with nonfinite derivatives.
     """
-    solution, primal = argmin_with_info(
+    result = minimize(
         fun,
         x0,
         theta,
@@ -685,123 +704,151 @@ def argmin(
         ineq_constraints=ineq_constraints,
         tol=tol,
         max_iter=max_iter,
-        inner_iter=inner_iter,
+        jit=jit,
     )
-    if not any(
-        isinstance(leaf, jax.core.Tracer) for leaf in jax.tree_util.tree_leaves((theta, x0))
-    ):
-        primal.check()
-    return solution
+    result.check()
+    return result.x
 
 
-def argmin_with_info(
-    fun: Objective,
-    x0: Any,
-    theta: Any,
+# --------------------------------------------------------------------------- #
+# Least squares
+# --------------------------------------------------------------------------- #
+class _FitState(NamedTuple):
+    y: Array
+    r: Array
+    jac: Array
+    column: Array  # largest size seen of each Jacobian column
+    damping: Array
+    status: Array
+    iterations: Array
+    error: Array
+    step: Array
+
+
+def _levenberg_marquardt(
+    evaluate: Callable[[Array], tuple[Array, Array]],
+    y0: Array,
+    lower: Array,
+    upper: Array,
     *,
-    method: str = "bfgs",
-    bounds: tuple[Any, Any] | None = None,
-    eq_constraints: Constraint | None = None,
-    ineq_constraints: Constraint | None = None,
-    tol: float = 1e-7,
-    max_iter: int = 200,
-    inner_iter: int = 100,
-) -> tuple[Any, OptimizeResult]:
-    """The minimizer ``x*(theta)`` and the optimization's own diagnostics.
+    bounded: bool,
+    tol: float,
+    max_iter: int,
+) -> _FitState:
+    """Damped Gauss-Newton on scaled variables, inside a box."""
+    n = y0.size
 
-    Returns ``(solution, result)``: ``solution`` is differentiable in ``theta``
-    (with nonfinite derivatives when the optimization failed), and ``result``
-    is the `OptimizeResult` of the primal solve, on detached parameters.
+    @jax.jit
+    def damped_step(state: _FitState) -> tuple[Array, Array, Array]:
+        """The step, the fall in cost that the linear model promises, and the slope error."""
+        weight = jnp.sqrt(state.damping) * state.column
+        g = state.jac.T @ state.r
+        if bounded:
+            # The quadratic program finds which bounds hold the step back.
+            model = state.jac.T @ state.jac + jnp.diag(weight**2)
+            low, high = lower - state.y, upper - state.y
+            solved = solve_qp_canonical(model, g, jnp.eye(n), low, high, tol=1e-9)
+            step = jnp.clip(solved.x, low, high)
+        else:
+            system = jnp.concatenate([state.jac, jnp.diag(weight)])
+            step = jnp.linalg.lstsq(system, jnp.concatenate([-state.r, jnp.zeros(n)]))[0]
+        held = ((state.y <= lower) & (g > 0.0)) | ((state.y >= upper) & (g < 0.0))
+        predicted = state.r + state.jac @ step
+        gain = 0.5 * (jnp.vdot(state.r, state.r) - jnp.vdot(predicted, predicted))
+        # The cosine of the angle between the residual and each free column.
+        size = jnp.linalg.norm(state.r) * jnp.linalg.norm(state.jac, axis=0)
+        cosine = jnp.where(held | (size == 0.0), 0.0, jnp.abs(g) / jnp.where(size > 0.0, size, 1.0))
+        return step, gain, jnp.max(cosine)
 
-    The problem setup is the same as for `minimize`, but here the solution carries
-    exact gradients
-    with respect to ``theta`` by implicit differentiation of the optimality
-    conditions. Use it to differentiate an optimized design with respect to
-    prices, feed specifications, or thermodynamic-model parameters.
+    def advance(state: _FitState) -> _FitState:
+        step, gain, cosine = damped_step(state)
+        cost = 0.5 * jnp.vdot(state.r, state.r)
+        length = jnp.max(jnp.abs(step) / jnp.maximum(jnp.abs(state.y), 1.0))
+        done = (cosine <= tol) | (length <= tol) | (gain <= 1e-16 * cost)
+        i = state.iterations + 1
+        if not is_traced(done) and bool(done):
+            return state._replace(
+                status=jnp.asarray(int(SolveStatus.CONVERGED)), error=cosine, step=length
+            )
+        trial = state.y + step
+        r, jac = evaluate(trial)
+        fall = cost - 0.5 * jnp.vdot(r, r)
+        finite = jnp.all(jnp.isfinite(r)) & jnp.all(jnp.isfinite(jac))
+        ratio = jnp.where(finite, fall / jnp.where(gain > 0.0, gain, 1.0), -1.0)
+        accept = finite & (ratio > 1e-4) & ~done
+        damping = jnp.where(ratio > 0.75, state.damping / 10.0, state.damping)
+        damping = jnp.where(ratio < 0.25, state.damping * 4.0, damping)
+        damping = jnp.clip(damping, 1e-14, 1e14)
+        status = jnp.where(i >= max_iter, int(SolveStatus.MAX_ITERATIONS), _RUNNING)
+        status = jnp.where(~accept & (damping >= 1e14), int(SolveStatus.STALLED), status)
+        status = jnp.where(done, int(SolveStatus.CONVERGED), status)
+        jac = jnp.where(accept, jac, state.jac)
+        return _FitState(
+            jnp.where(accept, trial, state.y),
+            jnp.where(accept, r, state.r),
+            jac,
+            jnp.maximum(state.column, jnp.linalg.norm(jac, axis=0)),
+            damping,
+            status,
+            jnp.where(done, state.iterations, i),
+            cosine,
+            length,
+        )
 
-    The implicit rule differentiates: the stationarity condition
-    ``grad_x f(x*, theta) = 0`` (unconstrained); the same restricted to the free
-    variables, holding active box bounds fixed (bound-constrained); or the full
-    KKT system ``[grad_x L; c] = 0`` with active inequalities promoted to
-    equalities (constrained). Gradients are independent of the iteration count.
-    """
-    flat0, unravel = ravel_pytree(x0)
-    n = flat0.shape[0]
-    lower, upper = _bounds_to_flat(bounds, unravel, n)
+    r, jac = evaluate(y0)
+    column = jnp.linalg.norm(jac, axis=0)
+    finite = jnp.all(jnp.isfinite(r)) & jnp.all(jnp.isfinite(jac))
+    status = jnp.asarray(_RUNNING if max_iter else int(SolveStatus.MAX_ITERATIONS))
+    status = jnp.where(finite, status, int(SolveStatus.NONFINITE))
+    status = jnp.where(jnp.any(lower > upper), int(SolveStatus.INVALID_INPUT), status)
+    return while_loop(
+        lambda state: state.status == _RUNNING,
+        advance,
+        _FitState(
+            y0,
+            r,
+            jac,
+            jnp.where(column > 0.0, column, 1.0),
+            jnp.asarray(1e-3),
+            status,
+            jnp.asarray(0),
+            jnp.asarray(jnp.inf),
+            jnp.asarray(jnp.inf),
+        ),
+    )
 
-    def f_flat(x: Array, th: Any) -> Array:
-        return fun(unravel(x), th)
 
-    eq_flat = (lambda x, th: eq_constraints(unravel(x), th)) if eq_constraints else None
-    ineq_flat = (lambda x, th: ineq_constraints(unravel(x), th)) if ineq_constraints else None
-    # Run the primal on detached parameters. Only the optimality system below
-    # defines the sensitivity, including forward-mode and higher derivatives.
-    detached = jax.lax.stop_gradient(theta)
-    x_star, n_iter, norm, violation, converged = _solve_flat(
-        lambda x: f_flat(x, detached),
-        jax.lax.stop_gradient(flat0),
-        method=method,
-        lower=lower,
-        upper=upper,
-        eq=(lambda x: eq_flat(x, detached)) if eq_flat else None,
-        ineq=(lambda x: ineq_flat(x, detached)) if ineq_flat else None,
+def _fit_scaled(
+    values: Callable[[Array, Any], Array],
+    rows: int,
+    bounded: bool,
+    tol: float,
+    max_iter: int,
+    x0: Array,
+    theta: Any,
+    lower: Array,
+    upper: Array,
+) -> tuple[Array, Array, SolveReport, Array, Array, Array]:
+    """Scale the variables and fit, and find the slope and the bounds that hold it."""
+    x_s = _variable_scales(jnp.clip(x0, lower, upper), lower, upper)
+
+    def evaluate(y: Array) -> tuple[Array, Array]:
+        return _derivatives(lambda y: values(y * x_s, theta), y, rows)
+
+    end = _levenberg_marquardt(
+        evaluate,
+        jnp.clip(x0, lower, upper) / x_s,
+        lower / x_s,
+        upper / x_s,
+        bounded=bounded,
         tol=tol,
         max_iter=max_iter,
-        inner_iter=inner_iter,
     )
-    primal = OptimizeResult(
-        unravel(x_star), f_flat(x_star, detached), norm, n_iter, converged, violation
-    )
-    x_star = jax.lax.stop_gradient(x_star)
-    active_parts = []
-    if eq_flat is not None:
-        active_parts.append(jnp.ones_like(eq_flat(x_star, detached), dtype=bool))
-    if ineq_flat is not None:
-        active_parts.append(ineq_flat(x_star, detached) >= -1e-6)
-    if lower is not None and upper is not None:
-        at_lower = jnp.isfinite(lower) & (jnp.abs(x_star - lower) <= 1e-6 * (1 + jnp.abs(lower)))
-        at_upper = jnp.isfinite(upper) & (jnp.abs(x_star - upper) <= 1e-6 * (1 + jnp.abs(upper)))
-        # A fixed variable contributes one equation, not two duplicate bounds.
-        active_parts.extend([at_lower, at_upper & ~at_lower])
-    active = jax.lax.stop_gradient(
-        jnp.concatenate(active_parts) if active_parts else jnp.zeros((0,), dtype=bool)
-    )
-
-    def constraints(x: Array, th: Any) -> Array:
-        parts = []
-        if eq_flat is not None:
-            parts.append(eq_flat(x, th))
-        if ineq_flat is not None:
-            parts.append(ineq_flat(x, th))
-        if lower is not None and upper is not None:
-            parts.extend(
-                [
-                    jnp.where(jnp.isfinite(lower), lower, 0.0) - x,
-                    x - jnp.where(jnp.isfinite(upper), upper, 0.0),
-                ]
-            )
-        raw = jnp.concatenate(parts) if parts else jnp.zeros((0,))
-        return jnp.where(active, raw, 0.0)
-
-    jac_c = jax.jacrev(lambda x: constraints(x, detached))(x_star)
-    gradient = jax.grad(lambda x: f_flat(x, detached))(x_star)
-    lam = jnp.linalg.lstsq(jac_c.T, -gradient)[0] if active.size else jnp.zeros((0,))
-    initial = jax.lax.stop_gradient(jnp.concatenate([x_star, lam]))
-
-    def kkt_residual(u: Array, th: Any) -> Array:
-        x, multipliers = u[:n], u[n:]
-        stationarity = jax.grad(
-            lambda xx: f_flat(xx, th) + jnp.vdot(multipliers, constraints(xx, th))
-        )(x)
-        # Inactive multiplier rows get an identity equation. Leaving them zero
-        # makes the full KKT matrix singular even at a regular optimum.
-        feasibility = constraints(x, th) + jnp.where(active, 0.0, multipliers)
-        return jnp.concatenate([stationarity, feasibility])
-
-    solution = implicit_solution(
-        kkt_residual, initial, theta, jax.lax.stop_gradient(primal.report.converged)
-    )
-    return unravel(solution[:n]), primal
+    slope = end.jac.T @ end.r
+    at_low = (end.y <= lower / x_s) & (slope > 0.0)
+    at_high = (end.y >= upper / x_s) & (slope < 0.0)
+    report = SolveReport(end.status, end.iterations, end.error, end.step, jnp.asarray(0))
+    return x_s, end.y, report, slope / x_s, at_low, at_high
 
 
 def least_squares(
@@ -809,28 +856,72 @@ def least_squares(
     x0: Any,
     theta: Any = None,
     *,
+    bounds: tuple[Any, Any] | None = None,
     tol: float = 1e-8,
     max_iter: int = 100,
+    jit: bool = True,
 ) -> OptimizeResult:
     """Solve ``min_x 0.5 ||residual(x, theta)||^2`` by Levenberg-Marquardt.
 
     A damped Gauss-Newton method for nonlinear least squares: parameter
     reconciliation, fitting a model to several measurements at once, or driving a
-    set of design residuals to zero. Returns an `OptimizeResult` whose
-    ``fun`` is the half-sum-of-squares.
+    set of design residuals to zero. The result is differentiable in ``theta``, as
+    in `minimize`.
+
+    Args:
+        residual: Vector ``residual(x, theta) -> (m,)``. Divide each entry by the
+            uncertainty of its measurement.
+        x0: Initial decision pytree.
+        theta: Optional parameter pytree forwarded to ``residual``.
+        bounds: Optional ``(lower, upper)`` box, as in `minimize`.
+        tol: The fit stops when the next step would change every variable by less than
+            this fraction, or when the residual is this close to perpendicular to
+            every column of the Jacobian.
+        max_iter: Iteration cap.
+        jit: Compile the residual, as in `minimize`.
+
+    Returns:
+        An `OptimizeResult` whose ``fun`` is half the sum of squares.
     """
+    if tol <= 0.0 or max_iter < 0:
+        raise ValueError("tol must be positive and max_iter must be nonnegative")
     flat0, unravel = ravel_pytree(x0)
+    flat0 = jnp.asarray(flat0, dtype=float)
+    n = flat0.size
+    lower, upper = _bounds_to_flat(bounds, unravel, n)
 
-    def r_flat(x: Array) -> Array:
-        return residual(unravel(x), theta)
+    def values(x: Array, theta: Any) -> Array:
+        return jnp.ravel(jnp.asarray(residual(unravel(x), theta), dtype=float))
 
-    x_star, n_iter, grad_norm = _levenberg_marquardt(r_flat, flat0, tol=tol, max_iter=max_iter)
-    rr = r_flat(x_star)
+    lifted, joint = lift_captures(values, flat0, theta)
+    rows = int(jax.eval_shape(lifted, flat0, joint).size)
+    residuals = jax.jit(lifted) if jit else lifted
+    x_s, y, report, pull, at_low, at_high = primal_call(
+        partial(_fit_scaled, residuals, rows, bounds is not None, tol, max_iter),
+        (flat0, joint, lower, upper),
+    )
+
+    side = jnp.where(at_low, lower, jnp.where(at_high, upper, 0.0))
+
+    def optimality(y: Array, theta: Any) -> Array:
+        joint, side, x_s, held = theta
+        r, pull = jax.vjp(lambda y: lifted(y * x_s, joint), y)
+        return jnp.where(held, y - side / x_s, pull(r)[0])
+
+    root = implicit_solution(optimality, y, (joint, side, x_s, at_low | at_high), report.converged)
+    x = root * x_s
+    r = lifted(x, joint)
+    none = jnp.zeros(0)
     return OptimizeResult(
-        x=unravel(x_star),
-        fun=0.5 * jnp.vdot(rr, rr),
-        grad_norm=grad_norm,
-        n_iter=n_iter,
-        converged=grad_norm <= tol,
+        x=unravel(x),
+        fun=0.5 * jnp.vdot(r, r),
+        grad_norm=report.residual_norm,
         constraint_violation=jnp.asarray(0.0),
+        report=report,
+        multipliers=Multipliers(
+            none,
+            none,
+            unravel(jnp.where(at_low, pull, 0.0)),
+            unravel(jnp.where(at_high, -pull, 0.0)),
+        ),
     )

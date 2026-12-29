@@ -1,6 +1,7 @@
 """Analytic roots and failure cases for the differentiable solver contract."""
 
 import json
+import math
 
 import jax
 import jax.numpy as jnp
@@ -94,7 +95,31 @@ def test_fixed_point_checks_the_initial_solution_and_actual_residual():
     )(jnp.array([1.0]))[0, 0] == pytest.approx(2.0)
 
 
-def test_checked_bisection_rejects_invalid_brackets_and_discontinuities():
+@pytest.mark.parametrize(
+    ("residual", "root", "most"),
+    [
+        (lambda x, _: jnp.exp(3.0 * x) - 5.0, math.log(5.0) / 3.0, 9),
+        (lambda x, _: jnp.tanh(200.0 * (x - 0.7)), 0.7, 16),
+        # A root of high multiplicity and a pole's edge give no useful slope.
+        (lambda x, _: (x - 0.3) ** 9, 0.3, 42),
+        (lambda x, _: jnp.where(x < 0.61, -1e-3, 1e6 * (x - 0.61)), 0.61, 42),
+        (lambda x, _: jnp.where(x < 0.8, x - 0.4, jnp.nan), None, 0),
+    ],
+)
+def test_bracketed_root_interpolates_but_never_takes_longer_than_bisection(residual, root, most):
+    from fugacio.thermo.implicit import bracketed_root_with_info
+
+    solved = bracketed_root_with_info(residual, None, 0.0, 1.0, 1e-12)
+    assert int(solved.report.iterations) <= most
+    if root is None:
+        assert solved.report.status == SolveStatus.INVALID_INPUT
+    else:
+        assert float(solved.value) == pytest.approx(root, abs=2e-12)
+    compiled = jax.jit(lambda lo: bracketed_root_with_info(residual, None, lo, 1.0, 1e-12))(0.0)
+    assert int(compiled.report.iterations) == int(solved.report.iterations)
+
+
+def test_checked_bracket_rejects_invalid_brackets_and_discontinuities():
     from fugacio.thermo.implicit import bracketed_root_with_info
 
     endpoint = bracketed_root_with_info(lambda x, p: x - p, 1.0, 1.0, 2.0)

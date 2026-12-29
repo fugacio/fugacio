@@ -58,7 +58,7 @@ result.duty      # -19763 W, the heat to remove
 - A failed solve raises `ConvergenceError`. Use `check=False` to get the failed result back, and [read its report](reliability.md#read-a-solve-report).
 - The contents must stay in the phase that the set declares. If they'd split, use a flash or a column.
 
-The result also holds the balance errors and the profiles of composition, temperature, pressure, and rate. A stirred tank has two points, the inlet and the outlet. A plug-flow reactor has one at each step along its length, and it solves the tube twice, at two step sizes, to estimate its own error. If that error is too large, increase `steps`.
+The result also holds the balance errors and the profiles of composition, temperature, pressure, and rate. A stirred tank has two points, the inlet and the outlet. A plug-flow reactor has `2 * steps + 1` of them, packed where the profile is steep, and it solves the tube twice, at two step sizes, to estimate its own error. If that error is too large, increase `steps`.
 
 ## Choose rate units
 

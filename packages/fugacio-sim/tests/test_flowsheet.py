@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from fugacio.sim import Flowsheet, Stream, flash_drum, mix, splitter, tear_solve
+from fugacio.sim import Flowsheet, Stream, flash_drum, heater, mix, splitter, tear_solve
 
 COMPONENTS = ("methane", "propane", "n-pentane")
 
@@ -275,3 +275,60 @@ def test_downstream_loop_gradient_flows_through_upstream_blocks() -> None:
     g = float(jax.grad(purge_pentane)(318.0))
     fd = float((purge_pentane(318.25) - purge_pentane(317.75)) / 0.5)
     assert g == pytest.approx(fd, rel=2e-3)
+
+
+def _heater_flowsheet(t_out=None) -> Flowsheet:
+    fs = Flowsheet().feed("feed", _fresh())
+    # One port can be named by a plain string.
+    fs.unit(
+        "heat",
+        lambda s, th: heater(s, t_out=th["t"] if t_out is None else t_out),
+        inputs="feed",
+        outputs="hot",
+    )
+    return fs
+
+
+def test_misspelled_solver_options_are_rejected() -> None:
+    fs = _heater_flowsheet()
+    assert float(fs.solve({"t": 330.0})["hot"].t) == 330.0
+    with pytest.raises(TypeError, match="tolerence"):
+        fs.solve_with_info({"t": 330.0}, tolerence=1e-6)
+    with pytest.raises(ValueError, match="tol"):
+        fs.solve_with_info({"t": 330.0}, tol=0.0)
+
+
+def test_a_captured_differentiated_value_is_explained() -> None:
+    def outlet(t):
+        return _heater_flowsheet(t_out=t).solve({})["hot"].t
+
+    with pytest.raises(ValueError, match="'heat' closes over a value that's being differentiated"):
+        jax.grad(outlet)(330.0)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"z": [1.5, -0.5, 0.0]}, "nonnegative"),
+        ({"z": [0.5, 0.1, 0.1]}, "add up to 1"),
+        ({"flow": -1.0}, "flow"),
+        ({"t": 0.0}, "temperature"),
+        ({"p": -1e5}, "pressure"),
+    ],
+)
+def test_impossible_streams_are_rejected(changes, message) -> None:
+    state = {"z": [0.5, 0.3, 0.2], "flow": 1.0, "t": 300.0, "p": 1e5, **changes}
+    with pytest.raises(ValueError, match=message):
+        Stream.from_fractions(COMPONENTS, state["z"], state["flow"], state["t"], state["p"])
+
+
+def test_traced_isothermal_mix_checks_its_pressure() -> None:
+    a, b = _fresh(), _fresh()
+
+    @jax.jit
+    def outlet(p):
+        return mix([a, b], t=320.0, p=p).n
+
+    assert bool(jnp.all(jnp.isfinite(outlet(10e5))))
+    # A mixer can't raise the pressure of its inlets.
+    assert bool(jnp.all(jnp.isnan(outlet(30e5))))

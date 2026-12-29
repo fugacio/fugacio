@@ -9,7 +9,7 @@ auxiliary variables through the Block protocol.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
 import jax.numpy as jnp
@@ -114,9 +114,14 @@ def resolve(spec: Spec, params: Mapping[str, Any]) -> Array:
         The resolved value as a float array.
 
     Raises:
-        KeyError: if ``spec`` is a string with no entry in ``params``.
+        ValueError: if ``spec`` is a string with no entry in ``params``.
     """
     if isinstance(spec, str):
+        if spec not in params:
+            given = sorted(name for name in params if not name.startswith("@"))
+            raise ValueError(
+                f"no value for parameter {spec!r}; the solve was given {given or 'none'}"
+            )
         return jnp.asarray(params[spec], dtype=float)
     return jnp.asarray(spec, dtype=float)
 
@@ -164,6 +169,23 @@ class Block:
         ):
             return self.inlets + self.outlets, tuple(self.aux_scales(ctx))
         return None
+
+    def name_literals(self, prefix: str) -> tuple[Block, dict[str, Any]]:
+        """Replace literal specifications with parameter names, and return their values.
+
+        The solver keys its compiled equations on the renamed block, so a new
+        literal value doesn't compile again, and a literal that's being
+        differentiated reaches the implicit derivative. It covers every field
+        annotated as a `Spec`; override it if specifications hide elsewhere.
+        """
+        values = {
+            spec.name: getattr(self, spec.name)
+            for spec in fields(self)
+            if spec.type in ("Spec", "Spec | None", Spec, Spec | None)
+        }
+        values = {k: v for k, v in values.items() if v is not None and not isinstance(v, str)}
+        names: dict[str, Any] = {name: prefix + name for name in values}
+        return replace(self, **names), {names[name]: value for name, value in values.items()}
 
     def aux_scales(self, ctx: Context) -> dict[str, float]:
         """Auxiliary unknowns introduced by the block, mapped to their scale.
@@ -607,7 +629,7 @@ class StoichiometricReactor(Block):
 
     nu: Any = ()
     key: tuple[int, ...] = ()
-    conversion: Any = 1.0
+    conversion: Spec = 1.0
     t_out: Spec | None = None
     duty: Spec | None = None
     dp: Spec = 0.0
@@ -628,11 +650,7 @@ class StoichiometricReactor(Block):
     def _extents(self, feed: Stream, params: Mapping[str, Any]) -> Array:
         nu = jnp.asarray(self.nu, dtype=float)
         conv = jnp.broadcast_to(
-            jnp.asarray(
-                resolve(self.conversion, params)
-                if isinstance(self.conversion, str)
-                else jnp.asarray(self.conversion, dtype=float)
-            ),
+            resolve(self.conversion, params),
             (nu.shape[0],),
         )
         keys = jnp.asarray(self.key)
@@ -706,6 +724,18 @@ class Column(Block):
             raise ValueError("Column outlets must be (distillate, bottoms)")
         if len(self.feed_stages) != len(self.inlets):
             raise ValueError("one feed stage is needed per inlet")
+
+    def name_literals(self, prefix: str) -> tuple[Block, dict[str, Any]]:
+        """Name the values of ``specs`` too."""
+        block, values = super().name_literals(prefix)
+        assert isinstance(block, Column)
+        pairs = []
+        for i, (kind, value) in enumerate(self.specs):
+            if not isinstance(value, str):
+                values[f"{prefix}specs{i}"] = value
+                value = f"{prefix}specs{i}"
+            pairs.append((kind, value))
+        return replace(block, specs=tuple(pairs)), values
 
     def _solve(self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context) -> Any:
         from fugacio.sim import distillation as dist

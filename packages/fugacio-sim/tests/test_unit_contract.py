@@ -150,7 +150,7 @@ def test_infeasible_exchanger_fails_its_flowsheet_by_name() -> None:
     fs.feed("cold", cold)
     fs.unit(
         "exchanger",
-        lambda h, c, th: heat_exchanger(h, c, t_cold_out=450.0),
+        lambda h, c, th: heat_exchanger(h, c, t_cold_out=450.0, check=False),
         inputs=("hot", "cold"),
         outputs=("hot_out", "cold_out"),
     )
@@ -310,30 +310,33 @@ def test_an_overdrawn_stoichiometric_extent_is_rejected() -> None:
         stoichiometric_reactor(feed, reaction, extent=[2.5])
 
 
-def test_adiabatic_batch_reactor_conserves_internal_energy() -> None:
-    from fugacio.sim import batch_reactor
-    from fugacio.thermo.constants import R
-    from fugacio.thermo.ideal import enthalpy_ig
+def test_adiabatic_rigid_batch_conserves_internal_energy() -> None:
+    from fugacio.sim import batch_reactor, package_for
     from fugacio.thermo.kinetics import PowerLaw
     from fugacio.thermo.reactions import Reaction, reaction_arrays
 
     names = ("n-butane", "isobutane")
     reaction = Reaction.of(names, {"n-butane": 1}, {"isobutane": 1})
     law = PowerLaw(a=jnp.asarray(2.0e3), ea=jnp.asarray(30e3), orders=jnp.array([1.0, 0.0]))
-    feed = Stream(jnp.array([10.0, 0.0]), jnp.asarray(350.0), jnp.asarray(3e5), names)
-    volume = 10.0 * R * 350.0 / 3e5
-    result = batch_reactor(feed, reaction, law, volume, 20.0, adiabatic=True, steps=400)
-    hf, _gf, coeffs = reaction_arrays(list(names))
+    pkg = package_for(names)
+    n0, t0, p0 = jnp.array([10.0, 0.0]), jnp.asarray(350.0), jnp.asarray(3e5)
+    volume = 10.0 * float(pkg.volume(t0, p0, n0 / 10.0, phase="vapor"))
+    # The pressure of the charge follows from the vessel, so the feed's isn't used.
+    feed = Stream(n0, t0, jnp.asarray(1e5), names)
+    result = batch_reactor(feed, reaction, 20.0, law, volume=volume, duty=0.0)
+    hf, _gf, _coeffs = reaction_arrays(list(names))
 
-    def internal_energy(n, t):
-        return float(jnp.sum(n * (hf + enthalpy_ig(t, *coeffs))) - R * t * jnp.sum(n))
+    def internal_energy(n, t, p):
+        return float(10.0 * pkg.enthalpy(t, p, n / 10.0, phase="vapor") + n @ hf - p * volume)
 
-    before = internal_energy(feed.n, 350.0)
-    after = internal_energy(result.contents.n, float(result.contents.t))
-    assert after == pytest.approx(before, rel=1e-8)
-    assert float(result.contents.t) > 350.0  # the isomerization is exothermic
-    expected_p = float(jnp.sum(result.contents.n)) * R * float(result.contents.t) / volume
-    assert float(result.contents.p) == pytest.approx(expected_p, rel=1e-12)
+    end = result.contents
+    assert float(result.pressure_profile[0]) == pytest.approx(3e5, rel=1e-9)
+    assert internal_energy(end.n, end.t, end.p) == pytest.approx(
+        internal_energy(n0, t0, p0), rel=1e-9
+    )
+    assert float(end.t) > 350.0  # the isomerization is exothermic
+    filled = 10.0 * float(pkg.volume(end.t, end.p, end.n / 10.0, phase="vapor"))
+    assert filled == pytest.approx(volume, rel=1e-9)
 
 
 def test_drum_warning_is_not_emitted_for_a_stable_split() -> None:

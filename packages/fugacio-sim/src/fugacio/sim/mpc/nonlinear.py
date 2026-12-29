@@ -6,7 +6,7 @@ about one operating point is only locally valid. Nonlinear MPC (NMPC) optimizes
 over the *true* nonlinear model each step. Fugacio's differentiable integrator and
 optimizer make this almost free: the prediction is a roll-out of the (discrete)
 dynamics, the cost is a sum over that roll-out, and the open-loop optimal control
-problem is handed to `fugacio.sim.argmin`, which differentiates *through the
+problem is handed to `fugacio.sim.minimize`, which differentiates *through the
 optimum*, so the receding-horizon law has exact sensitivities and the solve is
 warm-started from the previous step.
 
@@ -36,7 +36,8 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim.dynamics.integrate import odeint_final
-from fugacio.sim.optimize import OptimizeResult, argmin_with_info
+from fugacio.sim.optimize import OptimizeResult, minimize
+from fugacio.thermo.diagnostics import nan_unless_converged
 
 ArrayLike = Array | float
 
@@ -44,7 +45,7 @@ ArrayLike = Array | float
 def _any_finite(v: ArrayLike) -> bool:
     """Whether any entry of a *static* bound is finite, as a plain Python bool.
 
-    Whether a move-rate limit is enforced fixes the optimization's structure, so it
+    Whether a limit is enforced fixes the optimization's structure, so it
     must be a Python bool (not a traced value); reading the concrete bound here lets
     the controller be built inside a traced function (e.g., ``tune_mpc``). A limit on
     some inputs only is enforced on those inputs.
@@ -102,7 +103,8 @@ def quadratic_tracking(
     The returned costs read the setpoint and reference input from ``theta`` (a dict
     with keys ``"r"`` and optional ``"u_ss"``); the stage cost is
     ``||y - r||^2_Q + ||u - u_ss||^2_R`` (with ``y = output(x)``, default ``y = x``)
-    and the terminal cost is ``||y_N - r||^2_Q``. Pair with `NonlinearMPC`.
+    and the terminal cost is ``||y_N - r||^2_Q``. They raise a `ValueError` unless there's
+    one setpoint per output. Pair with `NonlinearMPC`.
     """
     q_arr = jnp.asarray(q, dtype=float)
     r_arr = jnp.asarray(r, dtype=float)
@@ -115,16 +117,20 @@ def quadratic_tracking(
             return jnp.vdot(v, mat * v)
         return v @ mat @ v
 
-    def stage(x: Array, u: Array, theta: Any) -> Array:
+    def error(x: Array, theta: Any) -> Array:
         r_sp = jnp.atleast_1d(jnp.asarray(theta["r"], dtype=float))
+        y = jnp.atleast_1d(out(x))
+        if y.shape != r_sp.shape:
+            raise ValueError(f"the setpoint has shape {r_sp.shape}, but the output has {y.shape}")
+        return y - r_sp
+
+    def stage(x: Array, u: Array, theta: Any) -> Array:
         u_ss = jnp.asarray(theta.get("u_ss", 0.0), dtype=float)
-        e = jnp.atleast_1d(out(x)) - r_sp
+        e = error(x, theta)
         return _w(q_arr, e) + _w(r_arr, u - u_ss)
 
     def terminal(x: Array, theta: Any) -> Array:
-        r_sp = jnp.atleast_1d(jnp.asarray(theta["r"], dtype=float))
-        e = jnp.atleast_1d(out(x)) - r_sp
-        return _w(q_arr, e)
+        return _w(q_arr, error(x, theta))
 
     return stage, terminal
 
@@ -165,9 +171,10 @@ class NonlinearMPC:
     u_min: Array
     u_max: Array
     du_max: Array
+    has_bounds: bool
     has_rate_limit: bool
-    method: str
     max_iter: int
+    method: str = "newton"
 
     def _expand(self, u_seq: Array) -> Array:
         """Expand ``Nc`` moves to ``Np`` inputs by holding the last move."""
@@ -211,10 +218,16 @@ class NonlinearMPC:
             x0: Current state ``(n,)``.
             theta: Parameters forwarded to the model and cost (e.g., the setpoint).
             u_init: Optional warm-start move sequence ``(Nc, m)``.
-            u_prev: Input in effect now, which the first move is limited against. It
-                defaults to zero, so always pass it when ``du_max`` is set.
+            u_prev: Input in effect now ``(m,)``, which the first move is limited against.
+                It's required when ``du_max`` is set.
+
+        Returns:
+            An `NMPCResult`. In compiled code, a failed solve doesn't raise, so check
+            ``result.converged``. The solution is differentiable in ``x0``, ``theta``,
+            ``u_prev``, and whatever the model and the costs close over.
 
         Raises:
+            ValueError: If ``du_max`` is set and ``u_prev`` is missing.
             ConvergenceError: If a concrete solve fails.
         """
         x0 = jnp.asarray(x0, dtype=float)
@@ -225,39 +238,46 @@ class NonlinearMPC:
             else jnp.asarray(u_init, dtype=float).reshape(nc, m)
         )
 
-        lower = jnp.broadcast_to(self.u_min, (nc, m))
-        upper = jnp.broadcast_to(self.u_max, (nc, m))
+        parameters: dict[str, Any] = {"x0": x0, "theta": theta, "u_prev": None}
+
+        def cost(u_seq: Array, th: Any) -> Array:
+            return self._cost(u_seq, (th["x0"], th["theta"]))
 
         ineq = None
         if self.has_rate_limit:
-            u_prev_a = jnp.zeros((m,)) if u_prev is None else jnp.asarray(u_prev, dtype=float)
+            if u_prev is None:
+                raise ValueError("pass u_prev: du_max limits the first move from the last input")
+            parameters["u_prev"] = jnp.broadcast_to(jnp.asarray(u_prev, dtype=float), (m,))
+            # An input without a rate limit gets a constraint that never binds.
+            limit = jnp.where(jnp.isfinite(self.du_max), self.du_max, 1e12)
 
-            def ineq(u_seq: Array, _theta: Any) -> Array:
-                seq = jnp.concatenate([u_prev_a[None, :], u_seq], axis=0)
-                d = seq[1:] - seq[:-1]
-                # An input without a rate limit gets a constraint that never binds.
-                finite = jnp.where(jnp.isfinite(self.du_max), self.du_max, 1e12)
-                limit = jnp.broadcast_to(finite, d.shape)
+            def ineq(u_seq: Array, th: Any) -> Array:
+                d = jnp.diff(u_seq, axis=0, prepend=th["u_prev"][None, :])
                 return jnp.concatenate([(d - limit).ravel(), (-d - limit).ravel()])
 
-        u_star, primal = argmin_with_info(
-            self._cost,
+        bounds = None
+        if self.has_bounds:
+            bounds = (
+                jnp.broadcast_to(self.u_min, (nc, m)),
+                jnp.broadcast_to(self.u_max, (nc, m)),
+            )
+        result = minimize(
+            cost,
             u0,
-            (x0, theta),
-            bounds=(lower, upper),
-            ineq_constraints=(None if ineq is None else (lambda u, th: ineq(u, th[1]))),
+            parameters,
+            bounds=bounds,
+            ineq_constraints=ineq,
             method=self.method,
             max_iter=self.max_iter,
         )
-        if not any(
-            isinstance(leaf, jax.core.Tracer) for leaf in jax.tree_util.tree_leaves((x0, theta))
-        ):
-            primal.check()
-        # Recompute the trajectory and cost at the optimum; the diagnostics are the solver's.
-        traj = self.rollout(x0, u_star, theta)
-        cost = self._cost(u_star, (x0, theta))
-        res = primal._replace(x=u_star, fun=cost)
-        return NMPCResult(u=u_star[0], u_sequence=u_star, trajectory=traj, cost=cost, result=res)
+        result.check()
+        return NMPCResult(
+            u=result.x[0],
+            u_sequence=result.x,
+            trajectory=self.rollout(x0, result.x, theta),
+            cost=result.fun,
+            result=result,
+        )
 
     def step(
         self,
@@ -266,11 +286,17 @@ class NonlinearMPC:
         warm: Array | None = None,
         theta: Any = None,
     ) -> tuple[Array, Array]:
-        """One receding-horizon iteration; returns ``(u, shifted_warm_start)``."""
+        """One receding-horizon iteration; returns ``(u, shifted_warm_start)``.
+
+        In compiled code, a failed solve gives NaN moves.
+
+        Raises:
+            ConvergenceError: If a concrete solve fails.
+        """
         res = self.solve(x0, theta, u_init=warm, u_prev=u_prev)
-        seq = res.u_sequence
+        seq = nan_unless_converged(res.u_sequence, res.result.report)
         shifted = jnp.concatenate([seq[1:], seq[-1][None, :]], axis=0)
-        return res.u, shifted
+        return seq[0], shifted
 
 
 def nonlinear_mpc(
@@ -284,8 +310,8 @@ def nonlinear_mpc(
     u_min: ArrayLike = -jnp.inf,
     u_max: ArrayLike = jnp.inf,
     du_max: ArrayLike = jnp.inf,
-    method: str = "bfgs",
     max_iter: int = 100,
+    method: str = "newton",
 ) -> NonlinearMPC:
     """Assemble a `NonlinearMPC`.
 
@@ -300,12 +326,19 @@ def nonlinear_mpc(
         u_min: Lower input-magnitude limit.
         u_max: Upper input-magnitude limit.
         du_max: Per-step input-rate limit.
-        method: Unused; the limits decide which optimizer runs.
         max_iter: Optimizer iteration cap.
+        method: Source of the optimizer's Hessian. ``"newton"`` computes it, which takes
+            a few iterations per move. ``"bfgs"`` builds it from gradients, for a model
+            that can't be differentiated twice.
+
+    Raises:
+        ValueError: If a horizon is out of range.
     """
+    if horizon < 1:
+        raise ValueError("horizon must be at least 1")
     nc = horizon if control_horizon is None else int(control_horizon)
-    if nc > horizon:
-        raise ValueError("control_horizon must be <= horizon")
+    if not 1 <= nc <= horizon:
+        raise ValueError("control_horizon must be between 1 and horizon")
     m = int(n_input)
 
     def _vec(v: ArrayLike) -> Array:
@@ -322,9 +355,10 @@ def nonlinear_mpc(
         u_min=_vec(u_min),
         u_max=_vec(u_max),
         du_max=du_vec,
+        has_bounds=_any_finite(u_min) or _any_finite(u_max),
         has_rate_limit=_any_finite(du_max),
-        method=method,
         max_iter=int(max_iter),
+        method=method,
     )
 
 

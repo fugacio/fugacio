@@ -9,19 +9,19 @@ into flowsheet units that consume and produce `Stream` objects:
   retained reports and profiles;
 * `stoichiometric_reactor`: a specified extent or key-reactant conversion on
   the package's formation-consistent energy basis;
-* `batch_reactor`: a constant-volume, ideal-gas batch reactor integrated in time.
+* `batch_reactor`: a closed batch at a constant volume or pressure, integrated in
+  time.
 
-Every flow reactor supports an energy specification: an outlet temperature (the
-heat to hold it is returned, carrying the heat of reaction) or a heat duty (zero
-for adiabatic operation, and the outlet temperature is then solved).
-`batch_reactor` is either isothermal or adiabatic. Results are differentiable in
-the feed, the operating conditions, *and* the reaction and kinetic parameters.
+Every reactor supports an energy specification: an outlet temperature (the heat to
+hold it is returned, carrying the heat of reaction) or a heat duty (zero for
+adiabatic operation, and the outlet temperature is then solved). Results are
+differentiable in the feed, the operating conditions, *and* the reaction and
+kinetic parameters.
 
-For `equilibrium_reactor`, `cstr`, and `pfr`, eager calls raise on failure, and a
+Eager calls raise on failure, and a
 traced failure has NaN products (outlet, duty, and extents) while its report,
 balances, and profiles are kept for diagnosis. Pass ``check=False`` to get the
 best iterate instead, with a failed report and nonfinite derivatives.
-`batch_reactor` returns no convergence report.
 """
 
 from __future__ import annotations
@@ -34,9 +34,8 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim.properties import Model, enthalpy_flow, resolve_package
-from fugacio.sim.reaction_units import ReactionResult, reaction_reactor
+from fugacio.sim.reaction_units import ReactionResult, batch_reaction, reaction_reactor
 from fugacio.sim.stream import Stream
-from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveStatus,
@@ -45,10 +44,9 @@ from fugacio.thermo.diagnostics import (
     residual_report,
     with_status,
 )
-from fugacio.thermo.ideal import cp_ig, enthalpy_ig
 from fugacio.thermo.package import HelmholtzPackage
 from fugacio.thermo.reaction_system import ReactionSet
-from fugacio.thermo.reactions import Reaction, delta_h_rxn, reaction_arrays
+from fugacio.thermo.reactions import Reaction, reaction_arrays
 
 ArrayLike = Array | float
 
@@ -153,11 +151,12 @@ def cstr(
     model: Model = None,
     t_out: ArrayLike | None = None,
     duty: ArrayLike | None = None,
+    t_init: ArrayLike | None = None,
     dp: ArrayLike = 0.0,
     phase: str = "vapor",
     rate_basis: str = "concentration",
     tol: float = 1e-10,
-    max_iter: int = 100,
+    max_iter: int = 500,
     check: bool = True,
 ) -> ReactionResult:
     """Continuous stirred-tank reactor (perfectly mixed) at steady state.
@@ -165,6 +164,11 @@ def cstr(
     Solves ``F_out = F_in + V (r . Nu)`` with outlet-condition rates on the
     package's phase concentrations, jointly with the energy balance when a
     ``duty`` is specified.
+
+    A tank with an exothermic reaction can have several steady states. The solver
+    starts the tank up, full of feed at ``t_init``, and follows it until it
+    settles, so it returns the stable state that such a start reaches. Raise
+    ``t_init`` to look for an ignited state.
 
     Args:
         feed: Inlet stream (``feed.n`` are molar flows, mol/s).
@@ -174,14 +178,16 @@ def cstr(
         model: Property package; defaults to Peng-Robinson over the feed.
         t_out: Isothermal temperature (K); the default is the feed's.
         duty: Heat added (W) instead of ``t_out``; zero is adiabatic.
+        t_init: Starting temperature (K) for a specified ``duty``; the default is the
+            feed's.
         dp: Non-negative pressure drop (Pa).
         phase: Reacting phase, ``"vapor"`` or ``"liquid"``, for a newly constructed
             reaction set.
         rate_basis: What the rate law receives: ``"concentration"`` (mol/m^3),
             ``"normalized_concentration"`` (``c / c_ref``), or ``"activity"`` (fugacity
             over 1 bar). A `ReferenceRate` needs one of the last two.
-        tol: Scaled nonlinear residual tolerance.
-        max_iter: Newton iteration cap.
+        tol: Tolerance on the relative correction to the extents and to T / 100.
+        max_iter: Cap on the start-up steps.
         check: Raise on a rejected concrete result.
 
     Returns:
@@ -196,6 +202,7 @@ def cstr(
             volume=volume,
             t_out=t_out,
             duty=duty,
+            t_init=t_init,
             dp=dp,
             tol=tol,
             max_iter=max_iter,
@@ -218,8 +225,6 @@ def pfr(
     phase: str = "vapor",
     rate_basis: str = "concentration",
     steps: int = 64,
-    tol: float = 1e-10,
-    max_iter: int = 100,
     check: bool = True,
 ) -> ReactionResult:
     """Plug-flow reactor integrated along its volume with step-doubling error control.
@@ -239,8 +244,6 @@ def pfr(
         rate_basis: What the rate law receives, as in `cstr`.
         steps: Mesh size of the explicit march; a mesh twice as fine estimates the
             integration error. Raise it when a fast reaction fails.
-        tol: Unused; the march has nothing to iterate.
-        max_iter: Unused, like ``tol``.
         check: Raise on a rejected concrete result.
 
     Returns:
@@ -257,8 +260,6 @@ def pfr(
             duty=duty,
             dp=dp,
             steps=steps,
-            tol=tol,
-            max_iter=max_iter,
             check=check,
         ),
         check,
@@ -374,107 +375,109 @@ def stoichiometric_reactor(
 
 
 class BatchResult(NamedTuple):
-    """Contents of a closed, constant-volume batch reactor after a reaction time.
+    """Contents of a closed batch reactor after a reaction time.
 
     Attributes:
-        contents: Final contents as a `Stream` of moles (mol), at the final
-            temperature and ideal-gas pressure.
-        heat: Cumulative heat added (J); ``Delta U`` for an isothermal run, zero
-            when adiabatic.
+        contents: Final contents as a `Stream` of moles (mol) at the final
+            temperature and pressure.
+        heat: Total heat added (J), positive into the contents.
         extent: Extent of each reaction (mol).
+        generation: Net component generation ``extent @ nu`` (mol).
+        report: Combined integration, balance, and phase report.
+        integration_error: Step-doubling error ratio, accepted at 1 or less.
+        time: Times of the profile points (s), closer together where it's steep.
+        component_profile: Moles of each component over time (mol).
+        temperature_profile: Temperature over time (K).
+        pressure_profile: Pressure over time (Pa).
     """
 
     contents: Stream
     heat: Array
     extent: Array
+    generation: Array
+    report: SolveReport
+    integration_error: Array
+    time: Array
+    component_profile: Array
+    temperature_profile: Array
+    pressure_profile: Array
+
+    @property
+    def converged(self) -> Array:
+        """Whether the integration, balances, and phase checks passed."""
+        return self.report.converged
 
 
 def batch_reactor(
     feed: Stream,
-    reactions: Reaction | Sequence[Reaction],
-    rate_laws: Any,
-    volume: ArrayLike,
+    reactions: Reaction | Sequence[Reaction] | ReactionSet,
     time: ArrayLike,
+    rate_laws: Any = None,
     *,
+    model: Model = None,
+    volume: ArrayLike | None = None,
     t_out: ArrayLike | None = None,
-    adiabatic: bool = False,
-    steps: int = 200,
+    duty: ArrayLike | None = None,
+    phase: str = "vapor",
+    rate_basis: str = "concentration",
+    steps: int = 64,
+    check: bool = True,
 ) -> BatchResult:
-    """Closed, constant-volume, ideal-gas batch reactor integrated over time.
+    """Closed batch reactor integrated over time with step-doubling error control.
 
-    Here ``feed.n`` are the *initial moles* (mol). Marches ``dN_i/dt = V (r . Nu)_i``
-    with concentrations ``c_i = N_i / V`` by explicit RK4. The vessel is closed
-    and rigid, so the first law conserves internal energy, not enthalpy: an
-    adiabatic run integrates ``(sum_i N_i Cv_i) dT/dt = -V sum_j r_j Delta U_j``
-    with ``Cv = Cp - R`` and ``Delta U_j = Delta H_j - R T sum_i nu_ji``, and an
-    isothermal run returns the heat ``Q = Delta U``. The final pressure is the
-    ideal-gas ``N R T / V``.
+    With a ``volume``, the vessel is rigid and holds a vapor. Its pressure follows
+    from the amount and temperature of the contents, and the first law conserves
+    internal energy. Without one, the contents keep the pressure of the feed and
+    their volume follows, which suits a liquid.
 
     Args:
-        feed: Initial charge, with ``feed.n`` in mol. ``feed.p`` is ignored.
-        reactions: Reaction(s) over ``feed.components``.
-        rate_laws: One rate law per reaction, taking concentrations in mol/m^3.
-        volume: Vessel volume (m^3).
+        feed: Initial charge, with ``feed.n`` in mol. ``feed.p`` is ignored in a rigid
+            vessel.
+        reactions: Reaction(s) over ``feed.components``, or a `ReactionSet`.
         time: Batch time (s).
-        t_out: Temperature (K) of an isothermal run, or the starting temperature of an
-            adiabatic one; the default is the feed's.
-        adiabatic: Integrate the temperature instead of holding it.
-        steps: Number of RK4 steps. There's no error estimate, so double it to check.
+        rate_laws: One rate law per reaction; omit for a ReactionSet.
+        model: Property package; defaults to Peng-Robinson over the feed.
+        volume: Volume of a rigid vessel (m^3); omit it for a constant pressure.
+        t_out: Isothermal temperature (K); the default is the feed's. The heat to
+            bring the charge there is part of ``heat``.
+        duty: Constant heating rate (W) instead of ``t_out``; zero is adiabatic.
+        phase: Reacting phase, ``"vapor"`` or ``"liquid"``, for a newly constructed
+            reaction set.
+        rate_basis: What the rate law receives, as in `cstr`.
+        steps: Mesh size of the march; a mesh twice as fine, packed where the profile
+            is steep, supplies the solution. Raise it if the integration error is
+            too large.
+        check: Raise on a rejected concrete result.
 
     Returns:
         A `BatchResult`.
-
-    Raises:
-        ValueError: If the number of rate laws doesn't match the reactions.
     """
-    comps = feed.components
-    nu = _stack_nu(_as_reactions(reactions), comps)
-    laws = list(rate_laws) if isinstance(rate_laws, list | tuple) else [rate_laws]
-    if len(laws) != nu.shape[0]:
-        raise ValueError(f"expected {nu.shape[0]} rate law(s), got {len(laws)}")
-    hf, _gf, coeffs = reaction_arrays(list(comps))
-    a, b, c, d, e = coeffs
-    n0 = feed.n
-    vol = jnp.asarray(volume, dtype=float)
-    t0 = jnp.asarray(feed.t if t_out is None else t_out, dtype=float)
-    dt_step = jnp.asarray(time, dtype=float) / steps
-    dnu = jnp.sum(nu, axis=1)
-
-    def internal_energy(n: Array, t: Array) -> Array:
-        return jnp.sum(n * (hf + enthalpy_ig(t, a, b, c, d, e))) - R * t * jnp.sum(n)
-
-    def deriv(n: Array, t: Array) -> tuple[Array, Array]:
-        conc = jnp.clip(n, 0.0, None) / vol
-        rates = jnp.stack([law.rate(t, conc) for law in laws])
-        dn = vol * (rates @ nu)
-        if not adiabatic:
-            return dn, jnp.asarray(0.0)
-        du = (
-            jnp.stack([delta_h_rxn(nu[j], t, hf, a, b, c, d, e) for j in range(nu.shape[0])])
-            - R * t * dnu
-        )
-        cv = jnp.sum(n * (cp_ig(t, a, b, c, d, e) - R))
-        return dn, -vol * jnp.sum(rates * du) / cv
-
-    def rk4(state: tuple[Array, Array], _: None) -> tuple[tuple[Array, Array], None]:
-        x, t = state
-        dx1, dt1 = deriv(x, t)
-        dx2, dt2 = deriv(x + 0.5 * dt_step * dx1, t + 0.5 * dt_step * dt1)
-        dx3, dt3 = deriv(x + 0.5 * dt_step * dx2, t + 0.5 * dt_step * dt2)
-        dx4, dt4 = deriv(x + dt_step * dx3, t + dt_step * dt3)
-        x = x + (dt_step / 6.0) * (dx1 + 2.0 * dx2 + 2.0 * dx3 + dx4)
-        t = t + (dt_step / 6.0) * (dt1 + 2.0 * dt2 + 2.0 * dt3 + dt4)
-        return (jnp.clip(x, 0.0, None), t), None
-
-    (n_final, t_final), _ = jax.lax.scan(rk4, (n0, t0), None, length=steps)
-    extent, *_ = jnp.linalg.lstsq(nu.T, n_final - n0, rcond=None)
-    pressure = jnp.sum(n_final) * R * t_final / vol
-    heat = (
-        jnp.asarray(0.0)
-        if adiabatic
-        else internal_energy(n_final, t_final) - internal_energy(n0, jnp.asarray(feed.t))
+    result = _nan_on_failure(
+        batch_reaction(
+            feed,
+            _system(reactions, rate_laws, phase, rate_basis),
+            time,
+            model=model,
+            volume=volume,
+            t_out=t_out,
+            duty=duty,
+            steps=steps,
+            check=check,
+        ),
+        check,
     )
-    return BatchResult(Stream(n_final, t_final, pressure, comps), heat, extent)
+    return BatchResult(
+        result.outlet,
+        result.duty,
+        result.extent,
+        result.generation,
+        result.report,
+        result.integration_error,
+        result.coordinate,
+        result.component_profile,
+        result.temperature_profile,
+        result.pressure_profile,
+    )
 
 
 def conversion(feed: Stream, outlet: Stream, component_index: int) -> Array:

@@ -10,4 +10,6 @@ Guide: [Optimization and economics](../../optimization.md)
 
 ::: fugacio.sim.optimize
 
+::: fugacio.sim.qp
+
 ::: fugacio.sim.design

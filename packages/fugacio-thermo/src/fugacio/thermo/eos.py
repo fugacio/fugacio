@@ -74,20 +74,30 @@ SRK = CubicEOS("Soave-Redlich-Kwong", 0.42748, 0.08664, 1.0, 0.0, "soave")
 PR = CubicEOS("Peng-Robinson", 0.45724, 0.07780, 2.0, -1.0, "pr")
 
 
-def alpha(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, omega: ArrayLike) -> Array:
-    """Temperature-dependent ``alpha(T_r)`` factor of the attractive term."""
+def _root_alpha(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, omega: ArrayLike) -> Array:
+    """The signed square root of ``alpha(T_r)``.
+
+    The Soave and Peng-Robinson root falls through zero far above the critical
+    temperature, at ``T_r = 11`` for nitrogen. Taking ``sqrt(alpha)`` there would
+    fold it back, which kinks ``a(T)`` of a mixture and makes its enthalpy jump.
+    """
     tr = jnp.asarray(t) / tc
     if eos.alpha_kind == "one":
         return jnp.ones_like(tr)
     if eos.alpha_kind == "rk":
-        return tr**-0.5
+        return tr**-0.25
     if eos.alpha_kind == "soave":
         m = 0.480 + 1.574 * omega - 0.176 * omega**2
-        return (1.0 + m * (1.0 - jnp.sqrt(tr))) ** 2
-    if eos.alpha_kind == "pr":
-        kappa = 0.37464 + 1.54226 * omega - 0.26992 * omega**2
-        return (1.0 + kappa * (1.0 - jnp.sqrt(tr))) ** 2
-    raise ValueError(f"unknown alpha_kind {eos.alpha_kind!r}")
+    elif eos.alpha_kind == "pr":
+        m = 0.37464 + 1.54226 * omega - 0.26992 * omega**2
+    else:
+        raise ValueError(f"unknown alpha_kind {eos.alpha_kind!r}")
+    return 1.0 + m * (1.0 - jnp.sqrt(tr))
+
+
+def alpha(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, omega: ArrayLike) -> Array:
+    """Temperature-dependent ``alpha(T_r)`` factor of the attractive term."""
+    return _root_alpha(eos, t, tc, omega) ** 2
 
 
 def a_pure(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, pc: ArrayLike, omega: ArrayLike) -> Array:
@@ -214,6 +224,15 @@ def _departure_g(z: Array, big_b: Array, eos: CubicEOS) -> Array:
     return (1.0 / root) * jnp.log((z + sigma * big_b) / (z + epsilon * big_b))
 
 
+def _a_pairs(
+    eos: CubicEOS, t: ArrayLike, tc: Array, pc: Array, omega: Array, kij: Array | None
+) -> Array:
+    """The van der Waals pairs ``a_ij = (1 - k_ij) sqrt(a_i a_j)``, smooth in ``T``."""
+    root = jnp.sqrt(eos.omega_a / pc) * R * tc * _root_alpha(eos, t, tc, omega)
+    pairs = root[:, None] * root[None, :]
+    return pairs if kij is None else (1.0 - kij) * pairs
+
+
 def _ab_mixture(
     eos: CubicEOS,
     t: ArrayLike,
@@ -224,11 +243,8 @@ def _ab_mixture(
     omega: Array,
     kij: Array | None,
 ) -> tuple[Array, Array, Array, Array, Array, Array]:
-    a_i = a_pure(eos, t, tc, pc, omega)
     b_i = b_pure(eos, tc, pc)
-    if kij is None:
-        kij = jnp.zeros((a_i.shape[0], a_i.shape[0]))
-    a_ij = (1.0 - kij) * jnp.sqrt(a_i[:, None] * a_i[None, :])
+    a_ij = _a_pairs(eos, t, tc, pc, omega, kij)
     a_mix = x @ a_ij @ x
     b_mix = x @ b_i
     rt = R * jnp.asarray(t)
@@ -286,16 +302,14 @@ def ln_phi_mixture(
         ``(ln_phi, Z)`` where ``ln_phi`` is a 1-D array aligned with ``x``.
     """
     x = jnp.asarray(x)
-    big_a, big_b, a_ij, a_mix, b_mix, b_i = _ab_mixture(eos, t, p, x, tc, pc, omega, kij)
+    big_a, big_b, a_ij, _, b_mix, b_i = _ab_mixture(eos, t, p, x, tc, pc, omega, kij)
     z = compress_factor(big_a, big_b, eos.u, eos.w, is_vapor(phase))
     g = _departure_g(z, big_b, eos)
     sum_term = a_ij @ x
     b_ratio = b_i / b_mix
-    ln_phi = (
-        b_ratio * (z - 1.0)
-        - jnp.log(z - big_b)
-        - (big_a / big_b) * g * (2.0 * sum_term / a_mix - b_ratio)
-    )
+    # A / a_mix is written out, since the attraction can vanish at a high temperature.
+    attraction = 2.0 * sum_term / (b_mix * R * jnp.asarray(t)) - b_ratio * big_a / big_b
+    ln_phi = b_ratio * (z - 1.0) - jnp.log(z - big_b) - g * attraction
     return ln_phi, z
 
 
@@ -353,11 +367,8 @@ def pressure(
 ) -> Array:
     """Pressure from the explicit cubic EOS at given ``T`` and molar volume ``V``."""
     x = jnp.asarray(x)
-    a_i = a_pure(eos, t, tc, pc, omega)
     b_i = b_pure(eos, tc, pc)
-    if kij is None:
-        kij = jnp.zeros((a_i.shape[0], a_i.shape[0]))
-    a_ij = (1.0 - kij) * jnp.sqrt(a_i[:, None] * a_i[None, :])
+    a_ij = _a_pairs(eos, t, tc, pc, omega, kij)
     a_mix = x @ a_ij @ x
     b_mix = x @ b_i
     v = jnp.asarray(v)

@@ -43,7 +43,8 @@ class PIDState(NamedTuple):
     Attributes:
         i: Integral term contribution to the output (already scaled by the
             integral gain), in output units.
-        x_d: First-order-filtered measurement used to form the derivative term.
+        x_d: First-order-filtered ``pv - gamma * setpoint``, which the derivative term
+            subtracts from the current value.
     """
 
     i: Array
@@ -56,7 +57,7 @@ class PID:
 
     Attributes:
         kc: Proportional gain (output units per measurement unit).
-        tau_i: Integral (reset) time, s. Use ``inf`` to disable integral action.
+        tau_i: Integral (reset) time, s. ``inf`` (or 0) disables integral action.
         tau_d: Derivative (rate) time, s. ``0`` disables derivative action.
         beta: Setpoint weight on the proportional term (``0..1``; ``1`` is classic).
         gamma: Setpoint weight on the derivative term (usually ``0``, derivative
@@ -69,6 +70,9 @@ class PID:
         n_filter: Derivative-filter ratio (filter time is ``tau_d / n_filter``).
         direction: ``"reverse"`` (default) or ``"direct"`` acting; ``"direct"``
             flips the error sign.
+
+    Raises:
+        ValueError: If ``direction`` is unknown or ``n_filter`` isn't positive.
     """
 
     kc: ArrayLike
@@ -83,13 +87,23 @@ class PID:
     n_filter: float = field(default=10.0)
     direction: str = field(default="reverse")
 
+    def __post_init__(self) -> None:
+        if self.direction not in ("reverse", "direct"):
+            raise ValueError(f"direction must be 'reverse' or 'direct', got {self.direction!r}")
+        if not self.n_filter > 0.0:
+            raise ValueError(f"n_filter must be positive, got {self.n_filter}")
+
     def _sign(self) -> float:
         return 1.0 if self.direction == "reverse" else -1.0
 
+    def _integrates(self) -> Array:
+        """Whether integral action is enabled."""
+        tau_i = jnp.asarray(self.tau_i)
+        return jnp.isfinite(tau_i) & (tau_i > 0.0)
+
     def _ki(self) -> Array:
         """Integral gain ``kc / tau_i`` (0 when integral action is disabled)."""
-        tau_i = jnp.asarray(self.tau_i)
-        finite = jnp.isfinite(tau_i) & (tau_i > 0.0)
+        tau_i, finite = jnp.asarray(self.tau_i), self._integrates()
         return jnp.where(finite, jnp.asarray(self.kc) / jnp.where(finite, tau_i, 1.0), 0.0)
 
     def _tau_f(self) -> Array:
@@ -101,7 +115,7 @@ class PID:
         tau_t = jnp.asarray(self.tau_t)
         tau_i = jnp.asarray(self.tau_i)
         tau_d = jnp.asarray(self.tau_d)
-        tau_i_safe = jnp.where(jnp.isfinite(tau_i) & (tau_i > 0.0), tau_i, 1.0)
+        tau_i_safe = jnp.where(self._integrates(), tau_i, 1.0)
         has_d = tau_d > 0.0
         # Guard the sqrt argument to stay strictly positive in *both* branches: a
         # ``jnp.where`` differentiates through its unselected branch, so a bare
@@ -116,13 +130,20 @@ class PID:
 
         The integral term is preloaded so the controller's initial output equals
         ``u0`` (or `u_bias` if ``u0`` is ``None``) when the measurement is at
-        ``pv0`` and the setpoint equals ``pv0``; the derivative filter starts at the
-        measurement so the initial derivative action is zero. This holds only for
-        ``beta = 1`` and, with derivative action, ``gamma = 0``. Other setpoint weights
-        add a term that the preload doesn't cancel.
+        ``pv0`` and the setpoint equals ``pv0``; the derivative filter starts at its
+        input, so the initial derivative action is zero.
         """
-        u_start = jnp.asarray(self.u_bias if u0 is None else u0)
-        return PIDState(i=u_start - jnp.asarray(self.u_bias), x_d=jnp.asarray(pv0))
+        pv0 = jnp.asarray(pv0, dtype=float)
+        u_start = jnp.asarray(self.u_bias if u0 is None else u0, dtype=float)
+        proportional = self._sign() * jnp.asarray(self.kc) * (jnp.asarray(self.beta) - 1.0) * pv0
+        return PIDState(
+            i=u_start - jnp.asarray(self.u_bias) - proportional,
+            x_d=self._derivative_input(pv0, pv0),
+        )
+
+    def _derivative_input(self, setpoint: ArrayLike, pv: ArrayLike) -> Array:
+        """The signal whose filtered derivative forms the derivative term."""
+        return jnp.asarray(pv) - jnp.asarray(self.gamma) * jnp.asarray(setpoint)
 
     def _unsaturated(self, state: PIDState, setpoint: ArrayLike, pv: ArrayLike) -> Array:
         sp = jnp.asarray(setpoint)
@@ -133,7 +154,7 @@ class PID:
         p_term = s * kc * (jnp.asarray(self.beta) * sp - y)
         d_term = jnp.where(
             tau_d > 0.0,
-            -s * kc * tau_d * (y - jnp.asarray(self.gamma) * sp - state.x_d) / self._tau_f(),
+            -s * kc * tau_d * (self._derivative_input(sp, y) - state.x_d) / self._tau_f(),
             0.0,
         )
         return jnp.asarray(self.u_bias) + p_term + state.i + d_term
@@ -150,29 +171,40 @@ class PID:
         includes the back-calculation anti-windup term so it stops winding up while
         the output is saturated.
         """
-        sp = jnp.asarray(setpoint)
-        y = jnp.asarray(pv)
-        s = self._sign()
-        e = s * (sp - y)
-        u_unsat = self._unsaturated(state, setpoint, pv)
-        u_sat = jnp.clip(u_unsat, jnp.asarray(self.u_min), jnp.asarray(self.u_max))
-        di = self._ki() * e + (u_sat - u_unsat) / self._tau_t()
-        tau_d = jnp.asarray(self.tau_d)
-        dxd = jnp.where(tau_d > 0.0, (y - state.x_d) / self._tau_f(), 0.0)
-        return PIDState(i=di, x_d=dxd)
+        ki_e, excess, lag = self._drives(state, setpoint, pv)
+        return PIDState(i=ki_e - excess / self._tau_t(), x_d=lag / self._tau_f())
+
+    def _drives(
+        self, state: PIDState, setpoint: ArrayLike, pv: ArrayLike
+    ) -> tuple[Array, Array, Array]:
+        """The integral rate, the output beyond its limits, and the derivative filter's lag.
+
+        A term that's switched off has no drive, so its state stays put.
+        """
+        e = self._sign() * (jnp.asarray(setpoint) - jnp.asarray(pv))
+        excess = self._unsaturated(state, setpoint, pv) - self.output(state, setpoint, pv)
+        excess = jnp.where(self._integrates(), excess, 0.0)
+        lag = self._derivative_input(setpoint, pv) - state.x_d
+        return self._ki() * e, excess, jnp.where(jnp.asarray(self.tau_d) > 0.0, lag, 0.0)
 
     def step(
         self, state: PIDState, setpoint: ArrayLike, pv: ArrayLike, dt: ArrayLike
     ) -> tuple[Array, PIDState]:
-        """Discrete one-step update by explicit Euler; returns ``(output, new_state)``.
+        """Discrete one-step update; returns ``(output, new_state)``.
+
+        The integral advances by explicit Euler. The derivative filter and the
+        anti-windup tracking decay exponentially, so they stay stable when the sample
+        time ``dt`` (s) is longer than their time constants.
 
         For standalone digital-controller loops. Inside a continuous dynamic
         simulation prefer `derivative` so the controller integrates with the
         same solver as the plant.
         """
-        d = self.derivative(state, setpoint, pv)
+        dt = jnp.asarray(dt)
+        ki_e, excess, lag = self._drives(state, setpoint, pv)
         new_state = PIDState(
-            i=state.i + jnp.asarray(dt) * d.i, x_d=state.x_d + jnp.asarray(dt) * d.x_d
+            i=state.i + dt * ki_e + jnp.expm1(-dt / self._tau_t()) * excess,
+            x_d=state.x_d - jnp.expm1(-dt / self._tau_f()) * lag,
         )
         return self.output(state, setpoint, pv), new_state
 
