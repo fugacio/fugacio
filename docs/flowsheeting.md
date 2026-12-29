@@ -55,7 +55,7 @@ streams["recycle"].total  # 16.363 mol/s
 ```python
 result = plant.solve_with_info({"p_low": 5e5})
 result.converged                        # True
-result.units["compressor"].work / 1000  # 72.6 kW
+result.units["compressor"].work / 1000  # 72.7 kW
 ```
 
 [Reliability](reliability.md#accept-a-flowsheet-calculation) explains the reports, and the physical audit that you get with `Flowsheet(model=pkg)`.
@@ -126,8 +126,8 @@ exchanger = heat_exchanger(
     steam, cold, t_cold_out=370.0, zones=6,
     model_hot=package_for(("water",), "iapws"),
 )
-exchanger.duty / 1e3        # 400.1 kW
-exchanger.ua / 1e3          # 7.127 kW/K
+exchanger.duty / 1e3        # 398.9 kW
+exchanger.ua / 1e3          # 7.113 kW/K
 exchanger.min_approach      # 40.9 K
 exchanger.hot_out.t         # 406.67 K, where the steam condenses
 ```
@@ -140,7 +140,7 @@ Give it exactly one of these:
 | `min_approach` | The most heat you can recover at a given approach |
 | `ua`, or `area` with `u` | What an existing exchanger delivers |
 
-Always set `zones` when a stream boils or condenses. The exchanger is divided into that many sections of equal duty, each with its own temperature difference. With a single section, the example above would report a \(UA\) of 4.93 kW/K, which is a third too small to do the job. Raise `zones` until the \(UA\) stops changing: here it levels off at 7.42 kW/K, with 20 zones or more.
+Always set `zones` when a stream boils or condenses. The exchanger is divided into that many sections of equal duty, each with its own temperature difference. With a single section, the example above would report a \(UA\) of 4.92 kW/K, which is a third too small to do the job. Raise `zones` until the \(UA\) stops changing: here it levels off at 7.40 kW/K, with 20 zones or more.
 
 A request that would break the second law, such as heating the cold stream above the hot inlet, raises an error. With `check=False`, you get the most heat that's feasible instead, and the result's `report` is marked infeasible.
 
@@ -157,7 +157,7 @@ raw = Stream.from_fractions(
     ("propane", "n-butane", "n-pentane"),
     jnp.array([0.40, 0.35, 0.25]), flow=100.0, t=300.0, p=16e5,
 )
-specs = [recovery(0, "distillate", 0.98), purity("distillate", 0, 0.95)]
+specs = [recovery("propane", "distillate", 0.98), purity("propane", "distillate", 0.95)]
 
 def economizer(cold, hot, th):
     result = heat_exchanger(hot, cold, min_approach=th["approach"])
@@ -178,15 +178,15 @@ train.unit(
 )
 
 streams = train.solve({"approach": 15.0})
-streams["preheated"].t         # 353.0 K
+streams["preheated"].t         # 353.1 K
 streams["distillate"].z[0]     # 0.95 propane
 ```
 
 The economizer cuts the reboiler duty from 2.93 MW to 2.49 MW, a saving of 15%:
 
 ```python
-depropanizer(raw, None).reboiler_duty / 1e6                   # 2.930 MW
-depropanizer(streams["preheated"], None).reboiler_duty / 1e6  # 2.490 MW
+depropanizer(raw, None).reboiler_duty / 1e6                   # 2.926 MW
+depropanizer(streams["preheated"], None).reboiler_duty / 1e6  # 2.488 MW
 ```
 
 The whole loop is differentiable, so you can ask how the duty responds to the approach temperature or to the purity. That gradient passes through the exchanger, the column, and the closed recycle.

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from difflib import get_close_matches
 
 import jax.numpy as jnp
 from jax import Array
@@ -6420,7 +6421,9 @@ def get(name: str) -> Component:
     """
     key = name.strip().lower()
     if key not in DATABASE:
-        raise KeyError(f"unknown component {name!r}; known components: {sorted(DATABASE)}")
+        similar = get_close_matches(key, DATABASE, n=3) or [n for n in DATABASE if key in n][:3]
+        hint = f"did you mean {' or '.join(map(repr, similar))}?" if similar else "see names()"
+        raise KeyError(f"unknown component {name!r}; {hint}")
     return DATABASE[key]
 
 
