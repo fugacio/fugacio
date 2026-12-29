@@ -361,6 +361,21 @@ def test_a_large_side_draw_leaves_a_column_to_start_from(
         assert float(column.bottoms.total) == pytest.approx(bottoms, rel=1e-5)
 
 
+@pytest.mark.parametrize(
+    ("pressures", "message"),
+    [
+        ({"p_top": 1.2e5, "p_bottom": 1.0e5}, "p_bottom must be at least p_top"),
+        ({"p": 1.0e5, "p_top": 1.2e5}, "give either p"),
+        ({"p_top": 1.2e5}, "give either p"),
+    ],
+)
+def test_a_column_rejects_a_pressure_that_makes_no_sense(pressures, message) -> None:
+    feed = Stream.from_fractions(BT, jnp.array([0.5, 0.5]), 100.0, 360.0, 1.5e5)
+    specs = [reflux_ratio(2.0), distillate_rate(50.0)]
+    with pytest.raises(ValueError, match=message):
+        rigorous_column([ColumnFeed(feed, 5)], 10, specs=specs, **pressures)
+
+
 def test_a_total_condenser_names_the_gas_that_it_cannot_condense() -> None:
     names = ("hydrogen", "benzene", "toluene")
     feed = Stream.from_fractions(names, jnp.array([0.3, 0.4, 0.3]), 10.0, 320.0, 9e5)
