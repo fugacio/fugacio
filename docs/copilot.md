@@ -89,7 +89,7 @@ result = call_tool("flash_drum", {
     "temperature": 320.0,
     "pressure": 20e5,
 })
-result["vapor_fraction"]                   # 0.7474
+result["vapor_fraction"]                   # 0.7658
 result["physical_acceptance"]["accepted"]  # True
 result["empirical_qualification"]          # "not_checked"
 ```

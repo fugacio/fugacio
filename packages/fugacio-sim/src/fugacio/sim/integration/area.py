@@ -26,7 +26,7 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
-from jax import Array
+from jax import Array, lax
 
 from fugacio.sim.economics import (
     HOURS_PER_YEAR,
@@ -184,15 +184,24 @@ def area_target(
     cold_t_hi = jnp.concatenate([jnp.atleast_1d(t_cu), cold.t_hi])
     cold_inv = jnp.concatenate([jnp.atleast_1d(1.0 / jnp.asarray(cold_utility_h)), cold.inv_h])
 
-    # Common enthalpy grid = union of every interval boundary on both sides.
-    boundaries = jnp.sort(jnp.concatenate([hot_h_lo, hot_h_hi, cold_h_lo, cold_h_hi]))
+    # Common enthalpy grid = union of every interval boundary on both sides. A larger
+    # dt_min moves the cold curve up. Where its boundaries coincide with hot ones, look at
+    # it from a hair further up: the empty interval between them is about to open, which
+    # changes the derivatives though not the area.
+    zero_duty = _DUTY_TOL * h_total
+    hair = 4.0 * lax.stop_gradient(zero_duty)
+    boundaries = jnp.concatenate([hot_h_lo, hot_h_hi, cold_h_lo, cold_h_hi])
+    n_hot = 2 * hot_h_lo.shape[0]
+    nudged = lax.stop_gradient(boundaries).at[n_hot:].add(hair)
+    order = jnp.argsort(nudged)
+    boundaries, nudged = boundaries[order], nudged[order]
     a = boundaries[:-1]
     b = boundaries[1:]
     dh = b - a
-    mid = 0.5 * (a + b)
+    mid = 0.5 * (nudged[:-1] + nudged[1:])
 
     hot_idx = _side_index(hot_h_hi, mid)
-    cold_idx = _side_index(cold_h_hi, mid)
+    cold_idx = _side_index(cold_h_hi + hair, mid)
     hot_t_a = _temperature_at(a, hot_h_lo, hot_h_hi, hot_t_lo, hot_t_hi, hot_idx)
     hot_t_b = _temperature_at(b, hot_h_lo, hot_h_hi, hot_t_lo, hot_t_hi, hot_idx)
     cold_t_a = _temperature_at(a, cold_h_lo, cold_h_hi, cold_t_lo, cold_t_hi, cold_idx)
@@ -202,12 +211,15 @@ def area_target(
     dt_b = hot_t_b - cold_t_b
     inv_h_sum = hot_inv[hot_idx] + cold_inv[cold_idx]
     # Roundoff makes slivers of intervals whose temperatures mean nothing.
-    exists = dh > _DUTY_TOL * h_total
-    closest = jnp.where(exists, jnp.minimum(dt_a, dt_b), 1.0)
-    works = closest > 1e-9
-    lm = lmtd(jnp.where(exists & works, dt_a, 1.0), jnp.where(exists & works, dt_b, 1.0))
-    contributions = jnp.where(works, dh / lm * inv_h_sum, jnp.inf)
-    total = jnp.sum(jnp.where(exists, contributions, 0.0))
+    exists = dh > zero_duty
+    opens = ~exists & (nudged[1:] - nudged[:-1] > zero_duty)
+    gap = jnp.minimum(dt_a, dt_b)
+    closest = jnp.where(exists, gap, 1.0)
+    works = gap > 1e-9
+    counts = (exists | opens) & works
+    lm = lmtd(jnp.where(counts, dt_a, 1.0), jnp.where(counts, dt_b, 1.0))
+    areas = jnp.where(counts, dh / lm * inv_h_sum, 0.0)
+    total = jnp.sum(jnp.where(exists & ~works, jnp.inf, areas))
     return only_if(jnp.min(closest) >= -1e-9, total)
 
 

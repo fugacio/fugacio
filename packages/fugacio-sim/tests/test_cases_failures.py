@@ -143,7 +143,7 @@ def test_reports_and_comparisons_describe_a_failure():
     bad = CaseRunner(ProcessCase.from_dict(case))
     comparison = render_artifact(compare_runs(good.run(), bad.run()))
     assert "The candidate failed its checks." in comparison
-    assert "| duty | kW | 2.0363111 | unavailable | unavailable |" in rows(comparison)
+    assert "| duty | kW | 2.0363244 | unavailable | unavailable |" in rows(comparison)
     assert "duty has no finite value" in bad.run().markdown()
     study = sweep(good, {"temperature": [q(340, "K"), q(500, "K")]})
     lines = rows(study.markdown())

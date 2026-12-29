@@ -184,8 +184,22 @@ def test_heat_stream_from_process_stream() -> None:
 def test_energy_target_is_differentiable() -> None:
     g = jax.grad(lambda dt: pinch_analysis(FOUR_STREAM, dt).hot_utility)(10.0)
     # More approach temperature -> more hot utility.
-    assert jnp.isfinite(g)
-    assert float(g) > 0.0
+    assert float(g) == pytest.approx(4.5)
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_target_derivatives_where_temperatures_coincide(seed: int) -> None:
+    # The temperatures are round numbers, so many shifted ones are the same.
+    streams = random_streams(seed)
+
+    def targets(dt: jnp.ndarray) -> jnp.ndarray:
+        return jnp.stack([*minimum_utilities(streams, dt), area_target(streams, dt)])
+
+    step = 1e-4
+    for dt in (10.0, 20.0):
+        slope = (targets(jnp.asarray(dt + step)) - targets(jnp.asarray(dt))) / step
+        exact = jax.jacfwd(targets)(jnp.asarray(dt))
+        assert exact.tolist() == pytest.approx(slope.tolist(), rel=2e-3, abs=1e-3)
 
 
 def test_targets_differentiable_in_stream_cp() -> None:
@@ -235,6 +249,23 @@ def test_network_threshold_problem() -> None:
     assert net.achieves_mer
     # No hot utility for this threshold problem.
     assert float(net.hot_utility) == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("dt_min", [1.0, 10.0, 13.3])
+def test_network_of_a_threshold_problem_that_is_tight_inside(dt_min: float) -> None:
+    # It needs 50 kW of heating and no cooling, up to an approach of 13.33 K.
+    streams = [
+        make_stream(180.0, 80.0, 30e3, name="H1"),
+        make_stream(150.0, 40.0, 15e3, name="H2"),
+        make_stream(20.0, 135.0, 20e3, name="C1"),
+        make_stream(80.0, 140.0, 40e3, name="C2"),
+    ]
+    assert not bool(pinch_analysis(streams, dt_min).has_pinch)
+    net = synthesize_network(streams, dt_min)
+    assert_network_is_physical(net, streams)
+    assert net.feasible and net.achieves_mer
+    assert net.hot_utility == pytest.approx(50e3, rel=1e-6)
+    assert net.cold_utility == 0
 
 
 def test_network_area_at_least_target() -> None:
