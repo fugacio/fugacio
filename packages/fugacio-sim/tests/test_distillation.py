@@ -344,7 +344,7 @@ def test_a_large_side_draw_leaves_a_column_to_start_from(
         8,
         p=8e5,
         specs=[reflux_ratio(reflux), boilup_ratio(boilup)],
-        side_draws=[SideDraw(6, "liquid", draw)],
+        side_draws=[SideDraw(6, "liquid", ratio=draw)],
     )
     taken = column.side_draws[0].total
     total = column.distillate.total + column.bottoms.total + taken
@@ -352,6 +352,41 @@ def test_a_large_side_draw_leaves_a_column_to_start_from(
     if distillate is not None:
         assert float(column.distillate.total) == pytest.approx(distillate, rel=1e-5)
         assert float(column.bottoms.total) == pytest.approx(bottoms, rel=1e-5)
+
+
+def test_a_side_draw_with_a_set_rate_matches_its_ratio() -> None:
+    names = ("propane", "n-butane", "n-pentane")
+    feed = Stream.from_fractions(names, jnp.array([0.4, 0.35, 0.25]), 10.0, 320.0, 8e5)
+
+    def column(draw: SideDraw, bottoms: float):
+        specs = [reflux_ratio(3.0), bottoms_rate(bottoms)]
+        return rigorous_column([ColumnFeed(feed, 4)], 8, p=8e5, specs=specs, side_draws=[draw])
+
+    by_rate = column(SideDraw(6, "liquid", rate=2.0), 4.0)
+    assert float(by_rate.side_draws[0].total) == pytest.approx(2.0, rel=1e-9)
+    assert float(by_rate.distillate.total) == pytest.approx(4.0, rel=1e-7)
+    # The liquid that leaves the stage includes the draw.
+    ratio = 2.0 / (float(by_rate.liquid_flow[5]) - 2.0)
+    by_ratio = column(SideDraw(6, "liquid", ratio=ratio), 4.0)
+    np.testing.assert_allclose(by_ratio.t, by_rate.t, rtol=1e-7)
+
+    with pytest.raises(ValueError, match="either its rate"):
+        SideDraw(6)
+    with pytest.raises(ValueError, match="add up to less than the 10 mol/s fed"):
+        column(SideDraw(6, "liquid", rate=7.0), 4.0)
+
+
+def test_a_compiled_column_that_fails_has_no_gradient() -> None:
+    def duty(ratio: jax.Array) -> jax.Array:
+        specs = [reflux_ratio(ratio), purity("benzene", "distillate", 0.99)]
+        # One linear solve isn't enough.
+        return rigorous_column(
+            [ColumnFeed(_bt_feed(), 3)], 6, p=ATM, specs=specs, max_iter=1
+        ).reboiler_duty
+
+    value, slope = jax.jit(jax.value_and_grad(duty))(2.0)
+    assert jnp.isnan(value) and jnp.isnan(slope)
+    assert jnp.isnan(jax.jit(jax.jacfwd(duty))(2.0))
 
 
 def test_components_missing_from_the_feed_change_nothing() -> None:

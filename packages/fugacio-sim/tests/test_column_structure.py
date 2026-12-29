@@ -56,7 +56,7 @@ def test_column_declared_structure_matches_dense_ad(
             condenser=condenser,
             reboiler=reboiler,
             specs=specs,
-            side_draws=[SideDraw(3, "liquid", 0.05), SideDraw(4, "vapor", 0.04)],
+            side_draws=[SideDraw(3, "liquid", ratio=0.05), SideDraw(4, "vapor", ratio=0.04)],
             stage_duties=[StageDuty(2, 1000.0)],
             efficiency=0.85,
             model=pkg,
@@ -90,7 +90,7 @@ def test_dense_and_block_columns_agree_and_side_draw_seed_is_exact():
     options = {
         "p": 1.013e5,
         "specs": [reflux_ratio(2.5), distillate_rate(45.0)],
-        "side_draws": [SideDraw(4, "liquid", 0.03)],
+        "side_draws": [SideDraw(4, "liquid", ratio=0.03)],
     }
     block = rigorous_column([ColumnFeed(feed, 5)], 8, **options)
     dense = rigorous_column([ColumnFeed(feed, 5)], 8, **options, linear_solver="dense")
@@ -140,5 +140,5 @@ def test_column_hessian_matches_dense_and_finite_difference_of_gradient():
     dense = jax.jit(jax.hessian(lambda reflux: duty(reflux, "dense")))(2.5)
     finite_difference = (gradient(2.501) - gradient(2.499)) / 0.002
     assert jnp.isfinite(hessian)
-    assert hessian == pytest.approx(dense, rel=2e-7, abs=1e-9)
-    assert hessian == pytest.approx(finite_difference, rel=2e-4, abs=1e-8)
+    assert hessian == pytest.approx(float(dense), rel=2e-7, abs=1e-9)
+    assert hessian == pytest.approx(float(finite_difference), rel=2e-4, abs=1e-8)

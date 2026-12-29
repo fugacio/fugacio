@@ -131,6 +131,7 @@ _TOOL_GROUPS = (
             "vle_diagram",
             "find_azeotrope",
             "liquid_liquid_split",
+            "decanter",
             "three_phase_flash",
             "residue_curve_map",
             "solvent_screening",

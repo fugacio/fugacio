@@ -100,7 +100,7 @@ STRUCTURAL_SETTINGS = {
     "reaction_volumes": "A list with a volume for each stage, or one volume for every "
     "stage but the top and the bottom",
     "reboiler": '`"kettle"` (the default) or `null` for none',
-    "side_draws": "A list of side draws, each with `stage`, `phase`, and `fraction`",
+    "side_draws": "A list of side draws, each with `stage`, `phase`, and `rate` or `ratio`",
     "specs": "A list of column specifications, each with `kind` and `value`",
     "split_to_top": "A list with the fraction of each component that goes to the first outlet",
     "stage_duties": "A list of stage duties, each with `stage` and `duty`",
@@ -320,6 +320,7 @@ _COLUMN_SPEC_DIMS = {
     "component_flow": FLOW,
     "stage_temperature": TEMPERATURE,
 }
+_DRAW_DIMS = {"rate": FLOW, "ratio": DIMENSIONLESS}
 
 
 @dataclass(frozen=True)
@@ -449,15 +450,19 @@ def _column_structure(
         d = object_fields(
             draw,
             dp,
-            allowed={"stage", "phase", "fraction"},
-            required={"stage", "phase", "fraction"},
+            allowed={"stage", "phase", *_DRAW_DIMS},
+            required={"stage", "phase"},
         )
+        given = [key for key in _DRAW_DIMS if key in d]
+        if len(given) != 1:
+            raise CaseValidationError(dp, "give either rate or ratio")
+        (size,) = given
         choice(d["phase"], ("liquid", "vapor"), dp + ".phase", "phase")
         draws.append(
             {
                 "stage": integer(d["stage"], dp + ".stage", 1, n),
                 "phase": d["phase"],
-                "fraction": value_spec(d["fraction"], DIMENSIONLESS, params, dp + ".fraction"),
+                size: value_spec(d[size], _DRAW_DIMS[size], params, f"{dp}.{size}"),
             }
         )
     if len(outlets) != 2 + len(draws):
@@ -820,10 +825,11 @@ def validate_unit_values(units: tuple[UnitDefinition, ...], parameters: dict[str
                         f"{kind} must be {limits_text}, not {value:g} (in SI)",
                     )
             for i, draw in enumerate(unit.structure["side_draws"]):
-                value = r(draw["fraction"])
+                size = "rate" if "rate" in draw else "ratio"
+                value = r(draw[size])
                 if value < 0:
                     raise CaseValidationError(
-                        f"{path}.side_draws[{i}].fraction", f"can't be negative, unlike {value:g}"
+                        f"{path}.side_draws[{i}].{size}", f"can't be negative, unlike {value:g}"
                     )
 
 
@@ -940,8 +946,12 @@ def evaluate_unit(
             for s in st["specs"]
         ]
         draws = [
-            dist.SideDraw(**{**s, "fraction": resolve_value(s["fraction"], parameters)})
-            for s in st["side_draws"]
+            dist.SideDraw(
+                d["stage"],
+                d["phase"],
+                **{k: resolve_value(d[k], parameters) for k in _DRAW_DIMS if k in d},
+            )
+            for d in st["side_draws"]
         ]
         duties = [
             dist.StageDuty(**{**s, "duty": resolve_value(s["duty"], parameters)})

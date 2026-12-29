@@ -18,7 +18,7 @@ from jax import Array
 from fugacio.thermo._iteration import primal_call
 from fugacio.thermo.components import get
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, residual_report, with_status
-from fugacio.thermo.implicit import bracketed_root_with_info, implicit_solution
+from fugacio.thermo.implicit import implicit_solution
 
 #: Trace of each reacting species (per mole of feed) that makes any feed feasible.
 _TRACE = 1e-14
@@ -27,8 +27,8 @@ _BALANCE_FLOOR = 1e-4
 #: Log mole fractions of the step limits: a trace species, and how far it may grow at once.
 _LN_TRACE, _LN_GROWN = -18.4, -9.21
 
-#: Logit of the extent's place in its range that a single reaction can reach, either way.
-_FAR = 600.0
+#: Least curvature of the Gibbs energy, relative to an ideal mixture's, for a Newton step.
+_LEAST_CURVATURE = 0.05
 
 
 def temperature_range(components: tuple[str, ...]) -> tuple[float, float]:
@@ -66,10 +66,6 @@ def chemical_equilibrium(
     max_iter: int,
 ) -> Equilibrium:
     """Solve ``nu @ ln(a) = ln_k`` with ``n = feed + extent @ nu``.
-
-    One reaction at a given temperature is a bracketed search, which can't miss: the log
-    activities go from minus to plus infinity along the extent, even if they fall for a
-    while because the liquid is unstable. Everything else is a joint Newton iteration.
 
     Args:
         ln_excess: ``(z, t, parameters)`` to the log ratio of each activity to its mole
@@ -125,13 +121,34 @@ def chemical_equilibrium(
             terms.append(jnp.atleast_1d(gap / 1e4))
         return jnp.concatenate(terms)
 
+    def downhill(matrix: Array, nu: Array, inverse: Array, share: Array) -> Array:
+        """Step matrix that lowers the Gibbs energy of the mixture.
+
+        The Gibbs energy of an ideal mixture is convex in the extents, but that of a
+        liquid that would rather split isn't. Newton's method then climbs, so leave the
+        activity coefficients' share out of the matrix until the curvature is positive.
+        """
+        gaps = slice(size, size + count)
+        ideal = jnp.where(inverse > 0.0, nu, 0.0) - jnp.sum(nu, axis=1)[:, None] * share
+        convex = (ideal * inverse) @ nu.T
+        curvature = (matrix[gaps, :size] * inverse) @ nu.T
+        scale = 1.0 / jnp.sqrt(jnp.diag(convex))
+        factor = jnp.linalg.cholesky(scale[:, None] * convex * scale + 1e-12 * jnp.eye(count))
+        half = jax.scipy.linalg.solve_triangular(
+            factor, scale[:, None] * (curvature + curvature.T) * scale / 2.0, lower=True
+        )
+        relative = jax.scipy.linalg.solve_triangular(factor, half.T, lower=True)
+        curved = jnp.linalg.eigvalsh(relative)[0] > _LEAST_CURVATURE
+        rows = jnp.where(curved, matrix[gaps, :size], ideal)
+        return matrix.at[gaps, :size].set(rows)
+
     def iterate(th: Any) -> tuple[Array, Array, Array, Array]:
         """Newton's method with the step limits of the NASA CEA program.
 
         No major species changes by more than a factor of ``e**2`` in one step, the
         temperature changes by at most a fifth, and no trace species grows past a
         fraction of about 1e-4 (Gordon and McBride, NASA RP-1311, section 2.3). That
-        makes any feed a good enough start.
+        makes any feed a good enough start for an ideal mixture. See `downhill` for others.
         """
         _, fed, reacting = amounts(jnp.zeros(size), th)
         start = jnp.concatenate(
@@ -155,9 +172,10 @@ def chemical_equilibrium(
             n, _, _ = amounts(ln_n, th)
             # Scale each balance by its own species, so that a trace isn't lost.
             own = jnp.where(reacting, 1.0 + _BALANCE_FLOOR / (n + fed), 1.0)
+            share = jnp.where(reacting, n / jnp.sum(n), 0.0)
+            matrix = downhill(matrix, th["nu"], jnp.where(reacting, 1.0 / n, 0.0), share)
             rows = jnp.concatenate([own, jnp.ones(count + thermal)])
             step = jnp.linalg.solve(rows[:, None] * matrix, -rows * value)
-            share = jnp.where(reacting, n / jnp.sum(n), 0.0)
             d_ln_n = step[:size]
             d_ln_whole = jnp.sum(share * d_ln_n)
             ln_z = ln_n - jnp.log(jnp.sum(n))
@@ -180,46 +198,8 @@ def chemical_equilibrium(
         first = (start, jnp.asarray(jnp.inf), jnp.asarray(0.0), jnp.asarray(0))
         return jax.lax.while_loop(cond, body, first)
 
-    def along(place: Array, th: Any) -> Array:
-        """The state of one reaction, at the logit of its extent's place in its range.
-
-        Every amount is a sum of two terms that aren't negative, so one that's nearly
-        used up keeps its digits.
-        """
-        row = th["nu"][0]
-        fed = th["feed"] + _TRACE * (row != 0.0)
-        reach = fed / jnp.where(row != 0.0, jnp.abs(row), 1.0)
-        forward = jnp.min(jnp.where(row < 0.0, reach, jnp.inf))
-        backward = jnp.min(jnp.where(row > 0.0, reach, jnp.inf))
-        width = forward + backward
-        left = jnp.where(
-            row < 0.0,
-            reach - forward + width * jax.nn.sigmoid(-place),
-            reach - backward + width * jax.nn.sigmoid(place),
-        )
-        ln_n = jnp.where(row != 0.0, jnp.log(jnp.abs(row) * left), 0.0)
-        extent = jnp.where(
-            place > 0.0,
-            forward - width * jax.nn.sigmoid(-place),
-            width * jax.nn.sigmoid(place) - backward,
-        )
-        return jnp.append(ln_n, extent)
-
-    if count == 1 and not thermal:
-        solved = bracketed_root_with_info(
-            lambda place, th: residual(along(place, th), th)[size],
-            theta,
-            jnp.asarray(-_FAR),
-            jnp.asarray(_FAR),
-            tol=1e-12,
-            max_iter=max_iter,
-            residual_tol=tol,
-            relative_tol=0.0,
-        )
-        state, report = along(jax.lax.stop_gradient(solved.value), theta), solved.report
-    else:
-        state, error, step, iterations = primal_call(iterate, (theta,))
-        report = residual_report(error, tol, iterations=iterations, step_norm=step)
+    state, error, step, iterations = primal_call(iterate, (theta,))
+    report = residual_report(error, tol, iterations=iterations, step_norm=step)
     solution = implicit_solution(residual, state, theta, report.converged)
     ln_n, extent = solution[:size], solution[size : size + count] * total
     found_t = solution[-1] * 100.0 if thermal else t

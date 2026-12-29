@@ -47,6 +47,7 @@ Fugacio has no electrolytes, solids, petroleum assays, or multistream exchangers
 | --- | --- |
 | PENG-ROB | `"pr"` with `use_database_kij=True` |
 | RK-SOAVE | `"srk"` with `use_database_kij=True` |
+| IDEAL | `"ideal"` |
 | NRTL, UNIQUAC | `"nrtl"`, `"uniquac"` |
 | NRTL-RK | `"nrtl"` with `vapor="eos"` and `eos=RK`, from `fugacio.thermo` |
 | UNIFAC, UNIF-DMD | `"unifac"`, `"dortmund"` |
@@ -58,7 +59,7 @@ The equations match in kind, not in every parameter, so expect small differences
 ## What works differently
 
 - **Binary parameters of a cubic equation are off unless you ask.** Without `use_database_kij=True`, every \(k_{ij}\) is zero.
-- **Every unit takes its own package.** There's no global property method. Pass `model=pkg` to each unit, or it uses Peng-Robinson.
+- **Every unit takes its own package.** There's no global property method. Pass each unit a method, as in `model="nrtl"`, or it uses Peng-Robinson.
 - **Units are SI, and flows are molar.** Pressure is absolute, in pascals. A [saved case](process-cases.md) accepts bar, °C, kmol/h, and [others](case-units.md#units).
 - **Enthalpy starts from the ideal gas, not the elements.** Duties agree, but stream enthalpies don't. Reactors add the heats of formation themselves.
 - **A side draw is a ratio.** `fraction=0.25` is the draw divided by the flow that goes on to the next stage, so it withdraws 20% of the liquid or vapor.

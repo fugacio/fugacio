@@ -157,9 +157,8 @@ def _reactive_flash_impl(
     )
     sound = vapor.report.converged & liquid.report.converged & jnp.isfinite(duty)
     report = with_status(report, report.converged & ~sound, SolveStatus.NONFINITE)
-    report = with_status(
-        report, t > temperature_range(feed.components)[1], SolveStatus.OUT_OF_DOMAIN
-    )
+    lowest, highest = temperature_range(feed.components)
+    report = with_status(report, (t < lowest) | (t > highest), SolveStatus.OUT_OF_DOMAIN)
     valid = (
         reaction_parameter_validity(system)
         & feed.report.converged
@@ -174,6 +173,7 @@ def _reactive_flash_impl(
             vapor, liquid, phases.beta, extent, duty, generation, report, phase_report
         ),
         report.converged,
+        (feed, t, p, system, pkg),
     )
 
 
@@ -204,7 +204,8 @@ def reactive_flash(
             validated `ReactionSet`.
         t: Drum temperature (K).
         p: Drum pressure (Pa), at most the feed's.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         tol: Chemical-equilibrium residual tolerance.
         max_iter: Iteration cap.
         check: Raise for a failed concrete solve, and return NaN products for a traced
@@ -245,8 +246,8 @@ def reactive_flash(
     if not check:
         return result
     require_reaction(result.report, "reactive flash", feed.components)
-    warn_if_unstable(pkg, result.vapor, result.liquid)
     products = nan_unless_converged(result, result.report)
+    warn_if_unstable(pkg, products.vapor, products.liquid)
     return products._replace(report=result.report, phase_report=result.phase_report)
 
 
@@ -269,8 +270,7 @@ def reactive_column(
         n_stages: Number of stages, with the condenser and the reboiler.
         reactions: The reactions and their rate laws.
         reaction_volumes: Volume of the reacting phase (m^3): one value for the interior
-            stages, or one
-            per stage.
+            stages, or one per stage.
         **kwargs: Other arguments of `rigorous_column`.
 
     Returns:

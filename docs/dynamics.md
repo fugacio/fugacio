@@ -51,7 +51,7 @@ A dynamic unit stores material or energy, and that inventory changes with time. 
 
 | Unit | What it stores | Use it for |
 | --- | --- | --- |
-| `LevelTank` | Moles of each component | Liquid level and composition |
+| `LevelTank` | Moles of each component | Liquid level and composition, and overflow if you give it a `height` |
 | `MixingTank` | Composition | A tank with constant holdup |
 | `ThermalMass` | Temperature | A heated or cooled tank of liquid or gas |
 | `DynamicCSTR` | Concentrations and temperature | A reactor that can run away |
@@ -134,7 +134,7 @@ The tuned loop has 14% less accumulated error, but its overshoot rises from 1% t
 
     A tuning run often stops at its iteration limit, so `converged` can be false for a perfectly good result, as it is here. The absolute error also has a kink wherever the response crosses the setpoint, which keeps the gradient from settling at zero. Compare the error before and after, and look at the response.
 
-`step_info` summarizes any response: overshoot, rise time, settling time, and error.
+`step_info` summarizes any response: overshoot, rise time, settling time, and error. The settling time is NaN if the record ends before the response settles.
 
 ### What the PID does
 

@@ -25,13 +25,13 @@ if TYPE_CHECKING:  # avoid any import-order coupling at runtime
 def summarize_bubble_point(
     components: Sequence[str], x: Sequence[float], temperature: float, *, method: str = "pr"
 ) -> str:
-    """Return a one-line summary of a liquid's bubble point.
+    """Return a one-line summary of a liquid's bubble point at a temperature (K).
 
     Args:
         components: Component names.
-        x: Mole fractions in the liquid.
+        x: Mole fractions of the liquid.
         temperature: Temperature (K).
-        method: Name of the property method, as for `fugacio.sim.package_for`.
+        method: Property method that `fugacio.sim.package_for` accepts.
 
     Returns:
         The summary.

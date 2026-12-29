@@ -63,7 +63,7 @@ def test_real_gas_reactors_close_and_carry_implicit_derivatives(kind):
 
     ad = jax.jit(jax.grad(scalar))(2.0)
     fd = (scalar(2.001) - scalar(1.999)) / 0.002
-    assert ad == pytest.approx(fd, rel=2e-5, abs=1e-8)
+    assert ad == pytest.approx(float(fd), rel=2e-5, abs=1e-8)
     if kind == "equilibrium":
         residual = rx.nu @ rx.log_activities(
             pkg, result.outlet.t, result.outlet.p, result.outlet.z
@@ -81,8 +81,8 @@ def test_cstr_and_pfr_match_independent_scalar_solutions():
     ).y[0, -1]
     cstr = reaction_reactor(inlet, rx, model=pkg, kind="cstr", volume=volume)
     pfr = reaction_reactor(inlet, rx, model=pkg, kind="pfr", volume=volume, steps=16)
-    assert cstr.extent[0] == pytest.approx(expected_cstr, rel=1e-8)
-    assert pfr.extent[0] == pytest.approx(expected_pfr, rel=1e-7)
+    assert cstr.extent[0] == pytest.approx(float(expected_cstr), rel=1e-8)
+    assert pfr.extent[0] == pytest.approx(float(expected_pfr), rel=1e-7)
     assert pfr.extent[0] > cstr.extent[0]
 
 
@@ -99,7 +99,9 @@ def test_feed_temperature_kinetics_and_package_parameters_are_explicit():
         ).extent[0]
 
     fn = jax.jit(objective)
-    assert jax.jit(jax.grad(fn))(0.0) == pytest.approx((fn(0.001) - fn(-0.001)) / 0.002, rel=1e-5)
+    assert jax.jit(jax.grad(fn))(0.0) == pytest.approx(
+        float(fn(0.001) - fn(-0.001)) / 0.002, rel=1e-5
+    )
 
 
 @pytest.mark.parametrize("kind", ["cstr", "pfr"])

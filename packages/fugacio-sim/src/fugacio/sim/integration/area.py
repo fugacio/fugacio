@@ -22,7 +22,7 @@ Everything is differentiable in the stream data and ``dt_min``.
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -30,6 +30,8 @@ from jax import Array
 
 from fugacio.sim.economics import (
     HOURS_PER_YEAR,
+    Utility,
+    _priced,
     annualized_capital,
     lmtd,
     only_if,
@@ -38,7 +40,9 @@ from fugacio.sim.economics import (
 from fugacio.sim.integration.streams import (
     DEFAULT_UTILITY_FILM_COEFFICIENT,
     HeatStream,
+    require,
     stack,
+    utility_range,
 )
 from fugacio.sim.integration.targeting import (
     _DUTY_TOL,
@@ -90,12 +94,22 @@ def _temperature_at(
     return t_lo[idx] + (t_hi[idx] - t_lo[idx]) * frac
 
 
+def _utility_stream(
+    t_in: Array, t_out: Array, duty: Array, h: ArrayLike, *, hot: bool
+) -> HeatStream:
+    """A utility with a temperature range, as a stream of the balanced composite curves."""
+    # A range of zero would lose the duty, so keep a trace of one.
+    span = jnp.maximum(jnp.abs(t_in - t_out), 1e-6)
+    t_out = t_in - span if hot else t_in + span
+    return HeatStream(t_in, t_out, duty / span, jnp.asarray(h, dtype=float), "utility")
+
+
 def area_target(
     streams: list[HeatStream],
     dt_min: ArrayLike,
     *,
-    hot_utility_t: ArrayLike | None = None,
-    cold_utility_t: ArrayLike | None = None,
+    hot_utility_t: ArrayLike | tuple[ArrayLike, ArrayLike] | None = None,
+    cold_utility_t: ArrayLike | tuple[ArrayLike, ArrayLike] | None = None,
     hot_utility_h: ArrayLike = DEFAULT_UTILITY_FILM_COEFFICIENT,
     cold_utility_h: ArrayLike = DEFAULT_UTILITY_FILM_COEFFICIENT,
 ) -> Array:
@@ -117,17 +131,21 @@ def area_target(
         streams: Hot and cold process streams (each carrying a film coefficient
             ``h``).
         dt_min: Minimum approach temperature (K).
-        hot_utility_t: Hot-utility temperature (K); defaults to ``dt_min`` above the
-            hottest process temperature, which overstates the area if your utility is
-            hotter.
-        cold_utility_t: Cold-utility temperature (K); defaults to ``dt_min`` below the
-            coldest process temperature.
+        hot_utility_t: Hot-utility temperature (K), or a pair of its inlet and outlet
+            temperatures. It defaults to ``dt_min`` above the hottest process temperature,
+            which overstates the area if your utility is hotter.
+        cold_utility_t: Cold-utility temperature (K), or a pair, such as ``(293.0,
+            303.0)`` for cooling water. It defaults to ``dt_min`` below the coldest
+            process temperature.
         hot_utility_h: Hot-utility film coefficient (W/m^2/K).
         cold_utility_h: Cold-utility film coefficient (W/m^2/K).
 
     Returns:
         The area target (m^2). It's NaN if a utility temperature you gave can't deliver
         or remove the heat, and infinite if ``dt_min`` is zero and the curves touch.
+
+    Raises:
+        ValueError: If a hot utility leaves warmer than it enters, or a cold one colder.
     """
     casc = heat_cascade(streams, dt_min)
     q_h = casc.hot_utility
@@ -137,11 +155,20 @@ def area_target(
 
     t_max, t_min = _temperature_extents(streams)
     dt = jnp.asarray(dt_min, dtype=float)
-    t_hu = t_max + dt if hot_utility_t is None else jnp.asarray(hot_utility_t, dtype=float)
-    t_cu = t_min - dt if cold_utility_t is None else jnp.asarray(cold_utility_t, dtype=float)
+    t_hu, t_hu_out = utility_range(hot_utility_t, t_max + dt, hot=True)
+    t_cu, t_cu_out = utility_range(cold_utility_t, t_min - dt, hot=False)
 
-    hot = _side_segments(streams, hot=True)
-    cold = _side_segments(streams, hot=False)
+    # A utility with a temperature range joins the composite curve of its side. One at a
+    # single temperature goes at the end of it.
+    balanced = list(streams)
+    if isinstance(hot_utility_t, tuple):
+        balanced.append(_utility_stream(t_hu, t_hu_out, q_h, hot_utility_h, hot=True))
+        q_hot, q_h = h_total, jnp.zeros_like(q_h)
+    if isinstance(cold_utility_t, tuple):
+        balanced.append(_utility_stream(t_cu, t_cu_out, q_c, cold_utility_h, hot=False))
+        q_c = jnp.zeros_like(q_c)
+    hot = _side_segments(balanced, hot=True)
+    cold = _side_segments(balanced, hot=False)
 
     # Hot side: process composite [0, q_hot] then the (isothermal) hot utility.
     hot_h_lo = jnp.concatenate([hot.h_lo, jnp.atleast_1d(q_hot)])
@@ -236,6 +263,12 @@ def units_target(streams: list[HeatStream], dt_min: ArrayLike) -> UnitsTarget:
     return UnitsTarget(units=units, above_pinch=n_above, below_pinch=n_below)
 
 
+def _capital(area: Array, units: Array, area_cost: tuple[ArrayLike, ...]) -> Array:
+    a, b, c = area_cost
+    units = jnp.maximum(units, 1.0)
+    return units * (a + b * (area / units) ** c)
+
+
 def capital_cost_target(
     streams: list[HeatStream],
     dt_min: ArrayLike,
@@ -259,10 +292,8 @@ def capital_cost_target(
         Cost ($).
     """
     area = area_target(streams, dt_min, **(area_kwargs or {}))
-    units = jnp.maximum(units_target(streams, dt_min).units, 1.0)
-    a, b, c = area_cost
-    area_each = area / units
-    return units * (a + b * area_each**c)
+    units = units_target(streams, dt_min).units
+    return _capital(area, units, area_cost)
 
 
 class SuperTargetResult(NamedTuple):
@@ -295,8 +326,8 @@ def total_annual_cost_target(
     streams: list[HeatStream],
     dt_min: ArrayLike,
     *,
-    hot_utility: str = "hp_steam",
-    cold_utility: str = "cooling_water",
+    hot_utility: str | Utility = "hp_steam",
+    cold_utility: str | Utility = "cooling_water",
     hours_per_year: ArrayLike = HOURS_PER_YEAR,
     interest_rate: ArrayLike = 0.1,
     years: ArrayLike = 10.0,
@@ -308,8 +339,9 @@ def total_annual_cost_target(
     Args:
         streams: Hot and cold process streams.
         dt_min: Minimum approach temperature (K).
-        hot_utility: Hot-utility key priced via `fugacio.sim.economics.UTILITIES`.
-        cold_utility: Cold-utility key priced via `fugacio.sim.economics.UTILITIES`.
+        hot_utility: Hot utility, as a key of `fugacio.sim.economics.UTILITIES` or a
+            `fugacio.sim.economics.Utility` with your own price.
+        cold_utility: Cold utility, given in the same way.
         hours_per_year: Operating hours per year.
         interest_rate: Annual interest rate for the capital-recovery factor.
         years: Project life (years) for the capital-recovery factor.
@@ -319,14 +351,52 @@ def total_annual_cost_target(
     Returns:
         A `SuperTargetResult`.
     """
+    dt = _f(dt_min)
+    require(dt >= 0.0, "dt_min can't be negative")
+    settings = _settings(
+        hot_utility=hot_utility,
+        cold_utility=cold_utility,
+        hours_per_year=hours_per_year,
+        interest_rate=interest_rate,
+        years=years,
+        area_cost=area_cost,
+        area_kwargs=area_kwargs,
+    )
+    return _tac_kernel(streams, dt, settings)
+
+
+def _f(value: ArrayLike) -> Array:
+    return jnp.asarray(value, dtype=float)
+
+
+def _settings(
+    *,
+    hot_utility: str | Utility = "hp_steam",
+    cold_utility: str | Utility = "cooling_water",
+    hours_per_year: ArrayLike = HOURS_PER_YEAR,
+    interest_rate: ArrayLike = 0.1,
+    years: ArrayLike = 10.0,
+    area_cost: tuple[float, float, float] = DEFAULT_AREA_COST,
+    area_kwargs: dict | None = None,
+) -> Any:
+    """The numbers that a cost target depends on, as arrays for its compiled kernel."""
+    kwargs = area_kwargs or {}
+    for name, hot in (("hot_utility_t", True), ("cold_utility_t", False)):
+        utility_range(kwargs.get(name), 0.0, hot=hot)  # the kernel can't raise an error
+    prices = _priced(hot_utility).price_per_gj, _priced(cold_utility).price_per_gj
+    numbers = (prices, hours_per_year, interest_rate, years, tuple(area_cost), kwargs)
+    return jax.tree_util.tree_map(_f, numbers)
+
+
+def _tac(streams: list[HeatStream], dt_min: Array, settings: Any) -> SuperTargetResult:
+    (hot_price, cold_price), hours, rate, years, area_cost, area_kwargs = settings
     casc = heat_cascade(streams, dt_min)
-    area = area_target(streams, dt_min, **(area_kwargs or {}))
+    area = area_target(streams, dt_min, **area_kwargs)
     units = units_target(streams, dt_min).units
-    capital = capital_cost_target(streams, dt_min, area_cost=area_cost, area_kwargs=area_kwargs)
-    ann_cap = annualized_capital(capital, rate=interest_rate, years=years)
-    op_cost = utility_cost(
-        casc.hot_utility, hot_utility, hours_per_year=hours_per_year
-    ) + utility_cost(casc.cold_utility, cold_utility, hours_per_year=hours_per_year)
+    capital = _capital(area, units, area_cost)
+    ann_cap = annualized_capital(capital, rate=rate, years=years)
+    heating = utility_cost(casc.hot_utility, Utility("hot", hot_price), hours_per_year=hours)
+    cooling = utility_cost(casc.cold_utility, Utility("cold", cold_price), hours_per_year=hours)
     return SuperTargetResult(
         dt_min=casc.dt_min,
         hot_utility=casc.hot_utility,
@@ -335,15 +405,19 @@ def total_annual_cost_target(
         units=units,
         capital=capital,
         annualized_capital=ann_cap,
-        utility_cost=op_cost,
-        total_annual_cost=ann_cap + op_cost,
+        utility_cost=heating + cooling,
+        total_annual_cost=ann_cap + heating + cooling,
     )
+
+
+_tac_kernel = jax.jit(_tac)
+_tac_curve = jax.jit(jax.vmap(_tac, in_axes=(None, 0, None)))
 
 
 def supertarget(
     streams: list[HeatStream],
     dt_min_grid: ArrayLike,
-    **kwargs: object,
+    **kwargs: Any,
 ) -> SuperTargetResult:
     """Vectorized `total_annual_cost_target` over a grid of ``dt_min`` values.
 
@@ -359,13 +433,9 @@ def supertarget(
     Returns:
         The costs at each temperature difference.
     """
-    grid = jnp.asarray(dt_min_grid, dtype=float)
-    results = [total_annual_cost_target(streams, float(dt), **kwargs) for dt in grid]  # type: ignore[arg-type]
-    stacked = {
-        field: jnp.stack([jnp.asarray(getattr(r, field)) for r in results])
-        for field in SuperTargetResult._fields
-    }
-    return SuperTargetResult(**stacked)
+    grid = jnp.atleast_1d(jnp.asarray(dt_min_grid, dtype=float))
+    require(jnp.all(grid >= 0.0), "dt_min can't be negative")
+    return _tac_curve(streams, grid, _settings(**kwargs))
 
 
 class OptimalDtMin(NamedTuple):
@@ -388,8 +458,8 @@ def optimal_dt_min(
     bounds: tuple[float, float] = (1.0, 60.0),
     grid: int = 121,
     refine_iters: int = 40,
-    hot_utility: str = "hp_steam",
-    cold_utility: str = "cooling_water",
+    hot_utility: str | Utility = "hp_steam",
+    cold_utility: str | Utility = "cooling_water",
     hours_per_year: ArrayLike = HOURS_PER_YEAR,
     interest_rate: ArrayLike = 0.1,
     years: ArrayLike = 10.0,
@@ -431,57 +501,7 @@ def optimal_dt_min(
             below 2, or no approach in the range has a finite cost, for example because
             a utility temperature in ``area_kwargs`` can't serve the streams.
     """
-
-    def tac(dt: ArrayLike) -> Array:
-        return total_annual_cost_target(
-            streams,
-            dt,
-            hot_utility=hot_utility,
-            cold_utility=cold_utility,
-            hours_per_year=hours_per_year,
-            interest_rate=interest_rate,
-            years=years,
-            area_cost=area_cost,
-            area_kwargs=area_kwargs,
-        ).total_annual_cost
-
-    lo, hi = float(bounds[0]), float(bounds[1])
-    if not 0.0 < lo < hi:
-        raise ValueError(f"bounds must satisfy 0 < lower < upper, not {lo:g} and {hi:g} K")
-    if grid < 2:
-        raise ValueError("grid must be at least 2")
-    xs = jnp.linspace(lo, hi, grid)
-    fs = jax.vmap(tac)(xs)
-    fs = jnp.where(jnp.isnan(fs), jnp.inf, fs)
-    i = int(jnp.argmin(fs))
-    if not bool(jnp.isfinite(fs[i])):
-        raise ValueError(
-            f"no approach between {lo:g} and {hi:g} K has a finite cost; check the "
-            "utility temperatures and the cost law"
-        )
-    # Golden-section polish within the bracket around the best grid point. The
-    # scalar objective is jitted so the refinement loop does not recompile.
-    tac = jax.jit(tac)
-    a = float(xs[max(i - 1, 0)])
-    b = float(xs[min(i + 1, grid - 1)])
-    c = b - _INV_PHI * (b - a)
-    d = a + _INV_PHI * (b - a)
-    fc, fd = float(tac(c)), float(tac(d))
-    for _ in range(refine_iters):
-        if fc < fd:
-            b, d, fd = d, c, fc
-            c = b - _INV_PHI * (b - a)
-            fc = float(tac(c))
-        else:
-            a, c, fc = c, d, fd
-            d = a + _INV_PHI * (b - a)
-            fd = float(tac(d))
-    # The bracket can hold a jump in the unit count, so keep the best point seen.
-    candidates = [(float(fs[i]), float(xs[i])), (float(tac(0.5 * (a + b))), 0.5 * (a + b))]
-    dt_star = jnp.asarray(min(candidates)[1])
-    target = total_annual_cost_target(
-        streams,
-        dt_star,
+    settings = _settings(
         hot_utility=hot_utility,
         cold_utility=cold_utility,
         hours_per_year=hours_per_year,
@@ -490,6 +510,43 @@ def optimal_dt_min(
         area_cost=area_cost,
         area_kwargs=area_kwargs,
     )
+
+    def tac(dt: float) -> float:
+        return float(_tac_kernel(streams, _f(dt), settings).total_annual_cost)
+
+    lo, hi = float(bounds[0]), float(bounds[1])
+    if not 0.0 < lo < hi:
+        raise ValueError(f"bounds must satisfy 0 < lower < upper, not {lo:g} and {hi:g} K")
+    if grid < 2:
+        raise ValueError("grid must be at least 2")
+    xs = jnp.linspace(lo, hi, grid)
+    fs = _tac_curve(streams, xs, settings).total_annual_cost
+    fs = jnp.where(jnp.isnan(fs), jnp.inf, fs)
+    i = int(jnp.argmin(fs))
+    if not bool(jnp.isfinite(fs[i])):
+        raise ValueError(
+            f"no approach between {lo:g} and {hi:g} K has a finite cost; check the "
+            "utility temperatures and the cost law"
+        )
+    # Golden-section polish within the bracket around the best grid point.
+    a = float(xs[max(i - 1, 0)])
+    b = float(xs[min(i + 1, grid - 1)])
+    c = b - _INV_PHI * (b - a)
+    d = a + _INV_PHI * (b - a)
+    fc, fd = tac(c), tac(d)
+    for _ in range(refine_iters):
+        if fc < fd:
+            b, d, fd = d, c, fc
+            c = b - _INV_PHI * (b - a)
+            fc = tac(c)
+        else:
+            a, c, fc = c, d, fd
+            d = a + _INV_PHI * (b - a)
+            fd = tac(d)
+    # The bracket can hold a jump in the unit count, so keep the best point seen.
+    candidates = [(float(fs[i]), float(xs[i])), (tac(0.5 * (a + b)), 0.5 * (a + b))]
+    dt_star = jnp.asarray(min(candidates)[1])
+    target = _tac_kernel(streams, _f(dt_star), settings)
     return OptimalDtMin(
         dt_min=dt_star,
         total_annual_cost=target.total_annual_cost,

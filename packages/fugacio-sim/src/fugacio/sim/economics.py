@@ -211,10 +211,9 @@ class EquipmentCost(NamedTuple):
 def lmtd(dt1: ArrayLike, dt2: ArrayLike) -> Array:
     """Log-mean temperature difference of the two terminal approaches.
 
-    Smooth everywhere for positive approaches: as ``dt1 -> dt2`` the value tends
-    to their common limit, with a series expansion used near equality so the
-    gradient stays finite. The result is NaN if an approach is negative, because the
-    temperatures cross.
+    Smooth everywhere for positive approaches: near ``dt1 = dt2``, a series replaces the
+    logarithm, so the first two derivatives stay right. The result is zero if one
+    approach is, and NaN if one is negative, because the temperatures cross.
 
     Args:
         dt1: Temperature difference at one end (K).
@@ -225,12 +224,14 @@ def lmtd(dt1: ArrayLike, dt2: ArrayLike) -> Array:
     """
     d1 = jnp.asarray(dt1, dtype=float)
     d2 = jnp.asarray(dt2, dtype=float)
-    ratio = d1 / d2
-    log_r = jnp.log(jnp.where(jnp.abs(ratio - 1.0) < 1e-6, 1.0, ratio))
-    safe = d2 * (ratio - 1.0) / jnp.where(jnp.abs(log_r) < 1e-12, 1.0, log_r)
-    # Near-equal terminals: LMTD ~ mean * (1 - (dt1-dt2)^2/(12 mean^2)).
-    mean = 0.5 * (d1 + d2)
-    return only_if((d1 >= 0.0) & (d2 >= 0.0), jnp.where(jnp.abs(ratio - 1.0) < 1e-6, mean, safe))
+    apart = (d1 > 0.0) & (d2 > 0.0)
+    a, b = jnp.where(apart, d1, 1.0), jnp.where(apart, d2, 1.0)
+    mean = 0.5 * (a + b)
+    x = (a - b) / (a + b)
+    near = jnp.abs(x) < 1e-3
+    logarithm = jnp.log(jnp.where(near, 2.0, a / b))
+    value = jnp.where(near, mean * (1.0 - x**2 / 3.0 - 4.0 * x**4 / 45.0), (a - b) / logarithm)
+    return only_if((d1 >= 0.0) & (d2 >= 0.0), jnp.where(apart, value, 0.0 * (d1 + d2)))
 
 
 def heat_exchanger_area(
@@ -508,7 +509,7 @@ class Utility:
     """
 
     name: str
-    price_per_gj: float
+    price_per_gj: ArrayLike
 
 
 #: Representative utility prices ($/GJ); screening-level values.
@@ -525,13 +526,13 @@ UTILITIES: dict[str, Utility] = {
 
 
 def utility_cost(
-    duty_w: ArrayLike, kind: str, *, hours_per_year: ArrayLike = HOURS_PER_YEAR
+    duty_w: ArrayLike, kind: str | Utility, *, hours_per_year: ArrayLike = HOURS_PER_YEAR
 ) -> Array:
     """Annual cost of a utility duty ($/yr) from its energy price.
 
     Args:
         duty_w: Duty (W); the magnitude is used (heating or cooling alike).
-        kind: Utility key in `UTILITIES`.
+        kind: Utility key in `UTILITIES`, or a `Utility` with your own price.
         hours_per_year: Operating hours per year.
 
     Returns:
@@ -540,10 +541,16 @@ def utility_cost(
     Raises:
         KeyError: For an unknown ``kind``.
     """
+    energy_gj = jnp.abs(jnp.asarray(duty_w)) * jnp.asarray(hours_per_year) * 3600.0 / 1e9
+    return energy_gj * _priced(kind).price_per_gj
+
+
+def _priced(kind: str | Utility) -> Utility:
+    if isinstance(kind, Utility):
+        return kind
     if kind not in UTILITIES:
         raise KeyError(f"unknown utility {kind!r}; known: {sorted(UTILITIES)}")
-    energy_gj = jnp.abs(jnp.asarray(duty_w)) * jnp.asarray(hours_per_year) * 3600.0 / 1e9
-    return energy_gj * UTILITIES[kind].price_per_gj
+    return UTILITIES[kind]
 
 
 # --------------------------------------------------------------------------- #

@@ -51,11 +51,11 @@ A column needs one specification for its condenser and one for its reboiler. Wit
 
 ## Side draws and stage duties
 
-A side draw takes liquid or vapor from a stage, and needs its own outlet after the distillate and the bottoms. Its `fraction` is [the ratio of the draw to the flow that continues](distillation.md#build-a-more-complex-column) past the stage. A stage duty adds heat to a stage, or removes it if it's negative:
+A side draw takes liquid or vapor from a stage, and needs its own outlet after the distillate and the bottoms. Give either its `rate`, a molar flow, or its `ratio`, which [compares the draw with the flow that continues](distillation.md#build-a-more-complex-column) past the stage. A stage duty adds heat to a stage, or removes it if it's negative:
 
 ```json
 {
-  "side_draws": [{"stage": 5, "phase": "liquid", "fraction": 0.1}],
+  "side_draws": [{"stage": 5, "phase": "liquid", "ratio": 0.1}],
   "stage_duties": [{"stage": 8, "duty": {"value": -50, "unit": "kW"}}]
 }
 ```

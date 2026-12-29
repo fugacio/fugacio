@@ -77,7 +77,7 @@ def test_column_with_a_pressure_profile_and_a_specified_side_draw():
                     "product": "middle",
                 },
             ],
-            "side_draws": [{"stage": 7, "phase": "liquid", "fraction": 0.2}],
+            "side_draws": [{"stage": 7, "phase": "liquid", "ratio": 0.2}],
         },
     }
     run = solve(case(LIGHT, unit, t=330, p=8.5e5, z=[0.4, 0.35, 0.25]))
@@ -91,12 +91,42 @@ def test_column_with_a_pressure_profile_and_a_specified_side_draw():
         p_bottom=8.2e5,
         efficiency=jnp.array(EFFICIENCY),
         specs=[reflux_ratio(3.0), purity("n-butane", "draw:0", 0.45)],
-        side_draws=[SideDraw(7, "liquid", 0.2)],
+        side_draws=[SideDraw(7, "liquid", ratio=0.2)],
         model=package,
     )
     draw = run["streams"]["middle"]["component_flow_mol_s"]
     assert draw == pytest.approx(direct.side_draws[0].n.tolist(), rel=1e-6)
     assert run["units"]["unit"]["profiles_si"]["p"][-1] == pytest.approx(8.2e5)
+
+
+def test_a_side_draw_with_a_set_rate_and_bad_side_draws():
+    unit = {
+        "kind": "column",
+        "outlets": ["top", "bottom", "middle"],
+        "settings": {
+            "n_stages": 8,
+            "feed_stages": [4],
+            "p": q(8, "bar"),
+            "specs": [
+                {"kind": "reflux_ratio", "value": 3},
+                {"kind": "distillate_rate", "value": q(4, "mol/s")},
+            ],
+            "side_draws": [{"stage": 6, "phase": "liquid", "rate": q(7.2, "kmol/h")}],
+        },
+    }
+    document = case(LIGHT, unit, t=330, p=8.5e5, z=[0.4, 0.35, 0.25])
+    run = solve(document)
+    assert run["accepted"], run["checks"]
+    totals = [sum(run["streams"][s]["component_flow_mol_s"]) for s in ("top", "bottom", "middle")]
+    assert totals == pytest.approx([4.0, 4.0, 2.0], rel=1e-7)
+
+    (draw,) = unit["settings"]["side_draws"]
+    draw["ratio"] = 0.2
+    with pytest.raises(CaseValidationError, match="give either rate or ratio"):
+        ProcessCase.from_dict(document)
+    del draw["ratio"], draw["rate"]
+    with pytest.raises(CaseValidationError, match="give either rate or ratio"):
+        ProcessCase.from_dict(document)
 
 
 def test_draw_ratio_above_one_and_a_feed_below_its_stage_pressure():
@@ -108,13 +138,27 @@ def test_draw_ratio_above_one_and_a_feed_below_its_stage_pressure():
             "feed_stages": [4],
             "p": q(8, "bar"),
             "specs": [{"kind": "reflux_ratio", "value": 3}, {"kind": "boilup_ratio", "value": 2}],
-            "side_draws": [{"stage": 6, "phase": "liquid", "fraction": 1.5}],
+            "side_draws": [{"stage": 6, "phase": "liquid", "ratio": 1.5}],
         },
     }
     run = solve(case(LIGHT, unit, t=320, p=7e5, z=[0.4, 0.35, 0.25]))
     limits = run["checks"]["unit_operating_limits"]
     assert not run["accepted"] and not limits["accepted"]
     assert "pressure of its stage" in limits["units"]["unit"]["issues"][0]
+
+
+def test_a_case_can_use_raoults_law():
+    unit = {
+        "kind": "flash",
+        "outlets": ["vapor", "liquid"],
+        "settings": {"t": q(80, "degC"), "p": q(110, "kPa")},
+    }
+    z = [0.45, 0.35, 0.2]
+    package = {"method": "ideal"}
+    components = ["acetone", "acetonitrile", "nitromethane"]
+    run = solve(case(components, unit, t=353.15, p=2e5, z=z, property_package=package))
+    assert run["accepted"], run["checks"]
+    assert run["streams"]["vapor"]["flow_mol_s"] == pytest.approx(8.1931, rel=1e-4)
 
 
 def test_stoichiometric_reactor_takes_the_extent_of_each_reaction_of_a_set():

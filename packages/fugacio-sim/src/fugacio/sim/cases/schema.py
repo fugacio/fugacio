@@ -65,7 +65,7 @@ def text(value: Any, path: str) -> str:
     """Read a description of at most 20000 characters.
 
     Args:
-        value: The value to read.
+        value: The value.
         path: Where the value sits in the document, for error messages.
 
     Returns:
@@ -80,11 +80,11 @@ def component_name(value: Any, path: str) -> str:
     """Resolve a component name to the database's own spelling.
 
     Args:
-        value: The value to read.
+        value: The value.
         path: Where the value sits in the document, for error messages.
 
     Returns:
-        The database's name.
+        The name in the database.
     """
     if not isinstance(value, str) or value.strip().lower() not in DATABASE:
         raise CaseValidationError(
@@ -192,11 +192,11 @@ def parse_overrides(overrides: Any, parameters: dict[str, Parameter]) -> dict[st
     """Convert explicit quantities for named parameters into SI values within their bounds.
 
     Args:
-        overrides: Parameter values for this study, as quantities by name.
+        overrides: Quantities by parameter name, or ``None``.
         parameters: Declared parameters, by name.
 
     Returns:
-        The replacement values, by the parameter's name.
+        Values in SI units, by parameter name.
     """
     if overrides is None:
         return {}
@@ -400,7 +400,7 @@ def _package_schema(raw: Any, components: tuple[str, ...]) -> None:
     supported = {"parameter_policy"}
     if method in ("pr", "srk", "rk", "vdw", "pcsaft"):
         supported |= {"kij", "use_database_kij"}
-    elif method in ("nrtl", "uniquac", "unifac", "dortmund"):
+    elif method in ("ideal", "nrtl", "uniquac", "unifac", "dortmund"):
         supported |= {"eos", "kij", "vapor", "poynting", "phi_saturation"}
         supported |= {"alpha_default"} if method == "nrtl" else set()
     opts = object_fields(d.get("options", {}), "property_package.options", allowed=supported)

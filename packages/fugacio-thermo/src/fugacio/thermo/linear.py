@@ -76,7 +76,7 @@ def residual_errors(
     x: Array,
     rhs: Array,
 ) -> tuple[Array, Array]:
-    """Backward error and relative residual of ``A x = rhs``, as in `LinearReport`.
+    """Check a solution of ``A x = rhs``.
 
     Args:
         matvec: Multiplies ``A`` by a vector or by several columns.
@@ -85,7 +85,7 @@ def residual_errors(
         rhs: Right-hand side, or several columns.
 
     Returns:
-        ``(backward_error, relative_residual)`` of each column, both dimensionless.
+        The backward error and the relative residual, as in `LinearReport`.
     """
     # Normwise errors for each RHS. Tiny individual equations or exactly zero
     # solution components mustn't impose componentwise relative accuracy on a

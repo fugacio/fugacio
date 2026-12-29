@@ -88,7 +88,8 @@ def equilibrium_reactor(
         feed: Inlet stream; reactions must be defined over ``feed.components``.
         reactions: One reaction, several sharing the feed's component order, or a
             validated `ReactionSet`.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         t_out: Isothermal outlet temperature (K); the default is the feed's.
         duty: Heat added (W) instead of ``t_out``; zero is adiabatic.
         dp: Non-negative pressure drop (Pa).
@@ -152,7 +153,8 @@ def cstr(
         reactions: Reaction(s) over ``feed.components``, or a `ReactionSet`.
         volume: Reacting-phase volume (m^3).
         rate_laws: One rate law per reaction; omit for a ReactionSet.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         t_out: Isothermal temperature (K); the default is the feed's.
         duty: Heat added (W) instead of ``t_out``; zero is adiabatic.
         t_init: Starting temperature (K) for a specified ``duty``; the default is the
@@ -213,7 +215,8 @@ def pfr(
         reactions: Reaction(s) over ``feed.components``, or a `ReactionSet`.
         volume: Reacting-phase volume (m^3).
         rate_laws: One rate law per reaction; omit for a ReactionSet.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         t_out: Isothermal temperature (K); the default is the feed's.
         duty: Heat added (W) instead of ``t_out``, distributed uniformly; zero
             is adiabatic.
@@ -298,7 +301,7 @@ def _stoichiometric_impl(
     generation = extent @ nu
     n_out = feed.n + generation
     slack = 1e-12 * jnp.maximum(feed.total, 1.0)
-    highest = temperature_range(feed.components)[1]
+    lowest, highest = temperature_range(feed.components)
     valid &= jnp.all(n_out >= -slack)
     n_out = jnp.maximum(n_out, 0.0)
     total = jnp.sum(n_out)
@@ -328,12 +331,14 @@ def _stoichiometric_impl(
         t = feed.t if energy is None else energy
         outlet = Stream(n_out, t, p, feed.components)
         heat = enthalpy_flow(outlet, model=pkg) + n_out @ hf - h_in
-        report = with_status(report, t > highest, SolveStatus.OUT_OF_DOMAIN)
+        report = with_status(report, (t < lowest) | (t > highest), SolveStatus.OUT_OF_DOMAIN)
     sound = outlet.report.converged & jnp.isfinite(heat)
     report = with_status(report, report.converged & ~sound, SolveStatus.NONFINITE)
     report = with_status(report, ~valid, SolveStatus.INVALID_INPUT)
     return gate_tree(
-        StoichiometricResult(outlet, heat, extent, generation, report), report.converged
+        StoichiometricResult(outlet, heat, extent, generation, report),
+        report.converged,
+        (feed, amount, energy, dp, nu, hf, pkg),
     )
 
 
@@ -383,25 +388,19 @@ def stoichiometric_reactor(
     enthalpies. The outlet can be in any phase, or in two.
 
     Args:
-        feed: Inlet stream; reactions must be defined over ``feed.components``.
-        reactions: One reaction, several sharing the feed's component order, or a
-            `ReactionSet`.
+        feed: Inlet stream.
+        reactions: One reaction, or a sequence of them.
         extent: Extent of each reaction (mol/s).
-        conversion: Instead of ``extent``, the fractional conversion of each reaction's
-            key reactant, between 0 and 1: that reaction's extent, relative to the one
-            that would use up what the feed holds.
-        key: The key reactant of each reaction, by name or index. A single reaction's
-            default is its limiting reactant; several reactions need it.
-        t_out: Outlet temperature (K); the default is the feed's. The duty follows.
-        duty: Heat added (W) instead of ``t_out``; zero is adiabatic. The outlet
-            temperature follows from a PH flash.
-        dp: Pressure drop (Pa), zero or more.
-        model: Property package; defaults to Peng-Robinson over the feed.
-        check: Raise for a failed concrete solve, and return NaN products for a traced
-            one. ``False`` returns the best attempt with its report.
+        conversion: Fraction of the ``key`` reactant that reacts, for each reaction.
+        key: Reactant that ``conversion`` refers to, by name or index, for each reaction.
+        t_out: Outlet temperature (K).
+        duty: Heat added (W).
+        dp: Pressure drop (Pa).
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+        check: Whether a failed solve raises.
 
     Returns:
-        A `StoichiometricResult`.
+        The outlet, the extents (mol/s), and the heat (W).
 
     Raises:
         ValueError: For conflicting or missing specifications, a conversion outside
@@ -521,7 +520,8 @@ def batch_reactor(
         reactions: Reaction(s) over ``feed.components``, or a `ReactionSet`.
         time: Batch time (s).
         rate_laws: One rate law per reaction; omit for a ReactionSet.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         volume: Volume of a rigid vessel (m^3); omit it for a constant pressure.
         t_out: Isothermal temperature (K); the default is the feed's. The heat to
             bring the charge there is part of ``heat``.
@@ -570,13 +570,15 @@ def batch_reactor(
 def conversion(feed: Stream, outlet: Stream, component: str | int) -> Array:
     """Fractional conversion of a feed component, ``(n_in - n_out) / n_in``.
 
+    ``component`` is a name or an index. The result is NaN if the feed has none of it.
+
     Args:
-        feed: Inlet stream.
-        outlet: Outlet stream, with the same components.
+        feed: Reactor feed.
+        outlet: Reactor outlet on the same components.
         component: Name or index of the component.
 
     Returns:
-        Fraction of the component that reacted, or NaN if the feed has none of it.
+        Fraction of the component that reacted.
     """
     index = component_index(feed.components, component)
     if outlet.components != feed.components:

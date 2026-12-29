@@ -247,8 +247,11 @@ def test_cli_complete_saved_workflow(tmp_path, capsys):
     from fugacio.sim.cases import CaseRun
 
     run = CaseRun.load(output)
-    assert main(["inspect", run.run_id, "--workspace", str(workspace), "--report"]) == 0
+    assert main(["inspect", run.run_id, "--workspace", str(workspace)]) == 0
     assert report.read_text() == run.markdown()
+    assert run.markdown() in capsys.readouterr().out
+    assert main(["inspect", run.run_id, "--workspace", str(workspace), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == run.to_dict()
     request = tmp_path / "sweep.json"
     write_json(request, {"grid": {"temperature": [{"value": 600, "unit": "K"}]}})
     assert main(["sweep", str(case), str(request), "--workspace", str(workspace)]) == 2
@@ -274,9 +277,9 @@ def test_cli_reports_every_artifact_kind_with_readable_files(tmp_path, capsys):
     capsys.readouterr()
     request = tmp_path / "sweep.json"
     write_json(request, {"grid": {"temperature": [{"value": 340, "unit": "K"}]}})
-    main(["sweep", str(case), str(request), "--workspace", str(workspace)])
+    main(["sweep", str(case), str(request), "--workspace", str(workspace), "--json"])
     sweep = json.loads(capsys.readouterr().out)
-    assert main(["inspect", sweep["artifact_id"], "--workspace", str(workspace), "--report"]) == 0
+    assert main(["inspect", sweep["artifact_id"], "--workspace", str(workspace)]) == 0
     assert capsys.readouterr().out.startswith("# Sweep\n")
 
 
@@ -387,19 +390,21 @@ def test_cli_names_the_mistake_in_a_study_request(tmp_path, capsys, command, req
     example_case().save(case)
     write_json(request, request_)
     assert main([command, str(case), str(request), "--workspace", str(tmp_path / "w")]) == 1
-    assert json.loads(capsys.readouterr().err)["error"].startswith(message)
+    assert capsys.readouterr().err.startswith("fugacio: error: " + message)
 
 
 def test_cli_names_a_file_that_it_cannot_read(tmp_path, capsys):
     broken = tmp_path / "broken.json"
     broken.write_text('{"name": "x",}')
     assert main(["validate", str(broken)]) == 1
-    error = json.loads(capsys.readouterr().err)["error"]
-    assert error.startswith(f"{broken}: not valid JSON:") and "line 1 column" in error
+    error = capsys.readouterr().err
+    assert (
+        error.startswith(f"fugacio: error: {broken}: not valid JSON:") and "line 1 column" in error
+    )
     assert main(["validate", str(tmp_path / "missing.json")]) == 1
-    assert "missing.json" in json.loads(capsys.readouterr().err)["error"]
+    assert "missing.json" in capsys.readouterr().err
     broken.write_bytes(b"\xff\xfe{")
-    assert main(["validate", str(broken)]) == 1
+    assert main(["validate", str(broken), "--json"]) == 1
     assert "UTF-8" in json.loads(capsys.readouterr().err)["error"]
 
 

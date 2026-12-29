@@ -14,8 +14,8 @@ up a plant:
 
 * any number of feeds, each on its own stage (`ColumnFeed`), entering at
   whatever thermal condition the feed stream carries;
-* liquid or vapor side draws (`SideDraw`) as a ratio to the phase flow that goes on
-  past a stage, and per-stage heat duties (`StageDuty`) for intercoolers and
+* liquid or vapor side draws (`SideDraw`) with a set rate, or as a ratio to the flow
+  that goes on past the stage, and per-stage heat duties (`StageDuty`) for intercoolers and
   interreboilers;
 * a total or partial condenser (or none, for an absorber), a kettle reboiler
   (or none, for a stripper), and an optional subcooled-reflux temperature;
@@ -36,7 +36,7 @@ the solve starts from an estimate of the products and a few bubble-point sweeps,
 follows the start-up of a column with a set reflux ratio and product rate to its
 steady state, and then moves the specifications to their targets. The converged column
 is differentiable with respect to the feeds, the pressure profile, the specifications,
-the side-draw fractions, the duties, and the property package by the implicit function
+the side draws, the duties, and the property package by the implicit function
 theorem, so column design variables can be optimized by gradient descent through a
 fully rigorous model.
 
@@ -47,7 +47,7 @@ no-reboiler configurations.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, NamedTuple
 
@@ -55,7 +55,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from fugacio.sim.compilation import share_kernels
+from fugacio.sim.compilation import make_room, share_kernels
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.reaction_units import reaction_parameter_validity
 from fugacio.sim.stream import Stream, component_index
@@ -81,6 +81,8 @@ _H_MOLAR_SCALE = 1.0e4
 _SWEEPS = 4
 #: Changes in mole fraction and in temperature (K) that one relaxation step aims for.
 _RELAX_X, _RELAX_T = 0.15, 20.0
+#: Ways to set a side draw.
+_DRAW_KINDS = ("rate", "ratio")
 #: Floor on any component flow used to seed the logarithmic unknowns (mol/s).
 _FLOW_FLOOR = 1.0e-12
 # Least vapor on a stage of the stand-in column, as a share of the feed. A stage that
@@ -112,20 +114,27 @@ class ColumnFeed:
 
 @dataclass(frozen=True)
 class SideDraw:
-    """A side product withdrawn from a stage.
+    """A side product withdrawn from a stage. Give its ``rate`` or its ``ratio``.
 
     Attributes:
         stage: Stage number (1 = top).
         phase: ``"liquid"`` or ``"vapor"``.
-        fraction: Draw flow divided by the flow of that phase that goes on to the next
+        rate: Flow of the draw (mol/s). Differentiable.
+        ratio: Flow of the draw divided by the flow of that phase that goes on to the next
             stage. A value ``s`` withdraws a share ``s / (1 + s)`` of the phase, so 0.25
-            withdraws 20%. To withdraw a share ``f``, pass ``f / (1 - f)``. A ratio
-            keeps the material balance well posed for any column traffic. Differentiable.
+            withdraws 20%. To withdraw a share ``f``, pass ``f / (1 - f)``. Differentiable.
     """
 
     stage: int
     phase: str = "liquid"
-    fraction: ArrayLike = 0.1
+    rate: ArrayLike | None = field(default=None, kw_only=True)
+    ratio: ArrayLike | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.phase not in ("liquid", "vapor"):
+            raise ValueError(f"a side draw's phase must be 'liquid' or 'vapor', got {self.phase!r}")
+        if (self.rate is None) == (self.ratio is None):
+            raise ValueError("a side draw needs either its rate (mol/s) or its ratio")
 
 
 @dataclass(frozen=True)
@@ -357,6 +366,7 @@ class _Structure:
     spec_products: tuple[str, ...]
     spec_stages: tuple[int | None, ...]
     subcooled: bool
+    draws_by_ratio: bool = False
     reacting: bool = False
 
     @property
@@ -408,10 +418,20 @@ def _stage_index(stage: int, n: int, what: str) -> int:
     return stage - 1
 
 
-def _product_flows(
-    name: str, liq: Array, v: Array, s_l: Array, s_v: Array, st: _Structure
-) -> Array:
-    """Component molar flows of a named product at the current iterate."""
+def _draw_ratios(liquid: Array, vapor: Array, theta: dict[str, Any]) -> tuple[Array, Array]:
+    """Side draws of each stage, as ratios to the flows that go on past it.
+
+    ``liquid`` and ``vapor`` hold the total flows that go on.
+    """
+    draws = theta["draws"]
+    return (
+        draws["liquid_ratio"] + draws["liquid_rate"] / liquid,
+        draws["vapor_ratio"] + draws["vapor_rate"] / vapor,
+    )
+
+
+def _product_flows(name: str, liq: Array, v: Array, theta: dict[str, Any], st: _Structure) -> Array:
+    """Component flows of a product by name."""
     if name == "distillate":
         return v[0]
     if name == "bottoms":
@@ -419,6 +439,7 @@ def _product_flows(
     if name.startswith("draw:"):
         k = int(name.split(":", 1)[1])
         j = st.draw_stages[k]
+        s_l, s_v = _draw_ratios(jnp.sum(liq, axis=1), jnp.sum(v, axis=1), theta)
         return s_l[j] * liq[j] if st.draw_phases[k] == "liquid" else s_v[j] * v[j]
     raise ValueError(f"unknown product {name!r}; use 'distillate', 'bottoms', or 'draw:<k>'")
 
@@ -558,7 +579,7 @@ def _spec_measures(
         elif kind == "stage_temperature":
             out.append(un.t[stage])
         elif kind in ("mole_fraction", "recovery", "component_flow"):
-            flows = _product_flows(prod, liq, v, theta["s_l"], theta["s_v"], st)
+            flows = _product_flows(prod, liq, v, theta, st)
             wanted = jnp.log(flows[comp])
             if kind == "mole_fraction":
                 others = jnp.arange(st.c) != comp
@@ -575,9 +596,7 @@ def _spec_measures(
                     *(f"draw:{k}" for k in range(len(st.draw_stages))),
                 )
                 rest = [
-                    _product_flows(name, liq, v, theta["s_l"], theta["s_v"], st)[comp]
-                    for name in names
-                    if name != prod
+                    _product_flows(name, liq, v, theta, st)[comp] for name in names if name != prod
                 ]
                 out.append(wanted - jnp.log(jnp.sum(jnp.stack(rest))))
         else:
@@ -637,8 +656,7 @@ def _residuals(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
     y = v / big_v[:, None]
     t = un.t
     p = theta["p"]
-    s_l = theta["s_l"]
-    s_v = theta["s_v"]
+    s_l, s_v = _draw_ratios(big_l, big_v, theta)
     eta = theta["eta"]
     f = theta["f"]
     hf = theta["hf"]
@@ -866,23 +884,25 @@ def _distillate_estimate(
 
 
 def _sustainable_draws(theta: dict[str, Any], ratio: Array, st: _Structure) -> dict[str, Array]:
-    """Side-draw ratios that leave the start-up column enough bottoms.
+    """Side draws that leave the start-up column enough bottoms.
 
     That column has a set reflux ratio and distillate rate, so its internal flows are
     known. Together, the draws may take half of what the distillate leaves of the feed.
     """
-    ratios = {name: theta[name] for name in ("s_l", "s_v")}
+    draws: dict[str, Array] = theta["draws"]
     if not st.has_condenser:
-        return ratios
-    rate = theta["traffic"]["distillate_rate"]
-    count = sum(jnp.sum(s > 0.0) for s in ratios.values())
-    most = 0.5 * jnp.maximum(theta["f_total"] - rate, 0.0) / jnp.maximum(count, 1)
+        return draws
+    distillate = theta["traffic"]["distillate_rate"]
+    count = sum(jnp.sum(draw > 0.0) for draw in draws.values())
+    most = 0.5 * jnp.maximum(theta["f_total"] - distillate, 0.0) / jnp.maximum(count, 1)
     fed = jnp.cumsum(jnp.sum(theta["f"], axis=1))
-    flows = {"s_l": ratio * rate + fed, "s_v": (ratio + 1.0) * rate}
-    return {
-        name: jnp.minimum(s, most / jnp.maximum(flows[name] - most, 0.05 * most))
-        for name, s in ratios.items()
-    }
+    flows = {"liquid": ratio * distillate + fed, "vapor": (ratio + 1.0) * distillate}
+
+    def limit(name: str) -> Array:
+        phase, kind = name.split("_")
+        return most if kind == "rate" else most / jnp.maximum(flows[phase] - most, 0.05 * most)
+
+    return {name: jnp.minimum(draw, limit(name)) for name, draw in draws.items()}
 
 
 class _Traffic(NamedTuple):
@@ -913,7 +933,6 @@ def _seed(
     f_total = theta["f_total"]
     z = jnp.sum(f, axis=0) / f_total
     p = theta["p"]
-    s_l, s_v = theta["s_l"], theta["s_v"]
 
     # Vapor / liquid portions of every feed at its own conditions.
     f_vap = jnp.zeros(n)
@@ -937,6 +956,8 @@ def _seed(
         big_l = jnp.maximum(cum_liq, 0.05 * f_total)
     big_l = jnp.maximum(big_l, 0.02 * f_total)
     big_v = jnp.maximum(big_v, 0.02 * f_total)
+
+    s_l, s_v = _draw_ratios(big_l, big_v, theta)
 
     # An absorber or a stripper keeps the temperatures of its feeds.
     refine_t = st.has_condenser or st.has_reboiler
@@ -1188,7 +1209,7 @@ def _solve(
     )
 
     def cold(_: Any = None) -> tuple[Array, Array, Array]:
-        start = {**fixed, **_sustainable_draws(fixed, ratio, st)}
+        start = {**fixed, "draws": _sustainable_draws(fixed, ratio, st)}
         return _seed(fixed["pkg"], st, start, jax.lax.stop_gradient(feeds), hints)
 
     warm = jnp.asarray(False)
@@ -1265,9 +1286,11 @@ def _solve(
         goals = along(m.origin, targets, m.goal)
         rate = jnp.where(m.relaxing, m.rate, 0.0)
         share = jnp.where(m.relaxing, 0.0, m.goal)
-        draws = {name: along(first, fixed[name], share) for name, first in first_draws.items()}
+        draws = {
+            name: along(first, fixed["draws"][name], share) for name, first in first_draws.items()
+        }
         path = {"relaxing": m.relaxing, "goals": goals, "rate": rate}
-        return {**fixed, **draws, "path": path}
+        return {**fixed, "draws": draws, "path": path}
 
     def arrive(m: _March, th: dict[str, Any]) -> _March:
         """Go on from a converged column: to the specifications, or closer to them."""
@@ -1436,16 +1459,18 @@ def _check_request(theta: dict[str, Any], st: _Structure) -> None:
         raise ValueError("the column pressure must be positive")
     if known(theta["eta"]) and not bool(jnp.all((theta["eta"] > 0.0) & (theta["eta"] <= 1.0))):
         raise ValueError("the stage efficiency must be above 0 and at most 1")
-    if known(theta["s_l"] + theta["s_v"]) and bool(jnp.any(theta["s_l"] + theta["s_v"] < 0.0)):
+    draws = theta["draws"]
+    if any(known(draw) and bool(jnp.any(draw < 0.0)) for draw in draws.values()):
         raise ValueError("a side draw can't be negative")
+    drawn = jnp.sum(draws["liquid_rate"] + draws["vapor_rate"])
     described = list(zip(st.spec_kinds, st.spec_components, st.spec_products, strict=True))
     if len(set(zip(described, st.spec_stages, strict=True))) < len(described):
         raise ValueError("the two specifications set the same quantity")
     rates = {"distillate_rate", "bottoms_rate"}
-    if rates == set(st.spec_kinds) and not st.draw_stages and not st.reacting:
+    if rates == set(st.spec_kinds) and not st.draws_by_ratio and not st.reacting:
         raise ValueError(
-            "distillate_rate and bottoms_rate say the same thing, because they add up to the "
-            "feed; replace one, for example with a reflux ratio"
+            "distillate_rate and bottoms_rate say the same thing, because the products add up "
+            "to the feed; replace one, for example with a reflux ratio"
         )
     for kind, comp, value in zip(st.spec_kinds, st.spec_components, theta["specs"], strict=True):
         if not known(value):
@@ -1461,6 +1486,16 @@ def _check_request(theta: dict[str, Any], st: _Structure) -> None:
         limited = kind in (*rates, "component_flow") and not st.reacting
         if limited and known(fed) and number >= float(fed):
             raise ValueError(f"the {name}, {number:g} mol/s, must be below the {fed:g} mol/s fed")
+        if limited and comp is None and known(fed - drawn) and number >= float(fed - drawn):
+            raise ValueError(
+                f"the {name}, {number:g} mol/s, and the side draws, {float(drawn):g} mol/s, must "
+                f"add up to less than the {float(fed):g} mol/s fed"
+            )
+    if not st.reacting and known(drawn - theta["f_total"]) and not drawn < theta["f_total"]:
+        raise ValueError(
+            f"the side draws, {float(drawn):g} mol/s, must be below the "
+            f"{float(theta['f_total']):g} mol/s fed"
+        )
 
 
 def rigorous_column(
@@ -1504,7 +1539,7 @@ def rigorous_column(
         specs: Column specifications; exactly one per condenser/reboiler present
             (two for a conventional column, one for a reboiled absorber, none
             for an absorber or stripper).
-        side_draws: Side products, each set by its draw ratio (see `SideDraw`).
+        side_draws: Side products, each set by its rate or its ratio (see `SideDraw`).
         stage_duties: Intermediate heat duties (W).
         efficiency: Murphree vapor efficiency, a scalar or one value per stage. It has
             no effect on the bottom stage or a total condenser, but it does apply to a
@@ -1532,7 +1567,7 @@ def rigorous_column(
     Returns:
         A `RigorousColumnResult` with the products, duties, and stage profiles, all
         differentiable with respect to the feeds, pressures, specifications,
-        draw fractions, duties, and the package parameters.
+        side draws, duties, and the package parameters.
 
     Raises:
         ValueError: for an inconsistent description (bad stage numbers, wrong
@@ -1560,9 +1595,6 @@ def rigorous_column(
             f"this column has {n_specs_needed} degree(s) of freedom "
             f"(condenser: {condenser}, reboiler: {reboiler}) but {len(specs)} spec(s) were given"
         )
-    for sd in side_draws:
-        if sd.phase not in ("liquid", "vapor"):
-            raise ValueError(f"side draw phase must be 'liquid' or 'vapor', got {sd.phase!r}")
     if reflux_temperature is not None and condenser != "total":
         raise ValueError("reflux_temperature applies to a total condenser only")
 
@@ -1581,6 +1613,7 @@ def rigorous_column(
         feed_stages=tuple(_stage_index(fd.stage, n, "feed") for fd in feeds),
         draw_stages=tuple(_stage_index(sd.stage, n, "side draw") for sd in side_draws),
         draw_phases=tuple(sd.phase for sd in side_draws),
+        draws_by_ratio=any(sd.ratio is not None for sd in side_draws),
         duty_stages=tuple(_stage_index(sq.stage, n, "stage duty") for sq in stage_duties),
         spec_kinds=tuple(sp.kind for sp in specs),
         spec_components=tuple(
@@ -1617,14 +1650,15 @@ def rigorous_column(
     # balances of the components that are present.
     absent = jnp.sum(f, axis=0) <= _FLOW_FLOOR
     f = f.at[st.feed_stages[0]].add(jnp.where(absent, _FLOW_FLOOR, 0.0))
-    s_l = jnp.zeros(n)
-    s_v = jnp.zeros(n)
+    draw_flows = {
+        f"{phase}_{kind}": jnp.zeros(n) for phase in ("liquid", "vapor") for kind in _DRAW_KINDS
+    }
     for sd, j in zip(side_draws, st.draw_stages, strict=True):
-        frac = jnp.asarray(sd.fraction, dtype=float)
-        if sd.phase == "liquid":
-            s_l = s_l.at[j].add(frac)
-        else:
-            s_v = s_v.at[j].add(frac)
+        for kind in _DRAW_KINDS:
+            value = getattr(sd, kind)
+            if value is not None:
+                name = f"{sd.phase}_{kind}"
+                draw_flows[name] = draw_flows[name].at[j].add(jnp.asarray(value, dtype=float))
     q = jnp.zeros(n)
     for sq, j in zip(stage_duties, st.duty_stages, strict=True):
         q = q.at[j].add(jnp.asarray(sq.duty, dtype=float))
@@ -1635,8 +1669,7 @@ def rigorous_column(
         "f": f,
         "hf": hf,
         "f_total": jnp.sum(f),
-        "s_l": s_l,
-        "s_v": s_v,
+        "draws": draw_flows,
         "q": q,
         "eta": eta,
         "specs": [jnp.asarray(sp.value, dtype=float) for sp in specs],
@@ -1666,7 +1699,8 @@ def rigorous_column(
         if sp.kind in ("reflux_ratio", "distillate_rate") and sp.kind not in hints:
             hints[sp.kind] = sp.value
         if sp.kind == "bottoms_rate" and "distillate_rate" not in hints:
-            hints["distillate_rate"] = theta["f_total"] - jnp.asarray(sp.value, dtype=float)
+            drawn = jnp.sum(draw_flows["liquid_rate"] + draw_flows["vapor_rate"])
+            hints["distillate_rate"] = theta["f_total"] - jnp.asarray(sp.value, dtype=float) - drawn
     # Canonical dtypes so repeated calls with the same structure hit the jit cache
     # whether the caller passed Python floats or arrays.
     canon = [
@@ -1680,6 +1714,9 @@ def rigorous_column(
         for s in feed_streams
     ]
     hints = {k: jnp.asarray(v, dtype=float) for k, v in hints.items()}
+    leaves, shape = jax.tree.flatten(theta)
+    traced = any(isinstance(leaf, jax.core.Tracer) for leaf in leaves)
+    make_room((st, shape, linear_solver, traced))
     u_star, solve_report = _solve(theta, canon, hints, st, tol, max_iter, linear_solver)
     valid = jnp.all(jnp.isfinite(raw_volumes)) & jnp.all(raw_volumes >= 0)
     if reactions is not None:
@@ -1691,7 +1728,6 @@ def rigorous_column(
     solve_report = solve_report._replace(
         status=jnp.where(valid, solve_report.status, SolveStatus.INVALID_INPUT)
     )
-    u_star = gate_derivative(u_star, solve_report.converged, theta)
     if check:
         labels = tuple(
             [f"stage {stage + 1}: material {comp}" for stage in range(n) for comp in components]
@@ -1708,6 +1744,8 @@ def rigorous_column(
             context += _closest_column(*jax.lax.stop_gradient((u_star, theta)), st)
         require_converged(solve_report, context, labels)
         u_star = jnp.where(solve_report.converged, u_star, jnp.nan)
+    # After the mask, which would hide the derivative of a failed solve.
+    u_star = gate_derivative(u_star, solve_report.converged, theta)
 
     # Assemble the result.
     un = _unpack(u_star, st)
@@ -1734,9 +1772,10 @@ def rigorous_column(
         components=components,
         vapor_n=jnp.zeros_like(liq[n - 1]),
     )
+    s_l, s_v = _draw_ratios(big_l, big_v, theta)
     draws = []
     for kdx, j in enumerate(st.draw_stages):
-        flows = _product_flows(f"draw:{kdx}", liq, v, s_l, s_v, st)
+        flows = _product_flows(f"draw:{kdx}", liq, v, theta, st)
         draws.append(
             Stream(
                 n=flows,

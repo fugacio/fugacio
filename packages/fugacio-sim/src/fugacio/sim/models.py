@@ -1,25 +1,25 @@
 """Model bridge: turn component *names* + a method choice into a property package.
 
-A flowsheet works in component *names*. `package_for` resolves those names to
-the curated constants (reusing the cached lookup in `fugacio.sim.properties`),
-assembles the activity model from the curated binary database (NRTL /
-UNIQUAC) or predictive group contribution (UNIFAC / modified UNIFAC), or the
+A flowsheet works in component *names*. `package_for` resolves those names to the
+curated constants (reusing the cached lookup in `fugacio.sim.properties`), assembles the
+activity model from the curated binary database (NRTL / UNIQUAC), predictive group
+contribution (UNIFAC / modified UNIFAC), or the assumption of an ideal solution, or the
 PC-SAFT and reference-fluid parameters, and returns a ready, differentiable
-`fugacio.thermo.PropertyPackage` (equilibrium *and* energy) with explicit
-parameter provenance. Its result is what every unit operation, the rigorous
-column, the phase diagrams, and the equation-oriented engine accept through
-their ``model`` argument, so a flowsheet switches from Peng-Robinson to NRTL by
-changing one method name, and stays end-to-end differentiable, including with
-respect to the thermodynamic parameters.
+`fugacio.thermo.PropertyPackage` (equilibrium *and* energy) with explicit parameter
+provenance. Its result is what every unit operation, the rigorous column, the phase
+diagrams, and the equation-oriented engine accept through their ``model`` argument, so a
+flowsheet switches from Peng-Robinson to NRTL by changing one method name, and stays
+end-to-end differentiable, including with respect to the thermodynamic parameters.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import jax
+import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim.properties import _resolve, default_package, resolve_package
@@ -45,6 +45,9 @@ from fugacio.thermo import (
     vapor_pressures_for,
 )
 
+if TYPE_CHECKING:
+    from fugacio.thermo.provenance import PackageEvidence
+
 ArrayLike = Array | float
 
 #: Cubic equations of state by the method name that selects them.
@@ -56,6 +59,7 @@ METHODS: tuple[str, ...] = (
     "srk",
     "rk",
     "vdw",
+    "ideal",
     "nrtl",
     "uniquac",
     "unifac",
@@ -63,6 +67,18 @@ METHODS: tuple[str, ...] = (
     "pcsaft",
     "iapws",
 )
+
+
+@dataclass(frozen=True)
+class IdealSolution:
+    """An `ActivityModel` in which every activity coefficient is 1 (Raoult's law)."""
+
+    def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
+        """Log activity coefficients, all zero."""
+        return jnp.zeros_like(jnp.asarray(x, dtype=float))
+
+
+jax.tree_util.register_dataclass(IdealSolution, data_fields=[], meta_fields=[])
 
 
 @dataclass(frozen=True)
@@ -110,6 +126,7 @@ def helmholtz_package_for(component: str) -> HelmholtzPackage:
     )
 
 
+_ACTIVITY_METHODS = ("ideal", "nrtl", "uniquac", "unifac", "dortmund")
 _GAMMA_PHI_OPTIONS = frozenset({"eos", "kij", "vapor", "poynting", "phi_saturation"})
 
 
@@ -141,18 +158,18 @@ def _build(names: tuple[str, ...], key: str, options: dict[str, Any]) -> Propert
         if kij is None and opts.get("use_database_kij", False):
             kij = kij_from_database(comps)
         return default_package(comps, eos=CUBICS[key], kij=kij)
-    if key in ("nrtl", "uniquac", "unifac", "dortmund"):
-        extra = {"nrtl": {"strict", "alpha_default"}, "uniquac": {"strict"}}.get(key, set())
+    if key in _ACTIVITY_METHODS:
+        extra = {"alpha_default"} if key == "nrtl" else set()
         opts = take(_GAMMA_PHI_OPTIONS | frozenset(extra))
         activity: Any
         if key == "nrtl":
             activity = nrtl_from_database(
-                comps,
-                strict=opts.pop("strict", False),
-                alpha_default=opts.pop("alpha_default", 0.3),
+                comps, strict=False, alpha_default=opts.pop("alpha_default", 0.3)
             )
         elif key == "uniquac":
-            activity = uniquac_from_database(comps, strict=opts.pop("strict", False))
+            activity = uniquac_from_database(comps, strict=False)
+        elif key == "ideal":
+            activity = IdealSolution()
         else:
             activity = UnifacModel(components=names, dortmund=key == "dortmund")
         return replace(
@@ -173,6 +190,27 @@ def _build(names: tuple[str, ...], key: str, options: dict[str, Any]) -> Propert
             raise ValueError("the reference-fluid package describes exactly one pure component")
         return helmholtz_package_for(comps[0])
     raise ValueError(f"unknown thermodynamic method {key!r}; choose one of {METHODS}")
+
+
+def _require_parameters(evidence: PackageEvidence) -> None:
+    """Raise a ``KeyError`` that names whatever ``evidence`` has no parameters for."""
+    method = evidence.method
+    pairs = [pair.components for pair in evidence.pairs if pair.kind == "missing"]
+    if method in ("nrtl", "uniquac") and pairs:
+        raise KeyError(
+            f"no curated {method.upper()} parameters for pairs: {pairs}; choose 'unifac' or "
+            "'dortmund' to predict them, pass parameter_policy='allow_ideal' to neglect them, "
+            "or build a gamma_phi_package from your own"
+        )
+    advice = "choose another method, or build a gamma_phi_package from your own parameters"
+    if evidence.missing_components:
+        names = ", ".join(evidence.missing_components)
+        raise KeyError(f"{method!r} has no group assignment for {names}; {advice}")
+    if pairs:
+        raise KeyError(
+            f"{method!r} has no interaction parameters between some groups of these pairs: "
+            f"{pairs}; {advice}"
+        )
 
 
 def package_for(
@@ -196,6 +234,9 @@ def package_for(
 
             * ``"pr"`` / ``"srk"`` / ``"rk"`` / ``"vdw"``: phi-phi cubic package.
               ``kij`` is zero unless you pass a matrix or ``use_database_kij=True``;
+            * ``"ideal"``: Raoult's law, an ideal solution under an ideal gas, with
+              measured vapor pressures. Options: as for ``"nrtl"``, without
+              ``alpha_default``;
             * ``"nrtl"`` / ``"uniquac"``: gamma-phi package with the curated
               binary parameters. Options: ``vapor`` (``"ideal"`` by default),
               ``poynting`` and ``phi_saturation`` (both off by default), ``eos`` and
@@ -220,7 +261,8 @@ def package_for(
     Raises:
         ValueError: For an unknown method, an invalid policy, or an unusable fit.
         TypeError: For an option the method doesn't accept.
-        KeyError: For missing curated parameters under the strict policy.
+        KeyError: For missing curated parameters under the strict policy, or groups that
+            UNIFAC has no parameters for.
     """
     from fugacio.thermo.measured_regression import MeasuredFit
     from fugacio.thermo.provenance import PackageEvidence, PairEvidence, database_evidence
@@ -267,8 +309,6 @@ def package_for(
             xr,
         )
         return replace(fitted, evidence=evidence)
-    if key in ("nrtl", "uniquac"):
-        options = {**options, "strict": not allow}
     pkg = _build(names, key, options)
     evidence = database_evidence(
         names,
@@ -277,13 +317,16 @@ def package_for(
         use_database_kij=options.get("use_database_kij", key == "pcsaft"),
         explicit_kij=options.get("kij") is not None,
     )
-    if key in ("unifac", "dortmund") and (
-        evidence.missing_components or any(pair.kind == "missing" for pair in evidence.pairs)
-    ):
-        raise KeyError(
-            "predictive method lacks group assignments or interaction parameters; inspect evidence"
+    _require_parameters(evidence)
+    if key == "ideal":
+        evidence = replace(
+            evidence,
+            pairs=tuple(
+                replace(p, kind="assumed_zero", source="Ideal solution") for p in evidence.pairs
+            ),
+            assumptions=("Ideal solution: every activity coefficient is 1.",),
         )
-    if key in ("nrtl", "uniquac", "unifac", "dortmund"):
+    if key in _ACTIVITY_METHODS:
         evidence = replace(
             evidence,
             assumptions=(
@@ -299,6 +342,7 @@ def package_for(
 
 __all__ = [
     "METHODS",
+    "IdealSolution",
     "UnifacModel",
     "helmholtz_package_for",
     "package_for",

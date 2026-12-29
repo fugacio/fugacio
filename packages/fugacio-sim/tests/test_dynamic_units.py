@@ -100,7 +100,7 @@ def test_mixing_tank_time_constant_is_residence_time() -> None:
         method="rk4",
         steps=200,
     )
-    assert float(x_tau[1]) == pytest.approx(1.0 - jnp.exp(-1.0), rel=1e-3)
+    assert float(x_tau[1]) == pytest.approx(1.0 - float(jnp.exp(-1.0)), rel=1e-3)
 
 
 # --------------------------------------------------------------------------- #
