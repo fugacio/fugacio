@@ -558,7 +558,8 @@ def reaction_reactor(
         feed: Inlet material and phase state.
         system: Validated reactions, kinetic laws, phase, and rate basis.
         kind: ``equilibrium``, ``cstr``, or ``pfr``.
-        model: Property package; defaults to Peng-Robinson.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson.
         volume: Reacting-phase volume (m^3), required positive for kinetic units.
         t_out: Isothermal temperature. Omission retains inlet T if duty is omitted.
         duty: Specified heat input (W); zero selects adiabatic operation.

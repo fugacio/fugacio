@@ -204,7 +204,8 @@ def reactive_flash(
             validated `ReactionSet`.
         t: Drum temperature (K).
         p: Drum pressure (Pa), at most the feed's.
-        model: Property package; defaults to Peng-Robinson over the feed.
+        model: Property package, or a method name such as ``"nrtl"``; defaults to
+            Peng-Robinson over the feed.
         tol: Chemical-equilibrium residual tolerance.
         max_iter: Iteration cap.
         check: Raise for a failed concrete solve, and return NaN products for a traced
