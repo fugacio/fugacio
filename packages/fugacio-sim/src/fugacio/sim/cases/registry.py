@@ -108,7 +108,7 @@ UNIT_TYPES: dict[str, UnitType] = {
         exactly_one=("t_out", "duty", "vapor_fraction"),
         description=(
             "Heater or cooler with an outlet temperature, duty, or outlet vapor-fraction "
-            "specification (any fraction for a pure fluid; 0 or 1 for a mixture)."
+            "specification, from 0 at the bubble point to 1 at the dew point."
         ),
     ),
     "valve": UnitType(

@@ -142,7 +142,7 @@ Give it exactly one of these:
 
 Always set `zones` when a stream boils or condenses. The exchanger is divided into that many sections of equal duty, each with its own temperature difference. With a single section, the example above would report a \(UA\) of 4.93 kW/K, which is a third too small to do the job. Raise `zones` until the \(UA\) stops changing: here it levels off at 7.42 kW/K, with 20 zones or more.
 
-A request that would break the second law, such as heating the cold stream above the hot inlet, returns the most that's feasible. The result's `report` is then marked infeasible, and `check()` raises an error.
+A request that would break the second law, such as heating the cold stream above the hot inlet, raises an error. With `check=False`, you get the most heat that's feasible instead, and the result's `report` is marked infeasible.
 
 ## Recover heat around a column
 

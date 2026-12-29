@@ -323,40 +323,42 @@ class Splitter(Block):
 
 @dataclass(frozen=True)
 class Heater(Block):
-    """Heater/cooler on a temperature *or* a duty specification.
+    """Heater/cooler on a temperature, duty, or vapor-fraction specification.
 
-    Provide exactly one of ``t_out`` (outlet temperature) or ``duty`` (signed
-    heat added, W). ``dp`` is the pressure drop across the block.
+    Provide exactly one of ``t_out``, ``duty``, and ``vapor_fraction``.
 
     Attributes:
-        t_out: Outlet temperature spec, or ``None`` if a duty is given.
-        duty: Heat-duty spec (W), or ``None`` if an outlet temperature is given.
+        t_out: Outlet temperature spec (K).
+        duty: Heat-duty spec (W), positive for heat added.
+        vapor_fraction: Outlet molar vapor-fraction spec, between 0 and 1.
         dp: Pressure drop (Pa).
     """
 
     t_out: Spec | None = None
     duty: Spec | None = None
+    vapor_fraction: Spec | None = None
     dp: Spec = 0.0
 
     def __post_init__(self) -> None:
-        """Validate that exactly one of ``t_out`` / ``duty`` is specified."""
-        if (self.t_out is None) == (self.duty is None):
-            raise ValueError("Heater requires exactly one of t_out or duty")
+        """Validate that exactly one specification is given."""
+        if sum(v is not None for v in (self.t_out, self.duty, self.vapor_fraction)) != 1:
+            raise ValueError("Heater requires exactly one of t_out, duty, or vapor_fraction")
 
     def forward(
         self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
     ) -> dict[str, Stream]:
         """Evaluate via `fugacio.sim.units.heater`."""
-        feed = streams[self.inlets[0]]
-        t_out = None if self.t_out is None else resolve(self.t_out, params)
-        duty = None if self.duty is None else resolve(self.duty, params)
-        res = _heater_unit(
-            feed,
-            t_out=t_out,
-            duty=duty,
-            dp=resolve(self.dp, params),
-            model=ctx.model,
-        )
+        given: dict[str, Any] = {
+            name: resolve(value, params)
+            for name, value in (
+                ("t_out", self.t_out),
+                ("duty", self.duty),
+                ("vapor_fraction", self.vapor_fraction),
+            )
+            if value is not None
+        }
+        dp = resolve(self.dp, params)
+        res = _heater_unit(streams[self.inlets[0]], **given, dp=dp, model=ctx.model)
         return {self.outlets[0]: res.outlet}
 
 
@@ -523,49 +525,54 @@ class ComponentSeparator(Block):
         return {self.outlets[0]: top, self.outlets[1]: bottom}
 
 
+_EXCHANGER_SPECS = ("duty", "t_hot_out", "t_cold_out", "min_approach", "ua")
+
+
 @dataclass(frozen=True)
 class HeatExchanger(Block):
     """Two-sided exchanger: a hot and a cold stream coupled by one duty.
 
     ``inlets`` must be ``(hot_in, cold_in)`` and ``outlets`` ``(hot_out,
-    cold_out)``. The same kernel as `fugacio.sim.heat_exchanger`, with one zone,
-    determines duty and phase inventories from exactly one closing specification.
+    cold_out)``. The same kernel as `fugacio.sim.heat_exchanger` determines duty
+    and phase inventories from exactly one closing specification.
 
     Attributes:
         duty: Duty spec (W), or ``None``.
         t_hot_out: Hot outlet temperature spec (K), or ``None``.
         t_cold_out: Cold outlet temperature spec (K), or ``None``.
+        min_approach: Smallest temperature approach spec (K), or ``None``.
         ua: Size spec ``UA`` (W/K), or ``None``.
         dp_hot: Hot-side pressure drop (Pa).
         dp_cold: Cold-side pressure drop (Pa).
-        flow: ``"counter"`` or ``"parallel"`` (used by the ``ua`` relation and
-            the forward seed).
+        flow: ``"counter"`` or ``"parallel"``.
+        zones: Number of equal-duty zones; use more when a side changes phase.
     """
 
     duty: Spec | None = None
     t_hot_out: Spec | None = None
     t_cold_out: Spec | None = None
+    min_approach: Spec | None = None
     ua: Spec | None = None
     dp_hot: Spec = 0.0
     dp_cold: Spec = 0.0
     flow: str = "counter"
+    zones: int = 1
 
     def __post_init__(self) -> None:
         """Validate that exactly one closing specification is given."""
-        given = [s for s in (self.duty, self.t_hot_out, self.t_cold_out, self.ua) if s is not None]
-        if len(given) != 1:
-            raise ValueError(
-                "HeatExchanger requires exactly one of duty, t_hot_out, t_cold_out, ua"
-            )
+        if sum(getattr(self, name) is not None for name in _EXCHANGER_SPECS) != 1:
+            raise ValueError(f"HeatExchanger requires exactly one of {', '.join(_EXCHANGER_SPECS)}")
         if len(self.inlets) != 2 or len(self.outlets) != 2:
             raise ValueError(
                 "HeatExchanger needs inlets (hot, cold) and outlets (hot_out, cold_out)"
             )
         if self.flow not in ("counter", "parallel"):
             raise ValueError("flow must be 'counter' or 'parallel'")
+        if self.zones < 1:
+            raise ValueError("zones must be at least 1")
 
     def _spec_kwargs(self, params: Mapping[str, Any]) -> dict[str, Any]:
-        for name in ("duty", "t_hot_out", "t_cold_out", "ua"):
+        for name in _EXCHANGER_SPECS:
             spec = getattr(self, name)
             if spec is not None:
                 return {name: resolve(spec, params)}
@@ -581,7 +588,9 @@ class HeatExchanger(Block):
             dp_hot=resolve(self.dp_hot, params),
             dp_cold=resolve(self.dp_cold, params),
             flow=self.flow,
+            zones=self.zones,
             model=ctx.model,
+            check=False,
             **self._spec_kwargs(params),
         )
 

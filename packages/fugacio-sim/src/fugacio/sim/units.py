@@ -43,7 +43,7 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
-from jax import Array
+from jax import Array, lax
 
 from fugacio.sim import unit_limits as limits
 from fugacio.sim.properties import (
@@ -63,6 +63,7 @@ from fugacio.thermo.diagnostics import (
     residual_report,
     with_status,
 )
+from fugacio.thermo.implicit import bracketed_root_with_info
 from fugacio.thermo.package import _is_pytree, _phase_classification
 
 ArrayLike = Array | float
@@ -264,7 +265,7 @@ def _flash_drum_impl(feed: Stream, t: Array, p: Array, pkg: Any, *, duty: bool) 
         result = pkg.flash_pt(t, p, z)
         return result.y * result.beta * total, result.x * (1.0 - result.beta) * total
 
-    vapor_flow, liquid_flow = jax.lax.cond(
+    vapor_flow, liquid_flow = lax.cond(
         jnp.isfinite(beta) & ((beta <= 0.0) | (beta >= 1.0)), single_phase, two_phase, None
     )
     report = detached.report
@@ -305,10 +306,10 @@ def _detached_flash(pkg: Any, t: Array, p: Array, z: Array) -> Any:
     through unchanged.
     """
     package, temperature, pressure, composition = jax.tree_util.tree_map(
-        lambda v: jax.lax.stop_gradient(v) if isinstance(v, Array | jax.core.Tracer) else v,
+        lambda v: lax.stop_gradient(v) if isinstance(v, Array | jax.core.Tracer) else v,
         (pkg, t, p, z),
     )
-    return jax.lax.stop_gradient(package.flash_pt_with_info(temperature, pressure, composition))
+    return lax.stop_gradient(package.flash_pt_with_info(temperature, pressure, composition))
 
 
 _flash_drum_kernel = jax.jit(_flash_drum_impl, static_argnames=("duty",))
@@ -406,12 +407,12 @@ def flash_drum(
 
 
 def _adiabatic_flash_impl(
-    feed: Stream, p: Array, duty: Array, t_init: Array, pkg: Any, *, allow_extrapolation: bool
+    feed: Stream, p: Array, duty: Array, pkg: Any, *, allow_extrapolation: bool
 ) -> FlashDrumResult:
     total = feed.total
     h_spec = molar_enthalpy(feed, model=pkg) + duty / jnp.where(total > 0, total, 1.0)
     z = _composition(feed.n)
-    solved = pkg.flash_ph_with_info(p, h_spec, z, t_init=t_init)
+    solved = pkg.flash_ph_with_info(p, h_spec, z, t_init=feed.t)
     state = solved.value
     _, report = _energy_state(pkg, solved, feed.n, p, feed.components, allow_extrapolation)
     vapor_n = state.beta * total * state.y
@@ -437,7 +438,6 @@ def adiabatic_flash(
     *,
     duty: ArrayLike = 0.0,
     model: Model = None,
-    t_init: ArrayLike = 300.0,
     allow_extrapolation: bool = False,
 ) -> FlashDrumResult:
     """Separate a feed at pressure ``p`` with heat ``duty`` added (a PH flash drum).
@@ -452,7 +452,6 @@ def adiabatic_flash(
         p: Drum pressure (Pa).
         duty: Heat added (W); zero for an adiabatic drum.
         model: Property package; defaults to Peng-Robinson over the feed.
-        t_init: Initial temperature guess (K) for the energy solve.
         allow_extrapolation: Accept states outside the parameters' observed bounds.
 
     Returns:
@@ -471,7 +470,6 @@ def adiabatic_flash(
         feed,
         _f(p),
         _f(duty),
-        _f(t_init),
         allow_extrapolation=allow_extrapolation,
     )
     _raise(result.report, "adiabatic flash", ("energy and equilibrium",))
@@ -486,36 +484,48 @@ def adiabatic_flash(
 def _saturation_outlet(
     feed: Stream, p_out: Array, fraction: Array, pkg: Any
 ) -> tuple[Stream, SolveReport]:
-    """Outlet at a specified vapor fraction.
-
-    A pure fluid takes any quality; a mixture is saturated liquid (0) or vapor (1).
-    """
+    """Outlet at a specified vapor fraction, between its bubble and dew points."""
     z = _composition(feed.n)
+    ok = (fraction >= 0.0) & (fraction <= 1.0)
+    bubble = pkg.bubble_temperature_with_info(p_out, z)
     if pkg.n_components == 1:
-        solved = pkg.bubble_temperature_with_info(p_out, z)
-        report = solved.report
-        t_out = solved.value.value
         vapor_n = fraction * feed.n
-        ok = (fraction >= 0.0) & (fraction <= 1.0)
-    else:
-        bubble = pkg.bubble_temperature_with_info(p_out, z)
-        dew = pkg.dew_temperature_with_info(p_out, z)
-        at_dew = fraction >= 0.5
-        report = jax.tree_util.tree_map(
-            lambda a, b: jnp.where(at_dew, a, b), dew.report, bubble.report
+        outlet = Stream(feed.n, bubble.value.value, p_out, feed.components, vapor_n)
+        return outlet, _checked(ok, bubble.report)
+    dew = pkg.dew_temperature_with_info(p_out, z)
+
+    def boiling(_: None) -> tuple[Array, Array, SolveReport]:
+        return bubble.value.value, jnp.zeros_like(feed.n), bubble.report
+
+    def condensing(_: None) -> tuple[Array, Array, SolveReport]:
+        return dew.value.value, feed.n, dew.report
+
+    def between(_: None) -> tuple[Array, Array, SolveReport]:
+        def residual(t: Array, theta: Any) -> Array:
+            package, p, composition, wanted = theta
+            return package.flash_pt(t, p, composition).beta - wanted
+
+        solved = bracketed_root_with_info(
+            residual,
+            (pkg, p_out, z, fraction),
+            lax.stop_gradient(bubble.value.value),
+            lax.stop_gradient(dew.value.value),
+            tol=1e-9,
         )
-        t_out = jnp.where(at_dew, dew.value.value, bubble.value.value)
-        vapor_n = jnp.where(at_dew, feed.n, jnp.zeros_like(feed.n))
-        ok = (fraction == 0.0) | (fraction == 1.0)
-    outlet = Stream(n=feed.n, t=t_out, p=p_out, components=feed.components, vapor_n=vapor_n)
-    return outlet, _checked(ok, report)
+        split = pkg.flash_pt(solved.value, p_out, z)
+        report = with_status(solved.report, ~bubble.report.converged, bubble.report.status)
+        report = with_status(report, report.converged & ~dew.report.converged, dew.report.status)
+        return solved.value, split.beta * feed.total * split.y, report
+
+    branch = jnp.where(fraction <= 0.0, 0, jnp.where(fraction >= 1.0, 1, 2))
+    t_out, vapor_n, report = lax.switch(branch, [boiling, condensing, between], None)
+    return Stream(feed.n, t_out, p_out, feed.components, vapor_n), _checked(ok, report)
 
 
 def _heater_impl(
     feed: Stream,
     value: Array,
     dp: Array,
-    t_init: Array,
     pkg: Any,
     *,
     spec: str,
@@ -526,7 +536,7 @@ def _heater_impl(
     h_in = molar_enthalpy(feed, model=pkg)
     if spec == "duty":
         h_spec = h_in + value / jnp.where(total > 0, total, 1.0)
-        solved = pkg.flash_ph_with_info(p_out, h_spec, _composition(feed.n), t_init=t_init)
+        solved = pkg.flash_ph_with_info(p_out, h_spec, _composition(feed.n), t_init=feed.t)
         outlet, report = _energy_state(
             pkg, solved, feed.n, p_out, feed.components, allow_extrapolation
         )
@@ -565,7 +575,6 @@ def heater(
     vapor_fraction: ArrayLike | None = None,
     dp: ArrayLike = 0.0,
     model: Model = None,
-    t_init: ArrayLike = 300.0,
     allow_extrapolation: bool = False,
 ) -> HeaterResult:
     """Heat or cool a stream on a temperature, duty, or vapor-fraction specification.
@@ -575,17 +584,28 @@ def heater(
     * ``t_out``: outlet temperature (K); the duty follows from the enthalpy change;
     * ``duty``: signed heat added (W); the outlet temperature follows from an
       isenthalpic solve, so partial vaporization/condensation is handled;
-    * ``vapor_fraction``: outlet molar vapor fraction at its saturation
-      temperature, any value in ``[0, 1]`` for a pure fluid (a condenser to
-      saturated liquid is ``0``) and ``0`` (bubble point) or ``1`` (dew point)
-      for a mixture.
+    * ``vapor_fraction``: outlet molar vapor fraction, from ``0`` (the bubble
+      point, as in a total condenser) to ``1`` (the dew point).
 
-    ``dp`` is the (non-negative) pressure drop across the block. A pure fluid
-    specified by ``t_out`` exactly at its saturation temperature is rejected:
-    its quality is undetermined, so use ``vapor_fraction`` or ``duty``.
+    A pure fluid specified by ``t_out`` exactly at its saturation temperature is
+    rejected: its quality is undetermined, so use ``vapor_fraction`` or ``duty``.
+
+    Args:
+        feed: Inlet `Stream`.
+        t_out: Outlet temperature (K).
+        duty: Heat added (W); negative for a cooler.
+        vapor_fraction: Outlet molar vapor fraction, between 0 and 1.
+        dp: Pressure drop across the block (Pa), zero or more.
+        model: Property package; defaults to Peng-Robinson over the feed.
+        allow_extrapolation: Accept an outlet that a ``duty`` puts outside the
+            parameters' observed bounds.
+
+    Returns:
+        The outlet, the duty, and the report.
 
     Raises:
-        ValueError: If not exactly one specification is given, or ``dp < 0``.
+        ValueError: If not exactly one specification is given, ``dp < 0``, or the
+            vapor fraction isn't between 0 and 1.
         ConvergenceError: If an eager solve fails.
     """
     specs = {"t_out": t_out, "duty": duty, "vapor_fraction": vapor_fraction}
@@ -593,6 +613,11 @@ def heater(
     if len(given) != 1:
         raise ValueError("heater requires exactly one of t_out, duty, or vapor_fraction")
     limits.require(jnp.asarray(dp) >= 0.0, "heater: the pressure drop can't be negative")
+    if vapor_fraction is not None:
+        quality = jnp.asarray(vapor_fraction)
+        limits.require(
+            (quality >= 0.0) & (quality <= 1.0), "heater: vapor_fraction must be between 0 and 1"
+        )
     pkg = resolve_package(feed.components, model)
     spec = given[0]
     value = specs[spec]
@@ -604,7 +629,6 @@ def heater(
         feed,
         _f(value),
         _f(dp),
-        _f(t_init),
         spec=spec,
         allow_extrapolation=allow_extrapolation,
     )
@@ -630,10 +654,10 @@ def heater(
 
 
 def _valve_impl(
-    feed: Stream, p_out: Array, t_init: Array, pkg: Any, *, allow_extrapolation: bool
+    feed: Stream, p_out: Array, pkg: Any, *, allow_extrapolation: bool
 ) -> tuple[Stream, SolveReport]:
     h_spec = molar_enthalpy(feed, model=pkg)
-    solved = pkg.flash_ph_with_info(p_out, h_spec, _composition(feed.n), t_init=t_init)
+    solved = pkg.flash_ph_with_info(p_out, h_spec, _composition(feed.n), t_init=feed.t)
     outlet, report = _energy_state(pkg, solved, feed.n, p_out, feed.components, allow_extrapolation)
     report = _checked(limits.pressure_not_raised(feed.p, p_out), report)
     report = _state_report((outlet,), report)
@@ -648,7 +672,6 @@ def valve(
     p_out: ArrayLike,
     *,
     model: Model = None,
-    t_init: ArrayLike = 300.0,
     allow_extrapolation: bool = False,
 ) -> Stream:
     """Isenthalpic (Joule-Thomson) pressure letdown to ``p_out``.
@@ -669,7 +692,6 @@ def valve(
         pkg,
         feed,
         _f(p_out),
-        _f(t_init),
         allow_extrapolation=allow_extrapolation,
     )
     _raise(report, "valve", ("outlet state",))
@@ -680,9 +702,7 @@ def _efficiency_ok(efficiency: Array) -> Array:
     return (efficiency > 0) & (efficiency <= 1)
 
 
-def _pump_impl(
-    feed: Stream, p_out: Array, efficiency: Array, t_init: Array, pkg: Any
-) -> PumpResult:
+def _pump_impl(feed: Stream, p_out: Array, efficiency: Array, pkg: Any) -> PumpResult:
     z = _composition(feed.n)
     vapor_fraction = jnp.where(
         feed.phase_known,
@@ -693,7 +713,7 @@ def _pump_impl(
     w_ideal = v_l * (p_out - feed.p)
     w_actual = w_ideal / efficiency
     h_out = molar_enthalpy(feed, model=pkg) + w_actual
-    solved = pkg.flash_ph_with_info(p_out, h_out, z, t_init=t_init)
+    solved = pkg.flash_ph_with_info(p_out, h_out, z, t_init=feed.t)
     outlet, report = _energy_state(pkg, solved, feed.n, p_out, feed.components, False)
     ok = (
         _efficiency_ok(efficiency)
@@ -714,7 +734,6 @@ def pump(
     *,
     efficiency: ArrayLike = 0.75,
     model: Model = None,
-    t_init: ArrayLike = 300.0,
 ) -> PumpResult:
     """Pump an (incompressible) liquid from ``feed.p`` to ``p_out``.
 
@@ -731,7 +750,7 @@ def pump(
     limits.require(_efficiency_ok(jnp.asarray(efficiency)), "pump: efficiency must be in (0, 1]")
     limits.require(limits.pressure_not_lowered(feed.p, p_out), "pump: " + limits.NO_PRESSURE_DROP)
     pkg = resolve_package(feed.components, model)
-    result = _run(_pump_kernel, _pump_impl, pkg, feed, _f(p_out), _f(efficiency), _f(t_init))
+    result = _run(_pump_kernel, _pump_impl, pkg, feed, _f(p_out), _f(efficiency))
     if not isinstance(result.report.status, jax.core.Tracer) and int(result.report.status) == int(
         SolveStatus.INVALID_INPUT
     ):
@@ -744,7 +763,6 @@ def _compress_impl(
     feed: Stream,
     p_out: Array,
     efficiency: Array,
-    t_init: Array,
     pkg: Any,
     *,
     is_turbine: bool,
@@ -752,14 +770,14 @@ def _compress_impl(
     z = _composition(feed.n)
     h_in = molar_enthalpy(feed, model=pkg)
     s_in = molar_entropy(feed, model=pkg)
-    iso = pkg.flash_ps_with_info(p_out, s_in, z, t_init=t_init)
+    iso = pkg.flash_ps_with_info(p_out, s_in, z, t_init=feed.t)
     iso_stream = Stream(
         feed.n, iso.value.t, p_out, feed.components, iso.value.beta * feed.total * iso.value.y
     )
     h_out_ideal = molar_enthalpy(iso_stream, model=pkg)
     w_ideal = h_out_ideal - h_in
     w_actual = efficiency * w_ideal if is_turbine else w_ideal / efficiency
-    solved = pkg.flash_ph_with_info(p_out, h_in + w_actual, z, t_init=t_init)
+    solved = pkg.flash_ph_with_info(p_out, h_in + w_actual, z, t_init=feed.t)
     outlet, report = _energy_state(pkg, solved, feed.n, p_out, feed.components, False)
     report = with_status(report, report.converged & ~iso.report.converged, iso.report.status)
     direction = (
@@ -782,7 +800,6 @@ def _machine(
     p_out: ArrayLike,
     efficiency: ArrayLike,
     model: Model,
-    t_init: ArrayLike,
     *,
     is_turbine: bool,
 ) -> WorkResult:
@@ -804,7 +821,6 @@ def _machine(
         feed,
         _f(p_out),
         _f(efficiency),
-        _f(t_init),
         is_turbine=is_turbine,
     )
     _raise(result.report, name, ("outlet state",))
@@ -817,7 +833,6 @@ def compressor(
     *,
     efficiency: ArrayLike = 0.75,
     model: Model = None,
-    t_init: ArrayLike = 300.0,
 ) -> WorkResult:
     """Compress a stream to ``p_out`` with an isentropic ``efficiency``, at most 1.
 
@@ -829,7 +844,7 @@ def compressor(
         ValueError: For an efficiency outside ``(0, 1]`` or ``p_out`` below the inlet.
         ConvergenceError: If an eager solve fails.
     """
-    return _machine(feed, p_out, efficiency, model, t_init, is_turbine=False)
+    return _machine(feed, p_out, efficiency, model, is_turbine=False)
 
 
 def turbine(
@@ -838,7 +853,6 @@ def turbine(
     *,
     efficiency: ArrayLike = 0.85,
     model: Model = None,
-    t_init: ArrayLike = 300.0,
 ) -> WorkResult:
     """Expand a stream to ``p_out`` with an isentropic ``efficiency``, at most 1.
 
@@ -850,7 +864,7 @@ def turbine(
         ValueError: For an efficiency outside ``(0, 1]`` or ``p_out`` above the inlet.
         ConvergenceError: If an eager solve fails.
     """
-    return _machine(feed, p_out, efficiency, model, t_init, is_turbine=True)
+    return _machine(feed, p_out, efficiency, model, is_turbine=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -920,9 +934,7 @@ def component_separator(
     return top, bottom
 
 
-def _mix_impl(
-    streams: tuple[Stream, ...], p_out: Array, t_init: Array, pkg: Any
-) -> tuple[Stream, SolveReport]:
+def _mix_impl(streams: tuple[Stream, ...], p_out: Array, pkg: Any) -> tuple[Stream, SolveReport]:
     components = streams[0].components
     n_total = jnp.sum(jnp.stack([s.n for s in streams]), axis=0)
     total = jnp.sum(n_total)
@@ -938,7 +950,7 @@ def _mix_impl(
     target = jnp.where(
         total > 0, h_in / jnp.where(total > 0, total, 1.0), molar_enthalpy(streams[0], model=pkg)
     )
-    solved = pkg.flash_ph_with_info(p_out, target, z, t_init=t_init)
+    solved = pkg.flash_ph_with_info(p_out, target, z, t_init=streams[0].t)
     outlet, report = _energy_state(pkg, solved, n_total, p_out, components, False)
     lowest = jnp.min(jnp.stack([s.p for s in streams]))
     report = _state_report((outlet,), _checked(limits.pressure_not_raised(lowest, p_out), report))
@@ -954,7 +966,6 @@ def mix(
     t: ArrayLike | None = None,
     p: ArrayLike | None = None,
     model: Model = None,
-    t_init: ArrayLike = 300.0,
 ) -> Stream:
     """Combine streams with an exact material balance and an adiabatic energy balance.
 
@@ -988,7 +999,7 @@ def mix(
         _raise(report, "mixer", ("outlet state",))
         return nan_unless_converged(outlet, report)
     pkg = resolve_package(components, model)
-    outlet, report = _run(_mix_kernel, _mix_impl, pkg, tuple(streams), _f(p_out), _f(t_init))
+    outlet, report = _run(_mix_kernel, _mix_impl, pkg, tuple(streams), _f(p_out))
     _raise(report, "mixer", ("outlet state",))
     return outlet
 
