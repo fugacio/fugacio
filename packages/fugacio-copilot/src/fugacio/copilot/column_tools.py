@@ -216,7 +216,7 @@ def _optimize_column_reflux(
         p=pressure,
         specs=[
             _distillate_rate(distillate_rate),
-            purity("distillate", lk, target_purity),
+            purity(lk, "distillate", target_purity),
         ],
         model=model,
     )

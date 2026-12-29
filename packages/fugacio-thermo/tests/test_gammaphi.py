@@ -7,8 +7,7 @@ import pytest
 from fugacio.thermo import components as comp
 from fugacio.thermo import gammaphi as gp
 from fugacio.thermo.activity.models import nrtl
-from fugacio.thermo.eos import PR
-from fugacio.thermo.reference import saturation_pressures
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 ARR = comp.component_arrays(["ethanol", "water"])
 ALPHA = jnp.array([[0.0, 0.3], [0.3, 0.0]])
@@ -25,11 +24,13 @@ def _ideal() -> object:
 def test_ideal_activity_recovers_raoult() -> None:
     x = jnp.array([0.4, 0.6])
     t = 350.0
-    p, y = gp.bubble_pressure_gamma(_ideal(), t, x, ARR["tc"], ARR["pc"], ARR["omega"])
-    psat = saturation_pressures(PR, t, ARR["tc"], ARR["pc"], ARR["omega"])
-    p_raoult = float(jnp.sum(x * psat))
-    assert float(p) == pytest.approx(p_raoult, rel=1e-4)
-    assert float(jnp.sum(y)) == pytest.approx(1.0, abs=1e-5)
+    measured = vapor_pressures_for(["ethanol", "water"])
+    p, y = gp.bubble_pressure_gamma(
+        _ideal(), t, x, ARR["tc"], ARR["pc"], ARR["omega"], vapor_pressure=measured
+    )
+    p_raoult = float(jnp.sum(x * measured.pressure(t)))
+    assert float(p) == pytest.approx(p_raoult, rel=1e-9)
+    assert float(jnp.sum(y)) == pytest.approx(1.0, abs=1e-9)
 
 
 def test_bubble_dew_round_trip() -> None:

@@ -44,11 +44,9 @@ from jax import Array
 
 from fugacio.thermo.components import get
 from fugacio.thermo.constants import P_REF, T_REF, R
-from fugacio.thermo.ideal import enthalpy_ig, entropy_ig, ideal_gas_coeffs
+from fugacio.thermo.ideal import CpCoeffs, enthalpy_ig, entropy_ig, ideal_gas_coeffs
 
 ArrayLike = Array | float
-
-CpCoeffs = tuple[Array, Array, Array, Array, Array]
 
 _SIDE_SEP = re.compile(r"<=>|<->|⇌|⇄|→|->|=")
 _TERM_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)?\s*(.+?)\s*$")
@@ -256,7 +254,7 @@ def reaction_arrays(components: Sequence[str]) -> tuple[Array, Array, CpCoeffs]:
     """Standard formation data for ``components`` from the curated database.
 
     Returns:
-        ``(hf, gf, (a, b, c, d, e))``: ideal-gas formation enthalpies and Gibbs
+        ``(hf, gf, (*cp))``: ideal-gas formation enthalpies and Gibbs
         energies (J/mol at 298.15 K) and the stacked ideal-gas ``Cp`` coefficients.
 
     Raises:
@@ -272,62 +270,30 @@ def reaction_arrays(components: Sequence[str]) -> tuple[Array, Array, CpCoeffs]:
     return hf, gf, ideal_gas_coeffs(comps)
 
 
-def delta_h_rxn(
-    nu: Array, t: ArrayLike, hf: Array, a: Array, b: Array, c: Array, d: Array, e: Array
-) -> Array:
+def delta_h_rxn(nu: Array, t: ArrayLike, hf: Array, *cp: ArrayLike) -> Array:
     """Standard enthalpy of reaction ``DH_rxn(T)`` (J/mol), via Kirchhoff's law."""
-    h_t = hf + enthalpy_ig(t, a, b, c, d, e)
+    h_t = hf + enthalpy_ig(t, *cp)
     return jnp.sum(nu * h_t)
 
 
-def delta_s_rxn(
-    nu: Array,
-    t: ArrayLike,
-    hf: Array,
-    gf: Array,
-    a: Array,
-    b: Array,
-    c: Array,
-    d: Array,
-    e: Array,
-) -> Array:
+def delta_s_rxn(nu: Array, t: ArrayLike, hf: Array, gf: Array, *cp: ArrayLike) -> Array:
     """Standard entropy of reaction ``DS_rxn(T)`` (J/mol/K)."""
     ds0 = (jnp.sum(nu * hf) - jnp.sum(nu * gf)) / T_REF
     # entropy_ig at p = P_REF is exactly the temperature integral of Cp/T.
-    ds_t = jnp.sum(nu * entropy_ig(t, P_REF, a, b, c, d, e))
+    ds_t = jnp.sum(nu * entropy_ig(t, P_REF, *cp))
     return ds0 + ds_t
 
 
-def delta_g_rxn(
-    nu: Array,
-    t: ArrayLike,
-    hf: Array,
-    gf: Array,
-    a: Array,
-    b: Array,
-    c: Array,
-    d: Array,
-    e: Array,
-) -> Array:
+def delta_g_rxn(nu: Array, t: ArrayLike, hf: Array, gf: Array, *cp: ArrayLike) -> Array:
     """Standard Gibbs energy of reaction ``DG_rxn(T) = DH_rxn - T DS_rxn`` (J/mol)."""
-    dh = delta_h_rxn(nu, t, hf, a, b, c, d, e)
-    ds = delta_s_rxn(nu, t, hf, gf, a, b, c, d, e)
+    dh = delta_h_rxn(nu, t, hf, *cp)
+    ds = delta_s_rxn(nu, t, hf, gf, *cp)
     return dh - jnp.asarray(t) * ds
 
 
-def equilibrium_constant(
-    nu: Array,
-    t: ArrayLike,
-    hf: Array,
-    gf: Array,
-    a: Array,
-    b: Array,
-    c: Array,
-    d: Array,
-    e: Array,
-) -> Array:
+def equilibrium_constant(nu: Array, t: ArrayLike, hf: Array, gf: Array, *cp: ArrayLike) -> Array:
     """Thermodynamic equilibrium constant ``K(T) = exp(-DG_rxn / R T)``."""
-    dg = delta_g_rxn(nu, t, hf, gf, a, b, c, d, e)
+    dg = delta_g_rxn(nu, t, hf, gf, *cp)
     return jnp.exp(-dg / (R * jnp.asarray(t)))
 
 
@@ -344,9 +310,9 @@ def reaction_properties(reaction: Reaction, t: ArrayLike) -> ReactionProperties:
     """
     nu = reaction.nu
     check_elements(reaction.components, nu)
-    hf, gf, (a, b, c, d, e) = reaction_arrays(reaction.components)
-    dh = delta_h_rxn(nu, t, hf, a, b, c, d, e)
-    ds = delta_s_rxn(nu, t, hf, gf, a, b, c, d, e)
+    hf, gf, cp = reaction_arrays(reaction.components)
+    dh = delta_h_rxn(nu, t, hf, *cp)
+    ds = delta_s_rxn(nu, t, hf, gf, *cp)
     dg = dh - jnp.asarray(t) * ds
     ln_k = -dg / (R * jnp.asarray(t))
     return ReactionProperties(delta_h=dh, delta_s=ds, delta_g=dg, ln_k=ln_k, k=jnp.exp(ln_k))

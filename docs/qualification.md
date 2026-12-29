@@ -37,14 +37,14 @@ len(train), len(test)  # (45, 72)
 
 fit = fit_measured_nrtl(train)
 validation = validate_fit(fit, test)
-validation["accepted"]                            # True
-validation["metrics"]["pressure_relative_rmse"]  # 0.0371; the limit is 0.05
-validation["metrics"]["vapor_fraction_rmse"]     # 0.0348; the limit is 0.05
+validation["accepted"]                            # False
+validation["metrics"]["pressure_relative_rmse"]  # 0.0510; the limit is 0.05
+validation["metrics"]["vapor_fraction_rmse"]     # 0.0393; the limit is 0.05
 ```
 
 --8<-- "figures/holdout.html"
 
-This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K.
+This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K. The fit describes its own data to within 1% and still misses the pressure limit here, by a small margin. Data over 28 K don't determine well how the activity coefficients change with temperature, so don't use this fit far above 335 K.
 
 `grouped_split` can also hold out temperatures or individual data sets, and it always keeps points from one measurement together. Holding out a whole publication is the strongest choice, because it also tests for errors specific to one laboratory.
 

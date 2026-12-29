@@ -17,6 +17,7 @@ volatility between the keys and distribute to both products.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import NamedTuple
 
 import jax
@@ -51,7 +52,7 @@ def relative_volatility(
     z = jnp.asarray(z)
     k = model.k_values(t, p, z, z)
     names = getattr(model, "component_names", ()) or tuple(map(str, range(z.size)))
-    return k / k[component_index(ref, names)]
+    return k / k[component_index(names, ref)]
 
 
 def _require_keys(alpha: Array, lk: int, hk: int) -> None:
@@ -120,7 +121,14 @@ def underwood_min_reflux(
     x_d = jnp.asarray(x_d, dtype=float)
     alpha = jnp.asarray(alpha, dtype=float)
     _require_keys(alpha, lk, hk)
+    quality = jnp.asarray(q, dtype=float)
+    return _underwood(z, x_d, alpha, quality, lk, hk, float(tol), int(max_iter))
 
+
+@partial(jax.jit, static_argnames=("lk", "hk", "tol", "max_iter"))
+def _underwood(
+    z: Array, x_d: Array, alpha: Array, quality: Array, lk: int, hk: int, tol: float, max_iter: int
+) -> tuple[Array, Array]:
     def equation(s: Array, params: tuple[Array, ...]) -> Array:
         """The first equation at ``lo + s * gap``, multiplied by its two poles.
 
@@ -137,7 +145,6 @@ def underwood_min_reflux(
         )
         return jnp.sum(alpha_ * z_ * factor) - (1.0 - q_) * (hi - lo) * left * right
 
-    quality = jnp.asarray(q, dtype=float)
     present = z > 0.0
     low, high = alpha[hk], alpha[lk]
 

@@ -71,9 +71,9 @@ from fugacio.thermo import (
 from fugacio.thermo import (
     mixture_surface_tension as _surface_tension,
 )
+from fugacio.thermo.ideal import CpCoeffs
 
 ArrayLike = Array | float
-CpCoeffs = tuple[Array, Array, Array, Array, Array]
 
 #: What a unit accepts as its thermodynamic method: a property package, or
 #: ``None`` for the Peng-Robinson default over the stream's components.

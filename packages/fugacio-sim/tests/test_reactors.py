@@ -170,16 +170,19 @@ def test_equilibrium_reactor_solves_any_feed(reactions: list[Reaction], adiabati
     assert np.all(np.asarray(res.report.status)[failed] == int(SolveStatus.OUT_OF_DOMAIN))
     assert adiabatic or not np.any(failed)
     if np.any(failed):
-        limit = jax.jit(jax.vmap(lambda *a: react(*a, None)))(n, np.full(size, 2000.0), p)
+        limit = jax.jit(jax.vmap(lambda *a: react(*a, None)))(n, np.full(size, 3500.0), p)
         assert np.all(np.asarray(check(limit.outlet.n, limit.outlet.t, p)[0])[failed] < fed[failed])
 
 
-def test_equilibrium_reactor_explains_a_flame_beyond_the_data() -> None:
-    feed = Stream(
-        jnp.array([1.0, 2.0, 0.0, 0.0, 0.0]), jnp.asarray(500.0), jnp.asarray(1e5), COMBUSTION
-    )
-    with pytest.raises(ConvergenceError, match="2000 K"):
-        equilibrium_reactor(feed, BURN, duty=0.0)
+def test_a_flame_in_air_is_solved_and_one_beyond_the_data_is_explained() -> None:
+    air = jnp.array([1.0, 2.0, 0.0, 0.0, 7.52])
+    feed = Stream(air, jnp.asarray(298.15), jnp.asarray(1e5), COMBUSTION)
+    flame = equilibrium_reactor(feed, BURN, duty=0.0)
+    # Textbooks give about 2330 K for complete combustion without dissociation.
+    assert float(flame.outlet.t) == pytest.approx(2330.0, abs=10.0)
+    oxygen = Stream(air.at[4].set(0.0), jnp.asarray(298.15), jnp.asarray(1e5), COMBUSTION)
+    with pytest.raises(ConvergenceError, match="50 to 3500 K"):
+        equilibrium_reactor(oxygen, BURN, duty=0.0)
 
 
 # --------------------------------------------------------------------------- #

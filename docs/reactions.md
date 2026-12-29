@@ -23,7 +23,7 @@ cold.delta_h  # -91880 J/mol, so the reaction releases heat
 cold.k        # 558035
 
 hot = reaction_properties(synthesis, 700.0)
-hot.k         # 8.909e-05
+hot.k         # 8.827e-05
 ```
 
 The equilibrium constant falls by almost ten orders of magnitude between room temperature and 700 K. Ammonia is favored when it's cold, but the reaction is then far too slow, and that conflict shapes the whole process.
@@ -41,12 +41,12 @@ from fugacio.thermo.reaction_equilibrium import equilibrium
 
 feed = jnp.array([1.0, 3.0, 0.0])
 result = equilibrium(synthesis, feed, 700.0, 100e5)
-result.y       # [0.2006, 0.6019, 0.1974]
-result.extent  # [0.3298], so 33% of the nitrogen reacts
+result.y       # [0.2008, 0.6024, 0.1968]
+result.extent  # [0.3289], so 33% of the nitrogen reacts
 
 # How much does each bar of pressure help?
 slope = jax.grad(lambda p: equilibrium(synthesis, feed, 700.0, p).y[2])
-slope(100e5) * 1e5  # 0.001323
+slope(100e5) * 1e5  # 0.001321
 ```
 
 --8<-- "figures/ammonia.html"
@@ -65,8 +65,8 @@ feed = Stream.from_fractions(
 )
 
 isothermal = equilibrium_reactor(feed, synthesis, t_out=700.0)
-isothermal.duty / 1e3                     # -914.8 kW must be removed
-conversion(feed, isothermal.outlet, 0)    # 0.342 of the nitrogen
+isothermal.duty / 1e3                     # -910.4 kW must be removed
+conversion(feed, isothermal.outlet, 0)    # 0.341 of the nitrogen
 
 adiabatic = equilibrium_reactor(feed, synthesis, duty=0.0)
 adiabatic.outlet.t                        # 820.3 K
@@ -136,7 +136,7 @@ slow = PowerLaw(
 cold = cstr(feed, synthesis, 0.01, slow, duty=0.0)
 hot = cstr(feed, synthesis, 0.01, slow, duty=0.0, t_init=1200.0)
 cold.outlet.t  # 705.8 K, barely reacting
-hot.outlet.t   # 1593 K, ignited
+hot.outlet.t   # 1579 K, ignited
 ```
 
 ### Follow a batch
@@ -148,7 +148,7 @@ from fugacio.sim import batch_reactor
 
 batch = batch_reactor(feed, kinetics, 60.0, volume=0.1, t_out=700.0)
 batch.contents.p / 1e5  # 58.1 bar after a minute
-batch.heat / 1e3        # -72.1 kJ
+batch.heat / 1e3        # -71.9 kJ
 ```
 
 Without a `volume`, the batch stays at the feed's pressure. `batch.time`, `batch.component_profile`, `batch.temperature_profile`, and `batch.pressure_profile` hold the whole path.

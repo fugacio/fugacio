@@ -85,57 +85,57 @@
     <NumValues>
       <VariableValue><nVarNumber>1</nVarNumber><nVarValue>353.15</nVarValue></VariableValue>
       <VariableValue><nVarNumber>2</nVarNumber><nVarValue>0.05</nVarValue></VariableValue>
-      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>77.2748</nPropValue></PropertyValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>79.2934</nPropValue></PropertyValue>
     </NumValues>
     <NumValues>
       <VariableValue><nVarNumber>1</nVarNumber><nVarValue>353.15</nVarValue></VariableValue>
       <VariableValue><nVarNumber>2</nVarNumber><nVarValue>0.10</nVarValue></VariableValue>
-      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>92.8891</nPropValue></PropertyValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>94.1787</nPropValue></PropertyValue>
     </NumValues>
     <NumValues>
       <VariableValue><nVarNumber>1</nVarNumber><nVarValue>353.15</nVarValue></VariableValue>
       <VariableValue><nVarNumber>2</nVarNumber><nVarValue>0.20</nVarValue></VariableValue>
-      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>103.5888</nPropValue></PropertyValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>104.3220</nPropValue></PropertyValue>
     </NumValues>
     <NumValues>
       <VariableValue><nVarNumber>1</nVarNumber><nVarValue>353.15</nVarValue></VariableValue>
       <VariableValue><nVarNumber>2</nVarNumber><nVarValue>0.30</nVarValue></VariableValue>
-      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>105.8738</nPropValue></PropertyValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>106.4592</nPropValue></PropertyValue>
     </NumValues>
     <NumValues>
       <VariableValue><nVarNumber>1</nVarNumber><nVarValue>353.15</nVarValue></VariableValue>
       <VariableValue><nVarNumber>2</nVarNumber><nVarValue>0.40</nVarValue></VariableValue>
-      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>106.6537</nPropValue></PropertyValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>107.1691</nPropValue></PropertyValue>
     </NumValues>
     <NumValues>
       <VariableValue><nVarNumber>1</nVarNumber><nVarValue>353.15</nVarValue></VariableValue>
       <VariableValue><nVarNumber>2</nVarNumber><nVarValue>0.50</nVarValue></VariableValue>
-      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>107.4583</nPropValue></PropertyValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>107.8615</nPropValue></PropertyValue>
     </NumValues>
     <NumValues>
       <VariableValue><nVarNumber>1</nVarNumber><nVarValue>353.15</nVarValue></VariableValue>
       <VariableValue><nVarNumber>2</nVarNumber><nVarValue>0.60</nVarValue></VariableValue>
-      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>108.3245</nPropValue></PropertyValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>108.5036</nPropValue></PropertyValue>
     </NumValues>
     <NumValues>
       <VariableValue><nVarNumber>1</nVarNumber><nVarValue>353.15</nVarValue></VariableValue>
       <VariableValue><nVarNumber>2</nVarNumber><nVarValue>0.70</nVarValue></VariableValue>
-      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>108.7429</nPropValue></PropertyValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>108.5182</nPropValue></PropertyValue>
     </NumValues>
     <NumValues>
       <VariableValue><nVarNumber>1</nVarNumber><nVarValue>353.15</nVarValue></VariableValue>
       <VariableValue><nVarNumber>2</nVarNumber><nVarValue>0.80</nVarValue></VariableValue>
-      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>107.8436</nPropValue></PropertyValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>106.9479</nPropValue></PropertyValue>
     </NumValues>
     <NumValues>
       <VariableValue><nVarNumber>1</nVarNumber><nVarValue>353.15</nVarValue></VariableValue>
       <VariableValue><nVarNumber>2</nVarNumber><nVarValue>0.90</nVarValue></VariableValue>
-      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>104.3223</nPropValue></PropertyValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>102.3625</nPropValue></PropertyValue>
     </NumValues>
     <NumValues>
       <VariableValue><nVarNumber>1</nVarNumber><nVarValue>353.15</nVarValue></VariableValue>
       <VariableValue><nVarNumber>2</nVarNumber><nVarValue>0.95</nVarValue></VariableValue>
-      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>100.9987</nPropValue></PropertyValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>98.3039</nPropValue></PropertyValue>
     </NumValues>
   </PureOrMixtureData>
 </DataReport>

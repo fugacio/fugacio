@@ -53,6 +53,7 @@ from scipy.optimize import curve_fit
 
 from fugacio.thermo.components import DATABASE
 from fugacio.thermo.constants import ATM, R
+from fugacio.thermo.vapor_pressure import ambrose_walton, boiling_point_omega
 
 OUT = "packages/fugacio-thermo/src/fugacio/thermo/_property_data.py"
 
@@ -603,6 +604,113 @@ def liquid_heat_capacity(cas: str, name: str, tc: float) -> Row | None:
     return row
 
 
+def _wagner_basis(t: np.ndarray, tc: float) -> np.ndarray:
+    """The terms of ``ln(P/Pc)`` in the Wagner 2.5-5 equation."""
+    tr = np.asarray(t, dtype=float) / tc
+    tau = np.maximum(1.0 - tr, 0.0)
+    return np.stack([tau, tau**1.5, tau**2.5, tau**5], axis=-1) / tr[..., None]
+
+
+def _psat_sources(
+    cas: str, tc: float
+) -> list[tuple[str, float, Callable[[float], float], float, float]]:
+    """Published correlations ``(name, penalty, Psat(T), tmin, tmax)`` of a component.
+
+    The penalty orders sources of similar quality by how closely they were reviewed.
+    """
+    found: list[tuple[str, float, Callable[[float], float], float, float]] = []
+    if _has(vap.Psat_data_Perrys2_8, cas):
+        r = vap.Psat_data_Perrys2_8.loc[cas]
+        c1, c2, c3, c4, c5 = (_finite(r[f"C{i}"]) for i in range(1, 6))
+        found.append(
+            (
+                "Perry DIPPR 101",
+                0.0,
+                lambda t: math.exp(c1 + c2 / t + c3 * math.log(t) + c4 * t**c5),
+                _finite(r["Tmin"]),
+                _finite(r["Tmax"]),
+            )
+        )
+    wagner = ("Tc", "Pc", "A", "B", "C", "D")
+    if _has(vap.Psat_data_WagnerPoling, cas):
+        r = vap.Psat_data_WagnerPoling.loc[cas]
+        poling = tuple(float(r[k]) for k in wagner)
+        low, high = _finite(r["Tmin"]), _finite(r["Tmax"])
+        found.append(("Poling Wagner", 0.002, lambda t: vap.Wagner(t, *poling), low, high))
+    if _has(vap.Psat_data_VDI_PPDS_3, cas):
+        r = vap.Psat_data_VDI_PPDS_3.loc[cas]
+        vdi = tuple(float(r[k]) for k in wagner)
+        found.append(("VDI Wagner", 0.004, lambda t: vap.Wagner(t, *vdi), _finite(r["Tm"]), vdi[0]))
+    if _has(vap.Psat_data_WagnerMcGarry, cas):
+        r = vap.Psat_data_WagnerMcGarry.loc[cas]
+        mcgarry = tuple(float(r[k]) for k in wagner)
+        low = _finite(r["Tmin"])
+        found.append(
+            ("McGarry Wagner", 0.004, lambda t: vap.Wagner_original(t, *mcgarry), low, mcgarry[0])
+        )
+    if _has(vap.Psat_data_AntoinePoling, cas):
+        r = vap.Psat_data_AntoinePoling.loc[cas]
+        a, b, c = (float(r[k]) for k in "ABC")
+        low, high = _finite(r["Tmin"]), _finite(r["Tmax"])
+        found.append(("Poling Antoine", 0.01, lambda t: 10.0 ** (a - b / (t + c)), low, high))
+    return [(n, q, f, lo if lo > 0.0 else 0.5 * tc, hi) for n, q, f, lo, hi in found]
+
+
+def vapor_pressure(
+    cas: str, name: str, tc: float, pc: float, omega: float, tb: float | None
+) -> tuple[float, float, float, float, float, float, str] | None:
+    """Wagner 2.5-5 coefficients ``(a, b, c, d, tmin, tmax, source)`` of the vapor pressure.
+
+    The critical point is the one in `components.py`, which the source may not share, so
+    points near it weigh little. Outside the range of the source, the fit follows the
+    shape of the corresponding-states estimate with a very small weight.
+    """
+    if tb is None or tb >= tc:
+        return None
+    estimate = ambrose_walton(tc, pc, boiling_point_omega(tc, pc, omega, tb))
+    everywhere = np.linspace(0.4 * tc, tc, 121)[:-1]
+    shape = np.array([float(estimate.ln_pressure(t)) for t in everywhere]) - math.log(pc)
+    best: tuple[float, tuple] | None = None
+    for source, penalty, fn, tmin, tmax in _psat_sources(cas, tc):
+        low, high = max(tmin, 0.3 * tc), min(tmax, 0.9999 * tc)
+        if high - low < 30.0 and high - low < 0.1 * tc:
+            continue
+        ts, ps = _sample(fn, low, high, n=200)
+        if len(ts) < 50:
+            continue
+        ln_pr = np.log(ps / pc)
+        weight = np.interp(ts / tc, [0.0, 0.85, 0.97, 1.0], [1.0, 1.0, 0.1, 0.1])
+        outside = (everywhere < low) | (everywhere > high)
+        # Join the estimate to the source at the ends of its range.
+        ends = np.interp(everywhere, ts, ln_pr - np.interp(ts, everywhere, shape))
+        rows = np.concatenate(
+            [_wagner_basis(ts, tc) * weight[:, None], 0.03 * _wagner_basis(everywhere, tc)[outside]]
+        )
+        right = np.concatenate([ln_pr * weight, 0.03 * (shape + ends)[outside]])
+        c = np.linalg.lstsq(rows, right, rcond=None)[0]
+        curve = _wagner_basis(everywhere[everywhere >= low], tc) @ c
+        # The first coefficient is minus the reduced slope at the critical point.
+        if np.any(np.diff(curve) <= 0.0) or c[0] > -3.0:
+            print(f"  DROP psat {name}: {source} doesn't increase")
+            continue
+        core = ts < 0.85 * tc
+        error = float(np.max(np.abs(_wagner_basis(ts[core], tc) @ c - ln_pr[core])))
+        if error > 0.03:
+            print(f"  DROP psat {name}: {source} misses by {error:.3f}")
+            continue
+        boiling = abs(float(_wagner_basis(np.array([tb]), tc)[0] @ c) - math.log(ATM / pc))
+        if tmin < tb and boiling > 0.12:
+            print(f"  DROP psat {name}: {source} misses the boiling point by {boiling:.3f}")
+            continue
+        reach = 0.05 * (max(0.0, low / tb - 0.9) + max(0.0, 1.05 - high / tb))
+        # Carbon dioxide and acetylene sublime at 1 atm.
+        score = error + penalty + reach + (0.5 * min(boiling, 0.1) if tmin < tb else 0.0)
+        if best is None or score < best[0]:
+            row = (*(fnum(float(v), 8) for v in c), fnum(low, 5), fnum(min(tmax, tc), 5), source)
+            best = score, row
+    return best[1] if best is not None else None
+
+
 def antoine_backfill(
     cas: str, name: str, tc: float, pc: float, tb: float | None
 ) -> tuple[float, float, float, float, float] | None:
@@ -774,6 +882,8 @@ Tables (and the kernels that consume them):
 * ``CP_LIQUID_DIPPR100``: ``(c1..c5, tmin, tmax)``, liquid heat capacity in
   J/mol/K (`fugacio.thermo.correlations.dippr100`), with ``tmin = tmax`` where only
   one value is known;
+* ``PSAT_WAGNER``: ``(a, b, c, d, tmin, tmax, source)``, vapor pressure over the
+  critical pressure (`fugacio.thermo.vapor_pressure`);
 * ``ANTOINE_BACKFILL``: ``(a, b, c, tmin, tmax)`` NIST-form Antoine constants
   fitted for components whose curated record lacks them;
 * ``CP_BACKFILL``: ``(a, b, c, e, tmin, tmax)`` ideal-gas ``Cp/R`` polynomial
@@ -823,6 +933,7 @@ def main() -> None:
     sigma: dict[str, object] = {}
     hvap: dict[str, object] = {}
     cp_l: dict[str, object] = {}
+    psat: dict[str, object] = {}
     antoine: dict[str, object] = {}
     cp: dict[str, object] = {}
 
@@ -886,6 +997,9 @@ def main() -> None:
         row = liquid_heat_capacity(cas, name, comp.tc)
         if row is not None:
             cp_l[name] = row
+        row = vapor_pressure(cas, name, comp.tc, comp.pc, comp.omega, comp.tb)
+        if row is not None:
+            psat[name] = row
         # DATABASE already has prior backfill applied, so consult the previous
         # tables too; otherwise a regeneration would see nothing as missing
         # and silently drop every backfilled row.
@@ -966,6 +1080,12 @@ def main() -> None:
             cp_l,
         ),
         _emit_dict(
+            "PSAT_WAGNER",
+            "dict[str, tuple[float, float, float, float, float, float, str]]",
+            "Wagner 2.5-5 vapor pressure: ``(a, b, c, d, tmin, tmax, source)``.",
+            psat,
+        ),
+        _emit_dict(
             "ANTOINE_BACKFILL",
             "dict[str, tuple[float, float, float, float, float]]",
             "NIST-form Antoine constants for components lacking a curated inline fit.",
@@ -985,7 +1105,7 @@ def main() -> None:
     print(
         f"wrote {OUT}: zra={len(zra)} costald={len(costald)} dipole={len(dipole)} "
         f"rho105={len(rho105)} mu_l={len(mu_l)} mu_g={len(mu_g)} k_l={len(k_l)} "
-        f"k_g={len(k_g)} sigma={len(sigma)} hvap={len(hvap)} cp_l={len(cp_l)} "
+        f"k_g={len(k_g)} sigma={len(sigma)} hvap={len(hvap)} cp_l={len(cp_l)} psat={len(psat)} "
         f"antoine={len(antoine)} cp={len(cp)}"
     )
 

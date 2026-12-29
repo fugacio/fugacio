@@ -18,7 +18,7 @@ import numpy as np
 from jax import Array
 
 from fugacio.sim import unit_limits as limits
-from fugacio.sim._reaction_equilibrium import T_RANGE, chemical_equilibrium
+from fugacio.sim._reaction_equilibrium import chemical_equilibrium, temperature_range
 from fugacio.sim._reaction_path import reaction_path
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.stream import Stream
@@ -86,10 +86,10 @@ class ReactionResult(NamedTuple):
 
     def check(self) -> None:
         """Raise with the retained report for a rejected concrete calculation."""
-        require_reaction(self.report, "reactor")
+        require_reaction(self.report, "reactor", self.outlet.components)
 
 
-def require_reaction(report: SolveReport, context: str) -> None:
+def require_reaction(report: SolveReport, context: str, components: tuple[str, ...]) -> None:
     """Raise for a concrete failed report, and explain a temperature out of range.
 
     Raises:
@@ -98,9 +98,10 @@ def require_reaction(report: SolveReport, context: str) -> None:
     if not isinstance(report.status, jax.core.Tracer) and int(report.status) == int(
         SolveStatus.OUT_OF_DOMAIN
     ):
+        low, high = temperature_range(components)
         context += (
-            f" (it needs a temperature outside {T_RANGE[0]:g} to {T_RANGE[1]:g} K, where the "
-            "heat capacities hold)"
+            f" (it needs a temperature outside {low:g} to {high:g} K, where the heat "
+            "capacities hold)"
         )
     require_converged(report, context)
 
@@ -237,7 +238,7 @@ def _complete(
             report.residual_norm, jnp.max(jnp.array([material, elements, energy, phase]))
         ),
     )
-    hot = finite & (jnp.max(ts) > T_RANGE[1])
+    hot = finite & (jnp.max(ts) > temperature_range(feed.components)[1])
     final = with_status(final, hot, SolveStatus.OUT_OF_DOMAIN)
     ok &= ~hot
     final = jax.lax.stop_gradient(final)
@@ -422,6 +423,7 @@ def _reactor_impl(
             target_t,
             (hin + heat) / scale if thermal else None,
             {"package": package, "system": system, "p": p},
+            t_range=temperature_range(feed.components),
             tol=tol,
             max_iter=max_iter,
         )
@@ -820,5 +822,5 @@ def batch_reaction(
         integration_atol=float(integration_atol),
     )
     if check:
-        require_reaction(result.report, "batch reactor")
+        require_reaction(result.report, "batch reactor", charge.components)
     return result

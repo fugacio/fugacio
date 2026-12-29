@@ -14,6 +14,7 @@ from fugacio.thermo import (
     sample_path,
 )
 from fugacio.thermo import thermoml as tml
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 ETHANOL_WATER = "ethanol_water_vle_323K"
 WATER_PSAT = "water_vapor_pressure"
@@ -61,8 +62,8 @@ def test_pressure_unit_conversion_to_pa() -> None:
     ds = load_sample(ETHANOL_WATER).datasets[0]
     p_pa = ds.pressure()  # default Pa
     p_kpa = ds.pressure(unit="kPa")
-    assert p_pa[0] == pytest.approx(24879.1, rel=1e-6)
-    assert p_kpa[0] == pytest.approx(24.8791, rel=1e-6)
+    assert p_pa[0] == pytest.approx(25893.6, rel=1e-6)
+    assert p_kpa[0] == pytest.approx(25.8936, rel=1e-6)
     # Every cell scaled by exactly 1000.
     assert all(a == pytest.approx(b * 1000.0) for a, b in zip(p_pa, p_kpa, strict=True))
 
@@ -102,7 +103,16 @@ def test_regression_roundtrip_recovers_nrtl_from_thermoml() -> None:
     p = jnp.array(ds.pressure())  # Pa
 
     arr = component_arrays(["ethanol", "water"])
-    model, cost = fit_nrtl_binary(t, x, p, arr["tc"], arr["pc"], arr["omega"], alpha=0.3)
+    model, cost = fit_nrtl_binary(
+        t,
+        x,
+        p,
+        arr["tc"],
+        arr["pc"],
+        arr["omega"],
+        alpha=0.3,
+        vapor_pressure=vapor_pressures_for(["ethanol", "water"]),
+    )
 
     # Data were generated from b12=330, b21=600 (K); the fit should recover them.
     assert float(model.b[0, 1]) == pytest.approx(330.0, rel=0.05)

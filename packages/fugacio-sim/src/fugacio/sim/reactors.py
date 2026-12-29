@@ -34,7 +34,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim import unit_limits as limits
-from fugacio.sim._reaction_equilibrium import T_RANGE
+from fugacio.sim._reaction_equilibrium import temperature_range
 from fugacio.sim.properties import Model, enthalpy_flow, resolve_package
 from fugacio.sim.reaction_units import (
     ReactionResult,
@@ -298,6 +298,7 @@ def _stoichiometric_impl(
     generation = extent @ nu
     n_out = feed.n + generation
     slack = 1e-12 * jnp.maximum(feed.total, 1.0)
+    highest = temperature_range(feed.components)[1]
     valid &= jnp.all(n_out >= -slack)
     n_out = jnp.maximum(n_out, 0.0)
     total = jnp.sum(n_out)
@@ -310,9 +311,9 @@ def _stoichiometric_impl(
         flow = jnp.where(total > 0.0, total, 1.0)
         z = jnp.where(total > 0.0, n_out / flow, 1.0 / n_out.size)
         target = (h_in + heat - n_out @ hf) / flow
-        solved = pkg.flash_ph_with_info(p, target, z, t_init=feed.t, t_max=T_RANGE[1])
+        solved = pkg.flash_ph_with_info(p, target, z, t_init=feed.t, t_max=highest)
         state = solved.value
-        hot = ~solved.report.converged & (state.t >= T_RANGE[1] - 1e-3)
+        hot = ~solved.report.converged & (state.t >= highest - 1e-3)
         found = with_status(solved.report, hot, SolveStatus.OUT_OF_DOMAIN)
         # An empty feed has no temperature to find, and takes no heat.
         empty = total <= 0.0
@@ -327,7 +328,7 @@ def _stoichiometric_impl(
         t = feed.t if energy is None else energy
         outlet = Stream(n_out, t, p, feed.components)
         heat = enthalpy_flow(outlet, model=pkg) + n_out @ hf - h_in
-        report = with_status(report, t > T_RANGE[1], SolveStatus.OUT_OF_DOMAIN)
+        report = with_status(report, t > highest, SolveStatus.OUT_OF_DOMAIN)
     sound = outlet.report.converged & jnp.isfinite(heat)
     report = with_status(report, report.converged & ~sound, SolveStatus.NONFINITE)
     report = with_status(report, ~valid, SolveStatus.INVALID_INPUT)
@@ -354,7 +355,7 @@ def _key_reactants(system: ReactionSet, key: str | int | Sequence[str | int] | N
     names = [key] if isinstance(key, str | int) else list(key)
     if len(names) != count:
         raise ValueError(f"key needs one reactant per reaction ({count}), got {len(names)}")
-    columns = jnp.asarray([component_index(name, system.components) for name in names])
+    columns = jnp.asarray([component_index(system.components, name) for name in names])
     marks = columns[:, None] == jnp.arange(len(system.components))
     for j, name in enumerate(names):
         nu = system.nu[j, columns[j]]
@@ -453,7 +454,7 @@ def stoichiometric_reactor(
             inside = jnp.all((amount >= 0.0) & (amount <= 1.0))
             limits.require(inside, "conversion must lie in [0, 1]")
         raise ValueError("the specified extent consumes more of a reactant than the feed holds")
-    require_reaction(result.report, "stoichiometric reactor")
+    require_reaction(result.report, "stoichiometric reactor", feed.components)
     products = nan_unless_converged(result, result.report)
     return products._replace(report=result.report)
 
@@ -571,7 +572,7 @@ def conversion(feed: Stream, outlet: Stream, component: str | int) -> Array:
 
     ``component`` is a name or an index. The result is NaN if the feed has none of it.
     """
-    index = component_index(component, feed.components)
+    index = component_index(feed.components, component)
     if outlet.components != feed.components:
         raise ValueError("the feed and the outlet have different components")
     n0 = feed.n[index]

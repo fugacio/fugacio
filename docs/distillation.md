@@ -27,7 +27,7 @@ column = rigorous_column(
     [ColumnFeed(feed, stage=6)],
     n_stages=12,
     p=1.013e5,
-    specs=[reflux_ratio(2.5), recovery(0, "distillate", 0.99)],
+    specs=[reflux_ratio(2.5), recovery("benzene", "distillate", 0.99)],
 )
 
 column.distillate.z          # [0.8793, 0.1207] benzene, toluene
@@ -77,13 +77,15 @@ A condenser and a reboiler each leave one thing free, so a column with both need
 | `reflux_rate(flow)` | Reflux flow |
 | `boilup_ratio(v)` | Vapor from the reboiler divided by bottoms flow |
 | `distillate_rate(flow)`, `bottoms_rate(flow)` | A product flow |
-| `purity(product, i, x)` | Mole fraction of component `i` in a product |
+| `purity(i, product, x)` | Mole fraction of component `i` in a product |
 | `recovery(i, product, f)` | Share of component `i` in the feed that leaves in a product |
-| `component_flow(product, i, flow)` | Flow of component `i` in a product |
+| `component_flow(i, product, flow)` | Flow of component `i` in a product |
 | `stage_temperature(j, t)` | Temperature of stage `j` |
 | `condenser_duty(q)`, `reboiler_duty(q)` | A duty in watts, negative for heat removed |
 
-The products are `"distillate"`, `"bottoms"`, and `"draw:0"` for the first side draw. Components count from 0, in the order of the stream. Mind the order of the arguments: `recovery` takes the component first, but `purity` and `component_flow` take the product first. Some pairs can't work, such as a purity that the column can't reach or two flows that don't add up. The solve then fails, and the error names the equation with the largest residual, which can be a stage balance instead of the specification itself.
+The products are `"distillate"`, `"bottoms"`, and `"draw:0"` for the first side draw. Give a component by its name, or by its position in the stream, counting from 0.
+
+Some pairs can't work, such as a purity that the column can't reach at any reflux or two flows that don't add up. The solve then fails, and the error tells you what the closest column makes.
 
 A purity costs no more to solve than a reflux ratio, because both are simply equations in the same system. That also makes them differentiable. What does another point of purity cost in energy?
 
@@ -94,7 +96,7 @@ from fugacio.sim import distillate_rate, purity
 def reboiler_duty(target):
     column = rigorous_column(
         [ColumnFeed(feed, stage=6)], n_stages=12, p=1.013e5,
-        specs=[distillate_rate(50.0), purity("distillate", 0, target)],
+        specs=[distillate_rate(50.0), purity("benzene", "distillate", target)],
     )
     return column.reboiler_duty
 
@@ -170,9 +172,15 @@ A [flowsheet](flowsheeting.md) unit can return a column result directly. The out
 
 The method is due to Naphtali and Sandholm. The unknowns are the liquid and vapor flow of every component on every stage, every stage temperature, and the condenser and reboiler duties. The equations are the material balances, the phase equilibrium, and the energy balances, plus your specifications. Newton's method solves them together to a scaled residual of \(10^{-9}\).
 
-Two choices make this robust:
+Newton's method needs a good starting point, and a column with tight purities is far from any guess. So the solver works its way there:
 
-- The flows are solved as logarithms, so they stay positive, and a component can fall by many orders of magnitude from one end of the column to the other.
+1. It estimates the product flows from your specifications, and a starting profile from a few bubble-point sweeps.
+2. It starts up a column with those product flows and a set reflux ratio. A real column settles into its steady state from almost any starting point, and the solver follows it there with implicit time steps that quickly grow into Newton steps.
+3. It moves from that column to your specifications: at once if it can, or in stages if it can't.
+
+Two more choices keep each step cheap and stable:
+
+- The flows are solved as logarithms, so they stay positive, and a component can fall by many orders of magnitude from one end of the column to the other. Purities and recoveries are also compared on a logarithmic scale, so 99.99% is no harder than 90%.
 - Each stage touches only its neighbors, so the Jacobian is a narrow band of blocks. The default `linear_solver="block"` uses that structure, checks its own result, and falls back to a dense solve if needed. [Performance](performance.md) has timings.
 
 If a solve fails, `rigorous_column` raises an error that names the stage and the equation with the largest residual. With `check=False`, you get the best attempt and its `report`. [Reliability](reliability.md#when-a-solve-fails) suggests what to try next.

@@ -215,7 +215,7 @@ col.reboiler_duty, col.t             # duty from the stage energy balances; T pr
 # Impose the purity instead and ask for the reflux it takes, and its energy cost:
 def reboiler_duty(x_target):
     res = rigorous_column([ColumnFeed(feed, 6)], 12, p=10e5,
-                          specs=[distillate_rate(50.0), purity("distillate", 0, x_target)])
+                          specs=[distillate_rate(50.0), purity("propane", "distillate", x_target)])
     return res.reboiler_duty
 
 jax.grad(reboiler_duty)(0.97)        # W per unit mole fraction, exact

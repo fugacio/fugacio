@@ -30,7 +30,15 @@ LIGHT_HEAVY = package_for(("methane", "n-butane"))
 
 def _two_liquid_boiling_point() -> HeterogeneousAzeotrope:
     pkg = WATER_BUTANOL
-    return heterogeneous_azeotrope(pkg.activity, ATM, pkg.tc, pkg.pc, pkg.omega, feed=0.75)
+    return heterogeneous_azeotrope(
+        pkg.activity,
+        ATM,
+        pkg.tc,
+        pkg.pc,
+        pkg.omega,
+        vapor_pressure=pkg.vapor_pressure,
+        feed=0.75,
+    )
 
 
 # --------------------------------------------------------------------------- #

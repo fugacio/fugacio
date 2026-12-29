@@ -182,7 +182,7 @@ Work through these in order:
 
 4. **Check the specification.** `EOFlowsheet.degrees_of_freedom()` counts equations and unknowns. `EOFlowsheet.diagnose(...)` reports the rank of the Jacobian, any empty equations, and any variables that nothing determines. If the rank is below the number of unknowns, some equations conflict or repeat.
 
-`continuation_solve` applies the same gradual approach to a solver of your own. A column that fails with NRTL already tries this by itself: it starts from ideal liquid and brings in the activity model step by step.
+`continuation_solve` applies the same gradual approach to a solver of your own. A [column](distillation.md#how-its-solved) already does this by itself.
 
 ## When a derivative doesn't exist
 

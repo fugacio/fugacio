@@ -11,7 +11,7 @@ temperature, or pressure.
 
 from __future__ import annotations
 
-import operator
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -58,18 +58,19 @@ def _check_state(z: Array, flow: ArrayLike, t: ArrayLike, p: ArrayLike) -> None:
             raise ValueError(f"the stream's {label} must be {smallest}; got {value}")
 
 
-def component_index(component: str | int, components: tuple[str, ...]) -> int:
-    """Position of a component given by its name or its index.
+def component_index(components: Sequence[str], component: int | str) -> int:
+    """Position of a component, given by name or already by position.
 
     Raises:
-        ValueError: If the name isn't in ``components`` or the index is out of range.
+        ValueError: If there's no such component.
     """
     if isinstance(component, str):
-        if component in components:
-            return components.index(component)
-    elif 0 <= operator.index(component) < len(components):
-        return operator.index(component)
-    raise ValueError(f"no component {component!r}; choose one of {', '.join(components)}")
+        name = component.strip().lower()
+        if name in components:
+            return list(components).index(name)
+    elif -len(components) <= component < len(components):
+        return component % len(components)
+    raise ValueError(f"there's no component {component!r} among {', '.join(components)}")
 
 
 @dataclass(frozen=True)

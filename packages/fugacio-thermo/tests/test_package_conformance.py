@@ -228,27 +228,27 @@ def test_energy_flashes_invert_the_bulk_properties(name) -> None:
         assert float(pkg.flash_ps(p, s, z, t_init=t).t) == pytest.approx(t, abs=1e-6)
 
 
-@pytest.mark.parametrize(
-    ("name", "tolerance"),
-    [("cubic", 1e-8), ("pcsaft", 1e-8), ("reference_fluid", 1e-8), ("custom", 1e-8),
-     ("gamma_phi", 1e-4)],
-)  # fmt: skip
-def test_enthalpy_is_consistent_with_gibbs_energy_and_fugacity(name, tolerance) -> None:
+@pytest.mark.parametrize("name", list(CASES))
+def test_enthalpy_is_consistent_with_gibbs_energy_and_fugacity(name) -> None:
     pkg, two_phase, vapor, liquid = _case(name)
     z = _composition(pkg, two_phase)
     for (t, p), phase in ((vapor, "vapor"), (liquid, "liquid")):
-        assert float(gibbs_helmholtz_residual(pkg, t, p, z, phase=phase)) < tolerance
+        assert float(gibbs_helmholtz_residual(pkg, t, p, z, phase=phase)) < 1e-8
     t, p = (two_phase[0], two_phase[1]) if two_phase else (373.15, 1.013e5)
-    assert float(fugacity_enthalpy_residual(pkg, t, p, z)) < tolerance
+    assert float(fugacity_enthalpy_residual(pkg, t, p, z)) < 1e-8
 
 
-def test_default_gamma_phi_liquid_reference_deviation_is_bounded() -> None:
-    # Without the Poynting and saturation-fugacity corrections, the gamma-phi
-    # liquid fugacity and the liquid enthalpy come from slightly different
-    # reference states. The documented deviation is about one percent.
-    pkg = _gamma_phi()
-    error = float(fugacity_enthalpy_residual(pkg, 356.0, 1.013e5, jnp.array([0.4, 0.6])))
-    assert 1e-3 < error < 5e-2
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"phi_saturation": True}, {"poynting": True}, {"vapor": "eos"},
+     {"poynting": True, "phi_saturation": True, "vapor": "eos"}],
+    ids=str,
+)  # fmt: skip
+def test_gamma_phi_is_consistent_in_every_option(options) -> None:
+    pkg, z = _gamma_phi(**options), jnp.array([0.4, 0.6])
+    for phase in ("liquid", "vapor"):
+        assert float(gibbs_helmholtz_residual(pkg, 356.0, 1.013e5, z, phase=phase)) < 1e-8
+    assert float(fugacity_enthalpy_residual(pkg, 356.0, 1.013e5, z)) < 1e-8
 
 
 @pytest.mark.parametrize("name", [n for n in CASES if CASES[n][1]])
