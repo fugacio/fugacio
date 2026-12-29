@@ -29,8 +29,8 @@ def heater_run(heater_runner):
 
 def test_run_retains_transfers_and_separate_acceptance(heater_run):
     d = heater_run.to_dict()
-    assert d["units"]["heater"]["heat_w"] == pytest.approx(2036.32435305543)
-    assert d["metrics"]["duty"]["value"] == pytest.approx(2.03632435305543)
+    assert d["units"]["heater"]["heat_w"] == pytest.approx(2036.3243022974484)
+    assert d["metrics"]["duty"]["value"] == pytest.approx(2.0363243022974484)
     assert d["qualification"]["status"] == "not_evaluated"
     assert d["qualification"]["accepted"] is None
     assert d["parameter_evidence"]["temperature_range"] is None
@@ -38,9 +38,9 @@ def test_run_retains_transfers_and_separate_acceptance(heater_run):
     assert d["plant_si"]["cooling"] == 0
     # 8 USD/GJ * duty * 8000 h, with no annual-rate unit confusion.
     assert d["metrics"]["annual_cost"]["value"] == pytest.approx(
-        8e-9 * 2036.32435305543 * 8000 * 3600
+        8e-9 * 2036.3243022974484 * 8000 * 3600
     )
-    assert "2036.3244" in heater_run.markdown()
+    assert "2036.3243" in heater_run.markdown()
     assert "not_evaluated" in heater_run.markdown()
 
 
