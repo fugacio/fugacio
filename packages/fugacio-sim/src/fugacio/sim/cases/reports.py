@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import itertools
 import math
+import re
 from typing import Any
 
 from fugacio.sim.cases.results import CaseRun, verify_artifact
 from fugacio.thermo.components import get
+
+_BAR = re.compile(r"(?<!\\)\|")
 
 
 def _cell(value: Any) -> str:
@@ -17,6 +21,28 @@ def _table(header: list[str], rows: list[list[Any]], *, numeric: int = 0) -> lis
     """Lay out a Markdown table whose last ``numeric`` columns align right."""
     rule = ["---"] * (len(header) - numeric) + ["---:"] * numeric
     return [f"| {' | '.join(map(_cell, row))} |" for row in (header, rule, *rows)]
+
+
+def _aligned(lines: list[str]) -> str:
+    """Join a report's lines, padding each table so that it also reads as plain text."""
+    done: list[str] = []
+    for is_table, group in itertools.groupby(lines, lambda line: line.startswith("| ")):
+        if not is_table:
+            done.extend(group)
+            continue
+        rows = [[c.strip() for c in _BAR.split(line)[1:-1]] for line in group]
+        right = [cell.endswith(":") for cell in rows[1]]
+        widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
+        for i, row in enumerate(rows):
+            if i == 1:
+                cells = ["-" * (w - r) + ":" * r for w, r in zip(widths, right, strict=True)]
+            else:
+                cells = [
+                    cell.rjust(w) if r else cell.ljust(w)
+                    for cell, w, r in zip(row, widths, right, strict=True)
+                ]
+            done.append(f"| {' | '.join(cells)} |")
+    return "\n".join(done) + "\n"
 
 
 def _number(value: Any) -> str:
@@ -158,7 +184,7 @@ def render_report(run: CaseRun) -> str:
         lines += [d["reaction_evidence"]["scope"], ""]
     lines += ["- " + _cell(a) for a in d["parameter_evidence"].get("assumptions", [])]
     lines += ["- " + _cell(u["assumption"]) for u in d["units"].values() if "assumption" in u]
-    return "\n".join(lines) + "\n"
+    return _aligned(lines)
 
 
 def _quantity(value: Any, unit: str | None) -> str:
@@ -310,4 +336,4 @@ def render_artifact(artifact: dict[str, Any]) -> str:
     # A study of a failed baseline records only the reason.
     body = [data["reason"]] if "reason" in data else _SECTIONS[kind](data)
     scope = ["", data["scope"]] if "scope" in data else []
-    return "\n".join([*lines, *body, *scope]) + "\n"
+    return _aligned([*lines, *body, *scope])
