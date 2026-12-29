@@ -6,15 +6,15 @@ order-plus-dead-time (FOPDT) model from step data, turn it into PID gains by a
 named tuning rule, simulate the resulting closed loop, and compare tuning rules on
 their closed-loop performance.
 
-The closed-loop simulator integrates the FOPDT plant with an explicit fixed step
-and represents the transport delay as an integer-sample shift buffer carried
+The closed-loop simulator takes steps that resolve the fastest time constant of the
+loop and represents the transport delay as an integer-sample shift buffer carried
 through a `jax.lax.scan`, so dead time is handled honestly rather than by a
-Pade approximation. The controller is the library `PID`
-marched with the same step, so the numbers match what the engine would produce.
+Pade approximation. The controller is the library `PID`.
 """
 
 from __future__ import annotations
 
+import math
 from itertools import pairwise
 from typing import Any
 
@@ -66,6 +66,8 @@ def _build_pid(
     limits = _limits(output_min, output_max)
     if rule == "imc":
         return imc_tuning(model, tau_c=tau_c, controller=controller, **limits)
+    if float(model.dead_time) == 0.0:
+        raise ValueError(f"the {rule} rule needs a dead time above zero; use imc instead")
     return _RULES[rule](model, controller=controller, **limits)
 
 
@@ -98,43 +100,65 @@ def _default_horizon(model: FOPDTModel) -> float:
     return max(12.0 * (tau + lag), 10.0 * tau, 1.0)
 
 
+#: Steps in the fastest time constant of the loop, and the most steps in a simulation.
+_STEPS_PER_TIME_CONSTANT = 40
+_MAX_STEPS = 400_000
+
+
+def _time_step(model: FOPDTModel, pid: PID, t_final: float) -> tuple[float, int]:
+    """Step (s) that resolves the loop, and the number of steps in the dead time.
+
+    Raises:
+        ValueError: If the horizon would take too many steps.
+    """
+    tau, lag = float(model.tau), float(model.dead_time)
+    tau_i, tau_d = float(jnp.asarray(pid.tau_i)), float(jnp.asarray(pid.tau_d))
+    # Proportional action alone speeds the process up by this factor.
+    closed = tau / (1.0 + abs(float(model.gain) * float(jnp.asarray(pid.kc))))
+    # The simulation solves the derivative filter exactly, so a coarser step will do for it.
+    times = [closed, tau_i, 4.0 * tau_d / pid.n_filter, lag]
+    dt = min(time for time in times if time > 0.0) / _STEPS_PER_TIME_CONSTANT
+    delay = math.ceil(lag / dt - 1e-9)
+    dt = lag / delay if delay else dt
+    if t_final / dt > _MAX_STEPS:
+        raise ValueError(
+            f"a simulation of {t_final:g} s would need steps of {dt:.2g} s to follow this loop; "
+            f"choose a horizon below {_MAX_STEPS * dt:.3g} s or slower settings"
+        )
+    return dt, delay
+
+
 def _simulate_closed_loop(
-    model: FOPDTModel,
-    pid: PID,
-    setpoint: float,
-    t_final: float,
-    n_steps: int = 800,
+    model: FOPDTModel, pid: PID, setpoint: float, t_final: float
 ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Servo (setpoint-step) response of an FOPDT plant under ``pid``.
 
-    Returns ``(t, y, u)`` sampled on a uniform grid of ``n_steps`` points. The
-    plant starts at rest and the setpoint steps to ``setpoint`` at ``t = 0``; the
-    transport delay is an integer-sample shift of the manipulated variable.
+    Returns ``(t, y, u)`` on a uniform grid that resolves the fastest part of the loop. The
+    plant starts at rest and the setpoint steps to ``setpoint`` at ``t = 0``. The input is
+    constant over each step, for which the plant and the derivative filter are solved
+    exactly, and the dead time is a whole number of steps.
     """
-    t = jnp.linspace(0.0, t_final, n_steps)
-    dt = float(t_final) / float(n_steps - 1)
-    gain = jnp.asarray(model.gain)
-    tau = jnp.asarray(model.tau)
-    ndelay = round(float(model.dead_time) / dt) if dt > 0.0 else 0
-    buf_len = max(ndelay, 1)
-
+    dt, delay = _time_step(model, pid, t_final)
+    n_steps = math.ceil(t_final / dt)
+    plant_step = -jnp.expm1(-dt / model.tau)
     sp = jnp.asarray(float(setpoint))
-    cstate0 = pid.init_state(0.0, 0.0)
-    buf0 = jnp.zeros((buf_len,))
 
-    def step(carry: tuple[jnp.ndarray, PIDState, jnp.ndarray], _: Any) -> tuple[Any, Any]:
-        y, cs, buf = carry
+    def step(carry: tuple[jnp.ndarray, PIDState, jnp.ndarray], n: jnp.ndarray) -> tuple[Any, Any]:
+        y, cs, queue = carry
         u = pid.output(cs, sp, y)
-        u_applied = buf[0] if ndelay > 0 else u
-        dy = (-y + gain * u_applied) / tau
-        y_next = y + dt * dy
-        deriv = pid.derivative(cs, sp, y)
-        cs_next = PIDState(i=cs.i + dt * deriv.i, x_d=cs.x_d + dt * deriv.x_d)
-        buf_next = jnp.concatenate([buf[1:], u[None]]) if ndelay > 0 else buf
-        return (y_next, cs_next, buf_next), (y, u)
+        queue = jnp.concatenate([queue, u[None]])
+        rate = pid.derivative(cs, sp, y)
+        filter_time = jnp.maximum(jnp.asarray(pid.tau_d) / pid.n_filter, 1e-30)
+        filtered = -jnp.expm1(-dt / filter_time) * filter_time
+        cs = PIDState(i=cs.i + dt * rate.i, x_d=cs.x_d + filtered * rate.x_d)
+        # What reaches the plant during this step left the controller between two samples.
+        # The first one starts at a jump, so there's nothing before it to average with.
+        delayed = jnp.where(n >= delay, 0.5 * (queue[0] + queue[min(delay, 1)]), queue[0])
+        return (y + plant_step * (model.gain * delayed - y), cs, queue[1:]), (y, u)
 
-    _, (ys, us) = jax.lax.scan(step, (jnp.asarray(0.0), cstate0, buf0), None, length=n_steps)
-    return t, ys, us
+    start = (jnp.asarray(0.0), pid.init_state(0.0, 0.0), jnp.zeros(delay))
+    _, (ys, us) = jax.lax.scan(step, start, jnp.arange(n_steps + 1))
+    return dt * jnp.arange(n_steps + 1), ys, us
 
 
 def response_metrics(
@@ -319,13 +343,15 @@ def _recommend_pid_tuning(
     t_final = _default_horizon(model)
     candidate_rules = ["imc", "ziegler_nichols", "cohen_coon", "amigo"]
     candidates: list[JsonDict] = []
+    skipped: list[JsonDict] = []
     for rule in candidate_rules:
         try:
             pid = _build_pid(model, rule, controller, None, output_min, output_max)
-        except ValueError:
+            t, y, _u = _simulate_closed_loop(model, pid, float(setpoint), t_final)
+            metrics = response_metrics(t, y, float(setpoint))
+        except ValueError as exc:
+            skipped.append({"rule": rule, "reason": str(exc)})
             continue
-        t, y, _u = _simulate_closed_loop(model, pid, float(setpoint), t_final)
-        metrics = response_metrics(t, y, float(setpoint))
         candidates.append(
             {
                 "rule": rule,
@@ -344,6 +370,8 @@ def _recommend_pid_tuning(
         "candidates": candidates,
         "recommended_rule": min(settled, key=lambda c: c["iae"])["rule"] if settled else None,
     }
+    if skipped:
+        result["skipped"] = skipped
     if not settled:
         result["note"] = (
             "No rule brings this loop to its setpoint, so none is recommended. Check that "

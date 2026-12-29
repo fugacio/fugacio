@@ -42,8 +42,8 @@ def stream_table(streams: Mapping[str, Stream], *, digits: int = 4) -> str:
     """Render a Markdown stream table: per-stream T, P, total flow, and mole fractions.
 
     Args:
-        streams: Named streams (e.g., the output of a flowsheet solve), all with the
-            same component order.
+        streams: Named streams (e.g., the output of a flowsheet solve). Each can have its
+            own components; a dash marks one that a stream doesn't list.
         digits: Decimal places for the mole fractions.
 
     Returns:
@@ -52,8 +52,7 @@ def stream_table(streams: Mapping[str, Stream], *, digits: int = 4) -> str:
     if not streams:
         return "_(no streams)_"
     names = list(streams)
-    first = streams[names[0]]
-    components = first.components
+    components = dict.fromkeys(c for s in streams.values() for c in s.components)
 
     header = "| Property | " + " | ".join(names) + " |"
     sep = "| --- | " + " | ".join(["---"] * len(names)) + " |"
@@ -64,8 +63,11 @@ def stream_table(streams: Mapping[str, Stream], *, digits: int = 4) -> str:
     rows.append(
         "| Flow (mol/s) | " + " | ".join(f"{float(streams[n].total):.4g}" for n in names) + " |"
     )
-    for i, comp in enumerate(components):
-        cells = " | ".join(f"{float(streams[n].z[i]):.{digits}f}" for n in names)
+    fractions = {
+        n: dict(zip(s.components, (float(v) for v in s.z), strict=True)) for n, s in streams.items()
+    }
+    for comp in components:
+        cells = " | ".join(_cell(fractions[n].get(comp), f".{digits}f") for n in names)
         rows.append(f"| x[{comp}] | {cells} |")
     return "\n".join(rows)
 
