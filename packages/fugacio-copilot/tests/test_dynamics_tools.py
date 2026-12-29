@@ -35,7 +35,7 @@ def test_tune_pid_returns_gains_and_metrics() -> None:
 
 
 def test_tune_pid_rejects_unknown_rule() -> None:
-    with pytest.raises(ValueError, match="unknown tuning rule"):
+    with pytest.raises(ValueError, match="rule must be one of imc"):
         call_tool("tune_pid", {"gain": 1.0, "tau": 1.0, "dead_time": 0.1, "rule": "magic"})
 
 

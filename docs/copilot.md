@@ -40,12 +40,12 @@ result = run_llm_agent(
 )
 result.answer       # the model's summary
 result.transcript   # each tool call, with its arguments and result
-result.stop_reason  # "answer", "budget", "refusal", or "max_tokens"
+result.stop_reason  # "answer", "budget", or why the model stopped early
 ```
 
 The answer is the model's own text, so check it against the transcript. When a tool call fails, the model sees the error and can correct its arguments. Engine tools raise on a failed solve, except for `solve_case`, which returns the failed run marked `accepted: false`.
 
-If the model declines or runs out of tokens, the loop stops, and `stop_reason` tells you which. Replies are capped at 16,000 tokens by default. Change that with `max_tokens`.
+If the model stops early, for example because it declines (`"refusal"`) or runs out of tokens (`"max_tokens"`), its reply is never used as the answer, and `stop_reason` tells you why. Replies are capped at 16,000 tokens by default. Change that with `max_tokens`.
 
 ## Get an accountable design
 
@@ -95,6 +95,21 @@ result["empirical_qualification"]          # "not_checked"
 ```
 
 To use the tools in your own agent, pass `tool_schemas()` to any API that supports function calling, and send each request to `call_tool`.
+
+`call_tool` checks the arguments before the engine sees them, and the error says how to correct the call. A model that reads it usually gets the next call right:
+
+<!-- docs-test: raises ValueError -->
+```python
+call_tool("flash_drum", {
+    "components": ["methane", "propane"],
+    "z": [0.5, 0.6],
+    "flow": 100.0,
+    "temperature": 320.0,
+    "pressure": 20e5,
+})
+# ValueError: z must be mole fractions from 0 to 1 that add up
+# to 1; these add up to 1.1
+```
 
 ## Design a controller
 
@@ -158,7 +173,7 @@ Most people can skip this section.
 
 - **Sampling.** A provider's `chat` method sends a `temperature` only if you pass one, because recent reasoning models reject it. The agent loops never send one.
 - **Paused turns.** If a provider pauses a long turn, the loop resends the conversation so that the model can continue.
-- **Anthropic.** The provider replays thinking blocks verbatim, as the API requires. It also asks Anthropic to rerun a declined request on a fallback model. Pass `fallbacks=None` on platforms that don't support this.
-- **Your own registry.** Build a dictionary of `ToolSpec` objects, and pass it to `run_llm_agent` as `registry`. Start from `default_registry()` to extend the built-in tools.
+- **Anthropic.** The provider sends each earlier reply back block for block, thinking included, as the API requires. It also asks Anthropic to rerun a declined request on a fallback model. Pass `fallbacks=None` on platforms that don't support this.
+- **Your own registry.** Build a dictionary of `ToolSpec` objects, and pass it to `run_llm_agent` as `registry`. Calls to your tools are checked against their schemas too. Start from `default_registry()` to extend the built-in tools.
 
 The API reference covers the [tool registry](api/copilot/tools.md), [agent loops](api/copilot/agent.md), and [providers](api/copilot/providers.md).

@@ -65,7 +65,7 @@ def test_steam_utility_requirements_heating_and_cooling() -> None:
     assert heating["annual_cost_usd"] > 0.0
     cooling = call_tool("steam_utility_requirements", {"duty": -1e6, "utility": "cooling_water"})
     assert cooling["water_mass_flow_kg_s"] == pytest.approx(15.9, rel=0.02)
-    with pytest.raises(ValueError, match="unknown utility"):
+    with pytest.raises(ValueError, match="utility must be one of lp_steam"):
         call_tool("steam_utility_requirements", {"duty": 1e6, "utility": "pixie_dust"})
 
 

@@ -32,7 +32,7 @@ def test_saturation_pressure_tool() -> None:
     assert result["component"].lower() == "propane"
 
 
-@pytest.mark.parametrize(("temperature", "reason"), [(-5.0, "positive"), (450.0, "critical")])
+@pytest.mark.parametrize(("temperature", "reason"), [(-5.0, "above 0"), (450.0, "critical")])
 def test_saturation_pressure_tool_rejects_states_without_a_vapor_pressure(
     temperature, reason
 ) -> None:
@@ -208,7 +208,6 @@ def test_optimize_column_reflux_hits_target_purity() -> None:
             "distillate_rate": 50.0,
             "light_key": 0,
             "target_purity": 0.85,
-            "iters": 5,
         },
     )
     assert 0.2 <= result["reflux_ratio"] <= 25.0

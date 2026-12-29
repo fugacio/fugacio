@@ -248,6 +248,25 @@ def test_thinking_blocks_are_replayed_verbatim_before_text_and_tool_use() -> Non
     }
 
 
+def test_interleaved_blocks_are_replayed_in_their_order() -> None:
+    registry, _ = echo_registry()
+    client = FakeAnthropic(
+        claude(
+            text("First."),
+            thinking("s1"),
+            tool_use("c1", text="a"),
+            thinking("s2"),
+            tool_use("c2", text="b"),
+            text(""),
+            stop_reason="tool_use",
+        ),
+        claude(text("Done.")),
+    )
+    run_llm_agent("Echo", AnthropicProvider(client=client), registry=registry)
+    content = client.requests[1][1]["messages"][1]["content"]
+    assert [b["type"] for b in content] == ["text", "thinking", "tool_use", "thinking", "tool_use"]
+
+
 def test_blocks_before_the_final_fallback_block_are_dropped() -> None:
     client = FakeAnthropic(
         claude(
@@ -268,7 +287,6 @@ def test_blocks_before_the_final_fallback_block_are_dropped() -> None:
     )
     provider = AnthropicProvider(client=client)
     reply = provider.chat([Message.user("Go")])
-    assert reply.provider_blocks == ({"type": "thinking", "thinking": "", "signature": "kept"},)
     assert [call.id for call in reply.tool_calls] == ["c2"]
     assert reply.content == "Partial. Final."
     provider.chat(
@@ -279,8 +297,10 @@ def test_blocks_before_the_final_fallback_block_are_dropped() -> None:
         ]
     )
     replayed = client.requests[1][1]["messages"][1]["content"]
-    assert [block["type"] for block in replayed] == ["thinking", "text", "tool_use"]
-    assert replayed[0]["signature"] == "kept" and replayed[2]["id"] == "c2"
+    # The markers stay in place, and nothing that the declining models thought or called.
+    kinds = ["text", "fallback", "fallback", "thinking", "text", "tool_use"]
+    assert [block["type"] for block in replayed] == kinds
+    assert replayed[3]["signature"] == "kept" and replayed[5]["id"] == "c2"
 
 
 def test_empty_assistant_text_is_never_sent() -> None:
@@ -289,15 +309,14 @@ def test_empty_assistant_text_is_never_sent() -> None:
         [
             Message.user("First"),
             Message.assistant(""),
-            Message.assistant("", (), (THINKING,)),
             Message.user("Second"),
-            Message.assistant("", [ToolCall("c1", "echo", {"text": "a"})], (THINKING,)),
+            Message.assistant("", [ToolCall("c1", "echo", {"text": "a"})]),
             Message.tool("{}", "c1", "echo"),
         ]
     )
     messages = client.requests[0][1]["messages"]
     assert [m["role"] for m in messages] == ["user", "user", "assistant", "user"]
-    assert [block["type"] for block in messages[2]["content"]] == ["thinking", "tool_use"]
+    assert [block["type"] for block in messages[2]["content"]] == ["tool_use"]
 
 
 def test_design_agent_never_sends_an_empty_assistant_turn(tmp_path: Path) -> None:
@@ -367,6 +386,26 @@ def test_llm_agent_stops_explicitly_on_refusal_and_max_tokens(reason: str) -> No
     assert "Claimed answer" not in result.answer and reason in result.answer
     assert result.transcript == [] and ran == []
     assert len(provider.calls) == 1
+
+
+@pytest.mark.parametrize("reason", ["model_context_window_exceeded", "schema_enforcement_failed"])
+def test_loops_never_use_a_reply_that_stopped_for_an_unfamiliar_reason(
+    tmp_path: Path, reason: str
+) -> None:
+    registry, ran = echo_registry()
+    call = ToolCall("c1", "echo", {"text": "x"})
+    provider = MockProvider(
+        lambda messages: ChatResponse("The answer is", (call,), stop_reason=reason)
+    )
+    design = run_design_agent("Go", provider, workspace=CaseWorkspace(tmp_path))
+    for result in (
+        run_llm_agent("Go", provider, registry=registry),
+        run_agent("Go", llm_planner(provider), registry=registry),
+        design,
+    ):
+        assert (result.stop_reason, result.steps) == (reason, 1)
+        assert reason in result.answer and "The answer is" not in result.answer
+    assert ran == [] and design.design is None
 
 
 def test_llm_agent_resends_a_paused_turn() -> None:

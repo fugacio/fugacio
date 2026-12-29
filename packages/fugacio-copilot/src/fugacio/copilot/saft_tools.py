@@ -19,12 +19,22 @@ plain Python (floats / lists) for trivial serialization.
 
 from __future__ import annotations
 
-from typing import Any
-
 import jax
 import jax.numpy as jnp
 
-from fugacio.copilot.registry import JsonDict, ToolSpec, fractions
+from fugacio.copilot.registry import (
+    COMPONENT,
+    JsonDict,
+    ToolSpec,
+    choice,
+    component_list,
+    distinct,
+    fractions,
+    mole_fractions,
+    parameters,
+    pressure,
+    temperature,
+)
 from fugacio.sim import package_for
 from fugacio.thermo import (
     component_arrays,
@@ -36,9 +46,9 @@ from fugacio.thermo.saft import (
     SaftParameters,
     compressibility_factor,
     molar_density,
-    pressure,
     psat_saft_with_info,
 )
+from fugacio.thermo.saft import pressure as saft_pressure
 
 
 def _wilson_pressure(component: str, temperature: float) -> float:
@@ -60,7 +70,7 @@ def _phase_of(params: SaftParameters, t: float, x: jax.Array, rho: float) -> str
     # Hard spheres of the segment diameter would fill space at about this density.
     packed = 1.0 / float(jnp.sum(x * params.m * params.sigma**3) * 6.02214076e23)
     grid = packed * jnp.linspace(1e-3, 0.9, 300)
-    slope = jax.vmap(jax.grad(lambda r: pressure(params, r, t, x)))(grid)
+    slope = jax.vmap(jax.grad(lambda r: saft_pressure(params, r, t, x)))(grid)
     i = int(jnp.argmin(slope))
     if i == 0 or (x.shape[0] == 1 and float(slope[i]) > 0.0):
         return "supercritical"
@@ -73,12 +83,10 @@ def _checked_phase(
     """Molar density (mol/m^3) of ``phase``, and the fields that name what it is.
 
     Raises:
-        ValueError: If the state isn't physical or has no such phase.
+        ValueError: If the state has no such phase.
     """
-    if not (t > 0.0 and p > 0.0):
-        raise ValueError("temperature (K) and pressure (Pa) must be above zero")
     rho = float(molar_density(params, t, p, x, phase=phase))
-    if not (rho > 0.0 and abs(float(pressure(params, rho, t, x)) / p - 1.0) < 1e-6):
+    if not (rho > 0.0 and abs(float(saft_pressure(params, rho, t, x)) / p - 1.0) < 1e-6):
         raise ValueError(f"PC-SAFT has no density for a {phase} phase at {t:g} K and {p:g} Pa")
     found = _phase_of(params, t, x, rho)
     wrong = found != "liquid" if phase == "liquid" else phase == "vapor" and found == "liquid"
@@ -104,6 +112,7 @@ def _saft_flash(
     pressure: float,
 ) -> JsonDict:
     """Isothermal-isobaric two-phase flash on PC-SAFT."""
+    components = distinct(components)
     model = package_for(components, "pcsaft")
     solved = model.flash_pt_with_info(
         float(temperature), float(pressure), fractions(components, z, "z")
@@ -111,7 +120,7 @@ def _saft_flash(
     require_converged(solved.report, "PC-SAFT flash")
     result = solved.value
     return {
-        "components": list(components),
+        "components": components,
         "temperature_k": float(temperature),
         "pressure_pa": float(pressure),
         "vapor_fraction": float(result.beta),
@@ -129,6 +138,7 @@ def _saft_density(
     phase: str = "stable",
 ) -> JsonDict:
     """Molar/mass density and compressibility factor of a mixture on a phase branch."""
+    components = distinct(components)
     params = saft_parameters_for(components)
     arr = component_arrays(components)
     x_arr = fractions(components, x, "x")
@@ -138,7 +148,7 @@ def _saft_density(
     z = compressibility_factor(params, rho, t, x_arr)
     molar_mass = float(jnp.sum(x_arr * arr["mw"]))  # g/mol
     return {
-        "components": list(components),
+        "components": components,
         "x": [float(v) for v in x],
         "temperature_k": t,
         "pressure_pa": p,
@@ -153,6 +163,7 @@ def _saft_saturation_pressure(
     component: str, temperature: float, pressure_guess: float | None = None
 ) -> JsonDict:
     """Pure-component saturation pressure (Pa) from PC-SAFT by equifugacity."""
+    component = distinct([component])[0]
     params = saft_parameters_for([component])
     t = float(temperature)
     guess = _wilson_pressure(component, t) if pressure_guess is None else float(pressure_guess)
@@ -163,12 +174,13 @@ def _saft_saturation_pressure(
 
 def _saft_bubble_pressure(components: list[str], x: list[float], temperature: float) -> JsonDict:
     """Bubble pressure (Pa) and incipient vapor of a mixture from PC-SAFT."""
+    components = distinct(components)
     model = package_for(components, "pcsaft")
     solved = model.bubble_pressure_with_info(float(temperature), fractions(components, x, "x"))
     require_converged(solved.report, "PC-SAFT bubble pressure")
     p, y = solved.value
     return {
-        "components": list(components),
+        "components": components,
         "temperature_k": float(temperature),
         "x": [float(v) for v in x],
         "bubble_pressure_pa": float(p),
@@ -184,13 +196,14 @@ def _saft_residual_enthalpy(
     phase: str = "stable",
 ) -> JsonDict:
     """Residual (departure) molar enthalpy/entropy of a mixture from PC-SAFT."""
+    components = distinct(components)
     params = saft_parameters_for(components)
     t, p = float(temperature), float(pressure)
     x_arr = fractions(components, x, "x")
     _, labels = _checked_phase(params, t, p, x_arr, phase)
     res = saft_residual_properties(params, t, p, x_arr, phase=phase)
     return {
-        "components": list(components),
+        "components": components,
         "temperature_k": float(temperature),
         "pressure_pa": float(pressure),
         **labels,
@@ -201,115 +214,74 @@ def _saft_residual_enthalpy(
     }
 
 
-def saft_tool_specs() -> list[Any]:
-    """ToolSpecs for the PC-SAFT layer (folded into ``default_registry``)."""
-    components_schema = {"type": "array", "items": {"type": "string"}}
-    fractions_schema = {"type": "array", "items": {"type": "number"}}
+def saft_tool_specs() -> list[ToolSpec]:
+    """Tools for the PC-SAFT equation of state."""
+    phase = {
+        "phase": choice(
+            ["liquid", "vapor", "stable"], "Phase to evaluate (default stable, the more stable)"
+        )
+    }
+    state = {
+        "components": component_list(),
+        "x": mole_fractions("Mixture"),
+        "temperature": temperature(),
+    }
     return [
         ToolSpec(
             name="saft_flash",
             description=(
-                "Isothermal-isobaric vapor-liquid flash on the PC-SAFT equation of "
-                "state (the molecular-based method preferred for associating fluids "
-                "such as water and alcohols). Returns the vapor fraction and the "
-                "liquid/vapor compositions and K-values."
+                "Vapor-liquid flash at a temperature and pressure with PC-SAFT, the "
+                "molecular-based equation of state for associating fluids such as water and "
+                "alcohols. Returns the vapor fraction, both compositions, and the K-values. "
+                "The result isn't tested for a second liquid."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "components": components_schema,
-                    "z": {**fractions_schema, "description": "Feed mole fractions."},
-                    "temperature": {"type": "number", "description": "Temperature (K)."},
-                    "pressure": {"type": "number", "description": "Pressure (Pa)."},
-                },
-                "required": ["components", "z", "temperature", "pressure"],
-            },
+            parameters=parameters(
+                {
+                    "components": component_list(),
+                    "z": mole_fractions("Feed"),
+                    "temperature": temperature(),
+                    "pressure": pressure(),
+                }
+            ),
             run=_saft_flash,
         ),
         ToolSpec(
             name="saft_density",
             description=(
-                "Molar and mass density and the compressibility factor of a mixture "
-                "from PC-SAFT for a chosen phase, or for the more stable one by "
-                "default. Fails if the chosen phase doesn't exist at the state."
+                "Molar and mass density and the compressibility factor of a mixture from "
+                "PC-SAFT. Fails if you ask for a phase that doesn't exist at the state."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "components": components_schema,
-                    "x": {**fractions_schema, "description": "Mole fractions."},
-                    "temperature": {"type": "number", "description": "Temperature (K)."},
-                    "pressure": {"type": "number", "description": "Pressure (Pa)."},
-                    "phase": {
-                        "type": "string",
-                        "enum": ["liquid", "vapor", "stable"],
-                        "description": "Phase to return (default stable).",
-                    },
-                },
-                "required": ["components", "x", "temperature"],
-            },
+            parameters=parameters(
+                state, {"pressure": pressure("Pressure, 1 atm by default")} | phase
+            ),
             run=_saft_density,
         ),
         ToolSpec(
             name="saft_saturation_pressure",
-            description=(
-                "Pure-component saturation (vapor) pressure from PC-SAFT by "
-                "equifugacity. A Wilson estimate seeds the solve when no guess is "
-                "given."
+            description="Saturation pressure of a pure component from PC-SAFT.",
+            parameters=parameters(
+                {"component": COMPONENT, "temperature": temperature()},
+                {"pressure_guess": pressure("Pressure to start the solve from")},
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "component": {"type": "string"},
-                    "temperature": {"type": "number", "description": "Temperature (K)."},
-                    "pressure_guess": {
-                        "type": "number",
-                        "description": "Optional initial pressure (Pa).",
-                    },
-                },
-                "required": ["component", "temperature"],
-            },
             run=_saft_saturation_pressure,
         ),
         ToolSpec(
             name="saft_bubble_pressure",
             description=(
-                "Bubble-point pressure and incipient-vapor composition of a liquid "
-                "mixture from PC-SAFT at a fixed temperature."
+                "Bubble-point pressure of a liquid mixture, and the composition of its first "
+                "vapor, from PC-SAFT."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "components": components_schema,
-                    "x": {**fractions_schema, "description": "Liquid mole fractions."},
-                    "temperature": {"type": "number", "description": "Temperature (K)."},
-                },
-                "required": ["components", "x", "temperature"],
-            },
+            parameters=parameters(state),
             run=_saft_bubble_pressure,
         ),
         ToolSpec(
             name="saft_residual_enthalpy",
             description=(
-                "Residual (departure) molar enthalpy, entropy and heat capacity, plus "
-                "the compressibility factor, of a mixture from PC-SAFT for a chosen "
-                "phase, or for the more stable one by default."
+                "Residual molar enthalpy, entropy, and heat capacity (real fluid minus ideal "
+                "gas at the same temperature and pressure) and the compressibility factor from "
+                "PC-SAFT. Fails if you ask for a phase that doesn't exist at the state."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "components": components_schema,
-                    "x": {**fractions_schema, "description": "Mole fractions."},
-                    "temperature": {"type": "number", "description": "Temperature (K)."},
-                    "pressure": {"type": "number", "description": "Pressure (Pa)."},
-                    "phase": {
-                        "type": "string",
-                        "enum": ["liquid", "vapor", "stable"],
-                        "description": "Phase to evaluate (default stable).",
-                    },
-                },
-                "required": ["components", "x", "temperature", "pressure"],
-            },
+            parameters=parameters(state | {"pressure": pressure()}, phase),
             run=_saft_residual_enthalpy,
         ),
     ]
