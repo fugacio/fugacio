@@ -19,12 +19,14 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim.control.blocks import fopdt_step
 from fugacio.sim.control.pid import PID
 from fugacio.sim.optimize import least_squares
+from fugacio.thermo.implicit import implicit_solution
 
 ArrayLike = Array | float
 
@@ -53,35 +55,58 @@ def fit_fopdt(
     """Identify an FOPDT model from a step response ``(t, y)`` to an input step ``u_step``.
 
     Fits ``(K, tau, L)`` by Levenberg-Marquardt least squares against the analytic
-    FOPDT step response. A data-driven initial guess is used when ``guess`` is
-    omitted (gain from the final value; ``tau`` and ``L`` from the 28.3% / 63.2%
-    response times). The fit is differentiable in the data.
+    FOPDT step response, in units of the record's length and of the response's span. A
+    data-driven initial guess is used when ``guess`` is omitted (gain from the final
+    value; ``tau`` and ``L`` from the 28.3% / 63.2% response times).
+
+    Args:
+        t: Sample times (s), measured from the step.
+        y: Response, which starts at its value before the step.
+        u_step: Size of the input step.
+        guess: Optional starting point.
+
+    Returns:
+        The model, differentiable in every argument but ``guess``. It's NaN if the response ends
+        where it started or the fit runs out of iterations. Its derivatives are also NaN
+        where the best dead time falls exactly on a sample, because the fit isn't smooth
+        there.
     """
     t = jnp.asarray(t, dtype=float)
     y = jnp.asarray(y, dtype=float)
-    u = jnp.asarray(u_step)
+    length = jnp.max(jnp.abs(t))
+    span = y[-1] - y[0]
+    frac = (y - y[0]) / jnp.where(span == 0.0, 1.0, span)
     if guess is None:
-        k0 = (y[-1] - y[0]) / u
-        span = y[-1] - y[0]
-        frac = (y - y[0]) / (span + 1e-30)
-        t632 = t[jnp.argmax(frac >= 0.632)]
-        t283 = t[jnp.argmax(frac >= 0.283)]
-        tau0 = jnp.clip(1.5 * (t632 - t283), 1e-3, None)
-        l0 = jnp.clip(t632 - tau0, 0.0, None)
-        guess = FOPDTModel(gain=k0, tau=tau0, dead_time=l0)
+        t632 = t[jnp.argmax(frac >= 0.632)] / length
+        t283 = t[jnp.argmax(frac >= 0.283)] / length
+        tau0 = jnp.maximum(1.5 * (t632 - t283), 1e-3)
+        x0 = jnp.stack([jnp.ones(()), tau0, jnp.maximum(t632 - tau0, 0.0)])
+    else:
+        gain = guess.gain * jnp.asarray(u_step) / span
+        x0 = jnp.stack([gain, guess.tau / length, guess.dead_time / length])
+    # The logarithms keep the times positive.
+    x0 = x0.at[1:].set(jnp.log(x0[1:] + jnp.array([0.0, 1e-3])))
 
-    x0 = jnp.array([guess.gain, jnp.log(guess.tau), jnp.log(guess.dead_time + 1e-3)])
+    def unpack(x: Array) -> FOPDTModel:
+        return FOPDTModel(x[0], jnp.exp(x[1]), jnp.maximum(jnp.exp(x[2]) - 1e-3, 0.0))
 
-    def residual(x: Array, _: None) -> Array:
-        gain = x[0]
-        tau = jnp.exp(x[1])
-        dead = jnp.exp(x[2]) - 1e-3
-        return fopdt_step(t, gain, tau, jnp.clip(dead, 0.0, None), u=u) - (y - y[0])
+    def residual(x: Array, record: tuple[Array, Array]) -> Array:
+        times, response = record
+        return fopdt_step(times, *unpack(x)) - response
 
-    sol = least_squares(residual, x0, None, max_iter=200)
-    x = sol.x
+    def normal_equations(x: Array, record: tuple[Array, Array]) -> Array:
+        return jax.grad(lambda xx: 0.5 * jnp.sum(residual(xx, record) ** 2))(x)
+
+    record = (t / length, frac)
+    max_iter = 200
+    sol = least_squares(
+        residual, jax.lax.stop_gradient(x0), jax.lax.stop_gradient(record), max_iter=max_iter
+    )
+    x = implicit_solution(normal_equations, jax.lax.stop_gradient(sol.x), record, sol.converged)
+    fitted = (span != 0.0) & (sol.converged | (sol.n_iter < max_iter))
+    gain, tau, dead_time = unpack(jnp.where(fitted, x, jnp.nan))
     return FOPDTModel(
-        gain=x[0], tau=jnp.exp(x[1]), dead_time=jnp.clip(jnp.exp(x[2]) - 1e-3, 0.0, None)
+        gain=gain * span / jnp.asarray(u_step), tau=tau * length, dead_time=dead_time * length
     )
 
 

@@ -6,16 +6,15 @@ so a closed-loop performance index has exact gradients with respect to the
 *controller's own tuning*, and the controllers compose with the dynamic flowsheet
 they regulate. The subpackage is layered bottom-up:
 
-* `riccati`: differentiable Riccati solvers (DARE/CARE),
-  the infinite-horizon LQR gain (`dlqr`, `lqr`) and the steady-state
-  Kalman gain (`kalman_gain`), via fixed-iteration structured-doubling /
-  matrix-sign recursions that backprop cleanly.
-* `qp`: a small dense convex QP solver
-  (`solve_qp`) in the OSQP/ADMM style with an active-set polish and an
-  implicit-function-theorem ``custom_vjp``, the differentiable core of linear MPC.
-* `linear`: condensed-QP linear and offset-free MPC
-  (`linear_mpc`) with an LQR terminal cost, a disturbance-observer for
-  zero steady-state offset, and hard input / soft output constraints.
+* `riccati`: differentiable Riccati solvers (DARE/CARE), the infinite-horizon LQR gain
+  (`dlqr`, `lqr`), and the steady-state Kalman gain (`kalman_gain`), by structured
+  doubling and the matrix sign function.
+* `qp`: a small dense convex QP solver (`solve_qp`), an equilibrated primal-dual
+  interior-point method whose solutions are checked against the full optimality
+  conditions and differentiated implicitly. It's the core of linear MPC.
+* `linear`: condensed-QP linear MPC (`linear_mpc`) with an LQR terminal cost, a
+  disturbance observer that removes the steady-state offset, and hard input and soft
+  output constraints.
 * `estimation`: the Kalman filter, the extended and
   unscented Kalman filters, and optimization-based moving-horizon estimation
   (`moving_horizon_estimate`), all differentiable.
@@ -53,7 +52,6 @@ from fugacio.sim.mpc.nonlinear import (
     quadratic_tracking,
 )
 from fugacio.sim.mpc.qp import (
-    QPSettings,
     QPSolution,
     solve_qp,
     solve_qp_canonical,
@@ -88,7 +86,6 @@ __all__ = [
     "MPCState",
     "NMPCResult",
     "NonlinearMPC",
-    "QPSettings",
     "QPSolution",
     "Transition",
     "UnscentedKalmanFilter",
