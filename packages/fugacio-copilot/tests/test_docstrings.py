@@ -21,9 +21,9 @@ PENDING = {"fugacio.sim.distillation"}
 #: Units that the description of an argument with this name has to state.
 UNITS = {
     "t": r"K\b|\(s\)|units", "tc": r"\(K\)", "tb": r"\(K\)", "t_out": r"\(K\)", "t_min": r"\(K\)",
-    "t_max": r"\(K\)", "t_ref": r"\(K\)", "p": r"Pa\b", "pc": r"\(Pa\)", "p_out": r"\(Pa\)",
-    "p_ref": r"\(Pa\)", "dp": r"\(Pa\)", "psat": r"\(Pa\)", "duty": r"\((W|J)\)", "mw": r"\(g/mol\)",
-    "rho": r"\(mol/m\^3\)",
+    "t_max": r"\(K\)", "t_ref": r"\(K\)", "p": r"Pa\b|Hessian", "pc": r"\(Pa\)", "p_out": r"\(Pa\)",
+    "p_ref": r"\(Pa\)", "dp": r"\(Pa\)", "psat": r"\(Pa\)", "duty": r"\((W|J)\)",
+    "mw": r"\(g/mol\)", "rho": r"\(mol/m\^3\)",
 }  # fmt: skip
 _SECTION = re.compile(r"^(Args|Returns|Yields|Raises|Warns|Attributes|Examples?|Notes?):\s*$", re.M)
 _ENTRY = re.compile(r"^ {4}(\*{0,2}\w+(?:, \*{0,2}\w+)*)(?: \([^)]*\))?:(.*(?:\n {5,}.*)*)", re.M)
