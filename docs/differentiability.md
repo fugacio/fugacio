@@ -42,8 +42,8 @@ def bubble_pressure(package):
     return package.bubble_pressure(320.0, x).value
 
 slopes = jax.grad(bubble_pressure)(pkg)
-slopes.tc  # [-13300, -5273] Pa per K of critical temperature
-slopes.pc  # [0.156, 0.084] Pa per Pa of critical pressure
+slopes.tc  # [-13390, -5292] Pa per K of critical temperature
+slopes.pc  # [0.158, 0.085] Pa per Pa of critical pressure
 ```
 
 One reverse pass answers every question of the form "how much does this uncertain constant matter?" An error of 1 K in propane's critical temperature shifts this bubble pressure by about 13 kPa. The same mechanism drives [parameter regression](phase-equilibrium.md#fit-parameters-to-data), where the derivatives steer a fit to measured data.
@@ -92,7 +92,7 @@ An exact derivative is only as good as the point it's taken at. Watch for these 
 def vapor_fraction(p):
     return pkg.flash_pt(320.0, p, x).beta
 
-jax.grad(vapor_fraction)(8e5) * 1e5   # -0.390 per bar, in the two-phase region
+jax.grad(vapor_fraction)(8e5) * 1e5   # -0.386 per bar, in the two-phase region
 jax.grad(vapor_fraction)(12e5) * 1e5  # 0.0, all liquid
 ```
 

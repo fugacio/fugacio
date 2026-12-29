@@ -66,11 +66,15 @@ real = equilibrium(
 real.extent  # [0.3409]
 ```
 
+This function takes arrays instead of component names, so it can't look up interaction parameters. Pass `kij` if you want them.
+
 The reactors in the next section always include this correction for a cubic package, which is their default.
 
 !!! note "Small errors in formation data matter"
 
     An equilibrium constant depends exponentially on the Gibbs energy of reaction, so an error of 1 kJ/mol at 500 K changes it by about 27%. Published values for the same molecule can differ by that much. If a result disagrees with your reference, compare `reaction_properties(...).k` first.
+
+    Ethanol is an example. Fugacio's Gibbs energy of formation is -167.73 kJ/mol, but some textbooks give about -168.49, which makes the equilibrium constant for hydrating ethylene 36% larger at 298 K. The Active Thermochemical Tables' enthalpy and the CRC Handbook's entropy give -167.64, close to Fugacio's value. For 34 common species, Fugacio's enthalpies are within 1.1 kJ/mol of those tables, and its entropies are within 1.1 J/mol/K.
 
 ## Reactors
 
@@ -84,7 +88,7 @@ feed = Stream.from_fractions(
 )
 
 isothermal = equilibrium_reactor(feed, synthesis, t_out=700.0)
-isothermal.duty / 1e3                           # -910.4 kW must be removed
+isothermal.duty / 1e3                           # -909.3 kW must be removed
 conversion(feed, isothermal.outlet, "nitrogen")  # 0.341
 
 adiabatic = equilibrium_reactor(feed, synthesis, duty=0.0)
