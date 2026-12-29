@@ -49,9 +49,11 @@ def test_targets_accept_duty_instead_of_cp() -> None:
 
 
 def test_composite_curves_tool() -> None:
-    out = call_tool("composite_curves", {"streams": FOUR_STREAM, "dt_min": 10.0, "points": 25})
+    out = call_tool("composite_curves", {"streams": FOUR_STREAM, "dt_min": 10.0})
     assert out["minimum_approach_k"] == pytest.approx(10.0, abs=1e-6)
-    assert len(out["hot_composite"]["temperature_k"]) <= 25
+    # The points where a stream starts or ends, each once.
+    assert out["hot_composite"]["temperature_k"] == [30.0, 60.0, 150.0, 170.0]
+    assert out["hot_composite"]["enthalpy_w"] == pytest.approx([0.0, 45.0, 450.0, 510.0])
     assert len(out["grand_composite"]["net_heat_flow_w"]) >= 2
 
 
@@ -60,7 +62,7 @@ def test_optimum_dt_min_tool() -> None:
         "optimum_dt_min",
         {"streams": FOUR_STREAM, "dt_min_low": 1.0, "dt_min_high": 40.0, "area_cost_b": 800.0},
     )
-    assert 1.0 <= out["optimal_dt_min"] <= 40.0
+    assert 1.0 <= out["optimal_dt_min_k"] <= 40.0
     assert out["total_annual_cost_usd_yr"] > 0.0
 
 

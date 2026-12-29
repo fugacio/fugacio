@@ -27,6 +27,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim.properties import Model, enthalpy_flow
 from fugacio.sim.stream import Stream
 
 ArrayLike = Array | float
@@ -34,6 +35,15 @@ ArrayLike = Array | float
 #: Default film heat-transfer coefficient (W/m^2/K) when none is supplied. A
 #: middling value for a process fluid; override per stream for area targeting.
 DEFAULT_FILM_COEFFICIENT = 500.0
+#: Default film coefficient of a hot or cold utility (W/m^2/K), typical of condensing
+#: steam and of water at a high velocity.
+DEFAULT_UTILITY_FILM_COEFFICIENT = 5000.0
+
+
+def require(valid: Array | bool, message: str) -> None:
+    """Raise ``ValueError(message)`` unless ``valid``; a traced value can't be checked."""
+    if not isinstance(valid, jax.core.Tracer) and not bool(valid):
+        raise ValueError(message)
 
 
 @dataclass(frozen=True)
@@ -99,20 +109,36 @@ def make_stream(
     Args:
         t_supply: Supply temperature (K).
         t_target: Target temperature (K).
-        cp: Heat-capacity flowrate ``CP`` (W/K), positive.
-        h: Film heat-transfer coefficient (W/m^2/K).
+        cp: Heat-capacity flowrate ``CP`` (W/K). It's positive for hot and cold streams
+            alike, because the temperatures say which one it is.
+        h: Film heat-transfer coefficient (W/m^2/K), positive.
         name: Optional label.
 
     Returns:
         A `HeatStream` with array-valued leaves.
+
+    Raises:
+        ValueError: If a concrete temperature isn't finite, ``cp`` is negative or not
+            finite, or ``h`` isn't positive.
     """
-    return HeatStream(
+    stream = HeatStream(
         t_supply=jnp.asarray(t_supply, dtype=float),
         t_target=jnp.asarray(t_target, dtype=float),
         cp=jnp.asarray(cp, dtype=float),
         h=jnp.asarray(h, dtype=float),
         name=name,
     )
+    label = f"stream {name!r}" if name else "stream"
+    require(
+        jnp.isfinite(stream.t_supply) & jnp.isfinite(stream.t_target),
+        f"{label}: the supply and target temperatures must be finite",
+    )
+    require(
+        jnp.isfinite(stream.cp) & (stream.cp >= 0.0),
+        f"{label}: cp must be a finite, positive number of W/K, for a cold stream too",
+    )
+    require(stream.h > 0.0, f"{label}: the film coefficient h must be positive")
+    return stream
 
 
 def heat_stream(
@@ -121,13 +147,12 @@ def heat_stream(
     *,
     h: ArrayLike = DEFAULT_FILM_COEFFICIENT,
     name: str = "",
+    model: Model = None,
 ) -> HeatStream:
     """Extract a `HeatStream` from a process `Stream` and a target ``T``.
 
     The duty is the enthalpy change of the stream between its temperature and
-    ``t_target``, phase changes included. It always comes from Peng-Robinson with
-    zero ``kij``, whatever package the flowsheet uses. For another package, get the
-    duty from `fugacio.sim.heater` and call `make_stream`. The constant ``CP`` is the
+    ``t_target`` at constant pressure, phase changes included. The constant ``CP`` is the
     duty divided by the temperature span, so latent heat is spread evenly over the
     span. Differentiable in the stream state.
 
@@ -136,25 +161,19 @@ def heat_stream(
         t_target: Target temperature to heat/cool the stream to (K).
         h: Film heat-transfer coefficient (W/m^2/K).
         name: Optional label.
+        model: Property package, which should be the one the flowsheet uses. ``None``
+            means Peng-Robinson with zero ``kij``.
 
     Returns:
         A `HeatStream`; hot if ``stream.t > t_target``, cold otherwise.
     """
-    from fugacio.sim.properties import enthalpy_flow
-
     t_supply = stream.t
     t_tgt = jnp.asarray(t_target, dtype=float)
     target_stream = Stream(n=stream.n, t=t_tgt, p=stream.p, components=stream.components)
-    duty = jnp.abs(enthalpy_flow(stream) - enthalpy_flow(target_stream))
+    duty = jnp.abs(enthalpy_flow(stream, model=model) - enthalpy_flow(target_stream, model=model))
     span = jnp.abs(t_supply - t_tgt)
     cp = duty / jnp.where(span > 1e-9, span, 1.0)
-    return HeatStream(
-        t_supply=jnp.asarray(t_supply, dtype=float),
-        t_target=t_tgt,
-        cp=cp,
-        h=jnp.asarray(h, dtype=float),
-        name=name,
-    )
+    return make_stream(t_supply, t_tgt, cp, h=h, name=name)
 
 
 def stack(streams: list[HeatStream]) -> tuple[Array, Array, Array, Array]:

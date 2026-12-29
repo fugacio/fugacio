@@ -24,7 +24,18 @@ from __future__ import annotations
 from typing import Any
 
 import jax.numpy as jnp
+from jax import Array
 
+from fugacio.copilot.dynamics_tools import response_metrics, unsettled_note
+from fugacio.copilot.registry import (
+    JsonDict,
+    ToolSpec,
+    integer,
+    number,
+    numbers,
+    parameters,
+    positive,
+)
 from fugacio.sim import (
     StateSpace,
     closed_loop_cost,
@@ -35,52 +46,92 @@ from fugacio.sim import (
     linear_mpc,
     lqr,
     simulate_closed_loop,
-    step_info,
     tune_mpc,
 )
-
-JsonDict = dict[str, Any]
 
 
 # --------------------------------------------------------------------------- #
 # Input parsing
 # --------------------------------------------------------------------------- #
-def _square(v: Any) -> jnp.ndarray:
-    """Coerce a nested-list input to a 2-D float matrix."""
-    return jnp.atleast_2d(jnp.asarray(v, dtype=float))
+def _matrix(value: Any, name: str, rows: int | None = None, columns: int | None = None) -> Array:
+    """Check the shape of a matrix, and return it.
+
+    Raises:
+        ValueError: If the rows differ in length or the shape doesn't fit the model.
+    """
+    if len({len(row) for row in value}) != 1:
+        raise ValueError(f"every row of {name} must have the same length")
+    shape = (len(value), len(value[0]))
+    wanted = (rows or shape[0], columns or shape[1])
+    if shape != wanted:
+        raise ValueError(
+            f"{name} must be {wanted[0]} by {wanted[1]} to fit the other matrices, not "
+            f"{shape[0]} by {shape[1]}"
+        )
+    return jnp.asarray(value, dtype=float)
 
 
-def _b_matrix(b: Any, n: int) -> jnp.ndarray:
-    """Coerce ``B`` to ``(n, m)`` (a flat list is read as a single input column)."""
-    arr = jnp.asarray(b, dtype=float)
-    return arr[:, None] if arr.ndim == 1 else arr
+def _weight(value: Any, name: str, dim: int, *, definite: bool) -> Array:
+    """A symmetric weight from a number, a diagonal, or a full matrix.
 
-
-def _c_matrix(c: Any, n: int) -> jnp.ndarray:
-    """Coerce ``C`` to ``(p, n)`` (a flat list is read as a single output row)."""
-    arr = jnp.asarray(c, dtype=float)
-    return arr[None, :] if arr.ndim == 1 else arr
-
-
-def _weight(v: Any, dim: int) -> jnp.ndarray:
-    """Coerce a weight to a ``(dim, dim)`` matrix: scalar -> ``s*I``, vector -> ``diag``."""
-    arr = jnp.asarray(v, dtype=float)
-    if arr.ndim == 2:
-        return arr
-    if arr.ndim == 1:
-        return jnp.diag(arr)
-    return arr * jnp.eye(dim)
+    Raises:
+        ValueError: If it isn't one of those, doesn't fit, or isn't positive (definite if
+            ``definite``, otherwise semidefinite).
+    """
+    try:
+        arr = jnp.asarray(value, dtype=float)
+    except (TypeError, ValueError):
+        arr = jnp.zeros((0,) * 3)
+    if arr.shape == ():
+        arr = arr * jnp.eye(dim)
+    elif arr.shape == (dim,):
+        arr = jnp.diag(arr)
+    if arr.shape != (dim, dim) or not bool(jnp.allclose(arr, arr.T)):
+        raise ValueError(
+            f"{name} must be a number, a list of {dim}, or a symmetric {dim} by {dim} matrix"
+        )
+    least = float(jnp.min(jnp.linalg.eigvalsh(arr)))
+    if not (least > 0.0 if definite else least >= -1e-12):
+        raise ValueError(f"{name} must be positive {'definite' if definite else 'semidefinite'}")
+    return arr
 
 
 def _state_space(a: Any, b: Any, c: Any) -> StateSpace:
-    a_m = _square(a)
-    n = a_m.shape[0]
-    b_m = _b_matrix(b, n)
-    c_m = _c_matrix(c, n)
+    n = len(a)
+    a_m = _matrix(a, "a", n, n)
+    b_m = _matrix(b, "b", n)
+    c_m = _matrix(c, "c", None, n)
     return StateSpace(a=a_m, b=b_m, c=c_m, d=jnp.zeros((c_m.shape[0], b_m.shape[1])))
 
 
-def _poles(matrix: jnp.ndarray, *, continuous: bool) -> tuple[list[float], bool]:
+def _per_output(values: Any, name: str, outputs: int) -> Array:
+    """A list with one number for each output."""
+    if len(values) != outputs:
+        raise ValueError(f"{name} needs one entry for each of the {outputs} outputs in c")
+    return jnp.asarray(values, dtype=float)
+
+
+def _input_limits(u_min: float | None, u_max: float | None) -> JsonDict:
+    """Input limits that the resting plant, with inputs of zero, respects."""
+    if (
+        (u_min or 0.0) > 0.0
+        or (0.0 if u_max is None else u_max) < 0.0
+        or (u_min is not None and u_min == u_max)
+    ):
+        raise ValueError(
+            "u_min must be zero or below and u_max zero or above, because inputs are measured "
+            "from the operating point, and the two must differ"
+        )
+    given = {"u_min": u_min, "u_max": u_max}
+    return {key: value for key, value in given.items() if value is not None}
+
+
+def _check_time(continuous: bool, dt: float | None) -> None:
+    if continuous and dt is None:
+        raise ValueError("a continuous model needs a sample time dt (s)")
+
+
+def _poles(matrix: Array, *, continuous: bool) -> tuple[list[float], bool]:
     """Eigenvalue diagnostics: magnitudes (discrete) or real parts (continuous), and stability."""
     eig = jnp.linalg.eigvals(matrix)
     if continuous:
@@ -101,15 +152,16 @@ def _lqr_design(
     continuous: bool = False,
 ) -> JsonDict:
     """Infinite-horizon LQR gain ``u = -K x`` and the closed-loop poles."""
-    a_m = _square(a)
-    n = a_m.shape[0]
-    b_m = _b_matrix(b, n)
-    q_m = _weight(q, n)
-    r_m = _weight(r, b_m.shape[1])
+    n = len(a)
+    a_m = _matrix(a, "a", n, n)
+    b_m = _matrix(b, "b", n)
+    q_m = _weight(q, "q", n, definite=False)
+    r_m = _weight(r, "r", b_m.shape[1], definite=True)
     if continuous:
         k, x = lqr(a_m, b_m, q_m, r_m)
     else:
         k, x = dlqr(a_m, b_m, q_m, r_m)
+    _check_riccati(k, x, "the plant has an unstable state that no input reaches")
     poles, stable = _poles(a_m - b_m @ k, continuous=continuous)
     key = "pole_real_parts" if continuous else "pole_magnitudes"
     return {
@@ -128,13 +180,13 @@ def _kalman_design(
     measurement_noise: Any,
 ) -> JsonDict:
     """Steady-state Kalman gain, prior error covariance and estimator poles."""
-    a_m = _square(a)
-    n = a_m.shape[0]
-    c_m = _c_matrix(c, n)
-    p = c_m.shape[0]
-    qn = _weight(process_noise, n)
-    rn = _weight(measurement_noise, p)
+    n = len(a)
+    a_m = _matrix(a, "a", n, n)
+    c_m = _matrix(c, "c", None, n)
+    qn = _weight(process_noise, "process_noise", n, definite=False)
+    rn = _weight(measurement_noise, "measurement_noise", c_m.shape[0], definite=True)
     gain, cov = kalman_gain(a_m, c_m, qn, rn)
+    _check_riccati(gain, cov, "the plant has an unstable state that no output shows")
     # Prior estimation-error dynamics e_{k+1} = A (I - L C) e_k.
     poles, stable = _poles(a_m @ (jnp.eye(n) - gain @ c_m), continuous=False)
     return {
@@ -145,7 +197,14 @@ def _kalman_design(
     }
 
 
-def _thin(values: jnp.ndarray, points: int) -> list[float]:
+def _check_riccati(gain: Array, solution: Array, cause: str) -> None:
+    """Raise if the Riccati equation has no finite solution, and say why."""
+    finite = bool(jnp.all(jnp.isfinite(gain)) and jnp.all(jnp.isfinite(solution)))
+    if not finite or float(jnp.max(jnp.abs(solution))) > 1e15:
+        raise ValueError(f"the design has no solution; probably {cause}")
+
+
+def _thin(values: Array, points: int) -> list[float]:
     n = values.shape[0]
     idx = jnp.linspace(0, n - 1, min(int(points), n)).round().astype(int)
     return [float(values[i]) for i in idx]
@@ -174,8 +233,6 @@ def _build_mpc(
         u_min=constraints.get("u_min", -jnp.inf),
         u_max=constraints.get("u_max", jnp.inf),
         du_max=constraints.get("du_max", jnp.inf),
-        y_min=constraints.get("y_min", -jnp.inf),
-        y_max=constraints.get("y_max", jnp.inf),
         disturbance="output",
     )
 
@@ -200,27 +257,28 @@ def _simulate_mpc(
     points: int = 41,
 ) -> JsonDict:
     """Simulate a constrained, offset-free linear MPC in closed loop to a setpoint."""
+    _check_time(continuous, dt)
+    if control_horizon is not None and control_horizon > horizon:
+        raise ValueError(f"control_horizon must be at most the horizon of {horizon}")
     model = _state_space(a, b, c)
     n = model.a.shape[0]
     p = model.c.shape[0]
-    constraints: JsonDict = {}
-    for key, val in (("u_min", u_min), ("u_max", u_max), ("du_max", du_max)):
-        if val is not None:
-            constraints[key] = float(val)
+    q = _weight(q, "q", p, definite=False)
+    r = _weight(r, "r", model.b.shape[1], definite=True)
+    constraints = _input_limits(u_min, u_max)
+    if du_max is not None:
+        constraints["du_max"] = du_max
     mpc = _build_mpc(model, q, r, horizon, control_horizon, s_du, constraints, continuous, dt)
-    sp = jnp.atleast_1d(jnp.asarray(setpoint, dtype=float))
-    if disturbance is None:
-        dist = jnp.zeros((p,))
-    else:
-        dist = jnp.atleast_1d(jnp.asarray(disturbance, dtype=float))
+    sp = _per_output(setpoint, "setpoint", p)
+    dist = _per_output([0.0] * p if disturbance is None else disturbance, "disturbance", p)
     a_d = jnp.asarray(mpc.a, dtype=float)
     b_d = jnp.asarray(mpc.b, dtype=float)
     c_d = jnp.asarray(mpc.c, dtype=float)
 
-    def plant(x: jnp.ndarray, u: jnp.ndarray) -> jnp.ndarray:
+    def plant(x: Array, u: Array) -> Array:
         return a_d @ x + b_d @ u
 
-    def measure(x: jnp.ndarray) -> jnp.ndarray:
+    def measure(x: Array) -> Array:
         return c_d @ x + dist
 
     step, ctrl0 = linear_feedback(mpc, jnp.zeros(n))
@@ -235,27 +293,49 @@ def _simulate_mpc(
     )
     t = loop.t
     outputs = loop.outputs
+    # An output that should stay put is judged against the largest step of the others.
+    scale = float(jnp.max(jnp.abs(sp - outputs[0]))) or 1.0
     metrics = []
+    notes = []
     for j in range(p):
-        info = step_info(t, outputs[:, j], float(sp[j]))
-        metrics.append(
-            {
-                "output": j,
-                "overshoot_fraction": float(info.overshoot),
-                "rise_time_s": float(info.rise_time),
-                "settling_time_s": float(info.settling_time),
-                "steady_state_error": float(info.steady_state_error),
-                "iae": float(info.iae),
-            }
+        target = float(sp[j])
+        own_step = abs(target - float(outputs[0, j]))
+        info = response_metrics(t, outputs[:, j], target, scale=own_step or scale)
+        metrics.append({"output": j, **info})
+        if not info["settled"]:
+            notes.append(unsettled_note(info, target, f"y[{j}]"))
+    limits = _active_limits(loop.inputs[-1], constraints)
+    if notes and limits:
+        notes.append(
+            f"At the end, {' and '.join(limits)}, so the controller can't push further. "
+            "Widen the limit, or choose a setpoint within reach."
         )
-    return {
+    elif notes:
+        notes.append("Try more steps, or a smaller input weight r.")
+    result: JsonDict = {
         "time_s": _thin(t, points),
         "outputs": [_thin(outputs[:, j], points) for j in range(p)],
         "inputs": [_thin(loop.inputs[:, k], points) for k in range(model.b.shape[1])],
         "setpoint": [float(v) for v in sp],
         "final_output": [float(v) for v in outputs[-1]],
+        "active_input_limits": limits,
+        "settled": all(m["settled"] for m in metrics),
         "metrics": metrics,
     }
+    if notes:
+        result["note"] = " ".join(notes)
+    return result
+
+
+def _active_limits(u: Array, constraints: JsonDict) -> list[str]:
+    """Which input limits hold the inputs ``u`` in place, in words."""
+    active = []
+    for k, value in enumerate(u.tolist()):
+        for key, side in (("u_min", "lower"), ("u_max", "upper")):
+            limit = constraints.get(key)
+            if limit is not None and abs(value - limit) <= 1e-4 * max(1.0, abs(limit)):
+                active.append(f"u[{k}] is at its {side} limit of {limit:g}")
+    return active
 
 
 def _tune_mpc_weights(
@@ -280,15 +360,13 @@ def _tune_mpc_weights(
     weights (the gradient flows through the controller's own QP) and reports the
     cost before and after.
     """
+    _check_time(continuous, dt)
     model = _state_space(a, b, c)
     n = model.a.shape[0]
-    sp = jnp.atleast_1d(jnp.asarray(setpoint, dtype=float))
-    constraints: JsonDict = {}
-    for key, val in (("u_min", u_min), ("u_max", u_max)):
-        if val is not None:
-            constraints[key] = float(val)
+    sp = _per_output(setpoint, "setpoint", model.c.shape[0])
+    constraints = _input_limits(u_min, u_max)
 
-    def simulate(log_w: jnp.ndarray) -> Any:
+    def simulate(log_w: Array) -> Any:
         mpc = _build_mpc(
             model,
             jnp.exp(log_w[0]),
@@ -313,7 +391,7 @@ def _tune_mpc_weights(
             measure=lambda x: c_d @ x,
         )
 
-    def perf(loop: Any) -> jnp.ndarray:
+    def perf(loop: Any) -> Array:
         return closed_loop_cost(loop, error_weight=1.0, effort_weight=float(effort_weight))
 
     start = jnp.array([jnp.log(float(q0)), jnp.log(float(r0))])
@@ -335,121 +413,125 @@ def _tune_mpc_weights(
 # --------------------------------------------------------------------------- #
 # Registry
 # --------------------------------------------------------------------------- #
-def mpc_tool_specs() -> list[Any]:
-    """ToolSpecs for the advanced-control layer (folded into ``default_registry``)."""
-    from fugacio.copilot.tools import ToolSpec
+def mpc_tool_specs() -> list[ToolSpec]:
+    """Tools for LQR, Kalman filters, and model predictive control."""
 
-    matrix_schema = {"type": "array", "items": {"type": "array", "items": {"type": "number"}}}
-    weight_schema = {
-        "description": "Scalar, per-channel list (diagonal), or full matrix.",
+    def matrix(description: str) -> JsonDict:
+        return {
+            "type": "array",
+            "items": numbers("One row", high=50),
+            "minItems": 1,
+            "maxItems": 50,
+            "description": f"{description}, as a list of rows",
+        }
+
+    def weight(description: str) -> JsonDict:
+        return {
+            "description": (
+                f"{description}: a number for every channel, a list with one for each, or a "
+                "full matrix as a list of rows"
+            )
+        }
+
+    a = {"a": matrix("State matrix A (n by n)")}
+    b = {"b": matrix("Input matrix B (n by m)")}
+    c = {"c": matrix("Output matrix C (p by n)")}
+    setpoint = {"setpoint": numbers("Setpoint of each output, from zero", high=50)}
+    simulation: JsonDict = {
+        "continuous": {
+            "type": "boolean",
+            "description": "Whether A and B describe dx/dt instead of the next sample",
+        },
+        "dt": positive("Sample time (s, default 1); a continuous model needs it"),
+        "u_min": number("Lowest value of each input, zero or below"),
+        "u_max": number("Highest value of each input, zero or above"),
     }
     return [
         ToolSpec(
             name="lqr_design",
             description=(
-                "Infinite-horizon LQR state-feedback gain u = -K x for a linear "
-                "state-space model with state weight Q and input weight R (discrete "
-                "by default; set continuous=true for continuous time). Returns the "
-                "gain, the Riccati cost-to-go, the closed-loop poles and stability."
+                "Infinite-horizon LQR state feedback u = -K x for a linear state-space model. "
+                "Returns the gain, the Riccati cost-to-go, and the closed-loop poles "
+                "(magnitudes in discrete time, real parts in continuous time)."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "a": matrix_schema,
-                    "b": matrix_schema,
-                    "q": weight_schema,
-                    "r": weight_schema,
-                    "continuous": {"type": "boolean"},
+            parameters=parameters(
+                a | b | {"q": weight("State weight Q"), "r": weight("Input weight R")},
+                {
+                    "continuous": {
+                        "type": "boolean",
+                        "description": "Whether the model is in continuous time (default false)",
+                    }
                 },
-                "required": ["a", "b", "q", "r"],
-            },
+            ),
             run=_lqr_design,
         ),
         ToolSpec(
             name="kalman_design",
             description=(
-                "Steady-state Kalman filter for x+ = A x + w, y = C x + v with "
-                "process covariance and measurement covariance. Returns the update "
-                "gain, the prior error covariance, and the estimator poles/stability."
+                "Steady-state Kalman filter for x+ = A x + w, y = C x + v. Returns the update "
+                "gain, the covariance of the predicted state, and the estimator's poles."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "a": matrix_schema,
-                    "c": matrix_schema,
-                    "process_noise": weight_schema,
-                    "measurement_noise": weight_schema,
-                },
-                "required": ["a", "c", "process_noise", "measurement_noise"],
-            },
+            parameters=parameters(
+                a
+                | c
+                | {
+                    "process_noise": weight("Covariance of w"),
+                    "measurement_noise": weight("Covariance of v"),
+                }
+            ),
             run=_kalman_design,
         ),
         ToolSpec(
             name="simulate_mpc",
             description=(
-                "Simulate a constrained, offset-free linear model predictive "
-                "controller in closed loop against an output setpoint (optionally "
-                "with a constant unmeasured output disturbance). Handles input "
-                "magnitude/rate limits and reaches the setpoint with zero "
-                "steady-state offset; returns the response/input trajectories and "
-                "step metrics (overshoot, settling time, IAE)."
+                "Simulate a constrained linear model predictive controller that takes a plant "
+                "from rest to an output setpoint, optionally against a constant output "
+                "disturbance that it doesn't measure. It removes the steady-state offset "
+                "unless an input limit is active, so check 'settled' and 'note'. Returns the "
+                "trajectories and the step metrics (overshoot, settling time, IAE); the "
+                "settling time is null if an output never settles."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "a": matrix_schema,
-                    "b": matrix_schema,
-                    "c": matrix_schema,
-                    "q": weight_schema,
-                    "r": weight_schema,
-                    "setpoint": {"type": "array", "items": {"type": "number"}},
-                    "horizon": {"type": "integer"},
-                    "control_horizon": {"type": "integer"},
-                    "n_steps": {"type": "integer"},
-                    "continuous": {"type": "boolean"},
-                    "dt": {"type": "number", "description": "Sample time (required if continuous)"},
-                    "disturbance": {
-                        "type": "array",
-                        "items": {"type": "number"},
-                        "description": "Constant output disturbance per output channel",
-                    },
-                    "u_min": {"type": "number"},
-                    "u_max": {"type": "number"},
-                    "du_max": {"type": "number", "description": "Per-step input rate limit"},
-                    "points": {"type": "integer"},
+            parameters=parameters(
+                a
+                | b
+                | c
+                | {"q": weight("Output weight Q"), "r": weight("Input weight R")}
+                | setpoint,
+                {
+                    "horizon": integer("Prediction horizon (samples, default 15)", 1, 100),
+                    "control_horizon": integer(
+                        "Moves to optimize, at most horizon (default horizon)", 1, 100
+                    ),
+                    "s_du": number("Weight on input moves (default 0)", minimum=0),
+                    "n_steps": integer("Samples to simulate (default 60)", 2, 1000),
+                    "disturbance": numbers("Constant added to each measured output", high=50),
+                    "du_max": positive("Largest input move in one sample"),
+                    "points": integer("Samples to return (default 41)", 2, 201),
+                    **simulation,
                 },
-                "required": ["a", "b", "c", "q", "r", "setpoint"],
-            },
+            ),
             run=_simulate_mpc,
         ),
         ToolSpec(
             name="tune_mpc_weights",
             description=(
-                "Tune the scalar MPC output/input weights (q, r) by gradient descent "
-                "on the closed-loop tracking cost: the gradient flows through the "
-                "controller's own optimization. Returns the cost before/after and the "
-                "tuned weights."
+                "Tune a scalar output weight q and input weight r of the predictive controller "
+                "by descending the integrated squared error of a setpoint step, plus an "
+                "optional penalty on input effort. Returns the weights and the cost before and "
+                "after."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "a": matrix_schema,
-                    "b": matrix_schema,
-                    "c": matrix_schema,
-                    "setpoint": {"type": "array", "items": {"type": "number"}},
-                    "q0": {"type": "number", "description": "Initial output weight"},
-                    "r0": {"type": "number", "description": "Initial input weight"},
-                    "horizon": {"type": "integer"},
-                    "n_steps": {"type": "integer"},
-                    "effort_weight": {"type": "number"},
-                    "continuous": {"type": "boolean"},
-                    "dt": {"type": "number"},
-                    "u_min": {"type": "number"},
-                    "u_max": {"type": "number"},
-                    "max_iter": {"type": "integer"},
+            parameters=parameters(
+                a | b | c | setpoint,
+                {
+                    "q0": positive("Output weight to start from (default 1)"),
+                    "r0": positive("Input weight to start from (default 1)"),
+                    "horizon": integer("Prediction horizon (samples, default 12)", 1, 50),
+                    "n_steps": integer("Samples to simulate (default 40)", 2, 200),
+                    "effort_weight": number("Penalty on squared input (default 0)", minimum=0),
+                    "max_iter": integer("Iterations at most (default 20)", 1, 100),
+                    **simulation,
                 },
-                "required": ["a", "b", "c", "setpoint"],
-            },
+            ),
             run=_tune_mpc_weights,
         ),
     ]

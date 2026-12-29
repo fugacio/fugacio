@@ -42,8 +42,8 @@ def stream_table(streams: Mapping[str, Stream], *, digits: int = 4) -> str:
     """Render a Markdown stream table: per-stream T, P, total flow, and mole fractions.
 
     Args:
-        streams: Named streams (e.g., the output of a flowsheet solve), all with the
-            same component order.
+        streams: Named streams (e.g., the output of a flowsheet solve). Each can have its
+            own components; a dash marks one that a stream doesn't list.
         digits: Decimal places for the mole fractions.
 
     Returns:
@@ -52,8 +52,7 @@ def stream_table(streams: Mapping[str, Stream], *, digits: int = 4) -> str:
     if not streams:
         return "_(no streams)_"
     names = list(streams)
-    first = streams[names[0]]
-    components = first.components
+    components = dict.fromkeys(c for s in streams.values() for c in s.components)
 
     header = "| Property | " + " | ".join(names) + " |"
     sep = "| --- | " + " | ".join(["---"] * len(names)) + " |"
@@ -64,8 +63,11 @@ def stream_table(streams: Mapping[str, Stream], *, digits: int = 4) -> str:
     rows.append(
         "| Flow (mol/s) | " + " | ".join(f"{float(streams[n].total):.4g}" for n in names) + " |"
     )
-    for i, comp in enumerate(components):
-        cells = " | ".join(f"{float(streams[n].z[i]):.{digits}f}" for n in names)
+    fractions = {
+        n: dict(zip(s.components, (float(v) for v in s.z), strict=True)) for n, s in streams.items()
+    }
+    for comp in components:
+        cells = " | ".join(_cell(fractions[n].get(comp), f".{digits}f") for n in names)
         rows.append(f"| x[{comp}] | {cells} |")
     return "\n".join(rows)
 
@@ -160,10 +162,12 @@ def summarize_pid_tuning(recommendation: Mapping[str, Any]) -> str:
         lines.append(
             f"| {c['rule']}{star} | {float(c['kc']):.4g} | {float(c['tau_i_s']):.4g} | "
             f"{float(c['tau_d_s']):.4g} | {float(c['iae']):.4g} | "
-            f"{float(c['overshoot_fraction']):.1%} | {float(c['settling_time_s']):.4g} |"
+            f"{_cell(c['overshoot_fraction'], '.1%')} | {_cell(c['settling_time_s'], '.4g')} |"
         )
     if recommended is not None:
         lines += ["", f"**Recommended:** `{recommended}` (lowest closed-loop IAE)."]
+    elif recommendation.get("note"):
+        lines += ["", f"**No recommendation.** {recommendation['note']}"]
     return "\n".join(lines)
 
 
@@ -176,7 +180,7 @@ def summarize_heat_integration(targets: Mapping[str, Any]) -> str:
     """
     pinch = targets.get("pinch", {})
     lines = [
-        f"### Heat integration (dt_min = {float(targets.get('dt_min', 0.0)):g} K)",
+        f"### Heat integration (dt_min = {float(targets.get('dt_min_k', 0.0)):g} K)",
         "",
         "| Target | Value |",
         "| --- | --- |",
@@ -249,11 +253,20 @@ def summarize_mpc_simulation(result: Mapping[str, Any]) -> str:
         offset = fv - sp
         lines.append(
             f"| y[{m.get('output', i)}] | {sp:.4g} | {fv:.4g} | {offset:+.2e} | "
-            f"{float(m.get('overshoot_fraction', 0.0)):.1%} | "
-            f"{float(m.get('settling_time_s', 0.0)):.4g} | "
-            f"{float(m.get('iae', 0.0)):.4g} |"
+            f"{_cell(m.get('overshoot_fraction'), '.1%')} | "
+            f"{_cell(m.get('settling_time_s'), '.4g')} | "
+            f"{_cell(m.get('iae'), '.4g')} |"
         )
-    lines += ["", "_Offset-free tracking: the steady-state offset is driven to zero._"]
+    largest = max((abs(float(m["steady_state_error"])) for m in metrics), default=0.0)
+    if not result.get("settled", False):
+        lines += ["", f"**Not settled.** {result.get('note', '')}".rstrip()]
+    elif largest <= 1e-3 * max((abs(float(v)) for v in setpoint), default=0.0):
+        lines += ["", "Every output reaches its setpoint within 0.1%."]
+    else:
+        lines += ["", f"The loop settles, but with an offset of up to {largest:.2g}."]
+        limits = result.get("active_input_limits")
+        if limits:
+            lines[-1] += f" At the end, {' and '.join(limits)}."
     return "\n".join(lines)
 
 
@@ -286,6 +299,11 @@ def summarize_transcript(result: AgentResult | DesignAgentResult, *, max_chars: 
         lines.append(f"{i}. _{event}_: `{_clip(entry.get('content', ''), max_chars)}`")
     lines += ["", f"**Answer:** {result.answer}"]
     return "\n".join(lines)
+
+
+def _cell(value: float | None, spec: str) -> str:
+    """A number for a table, or a dash if there isn't one."""
+    return "-" if value is None else format(float(value), spec)
 
 
 def _clip(value: Any, max_chars: int) -> str:
