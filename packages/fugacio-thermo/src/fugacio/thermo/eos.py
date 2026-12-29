@@ -64,14 +64,21 @@ class CubicEOS:
     alpha_kind: str
 
 
+# The constants put the critical point of the equation exactly at Tc and Pc. The rounded
+# values in most textbooks, such as 0.45724 and 0.07780, miss it by up to 0.1% in pressure.
+_CUBE = 2.0 ** (1.0 / 3.0) - 1.0
+_RK_A, _RK_B = 1.0 / (9.0 * _CUBE), _CUBE / 3.0
+_ETA = 1.0 / (1.0 + math.cbrt(4.0 - math.sqrt(8.0)) + math.cbrt(4.0 + math.sqrt(8.0)))
+_PR_A, _PR_B = (8.0 + 40.0 * _ETA) / (49.0 - 37.0 * _ETA), _ETA / (3.0 + _ETA)
+
 #: Van der Waals (1873): the original cubic; no temperature dependence in ``a``.
 VDW = CubicEOS("van der Waals", 27.0 / 64.0, 1.0 / 8.0, 0.0, 0.0, "one")
 #: Redlich-Kwong (1949).
-RK = CubicEOS("Redlich-Kwong", 0.42748, 0.08664, 1.0, 0.0, "rk")
+RK = CubicEOS("Redlich-Kwong", _RK_A, _RK_B, 1.0, 0.0, "rk")
 #: Soave-Redlich-Kwong (1972): RK with an acentric-factor alpha function.
-SRK = CubicEOS("Soave-Redlich-Kwong", 0.42748, 0.08664, 1.0, 0.0, "soave")
+SRK = CubicEOS("Soave-Redlich-Kwong", _RK_A, _RK_B, 1.0, 0.0, "soave")
 #: Peng-Robinson (1976): the workhorse for vapor-liquid equilibria.
-PR = CubicEOS("Peng-Robinson", 0.45724, 0.07780, 2.0, -1.0, "pr")
+PR = CubicEOS("Peng-Robinson", _PR_A, _PR_B, 2.0, -1.0, "pr")
 
 
 def _root_alpha(eos: CubicEOS, t: ArrayLike, tc: ArrayLike, omega: ArrayLike) -> Array:
