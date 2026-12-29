@@ -190,3 +190,16 @@ def test_interest_formulas_at_and_near_zero() -> None:
         slopes = [float(jax.grad(function)(i)) for i in (0.0, 1e-5)]
         assert slopes[0] == pytest.approx(slopes[1], rel=1e-3)
     assert jnp.isnan(ec.discounted_payback(1000.0, 90.0, rate=0.1))
+
+
+def test_impossible_sizes_are_nan_with_nan_derivatives() -> None:
+    for function, bad in (
+        (lambda dt: ec.lmtd(dt, 40.0), -60.0),
+        (lambda dt: ec.heat_exchanger_area(1e6, 500.0, dt, -40.0), -60.0),
+        (lambda rho: ec.column_diameter(10.0, rho, 700.0), 800.0),
+        (lambda size: ec.purchased_cost("pump", size), -1.0),
+        (lambda cash: ec.discounted_payback(1000.0, cash), 90.0),
+    ):
+        value, slope = jax.value_and_grad(function)(bad)
+        assert jnp.isnan(value) and jnp.isnan(slope)
+    assert float(ec.lmtd(0.0, 40.0)) == 0.0

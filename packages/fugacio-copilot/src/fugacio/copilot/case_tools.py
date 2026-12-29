@@ -121,7 +121,10 @@ _STUDY_REQUEST = {
     ),
 }
 _SOLVER = {
-    "backend": choice(["sequential", "eo"], "Unit by unit (default), or all equations at once"),
+    "backend": choice(
+        ["sequential", "eo"],
+        "Method: sequential (default), unit by unit, or eo, all equations at once",
+    ),
     "column_solver": choice(["block", "dense"], "Linear solver of columns (default block)"),
     "plant_solver": choice(["sparse", "dense"], "Linear solver of the plant (default sparse)"),
 }
