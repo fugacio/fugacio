@@ -16,8 +16,6 @@ from typing import Any
 import pytest
 
 PACKAGES = ("fugacio.thermo", "fugacio.sim", "fugacio.copilot")
-#: Modules whose docstrings aren't finished. Remove a module once they are.
-PENDING = {"fugacio.sim.distillation"}
 #: Units that the description of an argument with this name has to state.
 UNITS = {
     "t": r"K\b|\(s\)|units", "tc": r"\(K\)", "tb": r"\(K\)", "t_out": r"\(K\)", "t_min": r"\(K\)",
@@ -33,7 +31,7 @@ def public_functions() -> Iterator[tuple[str, Callable[..., Any]]]:
     for package in PACKAGES:
         root = importlib.import_module(package)
         for info in pkgutil.walk_packages(root.__path__, package + "."):
-            if any(part.startswith("_") for part in info.name.split(".")) or info.name in PENDING:
+            if any(part.startswith("_") for part in info.name.split(".")):
                 continue
             module = importlib.import_module(info.name)
             for name, value in vars(module).items():

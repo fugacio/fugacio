@@ -62,6 +62,7 @@ Some results change too:
 - `heat_exchanger` with `ua`, `area`, or `min_approach` now works when the curves pinch inside the exchanger. It used to fail or return half of the largest possible duty.
 - `minimize`, `argmin`, and `least_squares` use new methods that scale the problem themselves. Remove any scaling that you added to help them. Their `tol` is now relative.
 - `argmin` raises when an optimization fails under `jax.grad` too, instead of returning NaN derivatives. Compiled code still gets NaN.
+- A failed solve in compiled code has NaN derivatives everywhere. Some, such as those of a flowsheet or a column, used to be zero.
 - `nonlinear_mpc` computes exact curvature by default. Pass `method="bfgs"` if you can't differentiate the model twice.
 - A second feed with the same name raises `ValueError` in `EOFlowsheet` and `DynamicFlowsheet` too. The second one used to replace the first.
 - Peng-Robinson and SRK mixtures change slightly far above the critical temperature of a component, above 1390 K for nitrogen in Peng-Robinson, where their enthalpy used to jump.
@@ -79,6 +80,7 @@ Some results change too:
 | `heterogeneous_azeotrope(..., eos=)` | Remove the argument |
 | `eos.a_pure(eos, t, tc, pc, omega)` | `eos.omega_a * (R * tc)**2 / pc * alpha(eos, t, tc, omega)` |
 | `diffcheck.max_jacobian_error(f, x)` | Compare `jax.jacobian(f)(x)` with `diffcheck.finite_difference_jacobian(f, x)` |
+| `equilibrium.classify_trivial(z, k, beta, k_wilson, z_factor)` | `equilibrium.classify_single_phase(z, k_wilson, z_factor)` |
 
 - Ideal-gas heat capacities of the common gases and solvents follow the TRC tables within 0.4% from cryogenic temperatures to 1500 K. They were up to four times too low in the cold.
 - NRTL, UNIQUAC, and UNIFAC packages use measured vapor pressures. They used to take them from Peng-Robinson, which is off by up to 10% for water and alcohols. The ethanol and water azeotrope at 1 atm moves from 96% to 88% ethanol, and the measured value is 89%.
@@ -89,6 +91,7 @@ Some results change too:
 - Components can also be given by formula or synonym. A formula that several isomers share raises an error.
 - A phase that doesn't exist at a temperature and pressure gives NaN, and so does a reference fluid outside its published range. Both used to give a plausible number.
 - A pure liquid property above the critical temperature is NaN. In a mixture, a dissolved gas counts as its own liquid at a lower temperature.
+- Vapor-liquid flashes find splits that they used to miss. For an immiscible pair, such as water and hexane, up to 10% of the two-phase states came back as one phase.
 - `equilibrium` handles reactions that run to completion and feeds that lack a reactant. Dependent reactions, and reactions that don't conserve their elements, raise `ValueError`.
 - An unknown `phase` or fractions that don't add up to 1 raise `ValueError`.
 
@@ -109,6 +112,7 @@ Some results change too:
 - `moving_horizon_estimate` applies its bounds to every state in the window, not only the first.
 - `ThermalMass` holds a liquid by default and takes its enthalpy from a property package.
 - `nonlinear_mpc` needs `u_prev` when you limit the rate of the inputs.
+- `settling_time` interpolates between samples, and returns NaN if the record ends outside the band.
 
 ### Heat integration and costs
 
@@ -120,6 +124,8 @@ Some results change too:
 
 - Compressors, trays, and fired heaters no longer count their purchased cost twice, and a fired heater costs about a fifth as much as before. An unknown material raises `KeyError`, and `EquipmentCost.in_range` tells you whether the correlation covers the size and pressure.
 - `synthesize_network` designs only networks that respect every stream's supply and target. It reports what's wrong in `problems`.
+- Pinch temperatures are NaN for streams without a pinch.
+- `lmtd` is zero if the approach is zero at either end.
 
 ### Saved cases and the command line
 
@@ -134,6 +140,8 @@ Some results change too:
 | `render_report` and `render_artifact` from `fugacio.sim.cases.results` | Import them from `fugacio.sim.cases.reports` |
 
 - `fugacio` keeps compiled kernels in your user cache directory, so later commands start faster. Use `--jax-cache off` to turn that off.
+- Commands that solve or read a result print a report. For a script that reads JSON, add `--json`, which also makes errors JSON.
+- `fugacio inspect --report` is now `fugacio inspect`.
 - Exit code 2 now only means that a run failed its checks. A mistyped command gives 1.
 - Optimization studies report the shadow price of each constraint.
 - A column feed below the pressure of its stage, and a separator outlet above its inlet pressure, fail the operating limits.
@@ -141,7 +149,7 @@ Some results change too:
 ### Copilot
 
 - Every tool call is checked against the tool's schema, so an unknown or mistyped argument gets an error instead of being ignored.
-- `composite_curves` no longer takes `points` or `film_coefficient`, and `size_column` no longer takes `pressure_barg`. The `reactor` tool takes one number for `extent`.
+- `composite_curves` no longer takes `points` or `film_coefficient`, and `size_column` no longer takes `pressure_barg`. The `reactor` and `reactive_flash` tools take a list of equations, and return a list of extents.
 - `ChatResponse.provider_blocks` holds the provider's whole reply.
 
 ## Upgrade to 0.10

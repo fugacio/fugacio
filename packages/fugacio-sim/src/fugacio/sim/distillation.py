@@ -177,70 +177,144 @@ class ColumnSpec:
 
 
 def reflux_ratio(value: ArrayLike) -> ColumnSpec:
-    """Spec the molar reflux ratio ``L_1 / D``."""
+    """Set the molar reflux ratio, ``L_1 / D``.
+
+    Args:
+        value: Ratio of the reflux to the distillate.
+
+    Returns:
+        The specification.
+    """
     return ColumnSpec("reflux_ratio", value)
 
 
 def reflux_rate(value: ArrayLike) -> ColumnSpec:
-    """Spec the molar reflux flow ``L_1`` (mol/s)."""
+    """Set the flow of the reflux, ``L_1``.
+
+    Args:
+        value: Flow (mol/s).
+
+    Returns:
+        The specification.
+    """
     return ColumnSpec("reflux_rate", value)
 
 
 def distillate_rate(value: ArrayLike) -> ColumnSpec:
-    """Spec the total distillate flow ``D`` (mol/s)."""
+    """Set the flow of the distillate, ``D``.
+
+    Args:
+        value: Flow (mol/s).
+
+    Returns:
+        The specification.
+    """
     return ColumnSpec("distillate_rate", value)
 
 
 def bottoms_rate(value: ArrayLike) -> ColumnSpec:
-    """Spec the total bottoms flow ``B`` (mol/s)."""
+    """Set the flow of the bottoms, ``B``.
+
+    Args:
+        value: Flow (mol/s).
+
+    Returns:
+        The specification.
+    """
     return ColumnSpec("bottoms_rate", value)
 
 
 def boilup_ratio(value: ArrayLike) -> ColumnSpec:
-    """Spec the boilup ratio ``V_N / B``."""
+    """Set the boilup ratio, ``V_N / B``.
+
+    Args:
+        value: Ratio of the reboiler's vapor to the bottoms.
+
+    Returns:
+        The specification.
+    """
     return ColumnSpec("boilup_ratio", value)
 
 
 def condenser_duty(value: ArrayLike) -> ColumnSpec:
-    """Spec the condenser duty (W, negative for heat removed)."""
+    """Set the duty of the condenser.
+
+    Args:
+        value: Duty (W), negative for heat removed.
+
+    Returns:
+        The specification.
+    """
     return ColumnSpec("condenser_duty", value)
 
 
 def reboiler_duty(value: ArrayLike) -> ColumnSpec:
-    """Spec the reboiler duty (W, positive for heat added)."""
+    """Set the duty of the reboiler.
+
+    Args:
+        value: Duty (W), positive for heat added.
+
+    Returns:
+        The specification.
+    """
     return ColumnSpec("reboiler_duty", value)
 
 
 def purity(component: int | str, product: str, value: ArrayLike) -> ColumnSpec:
-    """Spec the mole fraction of a component in a product, between 0 and 1.
+    """Set the mole fraction of a component in a product.
 
     Args:
         component: Name or index of the component.
         product: ``"distillate"``, ``"bottoms"``, or ``"draw:<k>"`` for side draw
             ``k``, counting from zero.
-        value: Target mole fraction.
+        value: Mole fraction, between 0 and 1.
+
+    Returns:
+        The specification.
     """
     return ColumnSpec("mole_fraction", value, component=component, product=product)
 
 
 def recovery(component: int | str, product: str, value: ArrayLike) -> ColumnSpec:
-    """Spec the fraction of a fed component that leaves in a product.
+    """Set the fraction of a fed component that leaves in a product.
 
-    The arguments mean the same as in `purity`.
+    Args:
+        component: Name or index of the component.
+        product: ``"distillate"``, ``"bottoms"``, or ``"draw:<k>"`` for side draw
+            ``k``, counting from zero.
+        value: Fraction, between 0 and 1.
+
+    Returns:
+        The specification.
     """
     return ColumnSpec("recovery", value, component=component, product=product)
 
 
 def component_flow(component: int | str, product: str, value: ArrayLike) -> ColumnSpec:
-    """Spec the molar flow of a component in a product (mol/s).
+    """Set the flow of a component in a product.
 
-    The arguments mean the same as in `purity`.
+    Args:
+        component: Name or index of the component.
+        product: ``"distillate"``, ``"bottoms"``, or ``"draw:<k>"`` for side draw
+            ``k``, counting from zero.
+        value: Flow (mol/s).
+
+    Returns:
+        The specification.
     """
     return ColumnSpec("component_flow", value, component=component, product=product)
 
 
 def stage_temperature(stage: int, value: ArrayLike) -> ColumnSpec:
-    """Spec the temperature of stage ``stage`` (K)."""
+    """Set the temperature of a stage.
+
+    Args:
+        stage: Stage number (1 = top).
+        value: Temperature (K).
+
+    Returns:
+        The specification.
+    """
     return ColumnSpec("stage_temperature", value, stage=stage)
 
 
@@ -1851,8 +1925,22 @@ def absorber(
     """Countercurrent absorber: lean solvent to the top stage, rich gas to the bottom.
 
     No condenser, no reboiler, no specifications: the column is fully determined
-    by its two feeds. ``distillate`` in the result is the treated gas leaving the
-    top and ``bottoms`` the rich solvent leaving the bottom.
+    by its two feeds.
+
+    Args:
+        gas: Rich gas, fed to the bottom stage.
+        liquid: Lean solvent, fed to the top stage.
+        n_stages: Number of equilibrium stages.
+        p: Uniform pressure (Pa); or give ``p_top`` and ``p_bottom`` for a linear profile.
+        p_top: Pressure of the top stage (Pa).
+        p_bottom: Pressure of the bottom stage (Pa).
+        efficiency: Murphree vapor efficiency, a scalar or one value per stage.
+        model: Property package; defaults to Peng-Robinson.
+        **kwargs: Other arguments of `rigorous_column`.
+
+    Returns:
+        The column. Its ``distillate`` is the treated gas from the top, and its
+        ``bottoms`` the rich solvent.
     """
     return rigorous_column(
         [ColumnFeed(liquid, 1), ColumnFeed(gas, n_stages)],
@@ -1882,9 +1970,22 @@ def stripper(
 ) -> RigorousColumnResult:
     """Countercurrent stripper: rich liquid to the top stage, stripping gas to the bottom.
 
-    The same topology as `absorber` with the roles of the feeds swapped in the
-    signature; ``distillate`` is the loaded stripping gas and ``bottoms`` the
-    stripped liquid.
+    It has the stages of an `absorber`, and the feeds in the opposite order.
+
+    Args:
+        liquid: Rich liquid, fed to the top stage.
+        gas: Stripping gas, fed to the bottom stage.
+        n_stages: Number of equilibrium stages.
+        p: Uniform pressure (Pa); or give ``p_top`` and ``p_bottom`` for a linear profile.
+        p_top: Pressure of the top stage (Pa).
+        p_bottom: Pressure of the bottom stage (Pa).
+        efficiency: Murphree vapor efficiency, a scalar or one value per stage.
+        model: Property package; defaults to Peng-Robinson.
+        **kwargs: Other arguments of `rigorous_column`.
+
+    Returns:
+        The column. Its ``distillate`` is the loaded stripping gas from the top, and its
+        ``bottoms`` the stripped liquid.
     """
     return rigorous_column(
         [ColumnFeed(liquid, 1), ColumnFeed(gas, n_stages)],
