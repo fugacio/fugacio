@@ -253,6 +253,7 @@ from fugacio.sim.integration import (
 )
 from fugacio.sim.models import (
     METHODS,
+    IdealSolution,
     UnifacModel,
     helmholtz_package_for,
     package_for,
@@ -435,6 +436,7 @@ __all__ = [
     "HeatStream",
     "Heater",
     "HeaterResult",
+    "IdealSolution",
     "KalmanFilter",
     "LevelTank",
     "LinearMPC",

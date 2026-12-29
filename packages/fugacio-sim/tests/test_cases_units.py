@@ -117,6 +117,20 @@ def test_draw_ratio_above_one_and_a_feed_below_its_stage_pressure():
     assert "pressure of its stage" in limits["units"]["unit"]["issues"][0]
 
 
+def test_a_case_can_use_raoults_law():
+    unit = {
+        "kind": "flash",
+        "outlets": ["vapor", "liquid"],
+        "settings": {"t": q(80, "degC"), "p": q(110, "kPa")},
+    }
+    z = [0.45, 0.35, 0.2]
+    package = {"method": "ideal"}
+    components = ["acetone", "acetonitrile", "nitromethane"]
+    run = solve(case(components, unit, t=353.15, p=2e5, z=z, property_package=package))
+    assert run["accepted"], run["checks"]
+    assert run["streams"]["vapor"]["flow_mol_s"] == pytest.approx(8.1931, rel=1e-4)
+
+
 def test_stoichiometric_reactor_takes_the_extent_of_each_reaction_of_a_set():
     components = ["methane", "water", "carbon monoxide", "carbon dioxide", "hydrogen"]
     reactions = {"reforming": [-1, -1, 1, 0, 3], "shift": [0, -1, -1, 1, 1]}

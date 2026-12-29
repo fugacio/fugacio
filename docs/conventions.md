@@ -12,7 +12,7 @@ description: Units, signs, references, and numerical conventions used throughout
 | Quantity | Unit | Notes |
 | --- | --- | --- |
 | Temperature | K | Always absolute |
-| Pressure | Pa | Always absolute, never gauge; 1 bar is `1e5` |
+| Pressure | Pa | Always absolute; 1 bar is `1e5`. The one exception is the design pressure of an equipment cost, `pressure_barg` |
 | Molar flow | mol/s | Component flows are `stream.n`, and the total is `stream.total` |
 | Molar volume | m³/mol | |
 | Molar enthalpy, Gibbs energy | J/mol | |
