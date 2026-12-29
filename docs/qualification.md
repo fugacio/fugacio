@@ -44,7 +44,7 @@ validation["metrics"]["vapor_fraction_rmse"]     # 0.0393; the limit is 0.05
 
 --8<-- "figures/holdout.html"
 
-This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K. The fit describes its own data to within 1% and still misses the pressure limit here, by a small margin. An earlier version of Fugacio passed this test, but only because its vapor pressures for water were 2% to 6% low, which hid part of the error.
+This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K. The fit describes its own data to within 1% and still misses the pressure limit here, by a small margin.
 
 Don't read much into how small the margin is. Data over 28 K barely determine how the activity coefficients change with temperature: leave out a third of the temperatures, and the refit has an error of 3.5% on the same paper. Fugacio's curated NRTL parameters for this pair pass with 1.9%, so use those outside the fitted range.
 

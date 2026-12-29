@@ -48,34 +48,50 @@ feed = Stream.from_fractions(
     ("ethanol", "water"), jnp.array([0.1, 0.9]), flow=100.0, t=300.0, p=1.5e5,
 )
 heater(feed, t_out=350.0, model=nrtl).duty / 1e3  # 385.5 kW
-heater(feed, t_out=350.0).duty / 1e3              # 780.0 kW
+heater(feed, t_out=350.0).duty / 1e3              # 784.4 kW
 ```
 
-NRTL keeps the feed liquid, as it should. Peng-Robinson with no fitted interaction boils part of it, which doubles the duty.
+NRTL keeps the feed liquid, as it should. Peng-Robinson, the default, has no fitted parameter for this pair. It boils part of the feed, which doubles the duty.
 
 To use a method with its default options, you can also pass its name. `heater(feed, t_out=350.0, model="nrtl")` gives the same result. Build a package if you want to set options, or to call its methods yourself.
 
 ### Options and missing data
 
-Fugacio has interaction parameters for 161 pairs. Peng-Robinson and SRK use them unless you turn them off, and every other \(k_{ij}\) is zero:
+A cubic equation needs one correction for each pair of components, the interaction parameter \(k_{ij}\). Fugacio has fitted values for 161 pairs, mostly hydrocarbons, carbon dioxide, nitrogen, and hydrogen sulfide with each other. `"pr"` and `"srk"` use them by default. They were fitted with Peng-Robinson, and SRK is similar enough to share them. The difference can be large:
 
 ```python
 pair = ("carbon dioxide", "propane")
 half = jnp.array([0.5, 0.5])
-with_kij = package_for(pair)
-without = package_for(pair, use_database_kij=False)
+fitted = package_for(pair)
+zero = package_for(pair, use_database_kij=False)
 
-with_kij.bubble_pressure(260.0, half).value / 1e5  # 17.9 bar
-without.bubble_pressure(260.0, half).value / 1e5   # 12.6 bar
+fitted.bubble_pressure(260.0, half).value / 1e5  # 17.9 bar
+zero.bubble_pressure(260.0, half).value / 1e5    # 12.6 bar
 ```
 
-They were fitted with Peng-Robinson, but they suit SRK almost as well: [the comparison with measurements](qualification.md#the-interaction-parameters-of-the-cubic-equations) covers both.
+A pair without a fitted value gets zero, and nothing warns you, because zero is reasonable for similar molecules. It isn't for ethanol and water, as the heater above shows. So look at the package's `evidence`, which records the source of every parameter:
+
+```python
+gas = package_for(("methane", "carbon dioxide", "water"))
+for pair in gas.evidence.pairs:
+    print(pair.components, pair.kind)
+```
+
+```text
+('methane', 'carbon dioxide') curated
+('methane', 'water') assumed_zero
+('carbon dioxide', 'water') curated
+```
+
+Here, `"curated"` means a fitted value from the database, and `"assumed_zero"` means that there's none. `"rk"` and `"vdw"` start from zero for every pair.
+
+[A comparison with measurements](qualification.md#the-interaction-parameters-of-the-cubic-equations) shows how well the fitted values work, for Peng-Robinson and for SRK.
 
 !!! warning "Gases dissolved in water"
 
     A cubic equation with one \(k_{ij}\) can't describe both a water-rich liquid and the phase beside it. The database's value for CO2 and water suits the gas: the calculated water content of the gas is within about 13% of measurements. The calculated solubility of CO2 in the water is about 16 times too low, and with a \(k_{ij}\) of zero, it's still 5 times too low. To calculate the solubility, pass a \(k_{ij}\) near -0.12 for Peng-Robinson or -0.13 for SRK. The gas then holds about 1.5 times too much water.
 
-To use your own values, pass `kij`. Each method has options like these, such as `poynting=True` for an activity model. [`package_for`](api/sim/models.md) lists them all. An option the method doesn't accept raises an error.
+To use your own values, pass a matrix as `kij`. Each method has options like these, such as `poynting=True` for an activity model. [`package_for`](api/sim/models.md) lists them all. An option the method doesn't accept raises an error.
 
 NRTL and UNIQUAC need parameters for every pair of components. If one is missing, `package_for` raises an error instead of assuming an ideal mixture:
 
@@ -88,15 +104,6 @@ package_for(("acetone", "n-hexane"), "nrtl")
 UNIFAC covers most pairs, but the published tables lack some molecules and some interactions between groups. A mixture that needs one of them raises an error too.
 
 To leave out the missing NRTL or UNIQUAC interactions, pass `parameter_policy="allow_ideal"`. With NRTL, those pairs then behave ideally. UNIQUAC still counts the difference in size between the molecules, so for a truly ideal mixture choose `"ideal"`.
-
-A cubic package doesn't raise an error, because zero is a common choice for \(k_{ij}\). To see which pairs have a fitted value, look at the package's `evidence`, which records the source of every parameter:
-
-```python
-[(pair.components, pair.kind) for pair in with_kij.evidence.pairs]
-# [(('carbon dioxide', 'propane'), 'curated')]
-```
-
-Without a fitted value, the kind is `"assumed_zero"`.
 
 To build a package from your own constants and parameters, use `cubic_package`, `gamma_phi_package`, `saft_package`, or `helmholtz_package` from `fugacio.thermo`.
 
@@ -132,7 +139,7 @@ Every flash and saturation method except `flash_tv` also has a checked form that
 
 ## Energy references
 
-Enthalpy and entropy are measured from an ideal gas at 298.15 K and 100 kPa. Reference fluids are the exception, because they keep the reference state of their published equation. Only differences have physical meaning, so don't mix the two in one energy balance. Steam on one side of a heat exchanger and a cubic package on the other is fine, because each side has its own balance.
+Reference fluids measure enthalpy and entropy from a different [zero point](conventions.md#energy-references) than the other packages do, so don't mix the two in one energy balance. Steam on one side of a heat exchanger and a cubic package on the other is fine, because each side has its own balance.
 
 ## Heat of mixing
 

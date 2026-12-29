@@ -42,7 +42,7 @@ plant.add(Compressor(
 ))
 
 solution = plant.solve({"p_low": 5e5})
-solution["product"].total  # 26.607 mol/s
+solution["product"].total  # 26.610 mol/s
 solution["recycle"].total  # 16.901 mol/s
 ```
 
@@ -57,7 +57,7 @@ import jax
 def product_flow(p_low):
     return plant.solve({"p_low": p_low})["product"].total
 
-jax.grad(product_flow)(5e5) * 1e5  # 1.897 mol/s for each bar
+jax.grad(product_flow)(5e5) * 1e5  # 1.927 mol/s for each bar
 ```
 
 If it fails, `solve` raises an error that names the equation with the largest residual, and the block whose own calculation failed, if there is one. Blocks have no names of their own, so the label is the block's first outlet, as in `flash_gas:equation[3]`. With `check=False`, you get the best attempt and its `report`.

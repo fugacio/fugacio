@@ -88,6 +88,12 @@ HOT = {"t_supply": 400.0, "t_target": 300.0}
             COLUMN | {"reflux": 2.0, "distillate_rate": 120.0},
             "below the feed",
         ),
+        ("rigorous_distillation", COLUMN | {"reflux": 2.0, "side_draw_rate": 5.0}, "needs both"),
+        (
+            "rigorous_distillation",
+            COLUMN | {"reflux": 2.0, "side_draw_stage": 5, "side_draw_rate": 99.0},
+            "add up to less than the feed",
+        ),
         (
             "optimize_column_reflux",
             COLUMN | {"distillate_rate": 60.0, "light_key": 0, "target_purity": 0.9},

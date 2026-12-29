@@ -33,6 +33,7 @@ from fugacio.copilot.registry import (
 )
 from fugacio.sim import (
     ColumnFeed,
+    SideDraw,
     absorber,
     column_diameter,
     column_height,
@@ -151,10 +152,25 @@ def _rigorous_distillation(
     distillate_rate: float,
     condenser: str = "total",
     efficiency: float = 1.0,
+    side_draw_stage: int | None = None,
+    side_draw_rate: float | None = None,
+    side_draw_phase: str = "liquid",
     method: str = "pr",
 ) -> JsonDict:
     _check_feed_stage(feed_stage, n_stages)
     _check_distillate(distillate_rate, feed_flow)
+    draws = []
+    if side_draw_stage is not None and side_draw_rate is not None:
+        if not 1 < side_draw_stage < n_stages:
+            raise ValueError(f"side_draw_stage must be between 1 and n_stages={n_stages}")
+        if distillate_rate + side_draw_rate >= feed_flow:
+            raise ValueError(
+                "distillate_rate and side_draw_rate must add up to less than the feed flow of "
+                f"{feed_flow:g} mol/s"
+            )
+        draws = [SideDraw(side_draw_stage, side_draw_phase, rate=side_draw_rate)]
+    elif side_draw_stage is not None or side_draw_rate is not None:
+        raise ValueError("a side draw needs both side_draw_stage and side_draw_rate")
     model = package(components, method)
     feed = stream(components, z, feed_flow, feed_temperature, pressure)
     res = rigorous_column(
@@ -163,6 +179,7 @@ def _rigorous_distillation(
         p=pressure,
         condenser=condenser,
         specs=[reflux_ratio(reflux), _distillate_rate(distillate_rate)],
+        side_draws=draws,
         efficiency=efficiency,
         model=model,
     )
@@ -172,6 +189,7 @@ def _rigorous_distillation(
         "report": res.report.to_dict(),
         "distillate": _product(res.distillate),
         "bottoms": _product(res.bottoms),
+        **({"side_draw": _product(res.side_draws[0])} if draws else {}),
         "condenser_duty_w": float(res.condenser_duty),
         "reboiler_duty_w": float(res.reboiler_duty),
         "stage_temperatures_k": floats(res.t),
@@ -364,8 +382,8 @@ def column_tool_specs() -> list[ToolSpec]:
             name="rigorous_distillation",
             description=(
                 "Rigorous multistage column with energy balances on every stage, at a given "
-                "reflux ratio and distillate rate; returns the products, the duties, and the "
-                "profiles from the condenser down."
+                "reflux ratio and distillate rate, with an optional side product; returns the "
+                "products, the duties, and the profiles from the condenser down."
             ),
             parameters=parameters(
                 feed
@@ -379,6 +397,13 @@ def column_tool_specs() -> list[ToolSpec]:
                         "Murphree vapor efficiency (0 to 1, default 1)",
                         exclusiveMinimum=0,
                         maximum=1,
+                    ),
+                    "side_draw_stage": integer(
+                        "Stage of a side product (1 is the condenser), with side_draw_rate", 2, 199
+                    ),
+                    "side_draw_rate": positive("Flow of the side product (mol/s)"),
+                    "side_draw_phase": choice(
+                        ["liquid", "vapor"], "Phase of the side product (default liquid)"
                     ),
                     "method": METHOD,
                 },

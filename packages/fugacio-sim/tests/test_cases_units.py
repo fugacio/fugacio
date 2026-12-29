@@ -148,6 +148,32 @@ def test_draw_ratio_above_one_and_a_feed_below_its_stage_pressure():
     assert "pressure of its stage" in limits["units"]["unit"]["issues"][0]
 
 
+def test_a_column_pressure_that_falls_towards_the_bottom_breaks_a_limit():
+    settings = {
+        "n_stages": 6,
+        "feed_stages": [3],
+        "p_top": q(8, "bar"),
+        "p_bottom": q(7, "bar"),
+        "specs": [{"kind": "reflux_ratio", "value": 2}, {"kind": "boilup_ratio", "value": 2}],
+    }
+    unit = {"kind": "column", "outlets": ["top", "bottom"], "settings": settings}
+    run = solve(case(LIGHT, unit, t=320, p=9e5, z=[0.4, 0.35, 0.25]))
+    assert run["checks"]["numerical"]["accepted"]
+    limits = run["checks"]["unit_operating_limits"]
+    assert not run["accepted"] and "can't fall" in limits["units"]["unit"]["issues"][0]
+
+
+def test_the_report_names_the_pairs_without_interaction_parameters():
+    unit = {"kind": "heater", "outlets": ["out"], "settings": {"t_out": q(330, "K")}}
+    names = ["methane", "propane", "water"]
+    document = case(names, unit, t=350, p=1e5, z=[0.5, 0.3, 0.2])
+    pairs = package_for(names).evidence.pairs
+    zero = ["/".join(p.components) for p in pairs if p.kind == "assumed_zero"]
+    assert 0 < len(zero) < len(pairs)
+    report = CaseRunner(ProcessCase.from_dict(document)).run().markdown()
+    assert f"- Binary interactions taken as zero: {', '.join(zero)}." in report
+
+
 def test_a_case_can_use_raoults_law():
     unit = {
         "kind": "flash",

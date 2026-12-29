@@ -33,9 +33,9 @@ feed = Stream.from_fractions(
 )
 vapor, liquid = flash_drum(feed, 320.0, 20e5)
 
-vapor.total   # 76.577 mol/s
+vapor.total   # 76.574 mol/s
 vapor.z       # [0.632, 0.294, 0.074]
-liquid.total  # 23.423 mol/s
+liquid.total  # 23.426 mol/s
 liquid.z      # [0.069, 0.319, 0.612]
 ```
 
@@ -82,7 +82,7 @@ The answer is differentiable too. Raising the pressure by 1 bar lets the drum ru
 
 ## Choose a property package
 
-Those calculations used the Peng-Robinson equation of state, the default. It suits hydrocarbons, but not mixtures of polar molecules. Here is the bubble point of 10% ethanol in water at atmospheric pressure, with three methods:
+Those calculations used the Peng-Robinson equation of state, the default, with interaction parameters fitted to pairs of these hydrocarbons. It suits hydrocarbons and light gases, but not most mixtures of polar molecules. Here is the bubble point of 10% ethanol in water at atmospheric pressure, with three methods:
 
 ```python
 from fugacio.sim import package_for
@@ -97,10 +97,10 @@ for method in ("nrtl", "unifac", "pr"):
 ```text
 nrtl    359.7 K, 44% ethanol in the vapor
 unifac  358.9 K, 45% ethanol in the vapor
-pr      326.4 K, 87% ethanol in the vapor
+pr      328.1 K, 86% ethanol in the vapor
 ```
 
-NRTL uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson without a fitted interaction parameter is wrong by 33 K. Any unit operation that needs properties takes a method name or a package through its `model` argument:
+NRTL uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson has no fitted parameter for this pair, and it's wrong by 32 K. Any unit operation that needs properties takes a method name or a package through its `model` argument:
 
 ```python
 from fugacio.sim import heater
@@ -145,7 +145,7 @@ plant.unit(
 
 result = plant.solve_with_info({"p_low": 5e5})
 result.converged                        # True
-result.streams["product"].total         # 26.607 mol/s
+result.streams["product"].total         # 26.610 mol/s
 result.streams["recycle"].total         # 16.901 mol/s
 result.units["compressor"].work / 1000  # 74.7 kW
 ```
