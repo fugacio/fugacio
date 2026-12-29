@@ -176,3 +176,17 @@ def test_sizes_outside_the_correlation() -> None:
     assert not bool(ec.bare_module_cost("pump", 10.0, pressure_barg=500.0).in_range)
     assert jnp.isnan(ec.bare_module_cost("pump", -10.0).bare_module)
     assert jnp.isnan(ec.purchased_cost("heat_exchanger", 0.0))
+
+
+def test_interest_formulas_at_and_near_zero() -> None:
+    assert float(ec.capital_recovery_factor(0.0, 10.0)) == pytest.approx(0.1)
+    assert float(ec.discounted_payback(1000.0, 250.0, rate=0.0)) == pytest.approx(4.0)
+    for function in (
+        lambda i: ec.capital_recovery_factor(i, 10.0),
+        lambda i: ec.discounted_payback(1000.0, 250.0, rate=i),
+    ):
+        below, above = float(function(0.9e-7)), float(function(1.1e-7))
+        assert below == pytest.approx(above, rel=1e-6)
+        slopes = [float(jax.grad(function)(i)) for i in (0.0, 1e-5)]
+        assert slopes[0] == pytest.approx(slopes[1], rel=1e-3)
+    assert jnp.isnan(ec.discounted_payback(1000.0, 90.0, rate=0.1))

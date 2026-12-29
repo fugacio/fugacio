@@ -479,15 +479,20 @@ def utility_cost(
 # --------------------------------------------------------------------------- #
 # Financial metrics
 # --------------------------------------------------------------------------- #
+#: Interest rate below which the formulas switch to their expansion around zero.
+_SMALL_RATE = 1e-7
+
+
 def capital_recovery_factor(rate: ArrayLike, years: ArrayLike) -> Array:
     """Capital-recovery factor ``i(1+i)^n / ((1+i)^n - 1)`` for interest ``i`` over ``n`` years.
 
-    ``rate`` must be above zero.
+    Without interest, it's ``1 / n``.
     """
     i = jnp.asarray(rate, dtype=float)
     n = jnp.asarray(years, dtype=float)
-    growth = (1.0 + i) ** n
-    return i * growth / (growth - 1.0)
+    small = jnp.abs(i) < _SMALL_RATE
+    gain = jnp.expm1(n * jnp.log1p(jnp.where(small, 0.1, i)))
+    return jnp.where(small, 1.0 / n + i * (n + 1.0) / (2.0 * n), i * (1.0 + gain) / gain)
 
 
 def annualized_capital(
@@ -515,13 +520,20 @@ def discounted_payback(capex: ArrayLike, annual_cash: ArrayLike, *, rate: ArrayL
     """Discounted payback period (years) for a uniform annual cash inflow.
 
     Solves ``CAPEX = annual_cash * (1 - (1+i)^-n) / i`` for ``n`` in closed form;
-    differentiable in all arguments. ``rate`` must be above zero. The result is ``nan``
-    when the project never pays back, that is, when ``capex * rate >= annual_cash``.
+    differentiable in all arguments. Without interest, it's ``capex / annual_cash``. The
+    result is ``nan`` when the project never pays back, that is, when
+    ``capex * rate >= annual_cash``.
     """
     i = jnp.asarray(rate, dtype=float)
     a = jnp.asarray(annual_cash, dtype=float)
     c = jnp.asarray(capex, dtype=float)
-    return -jnp.log(1.0 - c * i / a) / jnp.log(1.0 + i)
+    simple = c / a
+    small = jnp.abs(i) < _SMALL_RATE
+    pays_back = (a > 0.0) & (simple * i < 1.0)
+    left = jnp.where(pays_back & ~small, 1.0 - simple * i, 0.5)
+    years = -jnp.log(left) / jnp.log1p(jnp.where(small, 0.1, i))
+    years = jnp.where(small, simple * (1.0 + 0.5 * i * (simple + 1.0)), years)
+    return jnp.where(pays_back, years, jnp.nan)
 
 
 def installed_capital(items: list[EquipmentCost], *, lang_factor: ArrayLike = 1.0) -> Array:
