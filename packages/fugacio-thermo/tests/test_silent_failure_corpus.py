@@ -161,10 +161,10 @@ def test_bubble_pressure_above_the_mixture_critical_region_is_trivial() -> None:
     # Guards against: a bubble-pressure iteration that collapsed onto y = x and
     # reported the trivial solution as a saturation point.
     pkg = _cubic(("methane", "n-butane"))
-    solved = pkg.bubble_pressure_with_info(330.0, jnp.array([0.6, 0.4]))
+    solved = pkg.bubble_pressure_with_info(430.0, jnp.array([0.6, 0.4]))
     assert not bool(solved.report.converged)
     assert int(solved.report.status) == int(SolveStatus.TRIVIAL)
-    assert bool(jnp.isnan(pkg.bubble_pressure(330.0, jnp.array([0.6, 0.4])).value))
+    assert bool(jnp.isnan(pkg.bubble_pressure(430.0, jnp.array([0.6, 0.4])).value))
 
 
 def test_supercritical_vapor_pressure_is_out_of_domain() -> None:
