@@ -82,7 +82,7 @@ fugacio run depropanizer.json --set "pressure=15 bar" --csv streams.csv
 Each run prints a report with the checks, metrics, streams, and duties, and is saved.
 `fugacio sweep`, `optimize`, and `compare` work on the same file. The first run takes about
 a minute to compile. The solvers then stay in your user cache directory, so later commands
-take about ten seconds.
+take up to about fifteen seconds.
 [Saved process cases](https://fugacio.com/process-cases/) covers the format.
 
 ## Limits

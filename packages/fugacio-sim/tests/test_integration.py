@@ -166,6 +166,24 @@ def test_supertarget_grid_and_optimum() -> None:
     assert float(opt.total_annual_cost) <= float(jnp.min(st.total_annual_cost)) + 1e-6
 
 
+def test_the_optimum_of_a_flat_cost_is_the_threshold_approach() -> None:
+    # Up to an approach of 4.5 K, these streams need no hot utility, and the area is free.
+    streams = [
+        make_stream(453.0, 333.0, cp=30e3, name="H1"),
+        make_stream(423.0, 303.0, cp=20e3, name="H2"),
+        make_stream(293.0, 408.0, cp=25e3, name="C1"),
+        make_stream(353.0, 433.0, cp=35e3, name="C2"),
+    ]
+    free = (0.0, 0.0, 1.0)
+    threshold = optimal_dt_min(streams, area_cost=free).dt_min
+    below, above = (
+        float(pinch_analysis(streams, float(threshold) + step).hot_utility)
+        for step in (-0.01, 0.01)
+    )
+    assert below == pytest.approx(0.0, abs=1e-3)
+    assert above > 100.0
+
+
 # --------------------------------------------------------------------------- #
 # Stream extraction from process streams
 # --------------------------------------------------------------------------- #
