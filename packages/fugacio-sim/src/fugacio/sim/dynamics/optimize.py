@@ -237,6 +237,7 @@ def tune_pid(
     objective: str = "iae",
     bounds: tuple[Any, Any] | None = None,
     method: str = "bfgs",
+    tol: float = 1e-4,
     max_iter: int = 100,
 ) -> OptimizeResult:
     """Tune controller gains by minimizing a closed-loop error integral.
@@ -257,10 +258,14 @@ def tune_pid(
             gains positive).
         method: Source of the Hessian, ``"bfgs"`` or ``"newton"`` (see
             `fugacio.sim.optimize.minimize`).
+        tol: Relative change of the gains at which the search ends. Tighten it if you
+            differentiate the tuned gains.
         max_iter: Maximum number of optimizer iterations.
 
     Returns:
-        The `fugacio.sim.OptimizeResult`; ``result.x`` is the tuned gains.
+        The `fugacio.sim.OptimizeResult`; ``result.x`` is the tuned gains. A gain can
+        converge onto a bound, which then sets it instead of the response, so check
+        ``result.at_bound``: -1 is the lower bound, 1 the upper one, and 0 neither.
 
     Raises:
         ValueError: If ``objective`` is unknown or ``response`` doesn't match ``ts``.
@@ -276,7 +281,7 @@ def tune_pid(
             raise ValueError(f"response must have the shape of ts, {ts.shape}, got {pv.shape}")
         return metric(ts, pv, setpoint)
 
-    return minimize(loss, gains0, None, method=method, bounds=bounds, max_iter=max_iter)
+    return minimize(loss, gains0, None, method=method, bounds=bounds, tol=tol, max_iter=max_iter)
 
 
 __all__ = [

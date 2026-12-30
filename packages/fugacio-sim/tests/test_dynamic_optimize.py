@@ -163,3 +163,27 @@ def test_mismatched_shapes_are_rejected() -> None:
         estimate_dynamics(lambda t, y, k: -k * y, jnp.ones(1), ts, jnp.exp(-ts), 0.2)
     with pytest.raises(ValueError, match="shape of ts"):
         tune_pid(lambda gains: gains * jnp.ones((6, 1)), 1.0, setpoint=1.0, ts=ts)
+
+
+def test_tune_pid_reports_gains_on_their_bounds() -> None:
+    # A pure integrator has no best gain: a higher one always rejects the load faster.
+    ts = jnp.linspace(0.0, 60.0, 121)
+
+    def response(gains: dict) -> jnp.ndarray:
+        def rhs(t: jnp.ndarray, y: jnp.ndarray, _: None) -> jnp.ndarray:
+            return (0.1 - gains["kc"] * y) / 5.0 + 0.01 * (gains["spare"] - 3.0) ** 2
+
+        return odeint(rhs, jnp.asarray(0.0), ts)
+
+    tuned = tune_pid(
+        response,
+        {"kc": 0.5, "spare": 2.0},
+        setpoint=0.0,
+        ts=ts,
+        bounds=({"kc": 0.01, "spare": 0.0}, {"kc": 5.0, "spare": 9.0}),
+    )
+    assert bool(tuned.converged)
+    assert float(tuned.x["kc"]) == 5.0
+    assert float(tuned.at_bound["kc"]) == 1.0
+    assert float(tuned.at_bound["spare"]) == 0.0
+    assert float(tuned.x["spare"]) == pytest.approx(3.0, abs=0.01)
