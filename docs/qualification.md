@@ -25,8 +25,8 @@ Fugacio keeps three claims apart, because each needs different evidence:
 The package includes measurements of ethanol and water from several publications. This example fits NRTL to a 2011 paper and predicts the results of a 2012 paper:
 
 ```python
-from fugacio.thermo.experimental import grouped_split, load_corpus
-from fugacio.thermo.measured_regression import fit_measured_nrtl, validate_fit
+from fugacio.thermo import fit_measured_nrtl, load_corpus, validate_fit
+from fugacio.thermo.experimental import grouped_split
 
 pair = {"ethanol", "water"}
 data = tuple(o for o in load_corpus() if set(o.components) == pair)
@@ -78,7 +78,7 @@ The diagnostics report whether the optimizer finished, how well the data determi
 `tabulated_observations` turns a table into the same kind of data. It takes one column per quantity, or a single number for all rows:
 
 ```python
-from fugacio.thermo.experimental import tabulated_observations
+from fugacio.thermo import tabulated_observations
 
 x1 = [0.05, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9]
 p_kpa = [68.6, 86.7, 108.5, 119.3, 121.4, 120.3, 120.6, 117.1]
@@ -105,7 +105,7 @@ Save the fit and load it later. `package_for` builds a package that remembers wh
 
 ```python
 from fugacio.sim import package_for
-from fugacio.thermo.measured_regression import MeasuredFit
+from fugacio.thermo import MeasuredFit
 
 fit.save("ethanol-water-fit.json")
 fit = MeasuredFit.load("ethanol-water-fit.json")
@@ -222,12 +222,42 @@ A pair counts as improved or worsened if its error changed by more than one perc
 
 Twelve pairs include an alcohol heavy enough for Peng-Robinson's 1978 alpha function, and the archive covers five of them. The parameters were probably fitted with the 1976 form, but the best values for methanol with water and with CO2 are within 0.01 of the database's. Those for 1-pentanol and 2-propanol with n-hexane and for ethanol with propane would be higher by 0.04 to 0.1, each on the evidence of only one or two papers.
 
-Water with CO2 is the one large failure. The database's value suits the gas, and it makes the pressure over the water-rich liquid about 30 times too high. See [the warning about dissolved gases](property-packages.md#options-and-missing-data). For CO2 with methyl acetate and for ethylene with n-heptane, the errors grow from about 2% to 11% and 7%. The other pairs that got worse are light hydrocarbons, where zero was already good and the change is under 5 points.
+Water with CO2 is the one large failure. The database's value suits the gas, and it makes the pressure over the water-rich liquid about 30 times too high. [Henry's law](#gases-dissolved-in-water) suits the liquid. For CO2 with methyl acetate and for ethylene with n-heptane, the errors grow from about 2% to 11% and 7%. The other pairs that got worse are light hydrocarbons, where zero was already good and the change is under 5 points.
 
 To repeat this, run the following command. The first run downloads about 700 files:
 
 ```bash
 uv run python scripts/compare_kij.py
+```
+
+## Gases dissolved in water
+
+The archive also has the solubilities of three of the gases that the [`"henry"` method](property-packages.md#gases-dissolved-in-water) covers. For each point, this compares the calculated mole fraction of the gas in the water with the measured one, at the same temperature and pressure:
+
+| Gas | Pressure, bar | Points | Papers | `"henry"` | PC-SAFT | Peng-Robinson |
+| --- | --- | --- | --- | --- | --- | --- |
+| Nitrogen | 0-10 | 5 | 1 | 2.3% | 60% | 99% |
+| | 10-50 | 33 | 2 | 1.4% | 56% | 99% |
+| | 50-100 | 15 | 2 | 2.2% | 57% | 99% |
+| CO2 | 0-10 | 156 | 13 | 4.4% | 33% | 97% |
+| | 10-50 | 107 | 9 | 5.0% | 21% | 95% |
+| | 50-100 | 40 | 6 | 6.3% | 18% | 86% |
+| | Over 100 | 31 | 6 | 8.1% | 22% | 82% |
+| Methane | 0-10 | 19 | 2 | 39% | 28% | 95% |
+| | 10-50 | 5 | 2 | 5.3% | 26% | 92% |
+| | 50-100 | 26 | 4 | 3.8% | 21% | 96% |
+| | Over 100 | 20 | 5 | 6.2% | 32% | 90% |
+
+These are median errors. Nothing was fitted to these points, but the constants themselves come from older measurements of the same kind. Three things to know:
+
+- **Henry's law with an ideal vapor is good only at low pressure.** Its median error for CO2 is 2.7% below 10 bar, 17% from 10 to 50 bar, and 134% above 100 bar. That's why the method uses Peng-Robinson for the vapor.
+- **One paper on methane is doubtful.** It has 18 of the 19 points below 10 bar. At 303 K, its solubility rises 14-fold while the pressure rises 6-fold, but it should be proportional at low pressure. The other six papers on methane have median errors of 3% to 7%.
+- **One paper is left out**, because its water holds salt and lies beside a solid hydrate.
+
+To repeat the comparison, run:
+
+```bash
+uv run python scripts/compare_henry.py
 ```
 
 ## Reproduce the whole study

@@ -71,16 +71,14 @@ def _steam_state(
     pressure: float,
     temperature: float | None = None,
     quality: float | None = None,
-    enthalpy_kj_kg: float | None = None,
-    entropy_kj_kg_k: float | None = None,
+    enthalpy: float | None = None,
+    entropy: float | None = None,
 ) -> JsonDict:
     """IAPWS-95 steam-table lookup at a pressure plus one other specification."""
     water = helmholtz.reference_fluid("water")
-    given = [v is not None for v in (temperature, quality, enthalpy_kj_kg, entropy_kj_kg_k)]
+    given = [v is not None for v in (temperature, quality, enthalpy, entropy)]
     if sum(given) != 1:
-        raise ValueError(
-            "give exactly one of temperature, quality, enthalpy_kj_kg, and entropy_kj_kg_k"
-        )
+        raise ValueError("give exactly one of temperature, quality, enthalpy, and entropy")
     _check_range(water, t=temperature, p=pressure)
     m = water.molar_mass
     if temperature is not None:
@@ -92,22 +90,23 @@ def _steam_state(
                 f"{water.p_triple:.4g} and {water.p_critical:.4g} Pa"
             )
         state = helmholtz.state_pq(water, pressure, quality)
-    elif enthalpy_kj_kg is not None:
-        state = helmholtz.state_ph(water, pressure, enthalpy_kj_kg * 1e3 * m)
+    elif enthalpy is not None:
+        state = helmholtz.state_ph(water, pressure, enthalpy * 1e3 * m)
     else:
-        assert entropy_kj_kg_k is not None
-        state = helmholtz.state_ps(water, pressure, entropy_kj_kg_k * 1e3 * m)
+        assert entropy is not None
+        state = helmholtz.state_ps(water, pressure, entropy * 1e3 * m)
     result = _state_dict(water, state)
-    _check_range(water, t=result["temperature_k"])
-    for key, wanted in (
-        ("enthalpy_kj_kg", enthalpy_kj_kg),
-        ("entropy_kj_kg_k", entropy_kj_kg_k),
+    for name, key, wanted, unit in (
+        ("enthalpy", "enthalpy_kj_kg", enthalpy, "kJ/kg"),
+        ("entropy", "entropy_kj_kg_k", entropy, "kJ/kg/K"),
     ):
-        if wanted is not None and abs(result[key] - wanted) > 1e-5 * max(1.0, abs(wanted)):
+        # NaN, from a search that found nothing, fails the comparison too.
+        if wanted is not None and not abs(result[key] - wanted) <= 1e-5 * max(1.0, abs(wanted)):
             raise ValueError(
-                f"no state between {water.t_triple:g} and {water.t_max:g} K has {key}={wanted:g} "
-                f"at {pressure:g} Pa"
+                f"no state between {water.t_triple:g} and {water.t_max:g} K has an {name} of "
+                f"{wanted:g} {unit} at {pressure:g} Pa"
             )
+    _check_range(water, t=result["temperature_k"])
     return result
 
 
@@ -183,33 +182,32 @@ def _steam_utility_requirements(
 
 
 def _steam_turbine(
-    mass_flow_kg_s: float,
-    inlet_pressure_pa: float,
-    inlet_temperature_k: float,
-    outlet_pressure_pa: float,
+    mass_flow: float,
+    pressure: float,
+    temperature: float,
+    pressure_out: float,
     efficiency: float = 0.75,
 ) -> JsonDict:
     """Steam-turbine expansion through IAPWS-95 with an isentropic efficiency."""
     water = helmholtz.reference_fluid("water")
-    _check_range(water, t=inlet_temperature_k, p=inlet_pressure_pa)
-    if not water.p_triple <= outlet_pressure_pa < inlet_pressure_pa:
+    _check_range(water, t=temperature, p=pressure)
+    if not water.p_triple <= pressure_out < pressure:
         raise ValueError(
-            "outlet_pressure_pa must be below inlet_pressure_pa and at least "
-            f"{water.p_triple:.4g} Pa"
+            f"pressure_out must be below pressure and at least {water.p_triple:.4g} Pa"
         )
-    if inlet_pressure_pa < water.p_critical:
-        t_boil = float(helmholtz.saturation_state(water, p=inlet_pressure_pa).t)
-        if inlet_temperature_k <= t_boil:
+    if pressure < water.p_critical:
+        t_boil = float(helmholtz.saturation_state(water, p=pressure).t)
+        if temperature <= t_boil:
             raise ValueError(
-                f"the turbine needs superheated steam: at {inlet_pressure_pa:g} Pa, that's "
-                f"above {t_boil:.2f} K, not {inlet_temperature_k:g} K"
+                f"the turbine needs superheated steam: at {pressure:g} Pa, that's "
+                f"above {t_boil:.2f} K, not {temperature:g} K"
             )
     m = water.molar_mass
     result = steam_turbine(
-        mass_flow_kg_s,
-        p_in=inlet_pressure_pa,
-        t_in=inlet_temperature_k,
-        p_out=outlet_pressure_pa,
+        mass_flow,
+        p_in=pressure,
+        t_in=temperature,
+        p_out=pressure_out,
         efficiency=efficiency,
     )
     return {
@@ -250,8 +248,8 @@ def steam_tool_specs() -> list[ToolSpec]:
                 {
                     "temperature": temperature(),
                     "quality": number("Vapor quality by mass (0 to 1)", minimum=0, maximum=1),
-                    "enthalpy_kj_kg": number("Specific enthalpy (kJ/kg)"),
-                    "entropy_kj_kg_k": number("Specific entropy (kJ/kg/K)"),
+                    "enthalpy": number("Specific enthalpy (kJ/kg)"),
+                    "entropy": number("Specific entropy (kJ/kg/K)"),
                 },
             ),
             run=_steam_state,
@@ -304,10 +302,10 @@ def steam_tool_specs() -> list[ToolSpec]:
             ),
             parameters=parameters(
                 {
-                    "mass_flow_kg_s": positive("Steam flow (kg/s)"),
-                    "inlet_pressure_pa": pressure("Inlet pressure"),
-                    "inlet_temperature_k": temperature("Inlet temperature, superheated"),
-                    "outlet_pressure_pa": pressure("Outlet pressure, below the inlet's"),
+                    "mass_flow": positive("Steam flow (kg/s)"),
+                    "pressure": pressure("Inlet pressure"),
+                    "temperature": temperature("Inlet temperature, superheated"),
+                    "pressure_out": pressure("Outlet pressure, below the inlet's"),
                 },
                 {
                     "efficiency": number(

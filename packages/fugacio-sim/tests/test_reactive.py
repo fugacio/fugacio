@@ -22,6 +22,7 @@ from fugacio.thermo.ideal import ideal_gas_coeffs
 from fugacio.thermo.package import GammaPhiPackage, gamma_phi_package
 from fugacio.thermo.reactions import Reaction, delta_g_rxn, reaction_arrays
 from fugacio.thermo.reference import ln_liquid_reference_fugacity
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 COMPS = ("acetic acid", "ethanol", "ethyl acetate", "water")
 RX = Reaction.of(COMPS, {"acetic acid": 1, "ethanol": 1}, {"ethyl acetate": 1, "water": 1})
@@ -33,7 +34,9 @@ def _model() -> GammaPhiPackage:
     alpha = jnp.full((4, 4), 0.3) - jnp.eye(4) * 0.3
     activity = nrtl(a=jnp.zeros((4, 4)), b=jnp.zeros((4, 4)), alpha=alpha)
     cp = ideal_gas_coeffs([get(c) for c in COMPS])
-    return gamma_phi_package(activity, arr["tc"], arr["pc"], arr["omega"], cp)
+    return gamma_phi_package(
+        activity, arr["tc"], arr["pc"], arr["omega"], cp, vapor_pressure=vapor_pressures_for(COMPS)
+    )
 
 
 def _feed() -> Stream:

@@ -18,6 +18,7 @@ from fugacio.thermo.ideal import ideal_gas_coeffs
 from fugacio.thermo.implicit import gate_derivative
 from fugacio.thermo.package import cubic_package, gamma_phi_package
 from fugacio.thermo.provenance import PackageEvidence, PairEvidence
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 
 def package():
@@ -89,7 +90,12 @@ def test_two_liquid_instability_rejects_a_material_balanced_single_liquid():
         e=jnp.zeros((2, 2)),
     )
     pkg = gamma_phi_package(
-        activity, arr["tc"], arr["pc"], arr["omega"], ideal_gas_coeffs([get(n) for n in names])
+        activity,
+        arr["tc"],
+        arr["pc"],
+        arr["omega"],
+        ideal_gas_coeffs([get(n) for n in names]),
+        vapor_pressure=vapor_pressures_for(names),
     )
     z = jnp.array([0.5, 0.5])
     fake = FlashResult(jnp.array(0.0), z, z, jnp.ones(2))

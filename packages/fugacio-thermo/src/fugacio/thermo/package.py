@@ -129,7 +129,7 @@ from fugacio.thermo.stability import (
     feed_potentials,
     tpd_search,
 )
-from fugacio.thermo.vapor_pressure import VaporPressure, ambrose_walton
+from fugacio.thermo.vapor_pressure import VaporPressure, given_or_estimated
 
 ArrayLike = Array | float
 LnPhiFn = Callable[[Array], Array]
@@ -1613,9 +1613,9 @@ class GammaPhiPackage(_PackageBase):
         x = jnp.asarray(x)
         t_arr = jnp.asarray(t, dtype=float)
         if not is_vapor(phase):
-            psat = self.vapor_pressure.pressure(t_arr)
+            psat = self.vapor_pressure.reference_pressure(t_arr)
             v_l = pure_liquid_volumes(self.eos, t_arr, psat, self.tc, self.pc, self.omega)
-            return jnp.sum(x * v_l)
+            return jnp.sum(x * self.vapor_pressure.liquid_volumes(v_l))
         if self.vapor == "ideal":
             return R * t_arr / jnp.asarray(p, dtype=float)
         return molar_volume(
@@ -2106,9 +2106,7 @@ def gamma_phi_package(
 ) -> GammaPhiPackage:
     """Construct a `GammaPhiPackage` from an activity model and component constants.
 
-    Pass ``vapor_pressure=vapor_pressures_for(names)`` for database components. Without
-    it, the vapor pressures are the Ambrose-Walton estimate from ``tc``, ``pc``, and
-    ``omega``.
+    Pass ``vapor_pressure=vapor_pressures_for(names)`` for database components.
 
     Args:
         activity: Liquid activity model.
@@ -2122,8 +2120,8 @@ def gamma_phi_package(
         vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
         poynting: Whether to correct the liquid for pressures above its vapor pressure.
         phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
-        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
-            critical constants.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
 
     Returns:
         The package.
@@ -2139,9 +2137,7 @@ def gamma_phi_package(
         pc=jnp.asarray(pc, dtype=float),
         omega=jnp.asarray(omega, dtype=float),
         cp=None if cp is None else tuple(jnp.asarray(c, dtype=float) for c in cp),
-        vapor_pressure=(
-            ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
-        ),
+        vapor_pressure=given_or_estimated(vapor_pressure, tc, pc, omega),
         kij=None if kij is None else jnp.asarray(kij, dtype=float),
         eos=eos,
         vapor=vapor,

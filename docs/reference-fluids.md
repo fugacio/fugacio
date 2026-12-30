@@ -132,7 +132,27 @@ turbine.q_out            # 0.957, the vapor fraction, or NaN with one phase
 turbine.h_out / 18.0153  # 2481.2 kJ/kg, from J/mol
 ```
 
-Use the `"iapws"` [property package](property-packages.md) to put steam through any unit in a flowsheet.
+## In a flowsheet
+
+A [property package](property-packages.md) puts a reference fluid through any unit. Use `"iapws"` for water, and `"reference"` for any of the others. This refrigeration cycle evaporates propane at 253 K and condenses it at 20 bar:
+
+```python
+import jax.numpy as jnp
+from fugacio.sim import Stream, compressor, heater, package_for, valve
+
+propane = package_for(("propane",), "reference")
+gas = Stream.from_fractions(
+    ("propane",), jnp.ones(1), flow=100.0, t=350.0, p=20e5,
+)
+liquid = heater(gas, vapor_fraction=0.0, model=propane).outlet
+cold = valve(liquid, 2.4452e5, model=propane)
+evaporator = heater(cold, vapor_fraction=1.0, model=propane)
+work = compressor(evaporator.outlet, 20e5, model=propane).work
+
+liquid.t                # 330.41 K
+evaporator.outlet.t     # 253.15 K
+evaporator.duty / work  # 1.457, the coefficient of performance
+```
 
 ## How it's checked
 

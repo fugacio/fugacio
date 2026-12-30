@@ -85,24 +85,8 @@ def stoichiometry(
     return jnp.asarray(nu)
 
 
-def parse_reaction(equation: str, components: Sequence[str]) -> Array:
-    """Parse a reaction string such as ``"nitrogen + 3 hydrogen = 2 ammonia"``.
-
-    Sides are separated by ``=`` (also ``->``, ``<=>``, ``⇌``); terms by ``+``.
-    Each term is an optional numeric coefficient followed by a *component name*
-    that stands for one of ``components``: its name, a synonym, or a formula such as
-    ``"H2"`` (`fugacio.thermo.components.canonical_name`).
-
-    Args:
-        equation: The equation, such as ``"N2 + 3 H2 = 2 NH3"``.
-        components: Component names, in the order of the coefficients.
-
-    Returns:
-        The stoichiometric vector aligned with ``components``.
-
-    Raises:
-        ValueError: if the string has no side separator or names an unknown species.
-    """
+def _parse(equation: str, components: Sequence[str]) -> Array:
+    """The stoichiometric vector of an equation, aligned with ``components``."""
     parts = _SIDE_SEP.split(equation)
     if len(parts) != 2:
         raise ValueError(f"reaction must have exactly one side separator: {equation!r}")
@@ -149,8 +133,24 @@ class Reaction:
 
     @staticmethod
     def parse(equation: str, components: Sequence[str]) -> Reaction:
-        """Build a reaction from an equation string (see `parse_reaction`)."""
-        return Reaction(tuple(components), parse_reaction(equation, components))
+        """Build a reaction from an equation such as ``"nitrogen + 3 hydrogen = 2 ammonia"``.
+
+        Sides are separated by ``=`` (also ``->``, ``<=>``, ``⇌``); terms by ``+``.
+        Each term is an optional numeric coefficient followed by a *component name*
+        that stands for one of ``components``: its name, a synonym, or a formula such as
+        ``"H2"`` (`fugacio.thermo.components.canonical_name`).
+
+        Args:
+            equation: The equation, such as ``"N2 + 3 H2 = 2 NH3"``.
+            components: Component names, in the order of the coefficients.
+
+        Returns:
+            The reaction.
+
+        Raises:
+            ValueError: If the string has no side separator or names an unknown species.
+        """
+        return Reaction(tuple(components), _parse(equation, components))
 
     @property
     def reactants(self) -> dict[str, float]:
@@ -382,19 +382,6 @@ def reaction_properties(reaction: Reaction, t: ArrayLike) -> ReactionProperties:
     return ReactionProperties(delta_h=dh, delta_s=ds, delta_g=dg, ln_k=ln_k, k=jnp.exp(ln_k))
 
 
-def equilibrium_constant_of(reaction: Reaction, t: ArrayLike) -> Array:
-    """Equilibrium constant ``K(T)`` for a `Reaction` (database-resolved).
-
-    Args:
-        reaction: The reaction.
-        t: Temperature (K).
-
-    Returns:
-        ``K``, dimensionless.
-    """
-    return reaction_properties(reaction, t).k
-
-
 __all__ = [
     "CpCoeffs",
     "Reaction",
@@ -405,8 +392,6 @@ __all__ = [
     "delta_s_rxn",
     "element_matrix",
     "equilibrium_constant",
-    "equilibrium_constant_of",
-    "parse_reaction",
     "reaction_arrays",
     "reaction_properties",
     "stoichiometry",

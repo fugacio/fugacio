@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from itertools import combinations
 from typing import TYPE_CHECKING, Any
 
 import jax
@@ -29,11 +30,12 @@ from fugacio.thermo import (
     SRK,
     VDW,
     CubicEOS,
-    HelmholtzPackage,
     PropertyPackage,
     gamma_phi_package,
     get,
     helmholtz_package,
+    henry_gases,
+    henry_references,
     modified_unifac_activity,
     nrtl_from_database,
     reference_fluid,
@@ -43,6 +45,7 @@ from fugacio.thermo import (
     uniquac_from_database,
     vapor_pressures_for,
 )
+from fugacio.thermo.henry import HENRY_WATER, SolventActivity
 
 if TYPE_CHECKING:
     from fugacio.thermo.provenance import PackageEvidence
@@ -59,12 +62,14 @@ METHODS: tuple[str, ...] = (
     "rk",
     "vdw",
     "ideal",
+    "henry",
     "nrtl",
     "uniquac",
     "unifac",
     "dortmund",
     "pcsaft",
     "iapws",
+    "reference",
 )
 
 
@@ -107,31 +112,70 @@ jax.tree_util.register_dataclass(
 )
 
 
-def helmholtz_package_for(component: str) -> HelmholtzPackage:
-    """One-component reference-fluid package for a pure fluid such as ``"carbon dioxide"``.
-
-    ``component`` is the database name of any of the 26 vendored multiparameter
-    formulations. Short names that `fugacio.thermo.reference_fluid` accepts, such as
-    ``"CO2"`` and ``"steam"``, raise ``KeyError`` here.
-
-    Args:
-        component: Component name or alias.
-
-    Returns:
-        The package.
-    """
-    return replace(
-        helmholtz_package(reference_fluid(component)), component_names=(get(component).name,)
-    )
+_ACTIVITY_METHODS = ("ideal", "henry", "nrtl", "uniquac", "unifac", "dortmund")
+#: Methods that use the reference equation of one pure fluid.
+REFERENCE_METHODS = ("iapws", "reference")
+_GAMMA_PHI_OPTIONS = frozenset({"eos", "henry", "kij", "vapor", "poynting", "phi_saturation"})
 
 
-_ACTIVITY_METHODS = ("ideal", "nrtl", "uniquac", "unifac", "dortmund")
-_GAMMA_PHI_OPTIONS = frozenset({"eos", "kij", "vapor", "poynting", "phi_saturation"})
-
-
-def _vapor_pressure_sources(names: tuple[str, ...]) -> str:
+def _vapor_pressure_sources(names: tuple[str, ...], gases: tuple[str, ...]) -> str:
+    names = tuple(name for name in names if name not in gases)
     sources = vapor_pressures_for(names).sources
     return "; ".join(f"{name}, {source}" for name, source in zip(names, sources, strict=True))
+
+
+def _dissolved_gases(components: tuple[str, ...], method: str, henry: Any) -> tuple[str, ...]:
+    """Database names of the gases to treat by Henry's law, in the order of ``components``.
+
+    Without a choice, ``"henry"`` takes every gas that has a constant.
+
+    Raises:
+        KeyError: If a gas has no constant.
+        ValueError: If a gas isn't a component, or water isn't.
+    """
+    if henry is None:
+        henry = [name for name in components if name in HENRY_WATER] if method == "henry" else ()
+        if method == "henry" and not henry:
+            raise ValueError(
+                f"no Henry's constant for any of {', '.join(components)}; "
+                f"available: {', '.join(henry_gases())}"
+            )
+    chosen = [henry] if isinstance(henry, str) else list(henry)
+    positions = henry_references(components, chosen).gases if chosen else ()
+    return tuple(components[i] for i in positions)
+
+
+def _with_gases(
+    evidence: PackageEvidence, names: tuple[str, ...], gases: tuple[str, ...]
+) -> PackageEvidence:
+    """The evidence of a liquid of solvents, extended to the gases dissolved in it."""
+    from fugacio.thermo.provenance import PairEvidence
+
+    known = {frozenset(pair.components): pair for pair in evidence.pairs}
+    pairs = []
+    for a, b in combinations(names, 2):
+        pair = known.get(frozenset((a, b)))
+        gas = a if a in gases else b
+        if pair is None and "water" in (a, b):
+            low, high = HENRY_WATER[gas][-2:]
+            source = f"IAPWS G7-04 Henry's constant, {low:g} to {high:g} K"
+            pair = PairEvidence((a, b), "curated", source)
+        elif pair is None:
+            pair = PairEvidence((a, b), "assumed_zero", "Henry's law without interactions")
+        pairs.append(pair)
+    notes = [
+        f"Dissolved by Henry's law: {', '.join(gases)}. No interactions between the gases, and "
+        "no reactions in the liquid."
+    ]
+    others = [name for name in names if name not in gases and name != "water"]
+    if others:
+        notes.append(f"Henry's constants are those in water, also beside {', '.join(others)}.")
+    return replace(
+        evidence,
+        components=names,
+        pairs=tuple(pairs),
+        assumptions=(*evidence.assumptions, *notes),
+    )
 
 
 def _build(names: tuple[str, ...], key: str, options: dict[str, Any]) -> PropertyPackage:
@@ -157,21 +201,23 @@ def _build(names: tuple[str, ...], key: str, options: dict[str, Any]) -> Propert
     if key in _ACTIVITY_METHODS:
         extra = {"alpha_default"} if key == "nrtl" else set()
         opts = take(_GAMMA_PHI_OPTIONS | frozenset(extra))
+        gases = opts.pop("henry", ())
+        alpha = opts.pop("alpha_default", 0.3)
+        solvents = [name for name in names if name not in gases]
         activity: Any
-        if key == "nrtl":
-            activity = nrtl_from_database(
-                comps, strict=False, alpha_default=opts.pop("alpha_default", 0.3)
-            )
-        elif key == "uniquac":
-            activity = uniquac_from_database(comps, strict=False)
-        elif key == "ideal":
+        if key in ("ideal", "henry") or len(solvents) == 1:
             activity = IdealSolution()
+        elif key == "nrtl":
+            activity = nrtl_from_database(solvents, strict=False, alpha_default=alpha)
+        elif key == "uniquac":
+            activity = uniquac_from_database(solvents, strict=False)
         else:
-            activity = UnifacModel(components=names, dortmund=key == "dortmund")
+            activity = UnifacModel(components=tuple(solvents), dortmund=key == "dortmund")
+        references = henry_references(names, gases) if gases else vapor_pressures_for(names)
+        if gases:
+            activity = SolventActivity(activity, tuple(names.index(name) for name in solvents))
         return replace(
-            gamma_phi_package(
-                activity, tc, pc, omega, cp, vapor_pressure=vapor_pressures_for(comps), **opts
-            ),
+            gamma_phi_package(activity, tc, pc, omega, cp, vapor_pressure=references, **opts),
             component_names=names,
         )
     if key == "pcsaft":
@@ -180,11 +226,13 @@ def _build(names: tuple[str, ...], key: str, options: dict[str, Any]) -> Propert
             comps, kij=opts.get("kij"), use_database_kij=opts.get("use_database_kij", True)
         )
         return replace(saft_package(params, tc, pc, omega, cp), component_names=names)
-    if key in ("iapws", "helmholtz", "reference"):
+    if key in REFERENCE_METHODS:
         take(frozenset())
         if len(comps) != 1:
             raise ValueError("the reference-fluid package describes exactly one pure component")
-        return helmholtz_package_for(comps[0])
+        if key == "iapws" and names != ("water",):
+            raise ValueError(f"'iapws' is the equation for water; use 'reference' for {comps[0]}")
+        return replace(helmholtz_package(reference_fluid(comps[0])), component_names=names)
     raise ValueError(f"unknown thermodynamic method {key!r}; choose one of {METHODS}")
 
 
@@ -192,16 +240,20 @@ def _require_parameters(evidence: PackageEvidence) -> None:
     """Raise a ``KeyError`` that names whatever ``evidence`` has no parameters for."""
     method = evidence.method
     pairs = [pair.components for pair in evidence.pairs if pair.kind == "missing"]
+    gases = [name for name in evidence.components if name in HENRY_WATER]
+    hint = ""
+    if gases and "water" in evidence.components:
+        hint = f"; for gases dissolved in water, choose 'henry' or pass henry={gases}"
     if method in ("nrtl", "uniquac") and pairs:
         raise KeyError(
             f"no curated {method.upper()} parameters for pairs: {pairs}; choose 'unifac' or "
             "'dortmund' to predict them, pass parameter_policy='allow_ideal' to neglect them, "
-            "or build a gamma_phi_package from your own"
+            f"or build a gamma_phi_package from your own{hint}"
         )
     advice = "choose another method, or build a gamma_phi_package from your own parameters"
     if evidence.missing_components:
         names = ", ".join(evidence.missing_components)
-        raise KeyError(f"{method!r} has no group assignment for {names}; {advice}")
+        raise KeyError(f"{method!r} has no group assignment for {names}; {advice}{hint}")
     if pairs:
         raise KeyError(
             f"{method!r} has no interaction parameters between some groups of these pairs: "
@@ -235,15 +287,23 @@ def package_for(
             * ``"ideal"``: Raoult's law, an ideal solution under an ideal gas, with
               measured vapor pressures. Options: as for ``"nrtl"``, without
               ``alpha_default``;
+            * ``"henry"``: water with dissolved gases. Every gas with a Henry's constant in
+              water (`fugacio.thermo.henry_gases`) follows Henry's law, and the rest of the
+              liquid is an ideal solution. Options: as for ``"ideal"``;
             * ``"nrtl"`` / ``"uniquac"``: gamma-phi package with the curated
               binary parameters. Options: ``vapor`` (``"ideal"`` by default),
               ``poynting`` and ``phi_saturation`` (both off by default), ``eos`` and
-              ``kij`` for an equation-of-state vapor, and ``alpha_default`` for NRTL;
+              ``kij`` for an equation-of-state vapor, and ``alpha_default`` for NRTL.
+              ``henry`` names the gases to treat by Henry's law (see `fugacio.thermo.henry`).
+              With dissolved gases, ``vapor`` is ``"eos"`` and both corrections are on, unless
+              you say otherwise;
             * ``"unifac"`` / ``"dortmund"``: gamma-phi package with predictive
               (modified) UNIFAC (same options, no fitted parameters);
             * ``"pcsaft"``: PC-SAFT package. The database ``kij`` values are used
               unless you pass your own or ``use_database_kij=False``;
-            * ``"iapws"``: a single reference fluid (one component only).
+            * ``"reference"``: the multiparameter reference equation of one pure fluid. See
+              `fugacio.thermo.reference_fluid_names` for the fluids that have one;
+            * ``"iapws"``: the same for water, whose equation is IAPWS-95.
         parameter_policy: ``"strict"`` (default) raises for missing NRTL/UNIQUAC
             interactions; ``"allow_ideal"`` explicitly permits zero interactions.
             Cubic zero-kij assumptions remain visible in the package evidence.
@@ -307,30 +367,39 @@ def package_for(
             xr,
         )
         return replace(fitted, evidence=evidence)
+    gases: tuple[str, ...] = ()
+    if key in _ACTIVITY_METHODS:
+        gases = _dissolved_gases(names, key, options.pop("henry", None))
+    if gases:
+        corrections = {"vapor": "eos", "phi_saturation": True, "poynting": True}
+        options = {**corrections, **options, "henry": gases}
     pkg = _build(names, key, options)
     evidence = database_evidence(
-        names,
-        key,
+        tuple(name for name in names if name not in gases),
+        "ideal" if key == "henry" else key,
         allow_ideal=allow,
         use_database_kij=options.get("use_database_kij"),
         explicit_kij=options.get("kij") is not None,
     )
     _require_parameters(evidence)
-    if key == "ideal":
+    if key in ("ideal", "henry"):
         evidence = replace(
             evidence,
+            method=key,
             pairs=tuple(
                 replace(p, kind="assumed_zero", source="Ideal solution") for p in evidence.pairs
             ),
             assumptions=("Ideal solution: every activity coefficient is 1.",),
         )
+    if gases:
+        evidence = _with_gases(evidence, names, gases)
     if key in _ACTIVITY_METHODS:
         evidence = replace(
             evidence,
             assumptions=(
                 *evidence.assumptions,
                 f"Vapor model: {options.get('vapor', 'ideal')}; "
-                f"vapor pressures: {_vapor_pressure_sources(names)}.",
+                f"vapor pressures: {_vapor_pressure_sources(evidence.components, gases)}.",
                 f"Poynting correction: {bool(options.get('poynting', False))}; "
                 f"saturation fugacity correction: {bool(options.get('phi_saturation', False))}.",
             ),
@@ -342,7 +411,6 @@ __all__ = [
     "METHODS",
     "IdealSolution",
     "UnifacModel",
-    "helmholtz_package_for",
     "package_for",
     "resolve_package",
 ]
