@@ -37,7 +37,6 @@ from fugacio.sim import (
     absorber,
     column_diameter,
     column_height,
-    cylinder_volume,
     distillate_rate,
     purity,
     reflux_ratio,
@@ -45,8 +44,8 @@ from fugacio.sim import (
     rigorous_column,
     shortcut_column,
     tray_quantity_factor,
-    vapor_molar_volume_ideal,
 )
+from fugacio.sim.economics import cylinder_volume, vapor_molar_volume_ideal
 
 
 def _recoveries(
