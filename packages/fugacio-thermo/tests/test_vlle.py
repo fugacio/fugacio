@@ -7,9 +7,16 @@ import pytest
 
 from fugacio.thermo import components as comp
 from fugacio.thermo.activity.models import margules, nrtl
-from fugacio.thermo.data import nrtl_from_database
+from fugacio.thermo.data import kij_from_database, nrtl_from_database
+from fugacio.thermo.ideal import ideal_gas_coeffs
+from fugacio.thermo.package import cubic_package
 from fugacio.thermo.vapor_pressure import vapor_pressures_for
-from fugacio.thermo.vlle import _two_phase_rr, flash_vlle, heterogeneous_azeotrope
+from fugacio.thermo.vlle import (
+    _two_phase_rr,
+    flash_vlle,
+    flash_vlle_package_with_info,
+    heterogeneous_azeotrope,
+)
 
 BW = comp.component_arrays(["benzene", "water"])
 TERN = comp.component_arrays(["water", "benzene", "ethanol"])
@@ -92,3 +99,46 @@ def test_butanol_and_water_boil_at_their_measured_heterogeneous_azeotrope() -> N
     )
     assert float(az.t) == pytest.approx(365.9, abs=0.5)
     assert float(az.y[0]) == pytest.approx(0.245, abs=0.015)
+
+
+@pytest.mark.parametrize(
+    ("t", "p", "z", "fractions"),
+    [
+        # The two-phase flash returns the feed as one unstable liquid.
+        (
+            304.8956097,
+            3.0399907e6,
+            [0.07617074, 0.01611618, 0.3759023, 0.53181078],
+            (0.01393, 0.46288, 0.52319),
+        ),
+        # The equation has one root for the gas, so its branch doesn't tell that it's a gas.
+        (
+            310.3477275,
+            4.9995058e6,
+            [0.08974842, 0.04368136, 0.06497491, 0.80159531],
+            (0.06466, 0.13664, 0.79871),
+        ),
+    ],
+)
+def test_wet_oil_and_gas_form_three_phases(t, p, z, fractions) -> None:
+    names = ["methane", "n-butane", "n-decane", "water"]
+    c = comp.component_arrays(names)
+    pkg = cubic_package(
+        c["tc"],
+        c["pc"],
+        c["omega"],
+        ideal_gas_coeffs([comp.get(n) for n in names]),
+        kij=kij_from_database(names),
+    )
+    z = jnp.array(z)
+    z = z / jnp.sum(z)
+    for solve in (flash_vlle_package_with_info, jax.jit(flash_vlle_package_with_info)):
+        solved = solve(pkg, t, p, z)
+        assert bool(solved.report.converged)
+        value = solved.value
+        found = [float(b) for b in (value.beta_v, value.beta_l1, value.beta_l2)]
+        assert [found[0], *sorted(found[1:])] == pytest.approx(
+            [fractions[0], *sorted(fractions[1:])], abs=2e-5
+        )
+    for phase in (value.y, value.x_i, value.x_ii):
+        assert float(pkg.stability(t, p, phase).tpd) > -1e-8

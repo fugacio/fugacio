@@ -93,12 +93,13 @@ from fugacio.thermo.gammaphi import (
 )
 from fugacio.thermo.helmholtz.fluids import HelmholtzFluid, in_published_range
 from fugacio.thermo.helmholtz.props import ln_fugacity_coefficient as _hf_ln_phi
+from fugacio.thermo.helmholtz.props import phase_properties
 from fugacio.thermo.helmholtz.saturation import (
     T_SAT_MAX_FRACTION,
     saturation_pressure_with_info,
     saturation_temperature_with_info,
 )
-from fugacio.thermo.helmholtz.states import state_ph, state_ps, state_tp
+from fugacio.thermo.helmholtz.states import density_tp, inverse_state
 from fugacio.thermo.ideal import (
     CpCoeffs,
     enthalpy_ig,
@@ -471,6 +472,25 @@ def _checked_energy_flash(
     """Attach the report of an energy flash, and gate its derivatives with it."""
     report = energy_flash_report(pkg, result, p, target, z, prop=prop)
     return EnergySolveResult(gate_tree(result, report.converged, (pkg, p, target, z)), report)
+
+
+def _heat_capacity(pkg: Any) -> CpCoeffs:
+    """The ideal-gas heat capacities behind a package's enthalpy and entropy.
+
+    Raises:
+        ValueError: If the package was built without them.
+    """
+    if pkg.cp is None:
+        from fugacio.thermo.components import get, names
+
+        database = set(names())
+        missing = [n for n in pkg.component_names if n in database and get(n).cp_ig is None]
+        whose = f" of {', '.join(missing)}" if missing else ""
+        raise ValueError(
+            "this calculation needs an enthalpy or entropy, but the ideal-gas heat capacity"
+            f"{whose} is unknown; phase equilibrium and volumes still work"
+        )
+    return pkg.cp
 
 
 class _PackageBase:
@@ -1131,7 +1151,8 @@ class CubicPackage(_PackageBase):
         tc: Critical temperatures (K).
         pc: Critical pressures (Pa).
         omega: Acentric factors.
-        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
         kij: Binary interaction matrix (``None`` means zeros).
         eos: Cubic equation of state (static; default Peng-Robinson).
         component_names: Component names, in the order of the arrays.
@@ -1141,7 +1162,7 @@ class CubicPackage(_PackageBase):
     tc: Array
     pc: Array
     omega: Array
-    cp: CpCoeffs
+    cp: CpCoeffs | None
     kij: Array | None = None
     eos: CubicEOS = PR
 
@@ -1177,7 +1198,7 @@ class CubicPackage(_PackageBase):
 
     def enthalpy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas enthalpy plus the cubic residual enthalpy (J/mol)."""
-        h_ig = enthalpy_ig_mixture(t, x, *self.cp)
+        h_ig = enthalpy_ig_mixture(t, x, *_heat_capacity(self))
         res = residual_properties(
             self.eos, t, p, x, self.tc, self.pc, self.omega, phase=phase, kij=self.kij
         )
@@ -1185,7 +1206,7 @@ class CubicPackage(_PackageBase):
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas entropy (with mixing) plus the cubic residual entropy (J/mol/K)."""
-        s_ig = entropy_ig_mixture(t, p, x, *self.cp)
+        s_ig = entropy_ig_mixture(t, p, x, *_heat_capacity(self))
         res = residual_properties(
             self.eos, t, p, x, self.tc, self.pc, self.omega, phase=phase, kij=self.kij
         )
@@ -1301,7 +1322,8 @@ class GammaPhiPackage(_PackageBase):
         tc: Critical temperatures (K).
         pc: Critical pressures (Pa).
         omega: Acentric factors.
-        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
         vapor_pressure: Vapor pressures of the components.
         kij: Binary interaction matrix for an EOS vapor (``None`` means zeros).
         eos: Cubic EOS used for the saturation reference and, if selected, the vapor.
@@ -1316,7 +1338,7 @@ class GammaPhiPackage(_PackageBase):
     tc: Array
     pc: Array
     omega: Array
-    cp: CpCoeffs
+    cp: CpCoeffs | None
     vapor_pressure: VaporPressure
     kij: Array | None = None
     eos: CubicEOS = PR
@@ -1394,7 +1416,7 @@ class GammaPhiPackage(_PackageBase):
         t_arr = jnp.asarray(t, dtype=float)
         x = jnp.asarray(x)
         if is_vapor(phase):
-            h = enthalpy_ig_mixture(t_arr, x, *self.cp)
+            h = enthalpy_ig_mixture(t_arr, x, *_heat_capacity(self))
             if self.vapor == "eos":
                 h = (
                     h
@@ -1412,7 +1434,7 @@ class GammaPhiPackage(_PackageBase):
                 )
             return h
         _, slope = self._reference_slope(t_arr, p)
-        h_pure = enthalpy_ig(t_arr, *self.cp) - R * t_arr**2 * slope
+        h_pure = enthalpy_ig(t_arr, *_heat_capacity(self)) - R * t_arr**2 * slope
         return jnp.sum(x * h_pure) + excess_enthalpy(self.activity, x, t_arr)
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
@@ -1420,7 +1442,7 @@ class GammaPhiPackage(_PackageBase):
         t_arr = jnp.asarray(t, dtype=float)
         x = jnp.asarray(x)
         if is_vapor(phase):
-            s = entropy_ig_mixture(t_arr, p, x, *self.cp)
+            s = entropy_ig_mixture(t_arr, p, x, *_heat_capacity(self))
             if self.vapor == "eos":
                 s = (
                     s
@@ -1438,7 +1460,8 @@ class GammaPhiPackage(_PackageBase):
                 )
             return s
         ln_f, slope = self._reference_slope(t_arr, p)
-        s_pure = entropy_ig(t_arr, P_REF, *self.cp) - R * (ln_f - jnp.log(P_REF) + t_arr * slope)
+        s_ig = entropy_ig(t_arr, P_REF, *_heat_capacity(self))
+        s_pure = s_ig - R * (ln_f - jnp.log(P_REF) + t_arr * slope)
         x_ln_x = jnp.where(x > 0.0, x * jnp.log(jnp.where(x > 0.0, x, 1.0)), 0.0)
         return jnp.sum(x * s_pure) - R * jnp.sum(x_ln_x) + excess_entropy(self.activity, x, t_arr)
 
@@ -1568,7 +1591,8 @@ class SAFTPackage(_PackageBase):
         tc: Critical temperatures (K), used to seed the flash K-values.
         pc: Critical pressures (Pa), used to seed the flash K-values.
         omega: Acentric factors, used to seed the flash K-values.
-        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
         component_names: Component names, in the order of the arrays.
         evidence: Where the parameters come from and the range they cover.
     """
@@ -1577,7 +1601,7 @@ class SAFTPackage(_PackageBase):
     tc: Array
     pc: Array
     omega: Array
-    cp: CpCoeffs
+    cp: CpCoeffs | None
 
     component_names: tuple[str, ...] = ()
     evidence: PackageEvidence = field(default_factory=PackageEvidence)
@@ -1603,12 +1627,12 @@ class SAFTPackage(_PackageBase):
 
     def enthalpy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas enthalpy plus the PC-SAFT residual enthalpy (J/mol)."""
-        h_ig = enthalpy_ig_mixture(t, x, *self.cp)
+        h_ig = enthalpy_ig_mixture(t, x, *_heat_capacity(self))
         return h_ig + _saft_residual(self.params, t, p, x, phase=phase).enthalpy
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas entropy (with mixing) plus the PC-SAFT residual entropy (J/mol/K)."""
-        s_ig = entropy_ig_mixture(t, p, x, *self.cp)
+        s_ig = entropy_ig_mixture(t, p, x, *_heat_capacity(self))
         return s_ig + _saft_residual(self.params, t, p, x, phase=phase).entropy
 
     def volume(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
@@ -1671,25 +1695,32 @@ class HelmholtzPackage(_PackageBase):
         """Class and fluid name."""
         return ("HelmholtzPackage", self.fluid.name, self.component_names)
 
-    def _branch(self, phase: str) -> str:
-        return "vapor" if is_vapor(phase) else "liquid"
+    def _density(self, t: ArrayLike, p: ArrayLike, phase: str) -> Array:
+        """Molar density of a phase, or for ``"auto"`` of the stable one; NaN if there's none."""
+        t, p = jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float)
+        if phase != "auto":
+            phase = "vapor" if is_vapor(phase) else "liquid"
+        rho, ok = density_tp(self.fluid, t, p, phase)
+        return gate_derivative(jnp.where(ok, rho, jnp.nan), ok, (self.fluid, t, p))
+
+    def _property(self, name: str, t: ArrayLike, p: ArrayLike, phase: str) -> Array:
+        return getattr(phase_properties(self.fluid, self._density(t, p, phase), t), name)
 
     def ln_phi(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Pure-fluid ``ln phi`` on the requested density branch, as a length-1 vector."""
-        st = state_tp(self.fluid, t, p, phase=self._branch(phase))
-        return jnp.reshape(_hf_ln_phi(self.fluid, st.rho, st.t), (1,))
+        return jnp.reshape(_hf_ln_phi(self.fluid, self._density(t, p, phase), t), (1,))
 
     def enthalpy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Molar enthalpy on the requested branch (J/mol)."""
-        return state_tp(self.fluid, t, p, phase=self._branch(phase)).h
+        return self._property("h", t, p, phase)
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Molar entropy on the requested branch (J/mol/K)."""
-        return state_tp(self.fluid, t, p, phase=self._branch(phase)).s
+        return self._property("s", t, p, phase)
 
     def volume(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Molar volume ``1 / rho`` on the requested branch (m^3/mol)."""
-        return 1.0 / state_tp(self.fluid, t, p, phase=self._branch(phase)).rho
+        return 1.0 / self._density(t, p, phase)
 
     def _psat(self, t: Array) -> tuple[Array, SolveReport]:
         t_sat = jnp.clip(t, self.fluid.t_triple, T_SAT_MAX_FRACTION * self.fluid.t_critical)
@@ -1749,21 +1780,24 @@ class HelmholtzPackage(_PackageBase):
 
     def mixture_enthalpy(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Stable-branch molar enthalpy at ``(T, P)`` (J/mol)."""
-        return state_tp(self.fluid, t, p, phase="auto").h
+        return self._property("h", t, p, "auto")
 
     def mixture_entropy(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Stable-branch molar entropy at ``(T, P)`` (J/mol/K)."""
-        return state_tp(self.fluid, t, p, phase="auto").s
+        return self._property("s", t, p, "auto")
 
     def mixture_volume(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Stable-branch molar volume at ``(T, P)`` (m^3/mol)."""
-        return 1.0 / state_tp(self.fluid, t, p, phase="auto").rho
+        return 1.0 / self._density(t, p, "auto")
 
-    def _energy_result(self, st: Any) -> EnergyFlashResult:
-        vapor_like = st.rho < self.fluid.rho_critical
-        beta = jnp.where(st.two_phase, st.q, jnp.where(vapor_like, 1.0, 0.0))
+    def _energy_state(self, p: ArrayLike, target: ArrayLike, prop: str) -> EnergyFlashResult:
+        """The ``(P, h)`` or ``(P, s)`` state, with a NaN temperature if there is none."""
+        found = inverse_state(self.fluid, jnp.asarray(p, float), jnp.asarray(target, float), prop)
+        single = jnp.where(found.rho[0] < self.fluid.rho_critical, 1.0, 0.0)
+        beta = jnp.where(found.two_phase, found.q, single)
+        t = jnp.where(found.ok, found.t, jnp.nan)
         one = jnp.ones(1)
-        return EnergyFlashResult(t=st.t, beta=beta, x=one, y=one, k=one)
+        return EnergyFlashResult(t=t, beta=beta, x=one, y=one, k=one)
 
     def flash_ph_with_info(
         self,
@@ -1782,7 +1816,7 @@ class HelmholtzPackage(_PackageBase):
         The reference-fluid state functions initialize themselves, so the
         iteration options of the mixture packages are accepted but unused.
         """
-        result = self._energy_result(state_ph(self.fluid, p, h))
+        result = self._energy_state(p, h, "h")
         return _checked_energy_flash(self, result, p, h, z, "enthalpy")
 
     def flash_ps_with_info(
@@ -1798,7 +1832,7 @@ class HelmholtzPackage(_PackageBase):
         max_iter: int = 100,
     ) -> EnergySolveResult:
         """Steam-table ``(P, s)`` state, with an independent verification report."""
-        result = self._energy_result(state_ps(self.fluid, p, s))
+        result = self._energy_state(p, s, "s")
         return _checked_energy_flash(self, result, p, s, z, "entropy")
 
     def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
@@ -1860,7 +1894,7 @@ def cubic_package(
     tc: Array,
     pc: Array,
     omega: Array,
-    cp: CpCoeffs,
+    cp: CpCoeffs | None,
     *,
     kij: Array | None = None,
     eos: CubicEOS = PR,
@@ -1871,7 +1905,8 @@ def cubic_package(
         tc: Critical temperatures (K).
         pc: Critical pressures (Pa).
         omega: Acentric factors.
-        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
         kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
             means zeros.
         eos: Cubic equation of state.
@@ -1883,7 +1918,7 @@ def cubic_package(
         tc=jnp.asarray(tc, dtype=float),
         pc=jnp.asarray(pc, dtype=float),
         omega=jnp.asarray(omega, dtype=float),
-        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),
+        cp=None if cp is None else tuple(jnp.asarray(c, dtype=float) for c in cp),
         kij=None if kij is None else jnp.asarray(kij, dtype=float),
         eos=eos,
     )
@@ -1894,7 +1929,7 @@ def gamma_phi_package(
     tc: Array,
     pc: Array,
     omega: Array,
-    cp: CpCoeffs,
+    cp: CpCoeffs | None,
     *,
     kij: Array | None = None,
     eos: CubicEOS = PR,
@@ -1914,7 +1949,8 @@ def gamma_phi_package(
         tc: Critical temperatures (K).
         pc: Critical pressures (Pa).
         omega: Acentric factors.
-        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
         kij: Binary interaction matrix of an EOS vapor.
         eos: Cubic equation of state for an EOS vapor and for the corrections.
         vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
@@ -1936,7 +1972,7 @@ def gamma_phi_package(
         tc=jnp.asarray(tc, dtype=float),
         pc=jnp.asarray(pc, dtype=float),
         omega=jnp.asarray(omega, dtype=float),
-        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),
+        cp=None if cp is None else tuple(jnp.asarray(c, dtype=float) for c in cp),
         vapor_pressure=(
             ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
         ),
@@ -1949,7 +1985,7 @@ def gamma_phi_package(
 
 
 def saft_package(
-    params: SaftParameters, tc: Array, pc: Array, omega: Array, cp: CpCoeffs
+    params: SaftParameters, tc: Array, pc: Array, omega: Array, cp: CpCoeffs | None
 ) -> SAFTPackage:
     """Construct a `SAFTPackage` from PC-SAFT parameters, seeding constants, and ``Cp``.
 
@@ -1958,7 +1994,8 @@ def saft_package(
         tc: Critical temperatures (K), for first estimates.
         pc: Critical pressures (Pa), for first estimates.
         omega: Acentric factors, for first estimates.
-        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
 
     Returns:
         The package.
@@ -1968,7 +2005,7 @@ def saft_package(
         tc=jnp.asarray(tc, dtype=float),
         pc=jnp.asarray(pc, dtype=float),
         omega=jnp.asarray(omega, dtype=float),
-        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),
+        cp=None if cp is None else tuple(jnp.asarray(c, dtype=float) for c in cp),
     )
 
 
@@ -2122,6 +2159,31 @@ def vapor_fraction_flash(
     return EnergySolveResult(gate_tree(result, report.converged, theta), report)
 
 
+def phase_average(
+    prop: Callable[..., Array], t: ArrayLike, p: ArrayLike, x: Array, y: Array, beta: Array
+) -> Array:
+    """Bulk molar property of a liquid and a vapor, evaluating only the phases present.
+
+    Args:
+        prop: A property of one phase, such as ``pkg.enthalpy``.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Liquid mole fractions, shape ``(n,)``.
+        y: Vapor mole fractions, shape ``(n,)``.
+        beta: Molar vapor fraction. At or beyond 0 and 1, there's one phase, and the
+            derivative with respect to ``beta`` is zero.
+
+    Returns:
+        The property, in the units of ``prop``.
+    """
+    all_liquid, all_vapor = beta <= 0.0, beta >= 1.0
+    # One conditional per phase compiles each phase once.
+    liquid = lax.cond(all_vapor, lambda: jnp.asarray(0.0), lambda: prop(t, p, x, phase="liquid"))
+    vapor = lax.cond(all_liquid, lambda: jnp.asarray(0.0), lambda: prop(t, p, y, phase="vapor"))
+    fraction = jnp.where(all_liquid, 0.0, jnp.where(all_vapor, 1.0, beta))
+    return (1.0 - fraction) * liquid + fraction * vapor
+
+
 def energy_flash_report(
     pkg: PropertyPackage,
     result: EnergyFlashResult,
@@ -2152,19 +2214,10 @@ def energy_flash_report(
     Returns:
         The report.
     """
-    fn = getattr(pkg, prop)
+    # A report has no derivative, so nothing here should be traced for one.
+    pkg, result, p, target, z = _detached((pkg, result, p, target, z))
     beta = result.beta
-
-    def liquid(_: None) -> Array:
-        return fn(result.t, p, result.x, phase="liquid")
-
-    def vapor(_: None) -> Array:
-        return fn(result.t, p, result.y, phase="vapor")
-
-    index = jnp.where(beta <= 0, 0, jnp.where(beta >= 1, 2, 1)).astype(jnp.int32)
-    value = lax.switch(
-        index, [liquid, lambda _: (1 - beta) * liquid(None) + beta * vapor(None), vapor], None
-    )
+    value = phase_average(getattr(pkg, prop), result.t, p, result.x, result.y, beta)
     scale = jnp.maximum(jnp.abs(target), 1e4 if prop == "enthalpy" else 10.0)
     from fugacio.thermo.acceptance import equilibrium_residual
 
@@ -2206,5 +2259,6 @@ __all__ = [
     "excess_entropy",
     "gamma_phi_package",
     "helmholtz_package",
+    "phase_average",
     "saft_package",
 ]

@@ -74,6 +74,7 @@ from fugacio.thermo import (
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.data import kij_from_database
 from fugacio.thermo.ideal import CpCoeffs
+from fugacio.thermo.package import phase_average
 
 ArrayLike = Array | float
 
@@ -84,13 +85,20 @@ Model = PropertyPackage | str | None
 
 
 @cache
-def _resolve(components: tuple[str, ...]) -> tuple[Array, Array, Array, Array, CpCoeffs]:
-    """Resolve component names to ``(tc, pc, omega, mw, cp)`` array constants (cached)."""
+def _resolve(
+    components: tuple[str, ...],
+) -> tuple[Array, Array, Array, Array, CpCoeffs | None]:
+    """Resolve component names to ``(tc, pc, omega, mw, cp)`` array constants (cached).
+
+    ``cp`` is ``None`` if the database lacks the heat capacity of any of them.
+    """
     # The first lookup may happen while a flowsheet is being traced. Keep
     # cached constants concrete so no tracer escapes into later evaluations.
     with jax.ensure_compile_time_eval():
         arr = component_arrays(list(components))
-        cp = ideal_gas_coeffs([get(c) for c in components])
+        records = [get(c) for c in components]
+        known = all(record.cp_ig is not None for record in records)
+        cp = ideal_gas_coeffs(records) if known else None
         return arr["tc"], arr["pc"], arr["omega"], arr["mw"], cp
 
 
@@ -212,19 +220,8 @@ def _split_property(stream: Stream, vapor_n: Array, pkg: PropertyPackage, prop: 
     """Evaluate a molar property of a stream whose vapor holds ``vapor_n`` (mol/s)."""
     nl = stream.n - vapor_n
     beta = _share(vapor_n, stream.total)
-    fn = getattr(pkg, prop)
-
-    def liquid(_: None) -> Array:
-        return fn(stream.t, stream.p, _composition(nl), phase="liquid")
-
-    def vapor(_: None) -> Array:
-        return fn(stream.t, stream.p, _composition(vapor_n), phase="vapor")
-
-    def both(_: None) -> Array:
-        return (1.0 - beta) * liquid(None) + beta * vapor(None)
-
-    index = jnp.where(beta <= 0.0, 0, jnp.where(beta >= 1.0, 2, 1)).astype(jnp.int32)
-    return jax.lax.switch(index, [liquid, both, vapor], None)
+    x, y = _composition(nl), _composition(vapor_n)
+    return phase_average(getattr(pkg, prop), stream.t, stream.p, x, y, beta)
 
 
 @partial(compile_kernel, static_argnames=("prop",))
