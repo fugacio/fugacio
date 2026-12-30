@@ -6,7 +6,11 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo import data
+from fugacio.thermo._binary_params import NRTL_BINARY
 from fugacio.thermo.activity.models import nrtl
+from fugacio.thermo.data import curated_nrtl_pairs, nrtl_from_database, nrtl_warning
+from fugacio.thermo.lle import binary_binodal
+from fugacio.thermo.provenance import database_evidence
 
 
 def test_nrtl_lookup_is_orientation_aware() -> None:
@@ -99,3 +103,33 @@ def test_interaction_parameters_fit_the_standard_alpha_function() -> None:
     """Rows fitted with another alpha function doubled hydrogen's solubility."""
     assert all(value > 0.0 for pair, value in data.PR_KIJ.items() if "hydrogen" in pair)
     assert data.pr_kij("nitrogen", "n-octane") is None
+
+
+def test_curated_nrtl_pairs_match_their_parameters() -> None:
+    pairs = {pair.components: pair for pair in curated_nrtl_pairs()}
+    assert set(pairs) == set(NRTL_BINARY)
+    for components in (
+        ("tert-butanol", "water"),
+        ("ethyl acetate", "water"),
+        ("benzene", "toluene"),
+    ):
+        gap = pairs[components].gap
+        ends = sorted(
+            float(x) for x in binary_binodal(nrtl_from_database(list(components)), 298.15)
+        )
+        assert ends == pytest.approx(gap, abs=1e-4) if gap else all(jnp.isnan(jnp.array(ends)))
+
+
+def test_doubtful_nrtl_pairs_carry_a_warning() -> None:
+    pairs = {pair.components: pair for pair in curated_nrtl_pairs("water")}
+    assert all("water" in components for components in pairs)
+    assert pairs["tert-butanol", "water"].gap_evidence == "contradicted"
+    assert "single liquid" in nrtl_warning("water", "tert-butanol")
+    assert "0.85" in nrtl_warning("ethyl acetate", "water")
+    assert "azeotrope" in nrtl_warning("acetone", "water")
+    assert nrtl_warning("ethanol", "water") == ""
+    evidence = database_evidence(("water", "tert-butanol", "ethanol"), "nrtl")
+    assert nrtl_warning("water", "tert-butanol") in evidence.assumptions
+    assert not any(
+        "NRTL for" in text for text in database_evidence(("ethanol", "water"), "nrtl").assumptions
+    )
