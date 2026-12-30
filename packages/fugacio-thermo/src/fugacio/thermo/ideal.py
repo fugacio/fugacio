@@ -241,6 +241,10 @@ def entropy_ig_mixture(
     Includes the ideal entropy of mixing ``-R sum_i x_i ln x_i`` (equivalently,
     each component is evaluated at its partial pressure ``x_i P``).
 
+    The slope toward an absent component is infinite. Its logarithm is left out, so that
+    the other derivatives stay finite: the reported slope is that component's own
+    entropy at ``P``, not the slope of the mixture's.
+
     Args:
         t: Temperature (K).
         p: Pressure (Pa).

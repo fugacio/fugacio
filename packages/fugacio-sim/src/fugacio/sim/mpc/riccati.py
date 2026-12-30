@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import jax.scipy.linalg
 from jax import Array
 
 from fugacio.sim.qp import _vector
@@ -222,7 +223,10 @@ def care(
     w21, w22 = w[n:, :n], w[n:, n:]
     lhs = jnp.concatenate([w12, w22 + eye], axis=0)
     rhs = -jnp.concatenate([w11 + eye, w21], axis=0)
-    x = _symm(jnp.linalg.lstsq(lhs, rhs)[0])
+    # By QR, because the derivative of an SVD is undefined for equal singular values, which
+    # identical states that don't interact have.
+    basis, upper = jnp.linalg.qr(lhs)
+    x = _symm(jax.scipy.linalg.solve_triangular(upper, basis.T @ rhs))
     return _nan_unless_solved(x, riccati_residual_continuous(a, b, q, r, x), (a, b, q, r))
 
 

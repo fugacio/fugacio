@@ -331,7 +331,8 @@ def reference_fluid(name: str) -> HelmholtzFluid:
     if canonical is None:
         available = ", ".join(sorted(FLUID_DATA))
         raise KeyError(f"no reference Helmholtz EOS for {name!r}; available: {available}")
-    return _build(canonical)
+    with jax.ensure_compile_time_eval():  # The cache mustn't keep a tracer.
+        return _build(canonical)
 
 
 def reference_fluid_names() -> tuple[str, ...]:

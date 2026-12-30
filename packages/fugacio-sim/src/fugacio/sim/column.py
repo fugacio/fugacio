@@ -149,12 +149,13 @@ def _underwood(
         """
         z_, alpha_, q_, lo, hi = params
         left, right = s, 1.0 - s
-        inside = (z_ > 0.0) & (alpha_ != lo) & (alpha_ != hi)
-        distance = jnp.where(inside, alpha_ - lo - s * (hi - lo), 1.0)
+        distance = alpha_ - lo - s * (hi - lo)
+        apart = distance != 0.0
+        # Only at an end of the interval, at its own pole, does the limit take over.
         factor = jnp.where(
-            alpha_ == lo,
-            -right,
-            jnp.where(alpha_ == hi, left, (hi - lo) * left * right / distance),
+            apart,
+            (hi - lo) * left * right / jnp.where(apart, distance, 1.0),
+            jnp.where(alpha_ == lo, -right, left),
         )
         return jnp.sum(alpha_ * z_ * factor) - (1.0 - q_) * (hi - lo) * left * right
 

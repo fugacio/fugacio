@@ -18,6 +18,8 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array, lax
 
+ArrayLike = Array | float
+
 
 def _poison(x: Array) -> Array:
     """NaN where ``x`` is nonzero, zero where it's zero, and its own transpose.
@@ -112,3 +114,37 @@ def gate_derivative(value: Array, valid: Array, params: Any = None) -> Array:
         that a later `jax.numpy.where` discards contributes a gradient of zero.
     """
     return gate_tree(value, valid, params)
+
+
+def fading_power(tau: Array, exponent: ArrayLike) -> Array:
+    """``tau ** exponent`` that ends at zero for ``tau <= 0``, and so does its slope.
+
+    Saturation properties fade like a power of ``1 - T/Tc``. Its own slope has no limit
+    at the critical point, or it's NaN once ``tau`` is clipped there. The slope here is
+    the one from above, where the property stays zero.
+
+    Args:
+        tau: Distance from the critical point, dimensionless.
+        exponent: Positive exponent.
+
+    Returns:
+        The power, never negative.
+    """
+    present = tau > 0.0
+    return jnp.where(present, jnp.where(present, tau, 1.0) ** exponent, 0.0)
+
+
+def within(t: Array, low: ArrayLike, high: ArrayLike) -> Array:
+    """``t`` limited to a range, with the slope from inside at either end.
+
+    `jax.numpy.clip` averages the two slopes there, which is the slope of neither side.
+
+    Args:
+        t: Value.
+        low: Lower end of the range.
+        high: Upper end of the range.
+
+    Returns:
+        The nearest value in the range.
+    """
+    return jnp.where(t < low, low, jnp.where(t > high, high, t))

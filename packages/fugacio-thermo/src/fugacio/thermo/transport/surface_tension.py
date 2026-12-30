@@ -16,6 +16,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._gating import fading_power
 from fugacio.thermo._property_data import SIGMA_MULERO_CACHADINA
 from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.correlations import (
@@ -78,8 +79,8 @@ def winterfeld_scriven_davis(x: Array, sigma: Array, v_liquid: Array) -> Array:
     x = jnp.asarray(x)
     sigma = jnp.asarray(sigma)
     v = jnp.asarray(v_liquid)
-    num = jnp.sum((x * v)[:, None] * (x * v)[None, :] * jnp.sqrt(sigma[:, None] * sigma[None, :]))
-    return num / jnp.sum(x * v) ** 2
+    # The double sum factors. A component above its critical temperature has no tension.
+    return (jnp.sum(x * v * fading_power(sigma, 0.5)) / jnp.sum(x * v)) ** 2
 
 
 # --- Name-based dispatchers -------------------------------------------------------

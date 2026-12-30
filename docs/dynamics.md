@@ -64,6 +64,12 @@ A feed can be constant or a function of time.
 
 A controller can read only what follows from a unit's contents, such as its level, temperature, pressure, or composition. Flows and heat release are recorded in the results, but they can't drive a controller. A valve that nothing drives stays shut. A misspelled unit, measurement, or actuator raises an error that lists the valid names.
 
+A few settings matter more than their defaults suggest:
+
+- **A tank's temperature.** Only `ThermalMass` and `DynamicCSTR` have an energy balance. Every other unit stays at its own `t`, which is 298.15 K unless you set it, and its outlets leave at that temperature whatever the inlet's is.
+- **The direction of a controller.** A controller raises its output when the measurement is too low. If the output drains the tank, as a valve on its outlet does, pass `direction="direct"` to turn that around.
+- **The starting output.** A controller starts from an output of 0. To start from a steady state instead, pass its value to `control` as `u0`.
+
 `ThermalMass` holds a liquid unless you pass `phase="vapor"`. Its contents never boil or condense, so keep them on one side of the boiling point.
 
 ## Tune a controller
@@ -216,4 +222,27 @@ fit = estimate_dynamics(
 fit.theta["k"]  # 0.7
 ```
 
-`optimal_control` goes the other way. It finds the sequence of inputs that gives the best trajectory, such as the cheapest way to move between two operating points.
+`optimal_control` goes the other way. It finds the sequence of inputs that gives the best trajectory. This batch turns A into B, but B decomposes into C, faster when it's hot. Which temperature profile makes the most B in one hour?
+
+```python
+from fugacio.sim.dynamics import optimal_control
+
+def batch(t, y, temperature, theta):
+    a, b = y
+    k1 = 4000.0 * jnp.exp(-2500.0 / temperature[0])
+    k2 = 6.2e5 * jnp.exp(-5000.0 / temperature[0])
+    return jnp.array([-k1 * a**2, k1 * a**2 - k2 * b])
+
+best = optimal_control(
+    batch, jnp.array([1.0, 0.0]), jnp.linspace(0.0, 1.0, 21),
+    u_init=jnp.full((20, 1), 340.0),
+    stage_cost=lambda t, y, u, theta: 0.0,
+    terminal_cost=lambda y, theta: -y[1],
+    bounds=(298.0, 398.0),
+)
+best.result.converged    # True
+best.trajectory[-1, 1]   # 0.6105
+best.u[jnp.array([0, 10, 19]), 0]  # [372, 331, 327] K
+```
+
+The published optimum is 0.6108. The batch starts hot, to make B quickly, and cools as there's more of it to lose.

@@ -46,9 +46,11 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim import unit_limits as limits
+from fugacio.sim.numerics import smallest
 from fugacio.sim.properties import (
     Model,
     _composition,
+    _share,
     molar_enthalpy,
     molar_entropy,
     resolve_package,
@@ -693,7 +695,7 @@ def _pump_impl(feed: Stream, p_out: Array, efficiency: Array, pkg: Any) -> PumpR
     z = _composition(feed.n)
     vapor_fraction = jnp.where(
         feed.phase_known,
-        jnp.sum(jnp.asarray(feed.vapor_n)) / jnp.maximum(feed.total, 1e-300),
+        _share(jnp.asarray(feed.vapor_n), feed.total),
         _phase_classification(pkg, feed.t, feed.p, z).beta,
     )
     v_l = pkg.volume(feed.t, feed.p, z, phase="liquid")
@@ -767,9 +769,8 @@ def _compress_impl(
     h_in = molar_enthalpy(feed, model=pkg)
     s_in = molar_entropy(feed, model=pkg)
     iso = pkg.flash_ps_with_info(p_out, s_in, z, t_init=feed.t)
-    iso_stream = Stream(
-        feed.n, iso.value.t, p_out, feed.components, iso.value.beta * feed.total * iso.value.y
-    )
+    # One mole, because an empty stream couldn't hold the phase split.
+    iso_stream = Stream(z, iso.value.t, p_out, feed.components, iso.value.beta * iso.value.y)
     h_out_ideal = molar_enthalpy(iso_stream, model=pkg)
     w_ideal = h_out_ideal - h_in
     w_actual = efficiency * w_ideal if is_turbine else w_ideal / efficiency
@@ -989,7 +990,7 @@ def _mix_impl(streams: tuple[Stream, ...], p_out: Array, pkg: Any) -> tuple[Stre
     )
     solved = pkg.flash_ph_with_info(p_out, target, z, t_init=streams[0].t)
     outlet, report = _energy_state(pkg, solved, n_total, p_out, components, False)
-    lowest = jnp.min(jnp.stack([s.p for s in streams]))
+    lowest = smallest(jnp.stack([s.p for s in streams]))
     report = _state_report((outlet,), _checked(limits.pressure_not_raised(lowest, p_out), report))
     return nan_unless_converged(outlet, report), report
 
@@ -1033,7 +1034,7 @@ def mix(
     for s in streams[1:]:
         if s.components != components:
             raise ValueError("all streams must share the same component list to mix")
-    lowest = jnp.min(jnp.stack([jnp.asarray(s.p) for s in streams]))
+    lowest = smallest(jnp.stack([jnp.asarray(s.p, dtype=float) for s in streams]))
     p_out = lowest if p is None else jnp.asarray(p, dtype=float)
     ok = limits.require(
         limits.pressure_not_raised(lowest, p_out), "mixer: " + limits.NO_PRESSURE_RISE

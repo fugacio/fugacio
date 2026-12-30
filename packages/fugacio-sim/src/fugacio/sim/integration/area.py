@@ -26,7 +26,7 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
-from jax import Array, lax
+from jax import Array
 
 from fugacio.sim.economics import (
     HOURS_PER_YEAR,
@@ -34,7 +34,6 @@ from fugacio.sim.economics import (
     _priced,
     annualized_capital,
     lmtd,
-    only_if,
     utility_cost,
 )
 from fugacio.sim.integration.streams import (
@@ -46,9 +45,16 @@ from fugacio.sim.integration.streams import (
 )
 from fugacio.sim.integration.targeting import (
     _DUTY_TOL,
-    _side_segments,
+    UTILITY_NUDGE,
+    CompositeSegments,
+    HeatCascade,
+    approach_grids,
     heat_cascade,
+    nudged,
+    paired_cascade,
+    side_segments,
 )
+from fugacio.sim.numerics import only_if
 
 ArrayLike = Array | float
 
@@ -59,47 +65,18 @@ _INV_PHI = 0.6180339887498949
 DEFAULT_AREA_COST = (0.0, 1200.0, 0.6)
 
 
-def _process_duties(streams: list[HeatStream]) -> tuple[Array, Array]:
-    """Total hot and cold process duties ``(Q_hot, Q_cold)`` (W)."""
-    t_supply, t_target, cp, _ = stack(streams)
-    is_hot = t_supply > t_target
-    duty = cp * jnp.abs(t_supply - t_target)
-    q_hot = jnp.sum(jnp.where(is_hot, duty, 0.0))
-    q_cold = jnp.sum(jnp.where(is_hot, 0.0, duty))
-    return q_hot, q_cold
-
-
-def _temperature_extents(streams: list[HeatStream]) -> tuple[Array, Array]:
-    """Hottest and coldest process temperatures across all streams (K)."""
-    t_supply, t_target, _, _ = stack(streams)
-    t_max = jnp.maximum(jnp.max(t_supply), jnp.max(t_target))
-    t_min = jnp.minimum(jnp.min(t_supply), jnp.min(t_target))
-    return t_max, t_min
-
-
-def _side_index(boundaries_hi: Array, point: Array) -> Array:
-    """Index of the interval (with ascending upper bounds) that contains ``point``."""
-    n = boundaries_hi.shape[0]
-    return jnp.clip(jnp.searchsorted(boundaries_hi, point, side="left"), 0, n - 1)
-
-
-def _temperature_at(
-    enthalpy: Array, h_lo: Array, h_hi: Array, t_lo: Array, t_hi: Array, idx: Array
-) -> Array:
-    """Linear-interpolated temperature at ``enthalpy`` within interval ``idx``."""
-    lo = h_lo[idx]
-    hi = h_hi[idx]
-    span = hi - lo
-    frac = jnp.where(span > 1e-12, (enthalpy - lo) / jnp.where(span > 1e-12, span, 1.0), 0.0)
-    return t_lo[idx] + (t_hi[idx] - t_lo[idx]) * frac
+def _temperature_extents(streams: list[HeatStream], copy: list[HeatStream]) -> tuple[Array, Array]:
+    """Hottest and coldest process temperatures (K). The `nudged` copy decides which they are."""
+    ends, ends_ = (jnp.concatenate(stack(problem)[:2]) for problem in (streams, copy))
+    return ends[jnp.argmax(ends_)], ends[jnp.argmin(ends_)]
 
 
 def _utility_stream(
     t_in: Array, t_out: Array, duty: Array, h: ArrayLike, *, hot: bool
 ) -> HeatStream:
     """A utility with a temperature range, as a stream of the balanced composite curves."""
-    # A range of zero would lose the duty, so keep a trace of one.
-    span = jnp.maximum(jnp.abs(t_in - t_out), 1e-6)
+    # A range of zero would lose the duty, so add a trace of one.
+    span = (t_in - t_out if hot else t_out - t_in) + 1e-6
     t_out = t_in - span if hot else t_in + span
     return HeatStream(t_in, t_out, duty / span, jnp.asarray(h, dtype=float), "utility")
 
@@ -147,72 +124,59 @@ def area_target(
     Raises:
         ValueError: If a hot utility leaves warmer than it enters, or a cold one colder.
     """
-    casc = heat_cascade(streams, dt_min)
-    q_h = casc.hot_utility
-    q_c = casc.cold_utility
-    q_hot, _q_cold = _process_duties(streams)
-    h_total = q_hot + q_h
-
-    t_max, t_min = _temperature_extents(streams)
     dt = jnp.asarray(dt_min, dtype=float)
+    require(dt >= 0.0, "dt_min can't be negative")
+    copy, copy_dt = nudged(streams, dt)
+    t_max, t_min = _temperature_extents(streams, copy)
     t_hu, t_hu_out = utility_range(hot_utility_t, t_max + dt, hot=True)
     t_cu, t_cu_out = utility_range(cold_utility_t, t_min - dt, hot=False)
 
+    problems = ([*streams], [*copy])
+    cascades = paired_cascade(streams, dt, copy, copy_dt)
     # A utility with a temperature range joins the composite curve of its side. One at a
     # single temperature goes at the end of it.
-    balanced = list(streams)
-    if isinstance(hot_utility_t, tuple):
-        balanced.append(_utility_stream(t_hu, t_hu_out, q_h, hot_utility_h, hot=True))
-        q_hot, q_h = h_total, jnp.zeros_like(q_h)
-    if isinstance(cold_utility_t, tuple):
-        balanced.append(_utility_stream(t_cu, t_cu_out, q_c, cold_utility_h, hot=False))
-        q_c = jnp.zeros_like(q_c)
-    hot = _side_segments(balanced, hot=True)
-    cold = _side_segments(balanced, hot=False)
+    for problem, casc, off in zip(problems, cascades, (0.0, UTILITY_NUDGE), strict=True):
+        if isinstance(hot_utility_t, tuple):
+            ends, q = (t_hu + off, t_hu_out + off), casc.hot_utility
+            problem.append(_utility_stream(*ends, q, hot_utility_h, hot=True))
+        if isinstance(cold_utility_t, tuple):
+            ends, q = (t_cu + off, t_cu_out + off), casc.cold_utility
+            problem.append(_utility_stream(*ends, q, cold_utility_h, hot=False))
 
-    # Hot side: process composite [0, q_hot] then the (isothermal) hot utility.
-    hot_h_lo = jnp.concatenate([hot.h_lo, jnp.atleast_1d(q_hot)])
-    hot_h_hi = jnp.concatenate([hot.h_hi, jnp.atleast_1d(h_total)])
-    hot_t_lo = jnp.concatenate([hot.t_lo, jnp.atleast_1d(t_hu)])
-    hot_t_hi = jnp.concatenate([hot.t_hi, jnp.atleast_1d(t_hu)])
-    hot_inv = jnp.concatenate([hot.inv_h, jnp.atleast_1d(1.0 / jnp.asarray(hot_utility_h))])
+    def balanced(casc: HeatCascade, hot: CompositeSegments, cold: CompositeSegments) -> Any:
+        """The hot and the cold curve, each with its utility, as ``(h_lo, h_hi, t_lo, t_hi, r)``."""
+        q_h = jnp.zeros(()) if isinstance(hot_utility_t, tuple) else casc.hot_utility
+        q_c = jnp.zeros(()) if isinstance(cold_utility_t, tuple) else casc.cold_utility
+        top = hot.h_hi[-1]
+        steam = (top, top + q_h, t_hu, t_hu, 1.0 / jnp.asarray(hot_utility_h))
+        water = (jnp.zeros(()), q_c, t_cu, t_cu, 1.0 / jnp.asarray(cold_utility_h))
+        hot_side = (hot.h_lo, hot.h_hi, hot.t_lo, hot.t_hi, hot.inv_h)
+        cold_side = (cold.h_lo + q_c, cold.h_hi + q_c, cold.t_lo, cold.t_hi, cold.inv_h)
+        return (
+            [jnp.append(a, b) for a, b in zip(hot_side, steam, strict=True)],
+            [jnp.insert(a, 0, b) for a, b in zip(cold_side, water, strict=True)],
+        )
 
-    # Cold side: the (isothermal) cold utility [0, q_c] then the process composite.
-    cold_h_lo = jnp.concatenate([jnp.zeros((1,)), cold.h_lo + q_c])
-    cold_h_hi = jnp.concatenate([jnp.atleast_1d(q_c), cold.h_hi + q_c])
-    cold_t_lo = jnp.concatenate([jnp.atleast_1d(t_cu), cold.t_lo])
-    cold_t_hi = jnp.concatenate([jnp.atleast_1d(t_cu), cold.t_hi])
-    cold_inv = jnp.concatenate([jnp.atleast_1d(1.0 / jnp.asarray(cold_utility_h)), cold.inv_h])
-
-    # Common enthalpy grid = union of every interval boundary on both sides. A larger
-    # dt_min moves the cold curve up. Where its boundaries coincide with hot ones, look at
-    # it from a hair further up: the empty interval between them is about to open, which
-    # changes the derivatives though not the area.
+    (hot, cold), (hot_, cold_) = (
+        balanced(*sides)
+        for sides in zip(
+            cascades,
+            side_segments(*problems, hot=True),
+            side_segments(*problems, hot=False),
+            strict=True,
+        )
+    )
+    h_total = hot[1][-1]
     zero_duty = _DUTY_TOL * h_total
-    hair = 4.0 * lax.stop_gradient(zero_duty)
-    boundaries = jnp.concatenate([hot_h_lo, hot_h_hi, cold_h_lo, cold_h_hi])
-    n_hot = 2 * hot_h_lo.shape[0]
-    nudged = lax.stop_gradient(boundaries).at[n_hot:].add(hair)
-    order = jnp.argsort(nudged)
-    boundaries, nudged = boundaries[order], nudged[order]
-    a = boundaries[:-1]
-    b = boundaries[1:]
-    dh = b - a
-    mid = 0.5 * (nudged[:-1] + nudged[1:])
 
-    hot_idx = _side_index(hot_h_hi, mid)
-    cold_idx = _side_index(cold_h_hi + hair, mid)
-    hot_t_a = _temperature_at(a, hot_h_lo, hot_h_hi, hot_t_lo, hot_t_hi, hot_idx)
-    hot_t_b = _temperature_at(b, hot_h_lo, hot_h_hi, hot_t_lo, hot_t_hi, hot_idx)
-    cold_t_a = _temperature_at(a, cold_h_lo, cold_h_hi, cold_t_lo, cold_t_hi, cold_idx)
-    cold_t_b = _temperature_at(b, cold_h_lo, cold_h_hi, cold_t_lo, cold_t_hi, cold_idx)
-
-    dt_a = hot_t_a - cold_t_a
-    dt_b = hot_t_b - cold_t_b
-    inv_h_sum = hot_inv[hot_idx] + cold_inv[cold_idx]
+    # Common enthalpy grid = union of every interval boundary on both sides, in the order
+    # of the nudged problem, where an interval that's about to open is already open.
+    grid, copy_grid = approach_grids((hot[:4], cold[:4]), (hot_[:4], cold_[:4]))
+    dh, dt_a, dt_b = grid.width, grid.gap_lo, grid.gap_hi
+    inv_h_sum = hot[4][grid.hot_index] + cold[4][grid.cold_index]
     # Roundoff makes slivers of intervals whose temperatures mean nothing.
     exists = dh > zero_duty
-    opens = ~exists & (nudged[1:] - nudged[:-1] > zero_duty)
+    opens = ~exists & (copy_grid.width > 1e-13 * h_total)
     gap = jnp.minimum(dt_a, dt_b)
     closest = jnp.where(exists, gap, 1.0)
     works = gap > 1e-9
@@ -220,7 +184,8 @@ def area_target(
     lm = lmtd(jnp.where(counts, dt_a, 1.0), jnp.where(counts, dt_b, 1.0))
     areas = jnp.where(counts, dh / lm * inv_h_sum, 0.0)
     total = jnp.sum(jnp.where(exists & ~works, jnp.inf, areas))
-    return only_if(jnp.min(closest) >= -1e-9, total)
+    utilities = (t_hu, t_hu_out, t_cu, t_cu_out)
+    return only_if(jnp.min(closest) >= -1e-9, total, stack(streams), dt, utilities)
 
 
 class UnitsTarget(NamedTuple):
