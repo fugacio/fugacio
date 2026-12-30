@@ -159,7 +159,7 @@ The corpus above helped to shape the package, so it isn't a fresh test. This com
 
 What the table doesn't show:
 
-- **The comparison changed a default.** Peng-Robinson used to take every `kij` as zero, and the RMS error for methane and CO2 was then 14.6%, not 0.5%. For methanol and water, it was 63%, not 4.7%. Peng-Robinson and SRK now use the database's parameters.
+- **The comparison changed a default.** Peng-Robinson used to take every `kij` as zero, which gives an RMS error of 14.6% for methane and CO2 instead of 0.5%. For methanol and water, it's 60% instead of 5.6%. Peng-Robinson and SRK now use the database's parameters.
 - **The paper on n-hexane and ethanol is doubtful.** All four activity models miss it in the same way, and its vapor is implausibly rich in the dilute component. One paper can't settle it.
 - **Sixteen points for 2-propanol and water have no result**, because they're above a component's critical temperature.
 - **Three papers are left out.** One gives a pressure above that of both pure components by a factor of about two, one gives pressures slightly above both, and one labels methane and CO2 the wrong way round.

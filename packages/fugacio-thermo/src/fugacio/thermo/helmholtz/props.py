@@ -71,8 +71,8 @@ def compressibility_factor(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) 
     Returns:
         Compressibility factor.
     """
-    rho = jnp.asarray(rho, dtype=float)
-    return pressure(fluid, rho, t) / (rho * fluid.gas_constant * jnp.asarray(t, dtype=float))
+    _a0, _a0_t, _ar, ar_d, _ar_t = first_derivatives(fluid, rho, t)
+    return 1.0 + jnp.asarray(rho, dtype=float) / fluid.rho_reducing * ar_d
 
 
 def internal_energy(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
@@ -268,15 +268,15 @@ def joule_thomson(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
         Coefficient (K/Pa).
     """
     d = alpha_derivatives(fluid, rho, t)
-    rho = jnp.asarray(rho, dtype=float)
-    delta = rho / fluid.rho_reducing
+    delta = jnp.asarray(rho, dtype=float) / fluid.rho_reducing
     tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
     a = 1.0 + delta * d.ar_d - delta * tau * d.ar_dt
-    numerator = -(delta * d.ar_d + delta**2 * d.ar_dd + delta * tau * d.ar_dt)
+    # Over delta, so that the ideal-gas limit is finite.
+    numerator = -(d.ar_d + delta * d.ar_dd + tau * d.ar_dt)
     denominator = a**2 - tau**2 * (d.a0_tt + d.ar_tt) * (
         1.0 + 2.0 * delta * d.ar_d + delta**2 * d.ar_dd
     )
-    return numerator / denominator / (fluid.gas_constant * rho)
+    return numerator / denominator / (fluid.gas_constant * fluid.rho_reducing)
 
 
 def isothermal_compressibility(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:

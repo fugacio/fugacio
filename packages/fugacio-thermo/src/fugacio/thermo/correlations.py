@@ -28,7 +28,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
-from fugacio.thermo._gating import gate_derivative
+from fugacio.thermo._gating import fading_power, gate_derivative, within
 from fugacio.thermo._property_data import CP_LIQUID_DIPPR100, HVAP_DIPPR106
 from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.constants import R
@@ -171,7 +171,7 @@ def dippr106(
     Returns:
         The property, in the units of the coefficients. It's zero at ``tc``.
     """
-    tr = jnp.clip(jnp.asarray(t) / tc, 0.0, 1.0 - 1e-12)
+    tr = within(jnp.asarray(t) / tc, 0.0, 1.0 - 1e-12)
     tau = 1.0 - tr
     return c1 * tau ** (c2 + c3 * tr + c4 * tr**2 + c5 * tr**3)
 
@@ -207,7 +207,7 @@ def mulero_cachadina(
         Surface tension (N/m).
     """
     tau = jnp.clip(1.0 - jnp.asarray(t) / tc, 0.0, 1.0)
-    total = s0 * tau ** jnp.asarray(n0) + s1 * tau ** jnp.asarray(n1) + s2 * tau ** jnp.asarray(n2)
+    total = s0 * fading_power(tau, n0) + s1 * fading_power(tau, n1) + s2 * fading_power(tau, n2)
     return jnp.maximum(total, 0.0)
 
 
@@ -232,7 +232,11 @@ def pitzer_hvap(t: ArrayLike, tc: ArrayLike, omega: ArrayLike) -> Array:
     """
     tr = jnp.clip(jnp.asarray(t) / tc, 0.0, 1.0)
     tau = 1.0 - tr
-    return R * jnp.asarray(tc) * (7.08 * tau**0.354 + 10.95 * omega * tau**0.456)
+    return (
+        R
+        * jnp.asarray(tc)
+        * (7.08 * fading_power(tau, 0.354) + 10.95 * omega * fading_power(tau, 0.456))
+    )
 
 
 def watson_hvap(
@@ -257,7 +261,7 @@ def watson_hvap(
     tc = jnp.asarray(tc)
     tau = jnp.clip(1.0 - jnp.asarray(t) / tc, 0.0, 1.0)
     tau_ref = jnp.clip(1.0 - jnp.asarray(t_ref) / tc, 1e-12, 1.0)
-    return jnp.asarray(hvap_ref) * (tau / tau_ref) ** n
+    return jnp.asarray(hvap_ref) * fading_power(tau / tau_ref, n)
 
 
 def rowlinson_bondi_cp(t: ArrayLike, tc: ArrayLike, omega: ArrayLike, cp_ideal: ArrayLike) -> Array:
@@ -277,7 +281,7 @@ def rowlinson_bondi_cp(t: ArrayLike, tc: ArrayLike, omega: ArrayLike, cp_ideal: 
     Returns:
         Heat capacity of the liquid (J/mol/K).
     """
-    tr = jnp.clip(jnp.asarray(t) / tc, 1e-6, 1.0 - 1e-9)
+    tr = within(jnp.asarray(t) / tc, 1e-6, 1.0 - 1e-9)
     tau = 1.0 - tr
     bracket = 17.11 + 25.2 * tau ** (1.0 / 3.0) / tr + 1.742 / tau
     return jnp.asarray(cp_ideal) + R * (1.45 + 0.45 / tau + 0.25 * omega * bracket)
@@ -415,7 +419,7 @@ def liquid_heat_capacity(components: list[str] | list[Component], t: ArrayLike) 
         row = CP_LIQUID_DIPPR100.get(comp.name)
         if row is not None:
             *coefficients, t_min, t_max = row
-            nearest = jnp.clip(t, t_min, t_max)
+            nearest = within(t, t_min, t_max)
             value = dippr100(nearest, *coefficients) * value / estimate(comp, nearest)
         values.append(only_below(t, comp.tc, value))
     return jnp.stack(values)
