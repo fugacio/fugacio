@@ -36,7 +36,9 @@ import jax
 import jax.numpy as jnp
 from jax import Array, lax
 
+from fugacio.thermo._iteration import lift_captures
 from fugacio.thermo.activity.models import ActivityModel
+from fugacio.thermo.implicit import attach_derivative
 
 ArrayLike = Array | float
 LnCoeffFn = Callable[[Array], Array]
@@ -116,6 +118,7 @@ def tpd_search(
     support: Array,
     starts: Array,
     *,
+    z: Array | None = None,
     iterations: int = 160,
     tol: float = 1e-7,
 ) -> StabilityResult:
@@ -126,16 +129,21 @@ def tpd_search(
         d: Reference potentials ``ln x_i + ln coeff_i(x)`` of the tested phase.
         support: Components present in the tested system; others stay absent.
         starts: Initial trial compositions, shape ``(n_starts, n)``.
+        z: Mole fractions of the tested phase. They matter only for the slope of the
+            distance toward an absent component, for which ``d`` has to be ``ln coeff``.
         iterations: Evaluations of a trial function per start. A quarter of them are
             substitutions.
         tol: Stationarity tolerance on trial compositions and the stability
             threshold on the distance.
 
     Returns:
-        The most negative distance observed and its trial phase. The search is
-        a classification and carries no derivative.
+        The most negative distance observed and its trial phase. The distance is
+        differentiable with respect to ``d`` and to what the branches depend on, with the
+        trial phase held fixed, because it's stationary there. The rest carries no
+        derivative.
     """
     branches = tuple(branches)
+    potentials = jnp.asarray(d)
     d, support, starts = lax.stop_gradient((jnp.asarray(d), jnp.asarray(support), starts))
     d = jnp.where(support, d, 0.0)
     starts = jax.vmap(lambda w: _normalize(w, support))(jnp.asarray(starts, dtype=float))
@@ -218,16 +226,28 @@ def tpd_search(
     oks = jnp.stack([r[2] for r in results])
     flat = jnp.argmin(distances)
     branch, start = jnp.unravel_index(flat, distances.shape)
-    lowest = distances[branch, start]
-    return lax.stop_gradient(
+    found = lax.stop_gradient(
         StabilityResult(
-            stable=lowest >= -tol,
-            tpd=lowest,
+            stable=distances[branch, start] >= -tol,
+            tpd=distances[branch, start],
             trial=trials[branch, start],
             branch=branch,
             converged=jnp.all(oks),
         )
     )
+
+    def distance(tpd: Array, params: tuple[Array, ...]) -> Array:
+        potentials, w, branch, traces, support = params
+        gap = jnp.stack([fn(w) for fn in branches])[branch] - potentials
+        # A trace of an absent component enters the trial phase in proportion to its amount.
+        taken = jnp.exp(lax.stop_gradient(jnp.where(support, -jnp.inf, tpd - gap)))
+        return jnp.sum(jnp.where(support, w * gap, -taken * traces))
+
+    traces = jnp.zeros(n) if z is None else jnp.asarray(z, dtype=float)
+    lifted, params = lift_captures(
+        distance, found.tpd, (potentials, found.trial, branch, traces, support)
+    )
+    return found._replace(tpd=attach_derivative(lifted, found.tpd, params))
 
 
 def enrichment_starts(z: Array, *, strength: float = 0.95) -> Array:
@@ -298,7 +318,9 @@ def liquid_stability(
         return model.ln_gamma(w, t)
 
     d = jnp.log(jnp.where(support, z, 1.0)) + ln_gamma(z)
-    return tpd_search((ln_gamma,), d, support, enrichment_starts(z), iterations=iterations, tol=tol)
+    return tpd_search(
+        (ln_gamma,), d, support, enrichment_starts(z), z=z, iterations=iterations, tol=tol
+    )
 
 
 __all__ = [

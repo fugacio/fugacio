@@ -29,6 +29,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._gating import fading_power, within
 from fugacio.thermo._property_data import COSTALD_VOLUME, RHO_LIQUID_DIPPR105
 from fugacio.thermo.components import Component, component_arrays, resolve
 from fugacio.thermo.constants import R
@@ -78,7 +79,7 @@ def rackett_volume(t: ArrayLike, tc: ArrayLike, pc: ArrayLike, zra: ArrayLike) -
         Molar volume (m^3/mol).
     """
     tr = jnp.clip(jnp.asarray(t) / tc, 0.0, 1.0)
-    exponent = 1.0 + (1.0 - tr) ** (2.0 / 7.0)
+    exponent = 1.0 + fading_power(1.0 - tr, 2.0 / 7.0)
     return R * jnp.asarray(tc) / jnp.asarray(pc) * jnp.asarray(zra) ** exponent
 
 
@@ -118,7 +119,7 @@ def costald_volume(t: ArrayLike, tc: ArrayLike, vchar: ArrayLike, omega_srk: Arr
     Returns:
         Molar volume (m^3/mol).
     """
-    tr = jnp.clip(jnp.asarray(t) / tc, 0.0, 0.999)
+    tr = within(jnp.asarray(t) / tc, 0.0, 0.999)
     vr0, vrd = _costald_vr(tr)
     return jnp.asarray(vchar) * vr0 * (1.0 - jnp.asarray(omega_srk) * vrd)
 
@@ -265,7 +266,7 @@ def liquid_molar_volumes(components: list[str] | list[Component], t: ArrayLike) 
         if rho_fit is not None:
             c1, c2, c3, c4, _tmin, _tmax = rho_fit
             t_limit = min(comp.tc, c3)
-            volume = 1.0 / dippr105(jnp.minimum(t_i, t_limit), c1, c2, c3, c4)
+            volume = 1.0 / dippr105(within(t_i, 0.0, t_limit), c1, c2, c3, c4)
         elif costald_fit is not None:
             vchar, omega_srk = costald_fit
             t_limit = comp.tc

@@ -88,12 +88,14 @@ def _powers(c: Array, orders: Array) -> Array:
     zero, and the true value at zero (1 for zero order, 0 for a positive order, and
     infinity for a negative one) is selected afterwards. This avoids the ``0**0``
     and ``0**m`` NaN gradients that would otherwise propagate into reactor
-    Jacobians for feeds with absent species.
+    Jacobians for feeds with absent species. At zero, a first-order species has a slope
+    of one. An order below one has an infinite slope there, which is reported as zero.
     """
     safe = jnp.clip(c, 0.0, None)
     positive = safe > 0.0
     powered = jnp.where(positive, safe, 1.0) ** orders
-    depleted = jnp.where(orders == 0.0, 1.0, jnp.where(orders > 0.0, 0.0, jnp.inf))
+    linear = jnp.where((orders == 1.0) & (c == 0.0), c, 0.0)
+    depleted = jnp.where(orders == 0.0, 1.0, jnp.where(orders > 0.0, linear, jnp.inf))
     return jnp.where(positive, powered, depleted)
 
 
