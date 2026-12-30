@@ -1,4 +1,4 @@
-"""Design specifications and setpoint controllers for flowsheets.
+"""Design specifications for flowsheets.
 
 A *design spec* is the everyday inverse problem of process design: instead of
 "given the reflux ratio, what purity do I get?", you ask "what reflux ratio hits
@@ -18,9 +18,8 @@ finders in `fugacio.thermo.implicit`, so those gradients cost a single
 linear solve regardless of how many iterations the spec took, and they compose
 with the recycle gradients from `fugacio.sim.flowsheet.tear_solve`.
 
-This is the steady-state, setpoint form of control: a controller here drives a
-controlled variable to its setpoint at steady state. Dynamic controllers (PID
-and friends) belong to the dynamic-simulation layer.
+A specification holds at steady state. For controllers that act over time, such as
+PID, see `fugacio.sim.control`.
 """
 
 from __future__ import annotations
@@ -268,43 +267,6 @@ def _at_bounds(specs: Sequence[DesignSpec], u: Array) -> str:
         if value in (float(s.lo), float(s.hi))
     ]
     return f"The search stopped at a bound: {', '.join(stuck)}" if stuck else ""
-
-
-def controller(
-    simulate: Simulate,
-    *,
-    manipulated: str,
-    controlled: Measure,
-    set_point: ArrayLike,
-    lo: float,
-    hi: float,
-    name: str = "",
-) -> DesignSpec:
-    """Convenience constructor for a single setpoint controller as a `DesignSpec`.
-
-    Reads as control language: drive ``controlled`` to ``set_point`` by moving
-    ``manipulated`` within ``[lo, hi]``. Combine several with `solve_design`.
-
-    Args:
-        simulate: Function that maps the parameters to the solved streams.
-        manipulated: Name of the parameter to adjust.
-        controlled: Function that reads the measurement from the streams.
-        set_point: Target for the measurement, in its own units.
-        lo: Lowest value of the parameter.
-        hi: Highest value of the parameter.
-        name: Label for reports.
-
-    Returns:
-        The specification.
-    """
-    return DesignSpec(
-        manipulated=manipulated,
-        measure=controlled,
-        target=set_point,
-        lo=lo,
-        hi=hi,
-        name=name or f"{manipulated}->{set_point}",
-    )
 
 
 class FlowsheetOptResult(NamedTuple):

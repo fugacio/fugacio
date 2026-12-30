@@ -14,13 +14,13 @@ api:
 Pinch analysis needs only a few numbers for each stream: where it starts, where it has to end, and its heat capacity flow in W/K. This page uses one small problem with two hot streams and two cold ones:
 
 ```python
-from fugacio.sim import make_stream
+from fugacio.sim import make_heat_stream
 
 streams = [
-    make_stream(20.0, 135.0, cp=2.0, name="C1"),
-    make_stream(170.0, 60.0, cp=3.0, name="H1"),
-    make_stream(80.0, 140.0, cp=4.0, name="C2"),
-    make_stream(150.0, 30.0, cp=1.5, name="H2"),
+    make_heat_stream(20.0, 135.0, cp=2.0, name="C1"),
+    make_heat_stream(170.0, 60.0, cp=3.0, name="H1"),
+    make_heat_stream(80.0, 140.0, cp=4.0, name="C2"),
+    make_heat_stream(150.0, 30.0, cp=1.5, name="H2"),
 ]
 ```
 
@@ -98,7 +98,7 @@ best.total_annual_cost  # $104.25 a year
 
 The curve jumps because the number of exchangers is a whole number. `optimal_dt_min` therefore scans a grid first and refines the best point, instead of following the gradient. Plot the curve before you trust an optimum near a jump, because a small change in the streams can move it.
 
-The area target assumes that heat flows straight down between the curves, and it uses the film coefficient `h` of each stream. Set those coefficients in `make_stream` if you want a meaningful cost. The default is 500 W/(m²·K).
+The area target assumes that heat flows straight down between the curves, and it uses the film coefficient `h` of each stream. Set those coefficients in `make_heat_stream` if you want a meaningful cost. The default is 500 W/(m²·K).
 
 The costs here are tiny because the example's streams are. By default, heating comes from high-pressure steam and cooling from cooling water, for 8,000 hours a year. Each unit costs \(1200 A^{0.6}\) dollars for an area \(A\) in square meters, spread over 10 years at 10% interest. Every one of these is an argument. To use your own price, pass a `Utility` as `hot_utility` or `cold_utility`.
 

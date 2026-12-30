@@ -101,7 +101,7 @@ jax.tree_util.register_dataclass(
 )
 
 
-def make_stream(
+def make_heat_stream(
     t_supply: ArrayLike,
     t_target: ArrayLike,
     cp: ArrayLike,
@@ -179,7 +179,7 @@ def heat_stream(
     duty = jnp.abs(enthalpy_flow(stream, model=model) - enthalpy_flow(target_stream, model=model))
     span = jnp.abs(t_supply - t_tgt)
     cp = duty / jnp.where(span > 1e-9, span, 1.0)
-    return make_stream(t_supply, t_tgt, cp, h=h, name=name)
+    return make_heat_stream(t_supply, t_tgt, cp, h=h, name=name)
 
 
 def utility_range(

@@ -114,7 +114,7 @@ from fugacio.sim import (
     steam_heating, steam_turbine,
 )
 
-steam_heating(2.5e6, pressure=STEAM_LEVELS["mp"]).mass_flow  # 1.250 kg/s
+steam_heating(2.5e6, p=STEAM_LEVELS["mp"]).mass_flow  # 1.250 kg/s
 cooling_water(3.2e6).mass_flow  # 51.05 kg/s
 steam_turbine(10.0, p_in=40e5, t_in=723.15, p_out=1e5).power / 1e6   # 6.097 MW
 condensate_flash_fraction(42e5, 5e5)                                 # 0.219

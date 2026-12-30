@@ -12,7 +12,7 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.sim import Stream, flash_drum
-from fugacio.sim.design import DesignSpec, SpecResult, controller, meet_spec, solve_design
+from fugacio.sim.design import DesignSpec, SpecResult, meet_spec, solve_design
 from fugacio.thermo.diagnostics import ConvergenceError
 
 COMPONENTS = ("propane", "n-butane", "n-pentane")
@@ -57,11 +57,10 @@ def test_solve_design_single_spec_on_flowsheet() -> None:
         vap, liq = flash_drum(_feed(), theta["T"], 8e5)
         return {"vapor": vap, "liquid": liq}
 
-    spec = controller(
-        simulate,
+    spec = DesignSpec(
         manipulated="T",
-        controlled=lambda s: s["vapor"].total / 100.0,
-        set_point=0.5,
+        measure=lambda s: s["vapor"].total / 100.0,
+        target=0.5,
         lo=300.0,
         hi=360.0,
     )

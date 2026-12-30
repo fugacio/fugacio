@@ -11,11 +11,11 @@ api:
 
 ## Meet a design specification
 
-A specification turns a question around. Instead of asking how much vapor a drum makes at 330 K, you ask which temperature makes 40 mol/s of vapor. A `controller` names the variable to adjust, the measurement to watch, and the target:
+A specification turns a question around. Instead of asking how much vapor a drum makes at 330 K, you ask which temperature makes 40 mol/s of vapor. A `DesignSpec` names the variable to adjust, the measurement to watch, and the target:
 
 ```python
 import jax.numpy as jnp
-from fugacio.sim import Stream, controller, flash_drum, solve_design
+from fugacio.sim import DesignSpec, Stream, flash_drum, solve_design
 
 feed = Stream.from_fractions(
     ("propane", "n-butane", "n-pentane"),
@@ -26,10 +26,9 @@ def simulate(theta):
     vapor, liquid = flash_drum(feed, theta["T"], theta["P"])
     return {"vapor": vapor, "liquid": liquid}
 
-spec = controller(
-    simulate, manipulated="T",
-    controlled=lambda streams: streams["vapor"].total, set_point=40.0,
-    lo=300.0, hi=360.0,
+spec = DesignSpec(
+    manipulated="T", measure=lambda streams: streams["vapor"].total,
+    target=40.0, lo=300.0, hi=360.0,
 )
 result = solve_design(simulate, {"T": 330.0, "P": 8e5}, [spec])
 result.converged   # True
@@ -155,7 +154,7 @@ capital  # $96,647 installed
 operating = utility_cost(1e6, "cooling_water")
 operating  # $10,080 a year
 
-total_annual_cost(capital, operating, rate=0.1, years=10.0)  # $25,809 a year
+total_annual_cost(capital, operating, interest_rate=0.1)  # $25,809 a year
 ```
 
 | Step | Functions |

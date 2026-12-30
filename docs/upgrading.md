@@ -50,6 +50,8 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | `decanter_with_info(..., check=)` and `three_phase_flash_with_info(..., check=)` | Remove the argument; these and `flash_drum_with_info` never raise for a failed solve, so look at the `report` |
 | `column_diameter(..., molar_mass=0.06)`, in kg/mol and 0.05 by default | `molar_mass=60.0`, in g/mol and required |
 | Building a `SpecResult`, `FlowsheetOptResult`, `EOOptResult`, or `ODEResult` yourself, or unpacking one | They hold a `report` instead of flags and step counts. You can still read `converged`, and `n_iter` or `n_steps` |
+| `controller(simulate, manipulated=, controlled=, set_point=, lo=, hi=)` | `DesignSpec(manipulated=, measure=, target=, lo=, hi=)` |
+| `pressure=` in `steam_heating`, `cooling_water`, `steam_enthalpy`, and `saturated_steam_temperature`; `temperature=` in `steam_enthalpy` | `p=` and `t=`, as in the unit operations |
 | `--overrides` on `fugacio study` commands | Put the overrides in the study file; the option always failed |
 
 Some results change too:
@@ -156,6 +158,10 @@ Some results change too:
 | --- | --- |
 | `Exchanger.dt_a` and `dt_b` | `Exchanger.dt_hot_end` and `dt_cold_end` |
 | `HeatExchangerNetwork(exchangers, hot_utility, ...)` | `HeatExchangerNetwork(exchangers, dt_min)`, which `verify_network` completes |
+| `make_stream(t_supply, t_target, cp)` | `make_heat_stream(t_supply, t_target, cp)` |
+| `rate=` in `annualized_capital`, `total_annual_cost`, and `capital_recovery_factor` | `interest_rate=` |
+| `rate=` in `npv` and `discounted_payback` | `discount_rate=` |
+| `utility_cost(duty_w=...)` | `utility_cost(duty=...)` |
 | `OptimalDtMin.converged` | Remove it; the search always ends at its best point |
 
 - Compressors, trays, and fired heaters no longer count their purchased cost twice, and a fired heater costs about a fifth as much as before. An unknown material raises `KeyError`, and `EquipmentCost.in_range` tells you whether the correlation covers the size and pressure.
