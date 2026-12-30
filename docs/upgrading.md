@@ -46,6 +46,9 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | Diagrams and `residue_curve` with any object that has bubble-point methods | Pass a property package |
 | `result.solver_info()["dense_fallback"]`, `LinearReport.used_dense_fallback` | Remove them; the column's linear solver no longer needs a fallback |
 | `fugacio.sim.mpc.qp` | `fugacio.sim.qp`; `fugacio.sim.mpc` still exports `solve_qp` |
+| `solve_design` returning its best attempt when it can't meet the targets | It raises `ConvergenceError`, or gives NaN in compiled code; pass `check=False` for the best attempt |
+| `decanter_with_info(..., check=)` and `three_phase_flash_with_info(..., check=)` | Remove the argument; these and `flash_drum_with_info` never raise for a failed solve, so look at the `report` |
+| `column_diameter(..., molar_mass=0.06)`, in kg/mol and 0.05 by default | `molar_mass=60.0`, in g/mol and required |
 | `--overrides` on `fugacio study` commands | Put the overrides in the study file; the option always failed |
 
 Some results change too:
@@ -182,6 +185,7 @@ Some results change too:
 | Before | After |
 | --- | --- |
 | `steam_turbine` with `mass_flow_kg_s`, `inlet_pressure_pa`, `inlet_temperature_k`, `outlet_pressure_pa` | `mass_flow`, `pressure`, `temperature`, `pressure_out`, in the same units |
+| `size_column` with an optional `molar_mass` in kg/mol | `molar_mass` in g/mol, required |
 | `steam_state` with `enthalpy_kj_kg` or `entropy_kj_kg_k` | `enthalpy` or `entropy`, in the same units |
 
 - Every tool call is checked against the tool's schema, so an unknown or mistyped argument gets an error instead of being ignored.

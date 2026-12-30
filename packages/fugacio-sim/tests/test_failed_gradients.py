@@ -75,13 +75,13 @@ FAILURES: dict[str, tuple[Callable[[jax.Array], jax.Array], float]] = {
         -5.0,
     ),
     "decanter": (
-        lambda t: decanter_with_info(_liquid(t), model=UNIFAC, check=False).liquid_i.n[0],
+        lambda t: decanter_with_info(_liquid(t), model=UNIFAC).liquid_i.n[0],
         -5.0,
     ),
     "three-phase": (
         lambda t: (
             three_phase_flash_with_info(
-                _liquid(jnp.asarray(300.0)), t, 5e5, model=UNIFAC, check=False
+                _liquid(jnp.asarray(300.0)), t, 5e5, model=UNIFAC
             ).vapor.total
         ),
         300.0,

@@ -352,17 +352,16 @@ def flash_drum_with_info(
 
     Returns:
         The vapor and liquid products, the duty to hold the drum at ``t``, and
-        the report. A pure fluid specified at its own resolved saturation state
-        keeps its phase inventory.
+        the report. If the flash fails, the report says why, and the products are NaN.
+        A pure fluid specified at its own resolved saturation state keeps its phase
+        inventory.
 
     Raises:
-        ConvergenceError: If an eager flash fails.
         ValueError: If ``p`` exceeds the feed pressure (a drum can't raise it).
     """
     pkg = resolve_package(feed.components, model)
     limits.require(limits.pressure_not_raised(feed.p, p), "flash drum: " + limits.NO_PRESSURE_RISE)
     result = _run(_flash_drum_kernel, _flash_drum_impl, pkg, feed, _f(t), _f(p), duty=True)
-    _raise(result.report, "flash drum", ("PT flash",))
     warn_if_unstable(pkg, result.vapor, result.liquid)
     return result
 

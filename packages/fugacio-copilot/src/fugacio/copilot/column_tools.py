@@ -292,16 +292,16 @@ def _size_column(
     temperature: float,
     pressure: float,
     n_stages: int,
-    molar_mass: float = 0.06,
+    molar_mass: float,
     liquid_density: float = 700.0,
     material: str = "CS",
 ) -> JsonDict:
     """Size a distillation column (diameter, height) and cost the shell and trays."""
-    vapor_density = float(molar_mass / vapor_molar_volume_ideal(temperature, pressure))
+    vapor_density = float(1e-3 * molar_mass / vapor_molar_volume_ideal(temperature, pressure))
     if vapor_density >= liquid_density:
         raise ValueError(
             f"the vapor would be denser ({vapor_density:.4g} kg/m^3) than the liquid; "
-            "molar_mass is in kg/mol (0.044 for propane) and liquid_density in kg/m^3"
+            "molar_mass is in g/mol (44.1 for propane) and liquid_density in kg/m^3"
         )
     diameter = column_diameter(
         vapor_molar_flow, vapor_density, liquid_density, molar_mass=molar_mass
@@ -467,9 +467,9 @@ def column_tool_specs() -> list[ToolSpec]:
                     "temperature": temperature("Temperature at that point"),
                     "pressure": pressure("Column pressure"),
                     "n_stages": integer("Trays", 1, 200),
+                    "molar_mass": number("Vapor molar mass (g/mol)", minimum=1),
                 },
                 {
-                    "molar_mass": positive("Vapor molar mass (kg/mol, default 0.06)"),
                     "liquid_density": positive("Liquid density (kg/m^3, default 700)"),
                     "material": MATERIAL,
                 },

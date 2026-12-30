@@ -77,7 +77,14 @@ def test_annual_cost_and_npv() -> None:
 
 
 def test_size_column_geometry() -> None:
-    out = _call("size_column", vapor_molar_flow=50.0, temperature=350.0, pressure=2e5, n_stages=20)
+    out = _call(
+        "size_column",
+        vapor_molar_flow=50.0,
+        temperature=350.0,
+        pressure=2e5,
+        n_stages=20,
+        molar_mass=60.0,
+    )
     assert out["diameter_m"] > 0.0
     assert out["height_m"] == pytest.approx(20 * 0.6 + 4.0, abs=1e-6)
     assert out["installed_cost_usd"] == pytest.approx(

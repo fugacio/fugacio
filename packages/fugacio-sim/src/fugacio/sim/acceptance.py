@@ -280,6 +280,7 @@ def flash_drum_checked(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", PhysicalAcceptanceWarning)
         result = flash_drum_with_info(feed, t, p, model=model)
+    require_converged(result.report, "flash drum", ("PT flash",))
     return _checked_unit(result, (feed,), result.outlets, model, result.duty, policy)
 
 
