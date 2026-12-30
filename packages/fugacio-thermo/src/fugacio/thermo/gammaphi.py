@@ -453,6 +453,30 @@ def default_temperature_bracket(tc: Array, composition: Array) -> tuple[Array, A
     return jax.lax.stop_gradient(lo), jax.lax.stop_gradient(hi)
 
 
+def reference_temperature_bracket(
+    vapor_pressure: VaporPressure, composition: Array
+) -> tuple[Array, Array]:
+    """`default_temperature_bracket`, up to where a present component has no vapor pressure.
+
+    Args:
+        vapor_pressure: Vapor pressures of the components.
+        composition: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        ``(lowest, highest)`` temperature (K).
+    """
+    lo, hi = default_temperature_bracket(vapor_pressure.tc, composition)
+    liquid = (jnp.asarray(composition) > 0) & vapor_pressure.condensable
+    first = jnp.min(jnp.where(liquid, vapor_pressure.tc, jnp.inf))
+    return lo, jnp.minimum(hi, (1.0 - 1e-9) * jax.lax.stop_gradient(first))
+
+
+def _search_report(report: SolveReport, t_max: ArrayLike | None) -> SolveReport:
+    """Say why a temperature search found no root: the end of the model, or of the bracket."""
+    status = SolveStatus.OUT_OF_DOMAIN if t_max is None else SolveStatus.INFEASIBLE
+    return with_status(report, report.status == SolveStatus.INVALID_INPUT, status)
+
+
 def _incipient_vapor(
     model_: Any,
     t: Array,
@@ -501,7 +525,7 @@ def bubble_temperature_gamma_with_info(
 
     The bubble temperature is the root of ``sum_i K_i(T) x_i = 1`` (monotone in
     ``T``), located by `fugacio.thermo.implicit.scanned_root_with_info` on
-    ``[t_min, t_max]`` (by default `default_temperature_bracket`) and
+    ``[t_min, t_max]`` (by default `reference_temperature_bracket`) and
     differentiated by the implicit function theorem. For an EOS vapor the
     incipient ``y`` is settled by ``inner_iter`` sweeps (default 30) at every
     trial temperature; an ideal vapor needs none.
@@ -521,7 +545,7 @@ def bubble_temperature_gamma_with_info(
         phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
         vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
             critical constants, with a warning.
-        t_min: Lower end of the search (K). Defaults to `default_temperature_bracket`.
+        t_min: Lower end of the search (K). Defaults to `reference_temperature_bracket`.
         t_max: Upper end of the search (K).
         tol: Convergence tolerance.
         max_iter: Largest number of iterations.
@@ -540,7 +564,7 @@ def bubble_temperature_gamma_with_info(
         "phi_saturation": phi_saturation,
     }
     sweeps = (0 if vapor == "ideal" else 30) if inner_iter is None else inner_iter
-    lo, hi = default_temperature_bracket(tc, x)
+    lo, hi = reference_temperature_bracket(source, x)
     lo = lo if t_min is None else jnp.asarray(t_min, dtype=float)
     hi = hi if t_max is None else jnp.asarray(t_max, dtype=float)
 
@@ -560,7 +584,7 @@ def bubble_temperature_gamma_with_info(
     y = _incipient_vapor(
         model, t_star, jnp.asarray(p, dtype=float), x, tc, pc, omega, source, options, sweeps
     )
-    report = _domain_report(solved.report, t_star, x, source)
+    report = _domain_report(_search_report(solved.report, t_max), t_star, x, source)
     report = with_status(report, ~input_report(1.0, p, x), SolveStatus.INVALID_INPUT)
     value = SaturationResult(t_star, y)
     return SaturationSolveResult(gate_tree(value, report.converged, params), report)
@@ -627,7 +651,7 @@ def dew_temperature_gamma_with_info(
         phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
         vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
             critical constants, with a warning.
-        t_min: Lower end of the search (K). Defaults to `default_temperature_bracket`.
+        t_min: Lower end of the search (K). Defaults to `reference_temperature_bracket`.
         t_max: Upper end of the search (K).
         tol: Convergence tolerance.
         max_iter: Largest number of iterations.
@@ -645,7 +669,7 @@ def dew_temperature_gamma_with_info(
         "poynting": poynting,
         "phi_saturation": phi_saturation,
     }
-    lo, hi = default_temperature_bracket(tc, y)
+    lo, hi = reference_temperature_bracket(source, y)
     lo = lo if t_min is None else jnp.asarray(t_min, dtype=float)
     hi = hi if t_max is None else jnp.asarray(t_max, dtype=float)
 
@@ -678,7 +702,7 @@ def dew_temperature_gamma_with_info(
     solved = scanned_root_with_info(residual, params, lo, hi, tol, max_iter)
     t_star = solved.value
     x = liquid_at(t_star, params)
-    report = _domain_report(solved.report, t_star, y, source)
+    report = _domain_report(_search_report(solved.report, t_max), t_star, y, source)
     report = with_status(report, ~input_report(1.0, p, y), SolveStatus.INVALID_INPUT)
     value = SaturationResult(t_star, x)
     return SaturationSolveResult(gate_tree(value, report.converged, params), report)

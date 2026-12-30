@@ -34,6 +34,7 @@ from fugacio.thermo import (
 )
 from fugacio.thermo import components as comp
 from fugacio.thermo.constants import R
+from fugacio.thermo.diagnostics import SolveStatus
 from fugacio.thermo.equilibrium import classify_single_phase, wilson_k
 from fugacio.thermo.groupcontrib import unifac_activity
 from fugacio.thermo.helmholtz import reference_fluid, state_tp
@@ -435,3 +436,19 @@ def test_bulk_slopes_hold_for_fractions_that_do_not_add_up(model: str) -> None:
             step = jnp.zeros(2).at[i].set(1e-5)
             difference = (value(z + step) - value(z - step)) / 2e-5
             assert float(slopes[i]) == pytest.approx(float(difference), rel=1e-5)
+
+
+@pytest.mark.parametrize("kind", ["bubble", "dew"])
+def test_saturation_temperatures_reach_the_first_critical_point(kind: str) -> None:
+    pkg = _ethanol_water()
+    z = jnp.array([0.6, 0.4])
+    top = float(pkg.tc[0])
+    pressure = getattr(pkg, f"{kind}_pressure")
+    solve = getattr(pkg, f"{kind}_temperature_with_info")
+    for t in (0.96 * top, 0.99 * top, top - 0.01):
+        solved = solve(pressure(t, z)[0], z)
+        assert bool(solved.report.converged)
+        assert float(solved.value[0]) == pytest.approx(t, rel=1e-8)
+    beyond = 1.05 * pressure(top - 0.01, z)[0]
+    assert int(solve(beyond, z).report.status) == int(SolveStatus.OUT_OF_DOMAIN)
+    assert int(solve(beyond, z, t_max=450.0).report.status) == int(SolveStatus.INFEASIBLE)

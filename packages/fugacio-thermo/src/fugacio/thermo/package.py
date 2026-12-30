@@ -90,6 +90,7 @@ from fugacio.thermo.gammaphi import (
     dew_temperature_gamma_with_info,
     flash_pt_gamma_with_info,
     reference_domain,
+    reference_temperature_bracket,
     vapor_pressure_limit,
 )
 from fugacio.thermo.helmholtz.fluids import HelmholtzFluid, in_published_range
@@ -1543,6 +1544,10 @@ class GammaPhiPackage(_PackageBase):
     def in_domain(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Every present component must have a vapor pressure at ``T``."""
         return reference_domain(t, z, self.vapor_pressure)
+
+    def saturation_bracket(self, composition: Array) -> tuple[Array, Array]:
+        """Temperatures between which every present component has a vapor pressure."""
+        return reference_temperature_bracket(self.vapor_pressure, composition)
 
     def ln_phi(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Effective ``ln phi``: ``ln gamma + ln f^{0,L} - ln P`` (liquid) or the vapor model."""
