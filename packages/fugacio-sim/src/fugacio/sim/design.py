@@ -314,15 +314,23 @@ class FlowsheetOptResult(NamedTuple):
         theta: The parameter mapping with the optimized design variables.
         streams: The solved flowsheet at the optimum.
         objective: Objective value at the optimum.
-        converged: Whether the optimizer met its tolerances.
-        n_iter: Iterations taken.
+        report: Report of the optimization.
     """
 
     theta: dict[str, Any]
     streams: dict[str, Stream]
     objective: Array
-    converged: Array
-    n_iter: Array
+    report: SolveReport
+
+    @property
+    def converged(self) -> Array:
+        """Whether the optimizer met its tolerances."""
+        return self.report.converged
+
+    @property
+    def n_iter(self) -> Array:
+        """Iterations taken."""
+        return self.report.iterations
 
 
 def optimize_flowsheet(
@@ -398,6 +406,5 @@ def optimize_flowsheet(
         theta=theta_star,
         streams=streams,
         objective=res.fun,
-        converged=res.converged,
-        n_iter=res.n_iter,
+        report=res.report,
     )

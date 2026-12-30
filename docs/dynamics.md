@@ -203,7 +203,7 @@ end.y  # [-0.001536, 0.003415]
 | Gradient | Forward and reverse mode | Reverse mode only |
 | Best for | Control loops, plots, and stiff systems | Accurate end points |
 
-If `integrate` runs out of steps, or the solution blows up before the end, `end.y` is NaN and `end.success` is false.
+If `integrate` runs out of steps, or the solution blows up before the end, `end.y` is NaN, `end.converged` is false, and `end.report` says why.
 
 Choose an implicit method for a stiff system, which has both very fast and very slow parts. Each implicit step checks its own convergence, and a step that fails makes the rest of the path NaN. `"implicit_euler"` stays smooth even when a step is much longer than the fastest time constant. `"trapezoidal"` is more accurate, but it oscillates there, so raise `substeps` if the path rings.
 

@@ -49,6 +49,7 @@ from jax import Array
 from jax.flatten_util import ravel_pytree
 from jax.scipy.linalg import lu_factor, lu_solve
 
+from fugacio.thermo.diagnostics import SolveReport, SolveStatus
 from fugacio.thermo.implicit import implicit_solution
 
 ArrayLike = Array | float
@@ -370,9 +371,8 @@ class _Tape(NamedTuple):
 
 class _March(NamedTuple):
     y: Array
-    n_steps: Array
     n_accepted: Array
-    success: Array
+    report: SolveReport
     tape: _Tape
 
 
@@ -437,8 +437,13 @@ def _adaptive_solve(
         tape,
     )
     t, y, _, n_steps, n_accepted, tape = jax.lax.while_loop(cond, body, init)
-    success = (t == t1) & jnp.all(jnp.isfinite(y))
-    return _March(jnp.where(success, y, jnp.nan), n_steps, n_accepted, success, tape)
+    # Without a finite step that is short enough, the march stalls.
+    cause = jnp.where(n_steps >= max_steps, SolveStatus.MAX_ITERATIONS, SolveStatus.STALLED)
+    status = jnp.where(t == t1, SolveStatus.CONVERGED, cause)
+    status = jnp.where(jnp.all(jnp.isfinite(y)), status, SolveStatus.NONFINITE)
+    remaining = jnp.where(t == t1, 0.0, (t1 - t) / jnp.where(t1 == t0, 1.0, t1 - t0))
+    report = SolveReport(status, n_steps, remaining, jnp.asarray(0.0), jnp.asarray(-1))
+    return _March(jnp.where(report.converged, y, jnp.nan), n_accepted, report, tape)
 
 
 @partial(jax.custom_vjp, nondiff_argnums=(0, 1, 2, 3, 4))
@@ -452,11 +457,11 @@ def _adaptive_flat(
     y0: Array,
     t0: Array,
     t1: Array,
-) -> tuple[Array, Array, Array, Array]:
+) -> tuple[Array, Array, SolveReport]:
     march = _adaptive_solve(
         lambda t, y: f(t, y, *values), y0, t0, t1, dt0, rtol, atol, max_steps, record=False
     )
-    return march[:4]
+    return march[:3]
 
 
 def _adaptive_flat_fwd(
@@ -469,11 +474,11 @@ def _adaptive_flat_fwd(
     y0: Array,
     t0: Array,
     t1: Array,
-) -> tuple[tuple[Array, Array, Array, Array], tuple[Any, ...]]:
+) -> tuple[tuple[Array, Array, SolveReport], tuple[Any, ...]]:
     march = _adaptive_solve(
         lambda t, y: f(t, y, *values), y0, t0, t1, dt0, rtol, atol, max_steps, record=True
     )
-    return march[:4], (march, values, y0, t0, t1)
+    return march[:3], (march, values, y0, t0, t1)
 
 
 def _adaptive_flat_bwd(
@@ -491,7 +496,7 @@ def _adaptive_flat_bwd(
     the error tolerance. The two end times enter through the flow at each end.
     """
     march, values, y0, t0, t1 = res
-    y_bar = cotangents[0] * jnp.where(march.success, 1.0, jnp.nan)
+    y_bar = cotangents[0] * jnp.where(march.report.converged, 1.0, jnp.nan)
 
     def cond(carry: tuple[Array, Array, Any]) -> Array:
         return carry[0] > 0
@@ -522,15 +527,25 @@ class ODEResult(NamedTuple):
 
     Attributes:
         y: Final state pytree at ``t1``, or NaN if the march didn't get there.
-        n_steps: Total attempted steps (accepted + rejected).
         n_accepted: Accepted steps.
-        success: Whether the march reached ``t1`` with a finite state.
+        report: Report of the march. Its iterations are the attempted steps, and its
+            residual is the fraction of the interval that's left. ``STALLED`` means that
+            the steps became too small to go on, as they do where a solution blows up.
     """
 
     y: Any
-    n_steps: Array
     n_accepted: Array
-    success: Array
+    report: SolveReport
+
+    @property
+    def converged(self) -> Array:
+        """Whether the march reached ``t1`` with a finite state."""
+        return self.report.converged
+
+    @property
+    def n_steps(self) -> Array:
+        """Attempted steps, accepted or not."""
+        return self.report.iterations
 
 
 def integrate(
@@ -583,10 +598,10 @@ def integrate(
     f, flat0, unravel = _flatten(func, y0, theta)
     start, end = jnp.asarray(t0, dtype=float), jnp.asarray(t1, dtype=float)
     f_values, values = jax.closure_convert(f, start, flat0)
-    y_f, n_steps, n_accepted, success = _adaptive_flat(
+    y_f, n_accepted, report = _adaptive_flat(
         f_values, dt0, rtol, atol, max_steps, values, flat0, start, end
     )
-    return ODEResult(y=unravel(y_f), n_steps=n_steps, n_accepted=n_accepted, success=success)
+    return ODEResult(y=unravel(y_f), n_accepted=n_accepted, report=report)
 
 
 __all__ = [
