@@ -39,7 +39,12 @@ from fugacio.thermo.data import uniquac_rq
 from fugacio.thermo.gammaphi import bubble_pressure_gamma
 from fugacio.thermo.groupcontrib.dortmund import modified_unifac_activity
 from fugacio.thermo.groupcontrib.unifac import unifac_activity
-from fugacio.thermo.vapor_pressure import VaporPressure, vapor_pressures_for, warn_of_estimates
+from fugacio.thermo.vapor_pressure import (
+    VaporPressure,
+    given_or_estimated,
+    vapor_pressures_for,
+    warn_of_estimates,
+)
 
 ArrayLike = Array | float
 ResidualFn = Callable[[Any], Array]
@@ -176,6 +181,7 @@ def bubble_pressure_residuals(
     y_exp: Array | None = None,
     p_scale: ArrayLike | None = None,
     y_weight: float = 1.0,
+    vapor_pressure: VaporPressure | None = None,
     **opts: Any,
 ) -> ResidualFn:
     """Residuals of predicted vs. measured bubble pressure (and optionally vapor).
@@ -191,9 +197,10 @@ def bubble_pressure_residuals(
         y_exp: Optional measured vapor compositions, shape ``(m, n)``.
         p_scale: Pressure normalizer (defaults to ``mean(p_exp)``).
         y_weight: Relative weight on the vapor-composition residuals.
-        **opts: Forwarded to `bubble_pressure_gamma`. Pass ``vapor_pressure`` (see
-            `fugacio.thermo.vapor_pressure`): an error in a pure component's vapor
-            pressure ends up in the fitted parameters.
+        vapor_pressure: Vapor pressures of the components. An error in them ends up in the
+            fitted parameters. ``None`` estimates them from the critical constants, with a
+            warning.
+        **opts: Options of `bubble_pressure_gamma`.
 
     Returns:
         ``residual(theta) -> 1-D array`` for use with `levenberg_marquardt`.
@@ -201,13 +208,16 @@ def bubble_pressure_residuals(
     t = jnp.asarray(t)
     x = jnp.asarray(x)
     p_exp = jnp.asarray(p_exp)
+    curves = given_or_estimated(vapor_pressure, tc, pc, omega)
     scale = jnp.mean(p_exp) if p_scale is None else jnp.asarray(p_scale)
 
     def residual(theta: Any) -> Array:
         model = make_model(theta)
 
         def one(t_i: Array, x_i: Array) -> tuple[Array, Array]:
-            return bubble_pressure_gamma(model, t_i, x_i, tc, pc, omega, **opts)
+            return bubble_pressure_gamma(
+                model, t_i, x_i, tc, pc, omega, vapor_pressure=curves, **opts
+            )
 
         p_pred, y_pred = jax.vmap(one)(t, x)
         parts = [(p_pred - p_exp) / scale]
@@ -291,7 +301,7 @@ def _pure_components(
     constants = component_arrays(records)
     if vapor_pressure is None:
         vapor_pressure = vapor_pressures_for(records)
-        warn_of_estimates([c.name for c in records], vapor_pressure, t, stacklevel=4)
+        warn_of_estimates([c.name for c in records], vapor_pressure, t)
     return (constants["tc"], constants["pc"], constants["omega"]), vapor_pressure
 
 

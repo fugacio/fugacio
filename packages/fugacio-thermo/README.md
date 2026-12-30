@@ -118,9 +118,10 @@ dbeta_dP(20e5)
 
 ```python
 import jax.numpy as jnp
-from fugacio.thermo import bubble_pressure_gamma, component_arrays, nrtl
+from fugacio.thermo import bubble_pressure_gamma, component_arrays, nrtl, vapor_pressures_for
 
-arr = component_arrays(["ethanol", "water"])
+names = ["ethanol", "water"]
+arr = component_arrays(names)
 # NRTL with 1/T interaction coefficients (K); alpha = 0.3.
 model = nrtl(
     a=jnp.zeros((2, 2)),
@@ -128,7 +129,8 @@ model = nrtl(
     alpha=jnp.array([[0.0, 0.3], [0.3, 0.0]]),
 )
 P, y = bubble_pressure_gamma(model, 350.0, jnp.array([0.3, 0.7]),
-                             arr["tc"], arr["pc"], arr["omega"])
+                             arr["tc"], arr["pc"], arr["omega"],
+                             vapor_pressure=vapor_pressures_for(names))
 # P, y are differentiable w.r.t. T, x, *and* the NRTL parameters.
 ```
 

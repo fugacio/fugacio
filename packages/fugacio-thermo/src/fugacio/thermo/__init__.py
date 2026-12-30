@@ -188,6 +188,7 @@ from fugacio.thermo.equilibrium import (
     rachford_rice,
     wilson_k,
 )
+from fugacio.thermo.experimental import Observation, load_corpus, tabulated_observations
 from fugacio.thermo.gammaphi import (
     bubble_pressure_gamma,
     bubble_pressure_gamma_with_info,
@@ -261,6 +262,7 @@ from fugacio.thermo.lle import (
     flash_lle_with_info,
     tie_line,
 )
+from fugacio.thermo.measured_regression import MeasuredFit, fit_measured_nrtl, validate_fit
 from fugacio.thermo.package import (
     CubicPackage,
     EnergySolveResult,
@@ -448,6 +450,8 @@ __all__ = [
     "LLESolveResult",
     "Margules",
     "MassActionReversible",
+    "MeasuredFit",
+    "Observation",
     "ParameterBank",
     "PowerLaw",
     "PropertyPackage",
@@ -530,6 +534,7 @@ __all__ = [
     "excess_entropy",
     "excess_gibbs",
     "fit_bundled_samples",
+    "fit_measured_nrtl",
     "fit_nrtl_binary",
     "fit_saft_kij",
     "fit_saft_pure",
@@ -593,6 +598,7 @@ __all__ = [
     "ln_liquid_reference_fugacity",
     "ln_phi_mixture",
     "ln_phi_pure",
+    "load_corpus",
     "load_sample",
     "margules",
     "margules_excess_gibbs",
@@ -662,6 +668,7 @@ __all__ = [
     "state_tq",
     "stoichiometry",
     "surface_tensions",
+    "tabulated_observations",
     "tangent_plane_distance",
     "tie_line",
     "tpd_search",
@@ -678,6 +685,7 @@ __all__ = [
     "uniquac_params",
     "uniquac_rq",
     "uniquac_tau",
+    "validate_fit",
     "van_laar",
     "van_laar_gamma",
     "van_laar_ln_gamma",
