@@ -58,9 +58,14 @@ def test_nrtl_from_database_matches_manual_model() -> None:
     assert float(jnp.max(jnp.abs(model.ln_gamma(x, 350.0) - manual.ln_gamma(x, 350.0)))) < 1e-6
 
 
-def test_strict_missing_pair_raises() -> None:
-    with pytest.raises(KeyError):
-        data.nrtl_from_database(["argon", "helium"], strict=True)
+def test_a_missing_pair_is_ideal_only_on_request() -> None:
+    for build, names in (
+        (nrtl_from_database, ["cumene", "water"]),
+        (uniquac_from_database, ["n-hexane", "water"]),
+    ):
+        with pytest.raises(KeyError, match="strict=False"):
+            build(names)
+        assert not jnp.any(build(names, strict=False).b)
 
 
 def test_pr_kij_lookup_is_orientation_insensitive() -> None:

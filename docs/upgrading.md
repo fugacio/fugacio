@@ -100,6 +100,7 @@ Some results change too:
 - NRTL, UNIQUAC, and UNIFAC packages use measured vapor pressures. They used to take them from Peng-Robinson, which is off by up to 10% for water and alcohols. The ethanol and water azeotrope at 1 atm moves from 96% to 88% ethanol, and the measured value is 89%.
 - UNIQUAC parameters from the database come with the molecular sizes that they were fitted with, so ethanol and water have an azeotrope in UNIQUAC too.
 - `fit_nrtl_binary` and `fit_uniquac_binary` use measured vapor pressures, and warn if they have to estimate or extrapolate one. They used to estimate all of them without a word, which gives other parameters, so refit yours. The copilot's `fit_activity_parameters` had the same fault.
+- `nrtl_from_database` and `uniquac_from_database` raise `KeyError` for a pair without parameters, as `package_for` does. They used to take it as ideal without a word. Pass `strict=False` if that's what you want.
 - If you call `gamma_phi_package` yourself, pass `vapor_pressure=vapor_pressures_for(names)`. Without it, the vapor pressures are estimates. Refit any parameters of your own against the new ones.
 - About 90 other wrong values in the component database are fixed, mostly liquid viscosities and surface tensions.
 - Swap the second and third arguments in every call to `newton_system_with_info` and `fixed_point_with_info`. If you miss one and both are arrays of the same shape, nothing raises an error, and the solver uses your first guess as the parameters.
