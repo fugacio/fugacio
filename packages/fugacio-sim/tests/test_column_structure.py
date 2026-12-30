@@ -37,7 +37,7 @@ def test_column_declared_structure_matches_dense_ad(
     class Captured(Exception):
         pass
 
-    def capture(theta, feeds, hints, st, *args):
+    def capture(theta, feeds, hints, *, st, **options):
         captured.update(theta=theta, structure=st)
         raise Captured
 

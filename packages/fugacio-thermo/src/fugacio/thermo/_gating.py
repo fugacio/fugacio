@@ -18,6 +18,8 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array, lax
 
+from fugacio.thermo._iteration import is_traced, settled
+
 ArrayLike = Array | float
 
 
@@ -39,16 +41,20 @@ if jax.__version_info__ < (0, 7):
     _poison = jax.jit(_poison)
 
 
-def gated_tangents(value_dots: list[Any], valid: Array, param_dots: list[Any]) -> list[Array]:
+def gated_tangents(value_dots: list[Any], valid: Array, param_dots: list[Any]) -> list[Any]:
     """Tangents of a gated result, from the tangents of its values and its parameters.
 
     Entries may be symbolic zeros, except that a value's tangent must carry its
-    shape. Use this in a ``jax.custom_jvp`` rule.
+    shape, and symbolic zeros can come back. Use this in a ``jax.custom_jvp`` rule.
     """
 
     def active(dot: Any) -> bool:
         symbolic = isinstance(dot, jax.custom_derivatives.SymbolicZero)
         return not symbolic and getattr(dot, "dtype", None) != jax.dtypes.float0
+
+    verdict = settled(valid, detach=True)
+    if not is_traced(verdict) and np.all(np.asarray(verdict)):
+        return value_dots  # Known to be good, as in most eager gradients.
 
     signal = sum(
         (jnp.sum(_poison(jnp.asarray(dot))) for dot in (*value_dots, *param_dots) if active(dot)),
