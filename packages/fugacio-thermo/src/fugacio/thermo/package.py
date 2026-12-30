@@ -1391,7 +1391,8 @@ def excess_enthalpy(activity: ActivityModel, x: Array, t: ArrayLike) -> Array:
     """
     t_arr = jnp.asarray(t, dtype=float)
     x = jnp.asarray(x)
-    dg_dt = jax.grad(lambda tt: _excess_gibbs_over_rt(activity, x, tt))(t_arr)
+    along = jnp.ones_like(t_arr)
+    _, dg_dt = jax.jvp(lambda tt: _excess_gibbs_over_rt(activity, x, tt), (t_arr,), (along,))
     return -R * t_arr**2 * dg_dt
 
 
@@ -1503,10 +1504,6 @@ class GammaPhiPackage(_PackageBase):
         """Composition-independent ``ln f^{0,L} - ln P`` of the liquid branch."""
         return self._ln_reference(t, p) - jnp.log(jnp.asarray(p))
 
-    def _reference_slope(self, t: Array, p: ArrayLike) -> tuple[Array, Array]:
-        """``ln f_i^{0,L}`` and its temperature derivative (1/K)."""
-        return jax.jvp(lambda v: self._ln_reference(v, p), (t,), (jnp.ones_like(t),))
-
     def in_domain(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Every present component must have a vapor pressure at ``T``."""
         return reference_domain(t, z, self.vapor_pressure)
@@ -1577,9 +1574,7 @@ class GammaPhiPackage(_PackageBase):
                     ).enthalpy
                 )
             return h
-        _, slope = self._reference_slope(t_arr, p)
-        h_pure = enthalpy_ig(t_arr, *_heat_capacity(self)) - R * t_arr**2 * slope
-        return jnp.sum(x * h_pure) + excess_enthalpy(self.activity, x, t_arr)
+        return self._state(t_arr, jnp.asarray(p, dtype=float), x, "liquid", ("enthalpy",))[1][0]
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Liquid: saturated-liquid entropies, ideal mixing, ``s^E``; vapor: ideal gas (+ EOS)."""
@@ -1603,11 +1598,7 @@ class GammaPhiPackage(_PackageBase):
                     ).entropy
                 )
             return s
-        ln_f, slope = self._reference_slope(t_arr, p)
-        s_ig = entropy_ig(t_arr, P_REF, *_heat_capacity(self))
-        s_pure = s_ig - R * (ln_f - jnp.log(P_REF) + t_arr * slope)
-        x_ln_x = jnp.where(x > 0.0, x * jnp.log(jnp.where(x > 0.0, x, 1.0)), 0.0)
-        return jnp.sum(x * s_pure) - R * jnp.sum(x_ln_x) + excess_entropy(self.activity, x, t_arr)
+        return self._state(t_arr, jnp.asarray(p, dtype=float), x, "liquid", ("entropy",))[1][0]
 
     def volume(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Liquid: mole-fraction sum of pure saturated-liquid volumes; vapor: ideal gas or EOS."""
@@ -1773,6 +1764,8 @@ class SAFTPackage(_PackageBase):
         def value(prop: str) -> Array:
             if prop == "z":
                 return state.z
+            if prop == "volume":
+                return 1.0 / state.rho
             if prop == "enthalpy":
                 return enthalpy_ig_mixture(t, x, *_heat_capacity(self)) + state.enthalpy
             return entropy_ig_mixture(t, p, x, *_heat_capacity(self)) + state.entropy
@@ -2340,12 +2333,19 @@ def vapor_fraction_flash(
 
 
 def phase_average(
-    prop: Callable[..., Array], t: ArrayLike, p: ArrayLike, x: Array, y: Array, beta: Array
+    pkg: PropertyPackage,
+    prop: str,
+    t: ArrayLike,
+    p: ArrayLike,
+    x: Array,
+    y: Array,
+    beta: Array,
 ) -> Array:
     """Bulk molar property of a liquid and a vapor, evaluating only the phases present.
 
     Args:
-        prop: A property of one phase, such as ``pkg.enthalpy``.
+        pkg: Property package.
+        prop: Name of its method for one phase: ``"enthalpy"``, ``"entropy"``, or ``"volume"``.
         t: Temperature (K).
         p: Pressure (Pa).
         x: Liquid mole fractions, shape ``(n,)``.
@@ -2357,9 +2357,16 @@ def phase_average(
         The property, in the units of ``prop``.
     """
     all_liquid, all_vapor = beta <= 0.0, beta >= 1.0
-    # One conditional per phase compiles each phase once.
-    liquid = lax.cond(all_vapor, lambda: jnp.asarray(0.0), lambda: prop(t, p, x, phase="liquid"))
-    vapor = lax.cond(all_liquid, lambda: jnp.asarray(0.0), lambda: prop(t, p, y, phase="vapor"))
+    if isinstance(pkg, _PackageBase) and pkg._one_model:
+        t, p = jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float)
+        regime = jnp.where(all_liquid, 0, jnp.where(all_vapor, 2, 1))
+        both = jnp.stack([jnp.where(all_vapor, y, x), jnp.where(all_liquid, x, y)])
+        liquid, vapor = pkg._present(t, p, both, regime, (prop,))[1][0]
+    else:
+        # One conditional per phase compiles each phase once.
+        fn, zero = getattr(pkg, prop), jnp.asarray(0.0)
+        liquid = lax.cond(all_vapor, lambda: zero, lambda: fn(t, p, x, phase="liquid"))
+        vapor = lax.cond(all_liquid, lambda: zero, lambda: fn(t, p, y, phase="vapor"))
     fraction = jnp.where(all_liquid, 0.0, jnp.where(all_vapor, 1.0, beta))
     return (1.0 - fraction) * liquid + fraction * vapor
 
@@ -2397,7 +2404,7 @@ def energy_flash_report(
     # A report has no derivative, so nothing here should be traced for one.
     pkg, result, p, target, z = _detached((pkg, result, p, target, z))
     beta = result.beta
-    value = phase_average(getattr(pkg, prop), result.t, p, result.x, result.y, beta)
+    value = phase_average(pkg, prop, result.t, p, result.x, result.y, beta)
     scale = _energy_scale(target, prop)
     from fugacio.thermo.acceptance import equilibrium_residual
 
