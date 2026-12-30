@@ -2,6 +2,7 @@
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from fugacio.thermo import components as comp
@@ -163,7 +164,9 @@ def test_derivatives_of_a_nearly_pure_boiling_stream(method: str) -> None:
                 points = [value(u + k * d, index) for k in ((0, 1, 2) if j == 2 else (-1, 0, 1))]
                 weights = (-1.5, 2.0, -0.5) if j == 2 else (-0.5, 0.0, 0.5)
                 difference = sum(w * v for w, v in zip(weights, points, strict=True)) / step
-                assert exact[:, j] == pytest.approx(difference, rel=2e-3, abs=1e-9), impurity
+                np.testing.assert_allclose(
+                    exact[:, j], difference, rtol=2e-3, atol=1e-9, err_msg=f"{impurity}"
+                )
 
 
 @pytest.mark.parametrize("method", ["pr", "nrtl"])
@@ -199,4 +202,4 @@ def test_an_azeotrope_boils_at_any_vapor_fraction(method: str) -> None:
         assert float(by_energy.value.beta) == pytest.approx(q, abs=1e-7)
         for solved in (by_energy, by_fraction):
             assert float(solved.value.t) == pytest.approx(float(t), abs=1e-6)
-            assert solved.value.y == pytest.approx(z, abs=1e-6)
+            np.testing.assert_allclose(solved.value.y, z, atol=1e-6)
