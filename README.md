@@ -56,7 +56,7 @@ the next run, call `fugacio.sim.enable_compilation_cache()` first.
 
 | Area | What's included |
 | --- | --- |
-| [Thermodynamics](https://fugacio.com/property-packages/) | Peng-Robinson, SRK, NRTL, UNIQUAC, UNIFAC, PC-SAFT, and reference equations such as IAPWS-95 steam, for 444 components |
+| [Thermodynamics](https://fugacio.com/property-packages/) | Peng-Robinson, SRK, NRTL, UNIQUAC, UNIFAC, PC-SAFT, Henry's law for gases in water, and reference equations such as IAPWS-95 steam, for 444 components |
 | [Phase equilibrium](https://fugacio.com/phase-equilibrium/) | Vapor-liquid, liquid-liquid, and three-phase flashes, azeotropes, stability tests, and residue curves |
 | [Flowsheets](https://fugacio.com/flowsheeting/) | Unit operations with energy balances, automatic recycles, and [equation-oriented](https://fugacio.com/equation-oriented/) solving |
 | [Distillation](https://fugacio.com/distillation/) and [reactors](https://fugacio.com/reactions/) | Rigorous columns, absorbers, and strippers, reactive columns, and equilibrium and kinetic reactors |

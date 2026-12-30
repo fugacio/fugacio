@@ -389,7 +389,8 @@ COMPONENT = {
 METHOD = choice(
     METHODS,
     "Property package. The default, pr (Peng-Robinson), suits hydrocarbons and gases. Choose nrtl, "
-    "uniquac, unifac, or dortmund for polar liquids, such as alcohols with water",
+    "uniquac, unifac, or dortmund for polar liquids, such as alcohols with water, and henry for "
+    "gases that dissolve in water, such as CO2 in a water scrubber",
 )
 #: Arguments that describe a feed stream.
 FEED: JsonDict = {

@@ -67,9 +67,9 @@ Each curve is a Wagner equation that ends at the critical point. Below its range
 
 `GammaPhiPackage` holds all three parts behind the same interface as every other [property package](property-packages.md), so a flash drum or a column accepts it unchanged.
 
-!!! warning "Not for dissolved gases"
+!!! warning "Not for light gases, except in water"
 
-    The reference is a pure saturated liquid, which exists only below a component's critical temperature. If any component in the mixture is above it, the state is outside the package's domain. A flash or saturation call returns NaN, and its checked form reports `OUT_OF_DOMAIN`. The single-phase methods, such as `enthalpy`, `volume`, and `ln_phi`, don't check. They extrapolate, so don't trust them there. Use a cubic package or PC-SAFT for mixtures with light gases.
+    The reference is a pure saturated liquid, which exists only below a component's critical temperature. If any component in the mixture is above it, the state is outside the package's domain. A flash or saturation call returns NaN, and its checked form reports `OUT_OF_DOMAIN`. The single-phase methods, such as `enthalpy`, `volume`, and `ln_phi`, don't check. They extrapolate, so don't trust them there. For gases dissolved in water, add [Henry's law](property-packages.md#gases-dissolved-in-water). For other mixtures with light gases, use a cubic package or PC-SAFT.
 
 ## Choose an activity model
 
@@ -78,6 +78,7 @@ Each curve is a Wagner equation that ends at the critical point. Below its range
 | Ideal solution | `"ideal"` | None. This is Raoult's law |
 | NRTL | `"nrtl"` | Curated binary pairs |
 | UNIQUAC | `"uniquac"` | Curated binary pairs |
+| Henry's law for gases in water | `"henry"` | IAPWS, for 14 gases |
 | UNIFAC | `"unifac"` | Molecular structure |
 | Modified UNIFAC (Dortmund) | `"dortmund"` | Molecular structure |
 

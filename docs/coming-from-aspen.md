@@ -50,6 +50,7 @@ Fugacio has no electrolytes, solids, petroleum assays, or multistream exchangers
 | IDEAL | `"ideal"` |
 | NRTL, UNIQUAC | `"nrtl"`, `"uniquac"` |
 | NRTL-RK | `"nrtl"` with `vapor="eos"` and `eos=RK`, from `fugacio.thermo` |
+| Henry components, in water | `"henry"`, or `henry=[...]` with an activity method |
 | UNIFAC, UNIF-DMD | `"unifac"`, `"dortmund"` |
 | PC-SAFT | `"pcsaft"` |
 | IAPWS-95 | `"iapws"` |

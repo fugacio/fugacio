@@ -283,6 +283,29 @@ def test_equipment_costs_match_the_correlations():
     assert "its size is 5000 m^3" in issue and "volume of 0.3 to 520 m^3" in issue
 
 
+def test_case_with_dissolved_gases():
+    names = ["carbon dioxide", "water"]
+    document = case(
+        names,
+        {
+            "kind": "flash",
+            "outlets": ["gas", "water"],
+            "settings": {"t": q(298.15, "K"), "p": q(2e5, "Pa")},
+        },
+        t=298.15,
+        p=2e5,
+        z=[0.5, 0.5],
+        property_package={"method": "nrtl", "options": {"henry": ["carbon dioxide"]}},
+    )
+    package = CaseRunner(ProcessCase.from_dict(document)).package
+    assert package.vapor_pressure.gases == (0,)
+    run = solve(document)
+    assert run["accepted"], run["checks"]
+    document["property_package"] = {"method": "ideal", "options": {"henry": ["methane"]}}
+    with pytest.raises(CaseValidationError, match=r"henry\[0\].*methane"):
+        ProcessCase.from_dict(document)
+
+
 def test_gamma_phi_options_reach_the_package():
     names = ["ethanol", "water"]
     options = {"vapor": "eos", "eos": "srk", "phi_saturation": True, "alpha_default": 0.4}
