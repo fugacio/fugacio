@@ -377,3 +377,22 @@ def test_package_gradient_with_respect_to_kij() -> None:
     g = jax.grad(h_of)(0.0)
     fd = (h_of(1e-4) - h_of(-1e-4)) / 2e-4
     assert float(g) == pytest.approx(float(fd), rel=1e-4)
+
+
+@pytest.mark.parametrize("model", ["cubic", "gamma-phi", "saft"])
+def test_bulk_slopes_hold_for_fractions_that_do_not_add_up(model: str) -> None:
+    """A finite difference of one fraction leaves the simplex. The slopes have to agree there."""
+    pkg, t, p = {
+        "cubic": lambda: (_cubic(["methane", "propane"]), 250.0, 2e6),
+        "gamma-phi": lambda: (_ethanol_water(), 355.0, 101_325.0),
+        "saft": lambda: (_saft(), 250.0, 2e6),
+    }[model]()
+    z = jnp.array([0.4, 0.6])
+    assert 0.01 < float(pkg.flash_pt(t, p, z).beta) < 0.99
+    for prop in ("mixture_enthalpy", "mixture_entropy", "mixture_volume"):
+        value = jax.jit(lambda z, prop=prop: getattr(pkg, prop)(t, p, z))
+        slopes = jax.grad(value)(z)
+        for i in range(2):
+            step = jnp.zeros(2).at[i].set(1e-5)
+            difference = (value(z + step) - value(z - step)) / 2e-5
+            assert float(slopes[i]) == pytest.approx(float(difference), rel=1e-5)
