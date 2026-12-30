@@ -17,11 +17,14 @@ parameters from data with `fugacio.thermo.regression`.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo._binary_params import NRTL_BINARY, UNIQUAC_BINARY, UNIQUAC_RQ
 from fugacio.thermo._eos_params import PR_KIJ
+from fugacio.thermo._nrtl_screen import SCREEN, SINGLE_LIQUID, TWO_LIQUIDS
 from fugacio.thermo.activity.models import NRTL, UNIQUAC
 from fugacio.thermo.components import canonical_name
 
@@ -46,6 +49,99 @@ def nrtl_params(name_i: str, name_j: str) -> tuple[float, float, float] | None:
         b_ji, b_ij, alpha = NRTL_BINARY[(name_j, name_i)]
         return b_ij, b_ji, alpha
     return None
+
+
+class CuratedPair(NamedTuple):
+    """What the curated NRTL parameters of a pair predict, and whether that was measured.
+
+    The evidence is ``"confirmed"``, ``"missing"`` (measured, but not predicted),
+    ``"contradicted"`` (predicted, but measurements show otherwise), or ``"untested"``.
+    That of a gap can also be ``"wrong ends"``: the liquids do split, but at least one
+    composition is off by more than 0.1, or by a factor of 3 for the dilute end.
+
+    Attributes:
+        components: Names, in alphabetical order.
+        azeotropes: Mole fractions of the first component at the azeotropes at 1 atm.
+        gap: Mole fractions of the first component in two liquids at 298.15 K, or ``None``.
+        azeotrope_evidence: Verdict on the azeotropes.
+        gap_evidence: Verdict on the gap.
+        warning: What's known or suspected to be wrong, or an empty string.
+    """
+
+    components: tuple[str, str]
+    azeotropes: tuple[float, ...]
+    gap: tuple[float, float] | None
+    azeotrope_evidence: str
+    gap_evidence: str
+    warning: str
+
+
+def _curated_pair(pair: tuple[str, str]) -> CuratedPair:
+    azeotropes, gap, azeotrope_evidence, gap_evidence = SCREEN[pair]
+    first, second = pair
+    notes = []
+    if gap_evidence == "contradicted":
+        low, high, t_low, t_high, papers = SINGLE_LIQUID[pair]
+        span = f"{t_low:g} K" if t_low == t_high else f"{t_low:g} to {t_high:g} K"
+        count = f"{len(papers)} papers" if len(papers) > 1 else "one paper"
+        notes.append(
+            f"it splits the liquid at 298 K, but {count} measured a single liquid with {low:g} "
+            f"to {high:g} mole fraction {first} at {span}"
+        )
+    elif gap_evidence == "wrong ends" and gap is not None:
+        low, high, *_ = TWO_LIQUIDS[pair]
+        notes.append(
+            f"its two liquids at 298 K hold {gap[0]:.2g} and {gap[1]:.2g} mole fraction {first}, "
+            f"but the measured ones hold {low:.2g} and {high:.2g}"
+        )
+    elif gap is not None and gap_evidence == "untested":
+        notes.append(
+            "it splits the liquid at 298 K, and the ThermoML Archive has no measurement of it"
+        )
+    if azeotrope_evidence == "missing":
+        notes.append("it has no azeotrope, but one was measured")
+    edge = [x for x in azeotropes if min(x, 1.0 - x) < 0.05]
+    if edge and azeotrope_evidence != "confirmed":
+        notes.append(
+            f"it has an azeotrope at {edge[0]:g} mole fraction {first}, close to a pure "
+            "component, and the ThermoML Archive has no measurement of it"
+        )
+    warning = f"NRTL for {first}/{second}: {'; '.join(notes)}." if notes else ""
+    return CuratedPair(pair, azeotropes, gap, azeotrope_evidence, gap_evidence, warning)
+
+
+def curated_nrtl_pairs(component: str | None = None) -> list[CuratedPair]:
+    """List the pairs with curated NRTL parameters, with their known faults.
+
+    The parameters were fitted to vapor-liquid data. Where two liquids form, and for
+    azeotropes close to a pure component, they can be qualitatively wrong.
+    ``scripts/screen_nrtl.py`` makes this comparison with the NIST ThermoML Archive.
+
+    Args:
+        component: Name of a component that the pairs must contain. ``None`` lists all.
+
+    Returns:
+        The pairs, in alphabetical order.
+
+    Raises:
+        KeyError: If the component isn't in the database.
+    """
+    name = None if component is None else canonical_name(component)
+    return [_curated_pair(pair) for pair in SCREEN if name is None or name in pair]
+
+
+def nrtl_warning(name_i: str, name_j: str) -> str:
+    """What's known to be wrong with a pair's curated NRTL parameters.
+
+    Args:
+        name_i: First component name.
+        name_j: Second component name.
+
+    Returns:
+        A sentence, or an empty string if there's nothing to say about the pair.
+    """
+    first, second = sorted((canonical_name(name_i), canonical_name(name_j)))
+    return _curated_pair((first, second)).warning if (first, second) in SCREEN else ""
 
 
 def uniquac_params(name_i: str, name_j: str) -> tuple[float, float] | None:
