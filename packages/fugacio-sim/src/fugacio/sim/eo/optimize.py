@@ -25,6 +25,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 from jax.flatten_util import ravel_pytree
@@ -32,6 +33,7 @@ from jax.flatten_util import ravel_pytree
 from fugacio.sim.eo.flowsheet import EOFlowsheet, EOSolution
 from fugacio.sim.optimize import minimize
 from fugacio.sim.stream import Stream
+from fugacio.thermo.diagnostics import SolveReport
 
 #: An objective read off the solved streams (minimized).
 Objective = Callable[[Mapping[str, Stream]], Array]
@@ -48,7 +50,8 @@ class EOOptResult:
         decision: Optimal value of each decision variable (keyed by name).
         objective: Objective value at the optimum.
         solution: The converged `EOSolution` at the optimum.
-        converged: Whether the optimizer met its tolerances.
+        report: Report of the optimization, or of the flowsheet at the solution if only
+            that failed.
         constraint_violation: Largest scaled flowsheet-equation residual at the
             solution.
     """
@@ -56,8 +59,19 @@ class EOOptResult:
     decision: dict[str, Array]
     objective: Array
     solution: EOSolution
-    converged: Array
+    report: SolveReport
     constraint_violation: Array
+
+    @property
+    def converged(self) -> Array:
+        """Whether the optimizer met its tolerances."""
+        return self.report.converged
+
+
+def _report(optimum: SolveReport, solution: SolveReport) -> SolveReport:
+    """The optimizer's report, unless only the final flowsheet solve failed."""
+    use = ~optimum.converged | solution.converged
+    return jax.tree_util.tree_map(lambda a, b: jnp.where(use, a, b), optimum, solution)
 
 
 def optimize_flowsheet_eo(
@@ -131,7 +145,7 @@ def _optimize_nested(
         decision=dict(res.x),
         objective=res.fun,
         solution=final,
-        converged=res.converged & final.converged,
+        report=_report(res.report, final.report),
         constraint_violation=final.residual_norm,
     )
 
@@ -179,6 +193,6 @@ def _optimize_simultaneous(
         decision=res.x["d"],
         objective=res.fun,
         solution=final,
-        converged=res.converged & final.converged,
+        report=_report(res.report, final.report),
         constraint_violation=jnp.maximum(res.constraint_violation, final.residual_norm),
     )

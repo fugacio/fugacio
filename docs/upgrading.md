@@ -49,6 +49,7 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | `solve_design` returning its best attempt when it can't meet the targets | It raises `ConvergenceError`, or gives NaN in compiled code; pass `check=False` for the best attempt |
 | `decanter_with_info(..., check=)` and `three_phase_flash_with_info(..., check=)` | Remove the argument; these and `flash_drum_with_info` never raise for a failed solve, so look at the `report` |
 | `column_diameter(..., molar_mass=0.06)`, in kg/mol and 0.05 by default | `molar_mass=60.0`, in g/mol and required |
+| Building a `SpecResult`, `FlowsheetOptResult`, `EOOptResult`, or `ODEResult` yourself, or unpacking one | They hold a `report` instead of flags and step counts. You can still read `converged`, and `n_iter` or `n_steps` |
 | `--overrides` on `fugacio study` commands | Put the overrides in the study file; the option always failed |
 
 Some results change too:
@@ -135,6 +136,7 @@ Some results change too:
 | `LinearMPC.solve(..., settings=)` and `LinearMPC.step(..., settings=)` | Remove the argument |
 | `MPCResult.feasible` | `MPCResult.converged`, and `report` for the cause |
 | `solve_qp_canonical(...)` returning the solution alone | `solve_qp_canonical(...).x` |
+| `integrate(...).success` | `integrate(...).converged`, and `report` for the cause |
 | `dare`, `care`, `dlqr`, `lqr`, and `kalman_gain` with `iters=` | Remove the argument |
 | `fugacio.sim.dynamics.simulate` | `odeint` |
 
