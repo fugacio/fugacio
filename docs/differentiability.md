@@ -110,11 +110,16 @@ jax.grad(cost)(1000.0)  # $743 for each m^2, just inside the range
 jax.grad(cost)(1001.0)  # 0.0, because the cost stays flat outside it
 ```
 
-**A flow is zero.** An absent component keeps its true derivative, so you can ask what adding some of it would do. A stream with no flow at all has no composition, though. Units then assume equal amounts of every component, so the derivatives with respect to the flows of an empty stream are rough. All the others are exact.
-
 **A constraint switches on or off.** The derivative of an optimum jumps when the set of active constraints changes.
 
-**A component is absent.** The entropy of a mixture contains \(x \ln x\), whose slope is infinite at \(x = 0\). Fugacio leaves that term out, so the entropy, the Gibbs energy, and an isentropic flash report a finite slope toward an absent component, and it isn't the real one. Start from a trace, such as 1e-6, if you need to know what adding a new component does. A reaction order below 1 is the same: its rate rises infinitely fast from zero, and the reported slope is 0. Derivatives with respect to the components that are present aren't affected, and neither are fugacities, enthalpies, volumes, or other flashes.
+**A component is absent.** Most derivatives with respect to its flow are exact, so you can ask what adding some of it would do. There are two exceptions, where the true slope is infinite:
+
+- The entropy of a mixture contains \(x \ln x\). Fugacio leaves out the infinite part, so the entropy, the Gibbs energy, and an isentropic flash report a finite slope that isn't the real one.
+- A reaction order below 1 makes the rate rise infinitely fast from zero. The reported slope is 0.
+
+If you need one of those, start from a trace of the component, such as a mole fraction of 1e-6. Derivatives with respect to the components that are present aren't affected.
+
+**A stream is empty.** It has no composition, so units assume equal amounts of every component, and derivatives with respect to its flows are rough. All the others are exact.
 
 **A correlation reaches the critical point.** The heat of vaporization and the surface tension fall to zero there with an infinite slope. At the critical temperature and above, Fugacio reports the value and slope of the far side: zero.
 
