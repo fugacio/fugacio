@@ -204,3 +204,8 @@ def test_a_complex_result_keeps_its_imaginary_part():
     kernel = compile_kernel(lambda x: (x * (1.0 + 2.0j), x**2))
     value, tangent = jax.jvp(lambda x: jnp.imag(kernel(x)[0]), (1.5,), (1.0,))
     assert value == 3.0 and tangent == 2.0
+
+
+def test_an_empty_input_has_an_empty_derivative():
+    kernel = compile_kernel(lambda x: (x * 2.0, jnp.ones(2)))
+    assert jax.grad(lambda x: jnp.sum(kernel(x)[0]))(jnp.zeros(0)).shape == (0,)
