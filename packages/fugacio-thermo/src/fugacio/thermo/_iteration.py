@@ -106,6 +106,9 @@ def while_loop(condition: Callable[..., Any], body: Callable[..., Any], state: A
 
 @partial(jax.custom_jvp, nondiff_argnums=(0,))
 def _primal(function: Callable[..., Any], arguments: Any) -> Any:
+    if captures_tracer(function):
+        # A batched value that the function closes over means nothing below its own trace.
+        return function(*jax.lax.stop_gradient(arguments))
     return beneath(function, *arguments, detach=True)
 
 

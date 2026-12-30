@@ -2,15 +2,22 @@
 
 import math
 
+import jax
 import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo import data
-from fugacio.thermo._binary_params import NRTL_BINARY
+from fugacio.thermo._binary_params import NRTL_BINARY, UNIQUAC_BINARY, UNIQUAC_RQ
 from fugacio.thermo.activity.models import nrtl
-from fugacio.thermo.data import curated_nrtl_pairs, nrtl_from_database, nrtl_warning
+from fugacio.thermo.data import (
+    curated_pairs,
+    nrtl_from_database,
+    pair_warning,
+    uniquac_from_database,
+)
 from fugacio.thermo.lle import binary_binodal
 from fugacio.thermo.provenance import database_evidence
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 
 def test_nrtl_lookup_is_orientation_aware() -> None:
@@ -105,31 +112,109 @@ def test_interaction_parameters_fit_the_standard_alpha_function() -> None:
     assert data.pr_kij("nitrogen", "n-octane") is None
 
 
-def test_curated_nrtl_pairs_match_their_parameters() -> None:
-    pairs = {pair.components: pair for pair in curated_nrtl_pairs()}
-    assert set(pairs) == set(NRTL_BINARY)
+@pytest.mark.parametrize("method", ["nrtl", "uniquac"])
+def test_curated_pairs_match_their_parameters(method: str) -> None:
+    pairs = {pair.components: pair for pair in curated_pairs(method=method)}
+    if method == "nrtl":
+        assert set(pairs) == set(NRTL_BINARY)
+    else:
+        assert set(pairs) == {pair for pair in UNIQUAC_BINARY if set(pair) <= set(UNIQUAC_RQ)}
+    build = nrtl_from_database if method == "nrtl" else uniquac_from_database
     for components in (
         ("tert-butanol", "water"),
         ("ethyl acetate", "water"),
+        ("ethanol", "isooctane"),
         ("benzene", "toluene"),
     ):
         gap = pairs[components].gap
-        ends = sorted(
-            float(x) for x in binary_binodal(nrtl_from_database(list(components)), 298.15)
-        )
+        ends = sorted(float(x) for x in binary_binodal(build(list(components)), 298.15))
         assert ends == pytest.approx(gap, abs=1e-4) if gap else all(jnp.isnan(jnp.array(ends)))
 
 
-def test_doubtful_nrtl_pairs_carry_a_warning() -> None:
-    pairs = {pair.components: pair for pair in curated_nrtl_pairs("water")}
+def test_doubtful_pairs_carry_a_warning() -> None:
+    pairs = {pair.components: pair for pair in curated_pairs("water")}
     assert all("water" in components for components in pairs)
     assert pairs["tert-butanol", "water"].gap_evidence == "contradicted"
-    assert "single liquid" in nrtl_warning("water", "tert-butanol")
-    assert "0.85" in nrtl_warning("ethyl acetate", "water")
-    assert "azeotrope" in nrtl_warning("acetone", "water")
-    assert nrtl_warning("ethanol", "water") == ""
+    assert "single liquid" in pair_warning("water", "tert-butanol")
+    assert "0.85" in pair_warning("ethyl acetate", "water")
+    assert "azeotrope" in pair_warning("acetone", "water")
+    assert pair_warning("ethanol", "water") == ""
     evidence = database_evidence(("water", "tert-butanol", "ethanol"), "nrtl")
-    assert nrtl_warning("water", "tert-butanol") in evidence.assumptions
+    assert pair_warning("water", "tert-butanol") in evidence.assumptions
     assert not any(
         "NRTL for" in text for text in database_evidence(("ethanol", "water"), "nrtl").assumptions
     )
+
+
+def test_doubtful_uniquac_pairs_carry_a_warning() -> None:
+    assert "single liquid" in pair_warning("1-propanol", "water", method="uniquac")
+    assert "two were measured" in pair_warning("cyclohexanol", "water", method="uniquac")
+    assert "measurements show none" in pair_warning("acetic acid", "water", method="uniquac")
+    assert pair_warning("2-butoxyethanol", "water", method="uniquac").count("single liquid") == 0
+    evidence = database_evidence(("1-propanol", "water"), "uniquac")
+    assert pair_warning("1-propanol", "water", method="uniquac") in evidence.assumptions
+
+
+#: Boiling points of papers that weren't used in the fit: temperature (K) and mole fraction
+#: of the first component, at one pressure (Pa). Then the parameters fitted to the other
+#: papers, and ChemSep's.
+HELD_OUT = {
+    # 10.1016/j.fluid.2006.01.023
+    ("cyclohexane", "ethanol"): (
+        101_325.0,
+        "347.42 0.98, 338.37 0.798, 338.08 0.558, 338.25 0.44, 338.55 0.278, 339.06 0.212, "
+        "340.08 0.171, 341.46 0.118, 342.31 0.094, 344.26 0.067, 345.48 0.051, 348.47 0.028, "
+        "348.56 0.022, 350.5 0.01",
+        (659.8712, 472.7468, 0.4595),
+        (701.387, 383.3395, 0.4376),
+        1.5,
+    ),
+    # 10.1021/je300847v
+    ("ethanol", "isooctane"): (
+        101_300.0,
+        "346.48 0.1406, 346.48 0.1456, 346.35 0.1698, 345.65 0.1914, 345.65 0.2058, "
+        "345.65 0.2203, 345.05 0.2398, 345 0.2451, 345 0.2659, 344.95 0.2922, 344.94 0.293, "
+        "344.79 0.2962, 344.57 0.6299, 344.57 0.6337, 344.62 0.7999, 344.62 0.8078, "
+        "344.6 0.8161, 346.75 0.9377, 346.8 0.9412, 347.42 0.9494, 347.55 0.9544, "
+        "347.65 0.9575",
+        (502.8593, 556.9467, 0.4263),
+        (549.0343, 755.167, 0.4738),
+        1.7,
+    ),
+}
+
+
+@pytest.mark.parametrize("pair", list(HELD_OUT))
+def test_refitted_pairs_predict_papers_that_were_held_out(pair: tuple[str, str]) -> None:
+    p, points, partial, published, limit = HELD_OUT[pair]
+    t, x = jnp.array([[float(v) for v in point.split()] for point in points.split(", ")]).T
+    curve = vapor_pressures_for(list(pair))
+
+    def error(row: tuple[float, float, float]) -> float:
+        """Root-mean-square relative error of the bubble pressure (%)."""
+        b_ij, b_ji, alpha = row
+        model = nrtl(
+            jnp.zeros((2, 2)),
+            jnp.array([[0.0, b_ij], [b_ji, 0.0]]),
+            jnp.array([[0.0, alpha], [alpha, 0.0]]),
+        )
+
+        def pressure(t: jax.Array, x: jax.Array) -> jax.Array:
+            z = jnp.array([x, 1.0 - x])
+            return z @ jnp.exp(model.ln_gamma(z, t) + curve.ln_pressure(t))
+
+        ratio = jax.vmap(pressure)(t, x) / p
+        return 100.0 * float(jnp.sqrt(jnp.mean((ratio - 1.0) ** 2)))
+
+    assert error(partial) < limit
+    assert error(partial) < error(published)
+    shipped = data.nrtl_params(*pair)
+    assert shipped is not None
+    assert error(shipped) < limit
+    # The published parameters split a liquid that was measured to be a single one.
+    model = nrtl_from_database(list(pair))
+    for temperature in (288.15, 298.15, 313.15):
+        assert all(math.isnan(float(end)) for end in binary_binodal(model, temperature))
+    source = database_evidence(pair, "nrtl").pairs[0].source
+    assert source.startswith("Fitted by Fugacio")
+    assert "held out" in source
