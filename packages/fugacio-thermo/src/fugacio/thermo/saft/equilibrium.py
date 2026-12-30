@@ -21,12 +21,13 @@ from __future__ import annotations
 from functools import partial
 from typing import Any
 
+import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo._saturation import SaturationSeed, solve_saturation
-from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
     SolveResult,
     SolveStatus,
@@ -46,10 +47,7 @@ from fugacio.thermo.equilibrium import (
 )
 from fugacio.thermo.implicit import gate_tree
 from fugacio.thermo.saft.parameters import SaftParameters
-from fugacio.thermo.saft.properties import (
-    ln_fugacity_coefficients_at,
-    molar_density,
-)
+from fugacio.thermo.saft.properties import phase_state
 
 ArrayLike = Array | float
 
@@ -125,36 +123,34 @@ def flash_pt_saft_with_info(
 
     def phases(theta: Any, x: Array, y: Array) -> tuple[Array, Array, Array]:
         params_, t_, p_, _ = theta
-        ln_phi_l, _ = fugacity_and_z(params_, t_, p_, x, "liquid")
-        ln_phi_v, z_v = fugacity_and_z(params_, t_, p_, y, "vapor")
-        return ln_phi_l, ln_phi_v, z_v
+        ln_phi, z_ = fugacities(params_, t_, p_, jnp.stack([x, y]), np.array([False, True]))
+        return ln_phi[0], ln_phi[1], z_[1]
 
-    def single_phase(_: Array) -> Array:
-        rho = molar_density(params, theta[1], theta[2], z, phase="vapor")
-        return classify_single_phase(z, k0, theta[2] / (rho * R * theta[1]))
+    def single_phase(_: Array, z_vapor: Array) -> Array:
+        return classify_single_phase(z, k0, z_vapor)
 
     solved = solve_flash(phases, theta, z, k0, single_phase, tol=tol, max_iter=max_iter)
     report = with_status(solved.report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
     return FlashSolveResult(gate_tree(solved.value, report.converged, theta), report)
 
 
-def fugacity_and_z(
-    params: SaftParameters, t: Array, p: Array, x: Array, phase: str
+def fugacities(
+    params: SaftParameters, t: Array, p: Array, w: Array, vapor: np.ndarray
 ) -> tuple[Array, Array]:
-    """``(ln phi, Z)`` on a density branch, for the shared saturation solver.
+    """``(ln phi, Z)`` of several phases, for the shared flash and saturation solvers.
 
     Args:
         params: PC-SAFT parameters.
         t: Temperature (K).
         p: Pressure (Pa).
-        x: Mole fractions, shape ``(n,)``.
-        phase: ``"liquid"`` or ``"vapor"``.
+        w: Mole fractions, one phase per row, shape ``(m, n)``.
+        vapor: Whether each phase is a vapor, shape ``(m,)``.
 
     Returns:
-        ``(ln phi, Z)``.
+        ``ln phi`` with the shape of ``w``, and ``Z``, shape ``(m,)``.
     """
-    rho = molar_density(params, t, p, x, phase=phase)
-    return ln_fugacity_coefficients_at(params, rho, t, p, x), p / (rho * R * t)
+    states = jax.vmap(lambda x, v: phase_state(params, t, p, x, vapor=v))(w, jnp.asarray(vapor))
+    return states.ln_phi, states.z
 
 
 @partial(compile_kernel, static_argnames=("bubble",))
@@ -171,7 +167,7 @@ def _saturation_pressure(
     t, feed = jnp.asarray(t, dtype=float), jnp.asarray(feed, dtype=float)
     seed = saturation_seed(t, feed, tc, pc, omega, bubble=bubble, pressure=True)
     p, other, report = solve_saturation(
-        fugacity_and_z, params, t, feed, seed, bubble=bubble, pressure=True
+        fugacities, params, t, feed, seed, bubble=bubble, pressure=True
     )
     report = with_status(report, ~input_report(t, 1.0, feed), SolveStatus.INVALID_INPUT)
     value = gate_tree(SaturationResult(p, other), report.converged, (params, t, feed))
@@ -289,7 +285,7 @@ def psat_saft_with_info(params: SaftParameters, t: ArrayLike, p_guess: ArrayLike
     t, guess = jnp.asarray(t, dtype=float), jnp.asarray(p_guess, dtype=float)
     seed = SaturationSeed(guess, jnp.ones(1), 0.01 * guess, 100.0 * guess)
     p, _, report = solve_saturation(
-        fugacity_and_z, params, t, jnp.ones(1), seed, bubble=True, pressure=True
+        fugacities, params, t, jnp.ones(1), seed, bubble=True, pressure=True
     )
     report = with_status(report, ~((t > 0.0) & (guess > 0.0)), SolveStatus.INVALID_INPUT)
     return SolveResult(gate_tree(p, report.converged, (params, t)), report)

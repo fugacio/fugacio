@@ -240,20 +240,26 @@ def uniquac_rq(components: list[str]) -> tuple[Array, Array]:
     return r, q
 
 
+_IDEAL_PAIRS = "fit them, use UNIFAC, or pass strict=False to assume that they don't interact"
+
+
 def nrtl_from_database(
-    components: list[str], *, strict: bool = False, alpha_default: float = 0.3
+    components: list[str], *, strict: bool = True, alpha_default: float = 0.3
 ) -> NRTL:
     """Build an `NRTL` model for ``components`` from curated binaries.
 
     Args:
         components: Component names (any length ``>= 2``).
-        strict: If ``True``, raise when a pair has no curated parameters; otherwise
-            that pair defaults to athermal (``b = 0``).
+        strict: Whether to raise for a pair without curated parameters. ``False`` takes
+            such a pair as ideal (``b = 0``), which can be far off.
         alpha_default: Non-randomness used for pairs without curated parameters.
 
     Returns:
         A fully populated `NRTL` whose ``b`` and ``alpha`` matrices are the
         curated coefficients (``a = e = 0``).
+
+    Raises:
+        KeyError: If a pair has no curated parameters and ``strict`` is true.
     """
     n = len(components)
     b = [[0.0] * n for _ in range(n)]
@@ -271,7 +277,7 @@ def nrtl_from_database(
             b[j][i] = b_ji
             alpha[i][j] = alpha[j][i] = a_ij
     if strict and missing:
-        raise KeyError(f"no curated NRTL parameters for pairs: {missing}")
+        raise KeyError(f"no curated NRTL parameters for pairs: {missing}; {_IDEAL_PAIRS}")
     return NRTL(
         a=jnp.zeros((n, n)),
         b=jnp.asarray(b),
@@ -280,22 +286,22 @@ def nrtl_from_database(
     )
 
 
-def uniquac_from_database(components: list[str], *, strict: bool = False) -> UNIQUAC:
+def uniquac_from_database(components: list[str], *, strict: bool = True) -> UNIQUAC:
     """Build a `UNIQUAC` model for ``components`` from curated data.
 
-    Uses curated ``r``/``q`` and binary ``b`` coefficients. Pairs without data
-    default to ``b = 0`` (``tau = 1``) unless ``strict=True``.
+    Uses curated ``r``/``q`` and binary ``b`` coefficients.
 
     Args:
         components: Component names.
-        strict: Whether to raise for a pair without parameters, rather than assume none.
+        strict: Whether to raise for a pair without curated parameters. ``False`` takes
+            such a pair as having no interaction (``b = 0``), which can be far off.
 
     Returns:
         The model.
 
     Raises:
         KeyError: if any component lacks ``r``/``q`` (always), or any pair lacks
-            interaction parameters (only when ``strict=True``).
+            interaction parameters (when ``strict`` is true).
     """
     r, q = uniquac_rq(components)
     n = len(components)
@@ -311,7 +317,7 @@ def uniquac_from_database(components: list[str], *, strict: bool = False) -> UNI
             b[i][j] = b_ij
             b[j][i] = b_ji
     if strict and missing:
-        raise KeyError(f"no curated UNIQUAC parameters for pairs: {missing}")
+        raise KeyError(f"no curated UNIQUAC parameters for pairs: {missing}; {_IDEAL_PAIRS}")
     return UNIQUAC(r=r, q=q, a=jnp.zeros((n, n)), b=jnp.asarray(b))
 
 

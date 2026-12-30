@@ -117,7 +117,7 @@ def surface_tensions(components: list[str] | list[Component], t: ArrayLike) -> A
     return jnp.stack(values)
 
 
-def mixture_surface_tension(
+def liquid_mixture_surface_tension(
     components: list[str] | list[Component], t: ArrayLike, x: Array
 ) -> Array:
     """Liquid-mixture surface tension by Winterfeld-Scriven-Davis (N/m).

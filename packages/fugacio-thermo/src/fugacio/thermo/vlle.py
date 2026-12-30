@@ -61,7 +61,7 @@ from fugacio.thermo.implicit import (
 )
 from fugacio.thermo.lle import flash_lle_with_info, unstable_composition
 from fugacio.thermo.stability import StabilityResult
-from fugacio.thermo.vapor_pressure import VaporPressure, ambrose_walton
+from fugacio.thermo.vapor_pressure import VaporPressure, given_or_estimated
 
 if TYPE_CHECKING:
     from fugacio.thermo.package import PropertyPackage
@@ -178,7 +178,7 @@ def _solve_three_phases(
         _, _, x_i, x_ii, y = phases(theta[3], jnp.exp(state[0]), jnp.exp(state[1]))
         return jnp.stack(k_values(theta, x_i / jnp.sum(x_i), x_ii / jnp.sum(x_ii), y / jnp.sum(y)))
 
-    solved = fixed_point_with_info(g, jnp.nan_to_num(seed), theta, tol, max_iter)
+    solved = fixed_point_with_info(g, theta, jnp.nan_to_num(seed), tol, max_iter)
     bv, b2, x_i, x_ii, y = phases(z, jnp.exp(solved.value[0]), jnp.exp(solved.value[1]))
     b1 = 1.0 - bv - b2
     # The unclipped root: every phase fraction must be a fraction.
@@ -241,8 +241,8 @@ def flash_vlle_with_info(
         vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
         poynting: Whether to correct the liquid for pressures above its vapor pressure.
         phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
-        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
-            critical constants.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
         tol: Convergence tolerance.
         max_iter: Largest number of iterations.
 
@@ -252,7 +252,7 @@ def flash_vlle_with_info(
         ``[0, 1]``, i.e., the feed isn't three-phase at ``(T, P)``.
     """
     z = jnp.asarray(z)
-    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
+    source = given_or_estimated(vapor_pressure, tc, pc, omega)
     options: dict[str, Any] = {
         "eos": eos,
         "kij": kij,
@@ -437,7 +437,6 @@ def flash_vlle(
     return nan_unless_converged(solved.value, solved.report)
 
 
-@partial(compile_kernel, static_argnames=("tol", "max_iter"))
 def heterogeneous_azeotrope(
     model: ActivityModel,
     p: ArrayLike,
@@ -468,8 +467,8 @@ def heterogeneous_azeotrope(
         tc: Critical temperatures (K).
         pc: Critical pressures (Pa).
         omega: Acentric factors.
-        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
-            critical constants.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
         feed: Mole fraction of component 1 in a feed inside the miscibility gap. ``None`` finds one
             at every temperature.
         t_min: Lower end of the search (K).
@@ -482,6 +481,22 @@ def heterogeneous_azeotrope(
         compositions, and the common vapor), or NaN when no two-liquid boiling
         point exists on ``[t_min, t_max]``.
     """
+    source = given_or_estimated(vapor_pressure, tc, pc, omega)
+    return _heterogeneous_azeotrope(model, p, source, feed, t_min, t_max, tol, max_iter)
+
+
+@partial(compile_kernel, static_argnames=("tol", "max_iter"))
+def _heterogeneous_azeotrope(
+    model: ActivityModel,
+    p: ArrayLike,
+    source: VaporPressure,
+    feed: ArrayLike | None,
+    t_min: ArrayLike,
+    t_max: ArrayLike,
+    tol: float,
+    max_iter: int,
+) -> HeterogeneousAzeotrope:
+    """`heterogeneous_azeotrope` with the vapor pressures at hand."""
 
     def activities(t: Array, model_: ActivityModel) -> tuple[Array, Array, Array]:
         x1 = unstable_composition(model_, t) if feed is None else feed
@@ -498,7 +513,6 @@ def heterogeneous_azeotrope(
         valid = reference_domain(t, jnp.full(2, 0.5), source_)
         return jnp.where(valid, jnp.log(jnp.sum(a * psat) / p_), jnp.nan)
 
-    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
     params = (jnp.asarray(p, dtype=float), model, source)
     searched = jax.lax.stop_gradient(params)
     solved = scanned_root_with_info(

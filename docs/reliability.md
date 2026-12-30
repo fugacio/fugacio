@@ -68,8 +68,8 @@ from fugacio.thermo import newton_system_with_info, require_converged
 
 result = newton_system_with_info(
     lambda x, target: x**2 - target,
-    jnp.array([1.0]),
     jnp.array([4.0]),
+    jnp.array([1.0]),
     lower=jnp.array([0.0]),
 )
 result.value  # [2.0]

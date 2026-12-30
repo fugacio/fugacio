@@ -63,13 +63,13 @@ from fugacio.thermo import (
     liquid_density as _liquid_density,
 )
 from fugacio.thermo import (
+    liquid_mixture_surface_tension as _surface_tension,
+)
+from fugacio.thermo import (
     liquid_mixture_thermal_conductivity as _liquid_k,
 )
 from fugacio.thermo import (
     liquid_mixture_viscosity as _liquid_mu,
-)
-from fugacio.thermo import (
-    mixture_surface_tension as _surface_tension,
 )
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.data import kij_from_database
@@ -221,7 +221,7 @@ def _split_property(stream: Stream, vapor_n: Array, pkg: PropertyPackage, prop: 
     nl = stream.n - vapor_n
     beta = _share(vapor_n, stream.total)
     x, y = _composition(nl), _composition(vapor_n)
-    return phase_average(getattr(pkg, prop), stream.t, stream.p, x, y, beta)
+    return phase_average(pkg, prop, stream.t, stream.p, x, y, beta)
 
 
 @partial(compile_kernel, static_argnames=("prop",))

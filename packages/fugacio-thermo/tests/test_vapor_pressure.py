@@ -1,5 +1,7 @@
 """Pure vapor pressures, and the measured mixture data they let a model reproduce."""
 
+import warnings
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -8,9 +10,12 @@ from fugacio.thermo import component_arrays, gamma_phi_package, get, ideal_gas_c
 from fugacio.thermo.components import DATABASE
 from fugacio.thermo.constants import ATM
 from fugacio.thermo.data import nrtl_from_database, uniquac_from_database
+from fugacio.thermo.gammaphi import bubble_pressure_gamma, gamma_phi_k_values
 from fugacio.thermo.implicit import bracketed_root
 from fugacio.thermo.package import GammaPhiPackage
+from fugacio.thermo.regression import bubble_pressure_residuals
 from fugacio.thermo.vapor_pressure import ambrose_walton, vapor_pressures_for
+from fugacio.thermo.vlle import heterogeneous_azeotrope
 
 NAMES = tuple(DATABASE)
 ALL = vapor_pressures_for(NAMES)
@@ -179,3 +184,44 @@ def test_boiling_points_and_vapor_compositions_match_measurements(names) -> None
         solved = pkg.bubble_temperature(ATM, jnp.array([x1, 1.0 - x1]))
         assert float(solved.value) == pytest.approx(t, abs=0.7)
         assert float(solved.composition[0]) == pytest.approx(y1, abs=0.02)
+
+
+def _estimating_calls():
+    a = component_arrays(["ethanol", "water"])
+    c = a["tc"], a["pc"], a["omega"]
+    model, x = nrtl_from_database(["ethanol", "water"]), jnp.array([0.3, 0.7])
+    gap = nrtl_from_database(["1-butanol", "water"])
+    b = component_arrays(["1-butanol", "water"])
+    return {
+        "package": lambda **o: gamma_phi_package(model, *c, None, **o),
+        "bubble": lambda **o: bubble_pressure_gamma(model, 350.0, x, *c, **o),
+        "compiled": lambda **o: jax.jit(lambda t: bubble_pressure_gamma(model, t, x, *c, **o))(
+            350.0
+        ),
+        "k values": lambda **o: gamma_phi_k_values(model, 350.0, ATM, x, x, *c, **o),
+        "azeotrope": lambda **o: heterogeneous_azeotrope(
+            gap, ATM, b["tc"], b["pc"], b["omega"], **o
+        ),
+        "residuals": lambda **o: bubble_pressure_residuals(
+            lambda _: model, jnp.array([350.0]), x[None], jnp.array([7e4]), *c, **o
+        )(jnp.zeros(1)),
+    }
+
+
+@pytest.mark.parametrize("name", list(_estimating_calls()))
+def test_an_estimated_vapor_pressure_gives_one_warning_at_the_callers_line(name: str) -> None:
+    call = _estimating_calls()[name]
+    for _ in range(2):  # a compiled function has nothing left to trace the second time
+        with pytest.warns(UserWarning, match="vapor pressures are estimates") as caught:
+            call()
+        assert [w.filename for w in caught] == [__file__]
+
+
+def test_estimates_on_request_give_no_warning() -> None:
+    a = component_arrays(["ethanol", "water"])
+    curves = ambrose_walton(a["tc"], a["pc"], a["omega"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for name, call in _estimating_calls().items():
+            if name != "azeotrope":
+                call(vapor_pressure=curves)

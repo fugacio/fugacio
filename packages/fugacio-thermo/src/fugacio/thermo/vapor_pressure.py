@@ -21,6 +21,7 @@ mixture model carry an absent or a trial supercritical component.
 from __future__ import annotations
 
 import math
+import sys
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -88,6 +89,19 @@ class VaporPressure:
         """Whether each component has a vapor pressure at ``t`` (K): it's below ``Tc``."""
         t = jnp.asarray(t, dtype=float)
         return (t > 0.0) & (t < self.tc)
+
+    @property
+    def condensable(self) -> Array:
+        """Which components are referred to a pure liquid: all, unless some are dissolved gases."""
+        return jnp.ones(self.tc.shape, dtype=bool)
+
+    def reference_pressure(self, t: ArrayLike) -> Array:
+        """Pressure (Pa) at which each reference applies: the component's vapor pressure."""
+        return self.pressure(t)
+
+    def liquid_volumes(self, pure: Array) -> Array:
+        """Molar volumes (m^3/mol) in the liquid, given those of the pure liquids."""
+        return pure
 
 
 jax.tree_util.register_dataclass(
@@ -187,16 +201,21 @@ def vapor_pressures_for(components: Sequence[str] | Sequence[Component]) -> Vapo
     )
 
 
-def warn_of_estimates(
-    names: Sequence[str], curves: VaporPressure, t: Array, *, stacklevel: int
-) -> None:
+def _warn(message: str) -> None:
+    """Warn at the line that called into Fugacio, past its own frames and those of JAX."""
+    level, frame = 1, sys._getframe()
+    while frame.f_back and frame.f_globals.get("__name__", "").startswith(("fugacio.", "jax.")):
+        level, frame = level + 1, frame.f_back
+    warnings.warn(message, UserWarning, stacklevel=level)
+
+
+def warn_of_estimates(names: Sequence[str], curves: VaporPressure, t: Array) -> None:
     """Warn if a fit rests on a vapor pressure that nobody measured.
 
     Args:
         names: Component names.
         curves: Their vapor pressures, from `vapor_pressures_for`.
         t: Temperatures of the data (K).
-        stacklevel: Frames between this function and the caller of the fit.
     """
     coldest = float(jnp.min(t))
     doubts = []
@@ -209,17 +228,38 @@ def warn_of_estimates(
                 f"({source})"
             )
     if doubts:
-        warnings.warn(
-            f"{'; '.join(doubts)}. Its error ends up in the fitted parameters",
-            UserWarning,
-            stacklevel=stacklevel,
-        )
+        _warn(f"{'; '.join(doubts)}. Its error ends up in the fitted parameters")
+
+
+def given_or_estimated(
+    vapor_pressure: VaporPressure | None, tc: Array, pc: Array, omega: Array
+) -> VaporPressure:
+    """The given curves, or else the Ambrose-Walton estimate, with a warning.
+
+    Args:
+        vapor_pressure: Vapor pressures of the components, if the caller gave any.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+
+    Returns:
+        The curves.
+    """
+    if vapor_pressure is not None:
+        return vapor_pressure
+    _warn(
+        "the vapor pressures are estimates from the critical constants, up to 10% off. Pass "
+        "vapor_pressure=vapor_pressures_for(names) for measured ones, or "
+        "vapor_pressure=ambrose_walton(tc, pc, omega) to accept the estimates"
+    )
+    return ambrose_walton(tc, pc, omega)
 
 
 __all__ = [
     "VaporPressure",
     "ambrose_walton",
     "boiling_point_omega",
+    "given_or_estimated",
     "vapor_pressures_for",
     "warn_of_estimates",
 ]

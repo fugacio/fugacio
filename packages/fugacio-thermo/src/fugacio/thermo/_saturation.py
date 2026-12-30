@@ -30,13 +30,15 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array, lax
 
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, residual_report, with_status
 from fugacio.thermo.implicit import implicit_solution
 
-#: ``(params, t, p, composition, phase) -> (ln phi, Z)`` on one phase branch.
-FugacityFn = Callable[[Any, Array, Array, Array, str], tuple[Array, Array]]
+#: ``(params, t, p, compositions, vapor) -> (ln phi, Z)`` of several phases, one per row, with
+#: whether each one is a vapor.
+FugacityFn = Callable[[Any, Array, Array, Array, np.ndarray], tuple[Array, Array]]
 
 _SUBSTITUTIONS = 25
 _MAX_ITER = 60
@@ -96,7 +98,7 @@ def solve_saturation(
     """Solve for a saturation pressure or temperature and the incipient phase.
 
     Args:
-        fugacity: Fugacity coefficients and compressibility factor of a branch.
+        fugacity: Fugacity coefficients and compressibility factors of several phases.
         params: Differentiable model parameters, passed on to ``fugacity``.
         given: The given temperature (K) or pressure (Pa).
         feed: Mole fractions of the saturated phase.
@@ -112,7 +114,7 @@ def solve_saturation(
         incipient phase turns out to be on the wrong side (a bubble point was
         requested where the envelope has only dew points), it's ``INFEASIBLE``.
     """
-    own, other = ("liquid", "vapor") if bubble else ("vapor", "liquid")
+    kinds = np.array([not bubble, bubble])
     seed = lax.stop_gradient(seed)
     theta = (params, given, feed)
 
@@ -123,12 +125,11 @@ def solve_saturation(
         params_, given_, feed_ = theta_
         t, p = conditions(state[0], given_)
         w = state[1:]
-        ln_phi_z, z_z = fugacity(params_, t, p, feed_, own)
-        ln_phi_w, z_w = fugacity(params_, t, p, w, other)
-        target = feed_ * jnp.exp(ln_phi_z - ln_phi_w)
+        ln_phi, z = fugacity(params_, t, p, jnp.stack([feed_, w]), kinds)
+        target = feed_ * jnp.exp(ln_phi[0] - ln_phi[1])
         total = jnp.sum(target)
         residual = jnp.concatenate([jnp.log(total)[None], w - target / total])
-        return residual, jnp.stack([z_z, z_w])
+        return residual, z
 
     frozen = lax.stop_gradient(theta)
     bounds = jnp.log(jnp.stack([seed.lower, seed.upper]))
@@ -288,16 +289,9 @@ def _envelope_edge(
             ln_w, _, _, _ = carry
             # Each branch evaluates the feed too: one row for it, then its trials.
             rows = jnp.concatenate([jnp.broadcast_to(feed, (2, 1, feed.size)), compose(ln_w)], 1)
-            ln_phi, z = (
-                jnp.stack(columns)
-                for columns in zip(
-                    *(
-                        jax.vmap(lambda w, b=b: fugacity(params, t, p, w, b))(rows[i])
-                        for i, b in enumerate(("vapor", "liquid"))
-                    ),
-                    strict=True,
-                )
-            )
+            branches = np.repeat([True, False], rows.shape[1])
+            ln_phi, z = fugacity(params, t, p, rows.reshape(-1, feed.size), branches)
+            ln_phi, z = ln_phi.reshape(rows.shape), z.reshape(rows.shape[:2])
             excess = total(feed * (ln_phi[0, 0] - ln_phi[1, 0]))
             liquid = jnp.where(jnp.abs(excess) < 1e-12, z[0, 0] < _Z_SPLIT, excess > 0.0)
             d = ln_feed + jnp.where(liquid, ln_phi[1, 0], ln_phi[0, 0])

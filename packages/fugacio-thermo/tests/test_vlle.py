@@ -52,7 +52,16 @@ def test_two_phase_rr_recovers_known_interior_split() -> None:
 
 def test_flash_vlle_three_phase_split_and_balance() -> None:
     z = jnp.array([0.47, 0.47, 0.06])
-    res = flash_vlle(_ternary(), 341.0, 101325.0, z, TERN["tc"], TERN["pc"], TERN["omega"])
+    res = flash_vlle(
+        _ternary(),
+        340.3,
+        101325.0,
+        z,
+        TERN["tc"],
+        TERN["pc"],
+        TERN["omega"],
+        vapor_pressure=vapor_pressures_for(["water", "benzene", "ethanol"]),
+    )
     assert bool(res.three_phase)
     # Two genuinely distinct liquids (water-rich vs benzene-rich).
     assert float(jnp.max(jnp.abs(res.x_i - res.x_ii))) > 0.5
@@ -79,7 +88,14 @@ def test_heterogeneous_azeotrope_satisfies_defining_condition() -> None:
 
 def test_heterogeneous_azeotrope_differentiates_in_the_model_parameters() -> None:
     def boiling(a: jnp.ndarray) -> jnp.ndarray:
-        return heterogeneous_azeotrope(margules(a, a), 101325.0, BW["tc"], BW["pc"], BW["omega"]).t
+        return heterogeneous_azeotrope(
+            margules(a, a),
+            101325.0,
+            BW["tc"],
+            BW["pc"],
+            BW["omega"],
+            vapor_pressure=vapor_pressures_for(["benzene", "water"]),
+        ).t
 
     a, h = jnp.asarray(2.6), 1e-4
     fd = (float(boiling(a + h)) - float(boiling(a - h))) / (2.0 * h)
