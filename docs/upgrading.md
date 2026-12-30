@@ -96,6 +96,7 @@ Some results change too:
 | `equilibrium_constant_of(reaction, t)` | `reaction_properties(reaction, t).k` |
 | `parse_reaction(equation, components)` | `Reaction.parse(equation, components).nu` |
 | `gradient_descent` | `levenberg_marquardt`, or an optimizer library |
+| `margules_excess_gibbs`, `volume_fractions`, `gibbs_ig_mixture`, `energy_flash_report`, and `saturation_fugacity_coefficient` from `fugacio.thermo` | Import them from `fugacio.thermo.activity` (the first two), `.ideal`, `.package`, and `.reference` |
 | `equilibrium.classify_trivial(z, k, beta, k_wilson, z_factor)` | `equilibrium.classify_single_phase(z, k_wilson, z_factor)` |
 
 - Ideal-gas heat capacities of the common gases and solvents follow the TRC tables within 0.4% from cryogenic temperatures to 1500 K. They were up to four times too low in the cold.
