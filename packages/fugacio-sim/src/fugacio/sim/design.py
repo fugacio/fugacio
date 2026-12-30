@@ -325,7 +325,8 @@ def optimize_flowsheet(
             minimum-purity constraint as ``target - purity``). It doesn't receive the
             streams, so to constrain a result, run ``simulate`` inside it.
         method: Source of the Hessian, ``"bfgs"`` or ``"newton"`` (see
-            `fugacio.sim.optimize.minimize`).
+            `fugacio.sim.optimize.minimize`). Compiling the second derivatives of a
+            flowsheet takes several times as long as those of its gradient.
         tol: Optimality tolerance.
         max_iter: Iteration cap.
 

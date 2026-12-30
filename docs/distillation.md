@@ -231,9 +231,11 @@ The method is due to Naphtali and Sandholm. The unknowns are the liquid and vapo
 
 Newton's method needs a good starting point, and a column with tight purities is far from any guess. So the solver works its way there:
 
-1. It estimates the product flows from your specifications, and a starting profile from a few bubble-point sweeps.
+1. It estimates the product flows from your specifications, and a starting profile from a few bubble-point sweeps. A column without a condenser and a reboiler starts at the temperature that its feeds would reach if you mixed them, because a hot stripping gas hardly warms the liquid it meets.
 2. It starts up a column with those product flows and a set reflux ratio. A real column settles into its steady state from almost any starting point, and the solver follows it there with implicit time steps that quickly grow into Newton steps.
-3. It moves from that column to your specifications: at once if it can, or in stages if it can't.
+3. It moves from that column to your specifications: at once if it can, or in stages if it can't. A reacting column starts with only as much volume as its first profile can bear, and the volume grows along the way.
+
+A reactive column can have several steady states at the same specifications, as real ones do. The solver returns the one that it reaches from a column with little reaction. If that branch of solutions ends before the full volume, it lets the column drift to another one and goes on from there. To look for others, start from the `warm_start()` of a different column, such as one with a larger volume.
 
 Two more choices keep each step cheap and stable:
 
