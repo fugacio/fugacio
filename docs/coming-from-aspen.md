@@ -155,6 +155,6 @@ jax.grad(vapor_share)(330.0)  # 0.0408 per K
 
 - Write `import jax.numpy as jnp`, and use `jnp` where you'd use NumPy.
 - `jax.grad(f)` returns a function that computes the derivative of `f`, for an `f` that returns one number.
-- The first call compiles and takes seconds, or minutes for a gradient through a plant. Later calls take milliseconds.
+- The first call compiles and takes seconds, or a minute or more for a gradient through a plant. Later calls take milliseconds.
 
 [Core concepts](concepts.md#everything-is-a-jax-program) has the rest.
