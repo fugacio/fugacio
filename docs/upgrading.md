@@ -46,6 +46,14 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | Diagrams and `residue_curve` with any object that has bubble-point methods | Pass a property package |
 | `result.solver_info()["dense_fallback"]`, `LinearReport.used_dense_fallback` | Remove them; the column's linear solver no longer needs a fallback |
 | `fugacio.sim.mpc.qp` | `fugacio.sim.qp`; `fugacio.sim.mpc` still exports `solve_qp` |
+| `solve_design` returning its best attempt when it can't meet the targets | It raises `ConvergenceError`, or gives NaN in compiled code; pass `check=False` for the best attempt |
+| `decanter_with_info(..., check=)` and `three_phase_flash_with_info(..., check=)` | Remove the argument; these and `flash_drum_with_info` never raise for a failed solve, so look at the `report` |
+| `column_diameter(..., molar_mass=0.06)`, in kg/mol and 0.05 by default | `molar_mass=60.0`, in g/mol and required |
+| Building a `SpecResult`, `FlowsheetOptResult`, `EOOptResult`, or `ODEResult` yourself, or unpacking one | They hold a `report` instead of flags and step counts. You can still read `converged`, and `n_iter` or `n_steps` |
+| `controller(simulate, manipulated=, controlled=, set_point=, lo=, hi=)` | `DesignSpec(manipulated=, measure=, target=, lo=, hi=)` |
+| `pressure=` in `steam_heating`, `cooling_water`, `steam_enthalpy`, and `saturated_steam_temperature`; `temperature=` in `steam_enthalpy` | `p=` and `t=`, as in the unit operations |
+| `from fugacio.sim import Flash`, and the other equation-oriented blocks, with `Block`, `Context`, and `Scales` | `from fugacio.sim.eo import Flash`. `EOFlowsheet` is still in both |
+| `cylinder_volume`, `vapor_molar_volume_ideal`, `CEPCI_REF`, and `TEAR_METHODS` from `fugacio.sim` | Import them from `fugacio.sim.economics`, and `TEAR_METHODS` from `fugacio.sim.flowsheet` |
 | `--overrides` on `fugacio study` commands | Put the overrides in the study file; the option always failed |
 
 Some results change too:
@@ -132,6 +140,8 @@ Some results change too:
 | `LinearMPC.solve(..., settings=)` and `LinearMPC.step(..., settings=)` | Remove the argument |
 | `MPCResult.feasible` | `MPCResult.converged`, and `report` for the cause |
 | `solve_qp_canonical(...)` returning the solution alone | `solve_qp_canonical(...).x` |
+| `p_only(kc)` | `PID(kc)` |
+| `integrate(...).success` | `integrate(...).converged`, and `report` for the cause |
 | `dare`, `care`, `dlqr`, `lqr`, and `kalman_gain` with `iters=` | Remove the argument |
 | `fugacio.sim.dynamics.simulate` | `odeint` |
 
@@ -151,6 +161,10 @@ Some results change too:
 | --- | --- |
 | `Exchanger.dt_a` and `dt_b` | `Exchanger.dt_hot_end` and `dt_cold_end` |
 | `HeatExchangerNetwork(exchangers, hot_utility, ...)` | `HeatExchangerNetwork(exchangers, dt_min)`, which `verify_network` completes |
+| `make_stream(t_supply, t_target, cp)` | `make_heat_stream(t_supply, t_target, cp)` |
+| `rate=` in `annualized_capital`, `total_annual_cost`, and `capital_recovery_factor` | `interest_rate=` |
+| `rate=` in `npv` and `discounted_payback` | `discount_rate=` |
+| `utility_cost(duty_w=...)` | `utility_cost(duty=...)` |
 | `OptimalDtMin.converged` | Remove it; the search always ends at its best point |
 
 - Compressors, trays, and fired heaters no longer count their purchased cost twice, and a fired heater costs about a fifth as much as before. An unknown material raises `KeyError`, and `EquipmentCost.in_range` tells you whether the correlation covers the size and pressure.
@@ -182,6 +196,7 @@ Some results change too:
 | Before | After |
 | --- | --- |
 | `steam_turbine` with `mass_flow_kg_s`, `inlet_pressure_pa`, `inlet_temperature_k`, `outlet_pressure_pa` | `mass_flow`, `pressure`, `temperature`, `pressure_out`, in the same units |
+| `size_column` with an optional `molar_mass` in kg/mol | `molar_mass` in g/mol, required |
 | `steam_state` with `enthalpy_kj_kg` or `entropy_kj_kg_k` | `enthalpy` or `entropy`, in the same units |
 
 - Every tool call is checked against the tool's schema, so an unknown or mistyped argument gets an error instead of being ignored.
@@ -244,7 +259,7 @@ SolveStatus(int(solved.report.status)).name  # "OUT_OF_DOMAIN"
 **Phase stability is always checked.** Every property package has a `stability` method that searches both its liquid and its vapor branch. As a result:
 
 - `flash_drum` warns with `PhysicalAcceptanceWarning` if an outlet would split again.
-- `flash_drum_checked`, in `fugacio.sim.acceptance`, audits the outlets, and its `check()` raises an error instead.
+- `flash_drum_checked` audits the outlets, and its `check()` raises an error instead.
 - `flash_lle` and `decanter` test a liquid before they split it.
 - A `Flowsheet` with a `model` audits every stream, and `solve()` raises `PhysicalAcceptanceError` if one fails.
 

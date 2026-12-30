@@ -34,10 +34,10 @@ from fugacio.copilot.registry import (
 from fugacio.sim import (
     ColumnFeed,
     SideDraw,
+    Stream,
     absorber,
     column_diameter,
     column_height,
-    cylinder_volume,
     distillate_rate,
     purity,
     reflux_ratio,
@@ -45,8 +45,9 @@ from fugacio.sim import (
     rigorous_column,
     shortcut_column,
     tray_quantity_factor,
-    vapor_molar_volume_ideal,
 )
+from fugacio.sim.economics import cylinder_volume, vapor_molar_volume_ideal
+from fugacio.thermo import henry_gases
 
 
 def _recoveries(
@@ -284,7 +285,25 @@ def _absorber(
         ],
         "stage_temperatures_k": floats(res.t),
     }
+    note = _dissolved_gas_note(gas, solvent, method)
+    if note:
+        result["check_method"] = note
     return with_evidence(result, model)
+
+
+def _dissolved_gas_note(gas: Stream, solvent: Stream, method: str) -> str:
+    """Point out gases whose solubility in a watery solvent ``method`` doesn't describe."""
+    in_solvent = dict(zip(solvent.components, floats(solvent.z), strict=True))
+    if method == "henry" or in_solvent.get("water", 0.0) < 0.5:
+        return ""
+    fed = dict(zip(gas.components, floats(gas.n), strict=True))
+    gases = [name for name in henry_gases() if fed.get(name, 0.0) > 0.0]
+    if not gases:
+        return ""
+    return (
+        f"{method} isn't made for the solubility of {', '.join(gases)} in water, so the "
+        "fractions absorbed can be far off. Call the tool again with method henry."
+    )
 
 
 def _size_column(
@@ -292,16 +311,16 @@ def _size_column(
     temperature: float,
     pressure: float,
     n_stages: int,
-    molar_mass: float = 0.06,
+    molar_mass: float,
     liquid_density: float = 700.0,
     material: str = "CS",
 ) -> JsonDict:
     """Size a distillation column (diameter, height) and cost the shell and trays."""
-    vapor_density = float(molar_mass / vapor_molar_volume_ideal(temperature, pressure))
+    vapor_density = float(1e-3 * molar_mass / vapor_molar_volume_ideal(temperature, pressure))
     if vapor_density >= liquid_density:
         raise ValueError(
             f"the vapor would be denser ({vapor_density:.4g} kg/m^3) than the liquid; "
-            "molar_mass is in kg/mol (0.044 for propane) and liquid_density in kg/m^3"
+            "molar_mass is in g/mol (44.1 for propane) and liquid_density in kg/m^3"
         )
     diameter = column_diameter(
         vapor_molar_flow, vapor_density, liquid_density, molar_mass=molar_mass
@@ -417,7 +436,8 @@ def column_tool_specs() -> list[ToolSpec]:
                 "bottom stage and lean solvent the top one. Returns the treated gas, the rich "
                 "solvent, the fraction absorbed of each component in the gas (null if it "
                 "isn't in the gas, negative if the solvent gives some off), and the stage "
-                "temperatures from the top."
+                "temperatures from the top. For a water scrubber, which dissolves a gas such "
+                "as CO2 or H2S in water, set method to henry."
             ),
             parameters=parameters(
                 {
@@ -467,9 +487,9 @@ def column_tool_specs() -> list[ToolSpec]:
                     "temperature": temperature("Temperature at that point"),
                     "pressure": pressure("Column pressure"),
                     "n_stages": integer("Trays", 1, 200),
+                    "molar_mass": number("Vapor molar mass (g/mol)", minimum=1),
                 },
                 {
-                    "molar_mass": positive("Vapor molar mass (kg/mol, default 0.06)"),
                     "liquid_density": positive("Liquid density (kg/m^3, default 700)"),
                     "material": MATERIAL,
                 },

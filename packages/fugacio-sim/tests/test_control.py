@@ -40,7 +40,6 @@ from fugacio.sim.control import (
     is_stable,
     lead_lag,
     linearize,
-    p_only,
     pi,
     poles,
     rate_limit,
@@ -108,7 +107,7 @@ def test_static_nonlinearities() -> None:
 # PID controller algebra
 # --------------------------------------------------------------------------- #
 def test_p_only_output_is_proportional() -> None:
-    c = p_only(kc=2.0, u_bias=0.5)
+    c = PID(kc=2.0, u_bias=0.5)
     state = c.init_state(0.0)
     # reverse acting: u = bias + kc (sp - pv)
     assert float(c.output(state, setpoint=3.0, pv=1.0)) == pytest.approx(0.5 + 2.0 * 2.0)
@@ -372,7 +371,7 @@ def test_overdamped_step_does_not_overflow() -> None:
 
 
 def test_proportional_controller_has_no_memory_of_saturation() -> None:
-    c = p_only(kc=1.0, u_min=0.0, u_max=1.0)
+    c = PID(kc=1.0, u_min=0.0, u_max=1.0)
     state = c.init_state(0.0)
     for _ in range(20):
         _, state = c.step(state, 100.0, 0.0, 0.1)

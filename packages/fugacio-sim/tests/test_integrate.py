@@ -17,6 +17,7 @@ import pytest
 
 from fugacio.sim import integrate, odeint, odeint_final
 from fugacio.sim.dynamics import FIXED_METHODS, ODEResult
+from fugacio.thermo.diagnostics import SolveStatus
 
 
 def _decay_final(method: str, substeps: int, k: float = 1.0, t_final: float = 2.0) -> float:
@@ -130,7 +131,7 @@ def test_undamped_oscillator_conserves_energy_with_rk4() -> None:
 def test_integrate_returns_oderesult_and_is_accurate() -> None:
     res = integrate(lambda t, y, th: -y, jnp.asarray(1.0), 0.0, 5.0, rtol=1e-8, atol=1e-10)
     assert isinstance(res, ODEResult)
-    assert bool(res.success)
+    assert bool(res.converged)
     assert float(res.y) == pytest.approx(float(jnp.exp(-5.0)), rel=1e-6)
     assert int(res.n_accepted) >= 1
 
@@ -266,18 +267,20 @@ def test_integrate_gives_nan_when_it_cannot_reach_the_end() -> None:
         return integrate(lambda t, y, _: -k * y, jnp.array([1.0]), 0.0, 5.0, max_steps=10)
 
     short = final(jnp.asarray(1.0))
-    assert not bool(short.success)
+    assert int(short.report.status) == int(SolveStatus.MAX_ITERATIONS)
+    assert 0.0 < float(short.report.residual_norm) < 1.0
     assert bool(jnp.isnan(short.y[0]))
     assert bool(jnp.isnan(jax.grad(lambda k: final(k).y[0])(1.0)))
     # y' = y^2 blows up at t = 1.
     blown = integrate(lambda t, y, _: y**2, 1.0, 0.0, 2.0)
-    assert not bool(blown.success)
+    assert int(blown.report.status) == int(SolveStatus.STALLED)
+    assert float(blown.report.residual_norm) == pytest.approx(0.5, abs=1e-6)
     assert bool(jnp.isnan(blown.y))
 
 
 def test_integrate_succeeds_on_its_last_allowed_step() -> None:
     n = int(integrate(lambda t, y, _: -y, 1.0, 0.0, 5.0).n_steps)
-    assert bool(integrate(lambda t, y, _: -y, 1.0, 0.0, 5.0, max_steps=n).success)
+    assert bool(integrate(lambda t, y, _: -y, 1.0, 0.0, 5.0, max_steps=n).converged)
 
 
 @pytest.mark.parametrize("span", [1e-13, 1e10])

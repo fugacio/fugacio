@@ -57,7 +57,7 @@ from fugacio.sim.control.metrics import (
     steady_state_error,
     step_info,
 )
-from fugacio.sim.control.pid import PID, PIDState, p_only, pi
+from fugacio.sim.control.pid import PID, PIDState, pi
 from fugacio.sim.control.tuning import (
     FOPDTModel,
     amigo,
@@ -95,7 +95,6 @@ __all__ = [
     "linearize",
     "observability",
     "overshoot",
-    "p_only",
     "peak_deviation",
     "peak_time",
     "pi",

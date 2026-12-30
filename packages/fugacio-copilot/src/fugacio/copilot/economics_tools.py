@@ -128,11 +128,11 @@ def _annual_cost(
     """Annualized capital and total annual cost (TAC) for a capex/opex split."""
     return {
         "annualized_capital_usd_per_year": float(
-            annualized_capital(capex, rate=interest_rate, years=years)
+            annualized_capital(capex, interest_rate=interest_rate, years=years)
         ),
         "operating_cost_usd_per_year": opex,
         "total_annual_cost_usd_per_year": float(
-            total_annual_cost(capex, opex, rate=interest_rate, years=years)
+            total_annual_cost(capex, opex, interest_rate=interest_rate, years=years)
         ),
         "capital_recovery_factor": float(capital_recovery_factor(interest_rate, years)),
     }
@@ -141,7 +141,7 @@ def _annual_cost(
 def _net_present_value(cash_flows: list[float], discount_rate: float = 0.1) -> JsonDict:
     """Net present value of a yearly cash-flow stream (index 0 is now)."""
     return {
-        "npv_usd": float(npv(jnp.asarray(cash_flows), rate=discount_rate)),
+        "npv_usd": float(npv(jnp.asarray(cash_flows), discount_rate=discount_rate)),
         "discount_rate": discount_rate,
         "years": len(cash_flows) - 1,
     }

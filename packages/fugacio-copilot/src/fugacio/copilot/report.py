@@ -143,8 +143,8 @@ def summarize_economics(
         capex += float(it.bare_module)
         lines.append(f"| {it.kind} | {float(it.size):.4g} | {float(it.bare_module):,.0f} |")
     lines.append(f"| **Total CAPEX** |  | **{capex:,.0f}** |")
-    ann_cap = float(annualized_capital(capex, rate=interest_rate, years=years))
-    tac = float(total_annual_cost(capex, operating_cost, rate=interest_rate, years=years))
+    ann_cap = float(annualized_capital(capex, interest_rate=interest_rate, years=years))
+    tac = float(total_annual_cost(capex, operating_cost, interest_rate=interest_rate, years=years))
     lines += [
         "",
         f"- Annualized capital: **{ann_cap:,.0f}** $/yr "

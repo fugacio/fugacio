@@ -58,7 +58,7 @@ result.converged                        # True
 result.units["compressor"].work / 1000  # 74.7 kW
 ```
 
-Each unit also has `.heat`, in watts and positive into the fluid. A function that returns only streams, such as `flash_drum`, can't report its heat, so it counts as zero. To get the duty of a drum, use `flash_drum_with_info` in the `lambda` instead.
+Each unit also has `.heat`, in watts and positive into the fluid. A function that returns only streams, such as `flash_drum`, can't report its heat, so it counts as zero. To get the duty of a drum, use `flash_drum_with_info` in the `lambda` instead. The flowsheet checks its report.
 
 `solve_with_info` doesn't raise an error when a unit fails. `result.converged` is then false, the report `unit:` with the unit's name says what went wrong, and the units after it aren't run.
 

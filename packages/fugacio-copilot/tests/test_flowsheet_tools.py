@@ -130,6 +130,27 @@ def test_two_sided_heat_exchanger_closes_energy_balance() -> None:
     assert len(result["hot_curve_k"]) == len(result["cold_curve_k"])
 
 
+SCRUBBER = {
+    "components": ["methane", "carbon dioxide", "water"],
+    "gas_z": [0.6, 0.4, 0.0],
+    "gas_flow": 10.0,
+    "gas_temperature": 298.15,
+    "solvent_z": [0.0, 0.0, 1.0],
+    "solvent_flow": 1500.0,
+    "solvent_temperature": 298.15,
+    "pressure": 10e5,
+    "n_stages": 8,
+}
+
+
+def test_absorber_tool_points_a_water_scrubber_to_henrys_law() -> None:
+    guess = call_tool("absorber", SCRUBBER)
+    assert "methane" in guess["check_method"] and "method henry" in guess["check_method"]
+    right = call_tool("absorber", SCRUBBER | {"method": "henry"})
+    assert "check_method" not in right
+    assert right["fraction_absorbed"][1] > 0.8 > 0.1 > guess["fraction_absorbed"][1]
+
+
 def test_absorber_tool_recovers_heavy_component() -> None:
     result = call_tool(
         "absorber",
@@ -145,7 +166,7 @@ def test_absorber_tool_recovers_heavy_component() -> None:
             "n_stages": 6,
         },
     )
-    assert result["converged"]
+    assert result["converged"] and "check_method" not in result
     assert result["fraction_absorbed"][1] > 0.5  # propane captured
     assert result["fraction_absorbed"][0] < 0.2  # methane mostly passes through
     assert result["treated_gas"]["flow_mol_s"] + result["rich_solvent"][

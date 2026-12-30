@@ -73,22 +73,23 @@ def test_capital_recovery_and_tac() -> None:
     # CRF(10%, 10 yr) ~ 0.16275.
     crf = float(ec.capital_recovery_factor(0.1, 10.0))
     assert crf == pytest.approx(0.162745, abs=1e-5)
-    tac = ec.total_annual_cost(1.0e6, 2.0e5, rate=0.1, years=10.0)
+    tac = ec.total_annual_cost(1.0e6, 2.0e5, interest_rate=0.1, years=10.0)
     assert float(tac) == pytest.approx(crf * 1.0e6 + 2.0e5, rel=1e-6)
 
 
 def test_npv_and_payback_consistency() -> None:
     # Uniform 250k/yr for 10 yr against 1M up-front, 10% discount.
     cash = jnp.concatenate([jnp.array([-1.0e6]), jnp.full((10,), 2.5e5)])
-    value = ec.npv(cash, rate=0.1)
+    value = ec.npv(cash, discount_rate=0.1)
     assert float(value) > 0.0  # the project clears the hurdle rate
-    payback = ec.discounted_payback(1.0e6, 2.5e5, rate=0.1)
+    payback = ec.discounted_payback(1.0e6, 2.5e5, discount_rate=0.1)
     assert 4.0 < float(payback) < 6.0
 
 
 def test_sizing_helpers_sane() -> None:
-    d = ec.column_diameter(50.0, 5.0, 600.0, molar_mass=0.06)
+    d = ec.column_diameter(50.0, 5.0, 600.0, molar_mass=60.0)
     assert float(d) > 0.0
+    assert jnp.isnan(ec.column_diameter(50.0, 5.0, 600.0, molar_mass=0.06))  # kg/mol
     assert float(ec.column_height(20.0)) == pytest.approx(20.0 * 0.6 + 4.0, abs=1e-6)
     assert float(ec.vessel_volume(0.01, residence_time=300.0, fill=0.5)) == pytest.approx(
         6.0, rel=1e-6
@@ -188,23 +189,23 @@ def test_sizes_outside_the_correlation() -> None:
 
 def test_interest_formulas_at_and_near_zero() -> None:
     assert float(ec.capital_recovery_factor(0.0, 10.0)) == pytest.approx(0.1)
-    assert float(ec.discounted_payback(1000.0, 250.0, rate=0.0)) == pytest.approx(4.0)
+    assert float(ec.discounted_payback(1000.0, 250.0, discount_rate=0.0)) == pytest.approx(4.0)
     for function in (
         lambda i: ec.capital_recovery_factor(i, 10.0),
-        lambda i: ec.discounted_payback(1000.0, 250.0, rate=i),
+        lambda i: ec.discounted_payback(1000.0, 250.0, discount_rate=i),
     ):
         below, above = float(function(0.9e-7)), float(function(1.1e-7))
         assert below == pytest.approx(above, rel=1e-6)
         slopes = [float(jax.grad(function)(i)) for i in (0.0, 1e-5)]
         assert slopes[0] == pytest.approx(slopes[1], rel=1e-3)
-    assert jnp.isnan(ec.discounted_payback(1000.0, 90.0, rate=0.1))
+    assert jnp.isnan(ec.discounted_payback(1000.0, 90.0, discount_rate=0.1))
 
 
 def test_impossible_sizes_are_nan_with_nan_derivatives() -> None:
     for function, bad in (
         (lambda dt: ec.lmtd(dt, 40.0), -60.0),
         (lambda dt: ec.heat_exchanger_area(1e6, 500.0, dt, -40.0), -60.0),
-        (lambda rho: ec.column_diameter(10.0, rho, 700.0), 800.0),
+        (lambda rho: ec.column_diameter(10.0, rho, 700.0, molar_mass=50.0), 800.0),
         (lambda size: ec.purchased_cost("pump", size), -1.0),
         (lambda cash: ec.discounted_payback(1000.0, cash), 90.0),
     ):
