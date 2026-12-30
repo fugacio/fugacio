@@ -12,6 +12,7 @@ import pytest
 from fugacio.copilot import DesignSession, call_tool, default_registry
 from fugacio.copilot.registry import ToolSpec, check_arguments, fractions, parameters
 from fugacio.sim.cases import CaseWorkspace
+from fugacio.thermo.acceptance import PhysicalAcceptanceError
 
 REGISTRY = default_registry()
 
@@ -145,3 +146,38 @@ STATE = {"z": [0.5, 0.5], "flow": 1.0, "temperature": 300.0, "pressure": 1e5}
 def test_component_names_are_checked(components: list[str], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         call_tool("flash_drum", STATE | {"components": components})
+
+
+FLASH = {
+    "components": ["ethanol", "water"],
+    "z": [0.3, 0.7],
+    "flow": 100.0,
+    "temperature": 356.0,
+    "pressure": 101325.0,
+    "method": "nrtl",
+}
+
+
+@pytest.mark.parametrize("pressure", [1.013, 101.325])
+def test_a_pressure_in_another_unit_is_pointed_out(pressure: float) -> None:
+    result = call_tool("flash_drum", {**FLASH, "pressure": pressure})
+    assert "Pressures are in Pa" in result["check_units"][0]
+    assert "check_units" not in call_tool("flash_drum", FLASH)
+
+
+def test_a_temperature_in_celsius_is_pointed_out() -> None:
+    with pytest.raises(PhysicalAcceptanceError, match=r"83 °C is 356\.15"):
+        call_tool("flash_drum", {**FLASH, "temperature": 83.0})
+    azeotrope = {"components": ["ethanol", "water"], "method": "nrtl", "temperature": 78.0}
+    assert "Temperatures are in K" in call_tool("find_azeotrope", azeotrope)["check_units"][0]
+    # Air is a gas and a liquid at such a temperature.
+    air = {"components": ["nitrogen", "oxygen"], "z": [0.8, 0.2], "flow": 1.0}
+    cold = call_tool("flash_drum", {**air, "temperature": 80.0, "pressure": 1.2e5})
+    assert "check_units" not in cold
+
+
+def test_an_error_about_an_argument_gives_its_unit() -> None:
+    with pytest.raises(ValueError, match=r"not '356 K'; it means: Feed temperature \(K\)"):
+        call_tool("flash_drum", {**FLASH, "temperature": "356 K"})
+    with pytest.raises(ValueError, match=r"pressure \(Feed pressure \(Pa, absolute\)\)"):
+        call_tool("flash_drum", {k: v for k, v in FLASH.items() if k != "pressure"})

@@ -33,6 +33,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo.constants import N_A
+from fugacio.thermo.implicit import _parameter_direction, attach_rule
 from fugacio.thermo.saft.parameters import SaftParameters, segment_diameter
 
 ArrayLike = Array | float
@@ -103,7 +104,6 @@ def _site_map(state: Array, theta: tuple[SaftParameters, Array, Array, Array]) -
 _SITE_TOLERANCE = 1e-12
 
 
-@jax.custom_jvp
 def _solve_sites(theta: tuple[SaftParameters, Array, Array, Array]) -> Array:
     """Solve the bonded-site fixed point ``X = G(X, theta)``.
 
@@ -114,8 +114,12 @@ def _solve_sites(theta: tuple[SaftParameters, Array, Array, Array]) -> Array:
     that misses the tolerance returns NaN, so a failed association term can't
     pass for a converged property.
     """
-    params = theta[0]
-    n = params.m.shape[0]
+    x_star = _iterate_sites(jax.lax.stop_gradient(theta))
+    return attach_rule(_sites_rule, x_star, theta)
+
+
+def _iterate_sites(theta: tuple[SaftParameters, Array, Array, Array]) -> Array:
+    n = theta[0].m.shape[0]
 
     def residual(x: Array) -> Array:
         return x - _site_map(x, theta)
@@ -139,18 +143,13 @@ def _solve_sites(theta: tuple[SaftParameters, Array, Array, Array]) -> Array:
     return jnp.where(jnp.max(jnp.abs(r)) <= _SITE_TOLERANCE, x_star, jnp.nan)
 
 
-@_solve_sites.defjvp
-def _solve_sites_jvp(primals: tuple[Any], tangents: tuple[Any]) -> tuple[Array, Array]:
-    (theta,) = primals
-    (theta_dot,) = tangents
-    x_star = _solve_sites(theta)
+def _sites_rule(x_star: Array, theta: Any, theta_dot: Any) -> Array:
     # Implicit function theorem on the residual G(X, theta) - X = 0:
     # (I - dG/dX) X_dot = dG/dtheta . theta_dot.
-    _, g_theta_dot = jax.jvp(lambda th: _site_map(x_star, th), (theta,), (theta_dot,))
+    g_theta_dot = _parameter_direction(_site_map, x_star, theta, theta_dot)
     jac_x = jax.jacobian(lambda xx: _site_map(xx, theta))(x_star)
     a = jnp.eye(x_star.shape[0]) - jac_x
-    x_dot = jnp.linalg.solve(a, g_theta_dot)
-    return x_star, x_dot
+    return jnp.linalg.solve(a, g_theta_dot)
 
 
 def site_fractions(

@@ -189,3 +189,23 @@ def test_a_result_can_ignore_the_inputs_and_a_report_has_no_derivative():
         return x
 
     jax.grad(status)(1.0)
+
+
+def test_single_precision_inputs_have_derivatives():
+    kernel = compile_kernel(lambda x, y: (x**2, x * y))
+    single = jnp.asarray(3.0, dtype=jnp.float32)
+    for x, y in ((single, 2.0), (single, single), (3.0, single)):
+        for transform in (jax.grad, jax.jacfwd):
+            slope = transform(lambda v, y=y: jnp.sum(jnp.stack(kernel(v, y))))(x)
+            assert float(slope) == pytest.approx(6.0 + float(y))
+
+
+def test_a_complex_result_keeps_its_imaginary_part():
+    kernel = compile_kernel(lambda x: (x * (1.0 + 2.0j), x**2))
+    value, tangent = jax.jvp(lambda x: jnp.imag(kernel(x)[0]), (1.5,), (1.0,))
+    assert value == 3.0 and tangent == 2.0
+
+
+def test_an_empty_input_has_an_empty_derivative():
+    kernel = compile_kernel(lambda x: (x * 2.0, jnp.ones(2)))
+    assert jax.grad(lambda x: jnp.sum(kernel(x)[0]))(jnp.zeros(0)).shape == (0,)

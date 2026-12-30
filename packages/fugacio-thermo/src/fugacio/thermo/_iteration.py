@@ -62,21 +62,26 @@ def known(tree: Any) -> bool:
     return not is_traced(settled(tree, detach=True)) and not _staging()
 
 
-def beneath(function: Callable[..., Any], *arguments: Any, detach: bool = False) -> Any:
+def beneath(
+    function: Callable[..., Any], *arguments: Any, detach: bool = False, closed: bool = False
+) -> Any:
     """Call a function below any transformation that follows derivatives of known numbers.
 
-    Compiled functions then reuse the programs of an ordinary call.
+    Compiled functions then reuse the programs of an ordinary call. If the function closes
+    over a value that a transformation varies, it's called the ordinary way instead.
 
     Args:
-        function: The function. It mustn't use traced values other than its arguments.
+        function: The function.
         *arguments: Its arguments.
         detach: Drop the derivatives of the arguments, and so those of the result.
+        closed: Whether the function is known to use no traced values but its arguments,
+            which saves a search.
 
     Returns:
         The result of the function.
     """
     values = settled(arguments, detach=detach)
-    if is_traced(values) or _staging():
+    if is_traced(values) or _staging() or (not closed and captures_tracer(function)):
         return function(*(jax.lax.stop_gradient(arguments) if detach else arguments))
     with _eval_context():
         return function(*values)
@@ -101,9 +106,6 @@ def while_loop(condition: Callable[..., Any], body: Callable[..., Any], state: A
 
 @partial(jax.custom_jvp, nondiff_argnums=(0,))
 def _primal(function: Callable[..., Any], arguments: Any) -> Any:
-    if captures_tracer(function):
-        # A batched value that the function closes over means nothing below its own trace.
-        return function(*jax.lax.stop_gradient(arguments))
     return beneath(function, *arguments, detach=True)
 
 

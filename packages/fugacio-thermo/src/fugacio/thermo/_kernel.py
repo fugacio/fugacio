@@ -81,7 +81,8 @@ def _bond(leaves: list[Array]) -> Array:
 
     The selection never takes the other branch, so a NaN doesn't spread.
     """
-    anchor = sum(jnp.ravel(x)[0].astype(float) for x in leaves if x.size)
+    # The sum of an empty array is zero, but it still counts as a use of it.
+    anchor = sum((jnp.ravel(x)[0] if x.size else jnp.sum(x)).real.astype(float) for x in leaves)
     return jnp.where(jnp.zeros((), dtype=bool), anchor, 0.0)
 
 
@@ -106,7 +107,10 @@ def _linearize(
         # Statuses and counts have no tangents, which a compiled function couldn't return.
         # A result that ignores the inputs would leave a tracer in the linear map.
         bond = _bond(varied)
-        return [jnp.asarray(x, dtype=float) + bond for x in jax.tree_util.tree_leaves(result)]
+        return [
+            jnp.asarray(x, dtype=jnp.promote_types(jnp.result_type(x), float)) + bond
+            for x in jax.tree_util.tree_leaves(result)
+        ]
 
     varied = [x for on, x in zip(active, moving, strict=True) if on]
     leaves, linear = jax.linearize(value, varied)
@@ -130,7 +134,7 @@ def _value(call: _Call, moving: list[Array], fixed: list[Array]) -> Any:
 
 @partial(jax.custom_jvp, nondiff_argnums=(0,))
 def _evaluate(call: _Call, moving: list[Array], fixed: list[Array]) -> Any:
-    return beneath(partial(_value, call), moving, fixed)
+    return beneath(partial(_value, call), moving, fixed, closed=True)
 
 
 @partial(_evaluate.defjvp, symbolic_zeros=True)
@@ -143,7 +147,7 @@ def _evaluate_jvp(call: _Call, primals: Any, tangents: Any) -> Any:
         for kind in (False, True)
     }
     active = tuple(needed[p] for p in call.parameters)
-    value, linear = beneath(partial(_linearize, call, active), moving, fixed)
+    value, linear = beneath(partial(_linearize, call, active), moving, fixed, closed=True)
     directions: list[Array] = [
         t if g else jnp.zeros_like(x)
         for x, t, g, on in zip(moving, tangents[0], given, active, strict=True)
@@ -161,7 +165,7 @@ def _evaluate_jvp(call: _Call, primals: Any, tangents: Any) -> Any:
     return value, jax.tree_util.tree_unflatten(
         structure,
         [
-            next(pushed) if keep else zero_from_primal(x, symbolic_zeros=True)
+            next(pushed).astype(x.dtype) if keep else zero_from_primal(x, symbolic_zeros=True)
             for keep, x in zip(kept, leaves, strict=True)
         ],
     )
@@ -171,6 +175,11 @@ def compile_kernel(
     function: Callable[..., Any], *, static_argnames: tuple[str, ...] = ()
 ) -> Callable[..., Any]:
     """Compile a function, and share the programs of its derivatives.
+
+    One program serves every input and output, so none of them can be left out. Where one
+    output has an infinite slope, such as a square root at zero, the derivatives of the
+    others with respect to the same input are NaN, even if nothing uses that output.
+    `jax.jit` would drop it. Gate or mask such an output inside the function.
 
     Args:
         function: Function of arrays, and of trees such as streams and property packages.
@@ -186,7 +195,7 @@ def compile_kernel(
     @wraps(function)
     def call(*args: Any, **kwargs: Any) -> Any:
         if not is_traced((args, kwargs)):
-            return beneath(lambda: compiled(*args, **kwargs))
+            return beneath(lambda: compiled(*args, **kwargs), closed=True)
         if not known((args, kwargs)):
             # Part of a larger program, which JAX differentiates as a whole.
             return compiled(*args, **kwargs)

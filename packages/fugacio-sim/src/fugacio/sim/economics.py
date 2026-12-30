@@ -87,6 +87,16 @@ class _Turton(NamedTuple):
     p_max: float = float("inf")
 
 
+#: What each kind's size means and which sizes and pressures its cost covers.
+COST_COVERAGE: dict[str, str] = {
+    "heat_exchanger": "area of 10 to 1000 m^2, up to 140 barg",
+    "pump": "shaft power of 1 to 300 kW, up to 100 barg",
+    "compressor": "fluid power of 450 to 3000 kW",
+    "vessel": "volume of 0.3 to 520 m^3",
+    "tray": "area of one tray of 0.07 to 12.3 m^2",
+    "fired_heater": "duty of 1000 to 100,000 kW, up to 200 barg",
+}
+
 #: Coefficients by equipment kind. The comments name the size attribute. The materials
 #: are carbon steel (CS), stainless steel (SS), nickel alloy (Ni), and titanium (Ti).
 _TURTON: dict[str, _Turton] = {

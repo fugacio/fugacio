@@ -19,13 +19,14 @@ from jax import Array
 
 from fugacio.sim.numerics import SparseJacobian
 from fugacio.sim.stream import Stream
-from fugacio.thermo._iteration import beneath, captures_tracer
+from fugacio.thermo._iteration import beneath, known
 from fugacio.thermo.diagnostics import (
     ConvergenceError,
     SolveReport,
     SolveStatus,
     residual_report,
 )
+from fugacio.thermo.implicit import attach_rule
 from fugacio.thermo.linear import DenseJacobian
 from fugacio.thermo.sparsity import SparsityPattern
 
@@ -498,7 +499,7 @@ class CompiledGraph:
 
     def attach(self, value: Array, parameters: Any, valid: Array) -> Array:
         """Attach assembled implicit derivatives to a detached converged state."""
-        return _graph_solution(self, value, parameters, valid)
+        return attach_rule(partial(_graph_rule, self), value, (parameters, valid))
 
     def diagnose(self) -> dict[str, Any]:
         """Describe actual storage, scalar labels, and graph incidence."""
@@ -527,19 +528,10 @@ class CompiledGraph:
         }
 
 
-@partial(jax.custom_jvp, nondiff_argnums=(0,))
-def _graph_solution(graph: Any, value: Array, parameters: Any, valid: Array) -> Array:
-    return value
-
-
-@partial(_graph_solution.defjvp, symbolic_zeros=True)
-def _graph_jvp(graph: Any, primals: Any, tangents: Any) -> tuple[Array, Array]:
-    value, parameters, valid = primals
-    _, direction, _ = tangents
-    root = _graph_solution(graph, value, parameters, valid)
-    matrix, rhs = graph.linearize(root, parameters, direction)
-    tangent = matrix.solve(-rhs)
-    return root, tangent * jnp.where(valid, 1.0, jnp.nan)
+def _graph_rule(graph: Any, root: Array, inputs: Any, directions: Any) -> Array:
+    parameters, valid = inputs
+    matrix, rhs = graph.linearize(root, parameters, directions[0])
+    return matrix.solve(-rhs) * jnp.where(valid, 1.0, jnp.nan)
 
 
 class SpecifiedGraph:
@@ -642,7 +634,7 @@ class SpecifiedGraph:
 
     def attach(self, value: Array, parameters: Any, valid: Array) -> Array:
         """Attach the full bounded specification system's implicit derivative."""
-        return _graph_solution(self, value, parameters, valid)
+        return attach_rule(partial(_graph_rule, self), value, (parameters, valid))
 
 
 class ResidualGraph:
@@ -702,7 +694,7 @@ class ResidualGraph:
 
     def attach(self, value: Array, parameters: Any, valid: Array) -> Array:
         """Attach implicit derivatives assembled from the same residual blocks."""
-        return _graph_solution(self, value, parameters, valid)
+        return attach_rule(partial(_graph_rule, self), value, (parameters, valid))
 
 
 def _active_direction(direction: Any) -> tuple[tuple[int, ...], tuple[Any, ...]]:
@@ -747,26 +739,11 @@ def _local_linearizer(function: Any, active: tuple[int, ...]) -> Any:
             )
             return primal, push, matrix
 
-        call = assemble if captures_tracer(function) else partial(beneath, assemble)
-        primal, push, matrix = call(local, leaves)
+        primal, push, matrix = beneath(assemble, local, leaves)
         rhs = push(jnp.zeros_like(local), direction) if active else jnp.zeros_like(primal)
         return matrix, rhs
 
     return linearize
-
-
-def _staged(value: Any) -> bool:
-    """Whether a value is unknown until an enclosing trace runs.
-
-    `jax.linearize` puts some values that it knows in tracers too, such as constants from
-    `jnp.asarray`. Operations on those run right away.
-    """
-    while isinstance(value, jax.core.Tracer):
-        partial_value = getattr(value, "pval", None)
-        if partial_value is None or not partial_value.is_known():
-            return True
-        value = partial_value.get_known()
-    return False
 
 
 def _state_matrix(push: Any, local: Array, selected: Any) -> Array:
@@ -779,6 +756,6 @@ def _state_matrix(push: Any, local: Array, selected: Any) -> Array:
     sequential map, retaining bounded direction storage and higher derivatives.
     """
     basis = jnp.eye(local.size, dtype=local.dtype)
-    if any(_staged(leaf) for leaf in jax.tree_util.tree_leaves((push, local, selected))):
+    if not known((push, local, selected)):
         return jax.lax.map(lambda v: push(v, selected), basis).T
     return jnp.stack([push(v, selected) for v in basis]).T

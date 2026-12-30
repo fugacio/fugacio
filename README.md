@@ -82,7 +82,7 @@ fugacio run depropanizer.json --set "pressure=15 bar" --csv streams.csv
 Each run prints a report with the checks, metrics, streams, and duties, and is saved.
 `fugacio sweep`, `optimize`, and `compare` work on the same file. The first run takes about
 a minute to compile. The solvers then stay in your user cache directory, so later commands
-take about ten seconds.
+take up to about fifteen seconds.
 [Saved process cases](https://fugacio.com/process-cases/) covers the format.
 
 ## Limits
@@ -98,9 +98,9 @@ Fugacio is pre-alpha software, and interfaces still change between minor release
   error for a pair without parameters.
 - **Not included:** electrolytes, solids such as ice and hydrates, petroleum assays, and
   multistream exchangers.
-- **Compilation is slow.** The first gradient through a plant with a recycle can take
-  minutes and several gigabytes. [Performance](https://fugacio.com/performance/) explains
-  how to keep it down.
+- **Compilation is slow.** The first gradient through a plant with a column takes more than
+  a minute and a few gigabytes. [Performance](https://fugacio.com/performance/) explains how
+  to keep it down.
 - **Costs are screening estimates**, easily 30% off.
 
 What backs the numbers: tests of balances, thermodynamic identities, and gradients, along
