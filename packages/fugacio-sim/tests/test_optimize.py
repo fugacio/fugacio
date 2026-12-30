@@ -11,6 +11,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 
+from fugacio.sim.dynamics import integrate
 from fugacio.sim.optimize import argmin, least_squares, minimize
 from fugacio.thermo.diagnostics import ConvergenceError, SolveStatus
 
@@ -335,3 +336,63 @@ def test_least_squares_reports_a_fit_that_did_not_finish() -> None:
     assert int(res.report.status) == SolveStatus.MAX_ITERATIONS
     with pytest.raises(ConvergenceError):
         res.check()
+
+
+def test_a_kink_ends_the_search_soon() -> None:
+    # The slope jumps from -1 to 3 at the optimum, so no gradient ever settles at zero.
+    def f(x: jax.Array, _: object) -> jax.Array:
+        return jnp.sum(jnp.abs(x - 1.7) + 2.0 * jnp.maximum(x - 1.7, 0.0)) + 0.1 * x[0] ** 2
+
+    res = minimize(f, jnp.array([0.3]))
+    assert float(res.x[0]) == pytest.approx(1.7, abs=1e-5)
+    assert int(res.n_iter) < 40
+
+
+def test_a_rejected_step_costs_no_gradient() -> None:
+    calls = {"value": 0, "slope": 0}
+
+    def valley(x: jax.Array) -> jax.Array:
+        return 100.0 * (x[1] - x[0] ** 2) ** 2 + (1.0 - x[0]) ** 2
+
+    @jax.custom_jvp
+    def counted(x: jax.Array) -> jax.Array:
+        calls["value"] += 1
+        return valley(x)
+
+    @counted.defjvp
+    def _(primals: tuple, tangents: tuple) -> tuple[jax.Array, jax.Array]:
+        calls["slope"] += 1
+        return counted(*primals), jax.jvp(valley, primals, tangents)[1]
+
+    res = minimize(lambda x, _: counted(x), jnp.array([-1.2, 1.0]), jit=False)
+    assert bool(res.converged)
+    # Every slope counts one value as well, and the result counts another.
+    assert calls["value"] > calls["slope"] + 1
+
+
+def test_bounds_that_hold_a_decision_are_reported() -> None:
+    target = {"a": -1.0, "b": 0.5, "c": 4.0}
+
+    def f(x: dict, _: object) -> jax.Array:
+        return sum((x[k] - target[k]) ** 2 for k in target)
+
+    start = dict.fromkeys(target, 0.6)
+    for solve in (
+        lambda bounds: minimize(f, start, bounds=bounds),
+        lambda bounds: jax.jit(lambda: minimize(f, start, bounds=bounds))(),
+        lambda bounds: least_squares(
+            lambda x, _: jnp.stack([x[k] - target[k] for k in target]), start, bounds=bounds
+        ),
+    ):
+        sides = solve((0.0, 1.0)).at_bound
+        assert {k: float(v) for k, v in sides.items()} == {"a": -1.0, "b": 0.0, "c": 1.0}
+        assert not any(float(v) for v in solve(None).at_bound.values())
+
+
+def test_an_objective_with_only_a_reverse_mode() -> None:
+    def f(rate: jax.Array, _: object) -> jax.Array:
+        path = integrate(lambda t, y, k: -k * y, jnp.asarray(1.0), 0.0, 1.0, rate[0])
+        return (path.y - 0.5) ** 2
+
+    res = minimize(f, jnp.array([0.3]))
+    assert float(res.x[0]) == pytest.approx(float(jnp.log(2.0)), abs=1e-4)
