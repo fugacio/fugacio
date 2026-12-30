@@ -230,6 +230,11 @@ def database_evidence(
                 "One kij can't describe both a water-rich liquid and the phase beside it; "
                 "the solubility of a gas in water can be wrong by a factor of ten."
             )
+    unknown = [name for name in names if get(name).cp_ig is None]
+    if unknown and method != "iapws":
+        assumptions.append(
+            f"No ideal-gas heat capacity for {', '.join(unknown)}: no enthalpy or entropy."
+        )
     table = {
         "nrtl": "_binary_params.py",
         "uniquac": "_binary_params.py",
