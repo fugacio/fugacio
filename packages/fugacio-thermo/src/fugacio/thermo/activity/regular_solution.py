@@ -72,21 +72,6 @@ def regular_solution_ln_gamma(x: Array, volume: Array, delta: Array, t: ArrayLik
     return volume * (delta - delta_bar) ** 2 / (R * t)
 
 
-def regular_solution_gamma(x: Array, volume: Array, delta: Array, t: ArrayLike) -> Array:
-    """Activity coefficients from regular-solution theory.
-
-    Args:
-        x: Liquid mole fractions, shape ``(n,)``.
-        volume: Molar volumes of the pure liquids (m^3/mol), shape ``(n,)``.
-        delta: Solubility parameters (Pa^0.5), shape ``(n,)``.
-        t: Temperature (K).
-
-    Returns:
-        The activity coefficients, shape ``(n,)``.
-    """
-    return jnp.exp(regular_solution_ln_gamma(x, volume, delta, t))
-
-
 def flory_huggins_ln_gamma(x: Array, volume: Array) -> Array:
     """Athermal Flory-Huggins (size-asymmetry) log activity coefficients.
 
@@ -103,19 +88,6 @@ def flory_huggins_ln_gamma(x: Array, volume: Array) -> Array:
     # phi_i / x_i = v_i / sum_j x_j v_j exactly, finite at infinite dilution.
     phi_over_x = volume / jnp.sum(x * volume)
     return jnp.log(phi_over_x) + 1.0 - phi_over_x
-
-
-def flory_huggins_gamma(x: Array, volume: Array) -> Array:
-    """Activity coefficients from the athermal Flory-Huggins model.
-
-    Args:
-        x: Liquid mole fractions, shape ``(n,)``.
-        volume: Molecular sizes, of which only the ratios matter, shape ``(n,)``.
-
-    Returns:
-        The activity coefficients, shape ``(n,)``.
-    """
-    return jnp.exp(flory_huggins_ln_gamma(x, volume))
 
 
 def hildebrand_ln_gamma(x: Array, volume: Array, delta: Array, t: ArrayLike) -> Array:

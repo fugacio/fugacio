@@ -34,6 +34,7 @@ from fugacio.thermo.package import (
     gamma_phi_package,
     helmholtz_package,
 )
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 pytestmark = [pytest.mark.oracle]
 
@@ -86,7 +87,9 @@ def test_nrtl_excess_enthalpy_matches_thermo(x: jnp.ndarray, t: float) -> None:
 def test_gamma_phi_package_liquid_enthalpy_carries_thermo_heat_of_mixing() -> None:
     tc, pc, omega, cp = _consts(["ethanol", "water"])
     model = nrtl(a=jnp.array(_NRTL_A), b=jnp.array(_NRTL_B), alpha=jnp.array(_NRTL_ALPHA))
-    pkg = gamma_phi_package(model, tc, pc, omega, cp)
+    pkg = gamma_phi_package(
+        model, tc, pc, omega, cp, vapor_pressure=vapor_pressures_for(["ethanol", "water"])
+    )
     t, p = 323.15, 1.013e5
     x = jnp.array([0.4, 0.6])
     h_mix = pkg.enthalpy(t, p, x, phase="liquid")

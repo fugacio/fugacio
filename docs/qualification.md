@@ -25,8 +25,8 @@ Fugacio keeps three claims apart, because each needs different evidence:
 The package includes measurements of ethanol and water from several publications. This example fits NRTL to a 2011 paper and predicts the results of a 2012 paper:
 
 ```python
-from fugacio.thermo.experimental import grouped_split, load_corpus
-from fugacio.thermo.measured_regression import fit_measured_nrtl, validate_fit
+from fugacio.thermo import fit_measured_nrtl, load_corpus, validate_fit
+from fugacio.thermo.experimental import grouped_split
 
 pair = {"ethanol", "water"}
 data = tuple(o for o in load_corpus() if set(o.components) == pair)
@@ -78,7 +78,7 @@ The diagnostics report whether the optimizer finished, how well the data determi
 `tabulated_observations` turns a table into the same kind of data. It takes one column per quantity, or a single number for all rows:
 
 ```python
-from fugacio.thermo.experimental import tabulated_observations
+from fugacio.thermo import tabulated_observations
 
 x1 = [0.05, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9]
 p_kpa = [68.6, 86.7, 108.5, 119.3, 121.4, 120.3, 120.6, 117.1]
@@ -105,7 +105,7 @@ Save the fit and load it later. `package_for` builds a package that remembers wh
 
 ```python
 from fugacio.sim import package_for
-from fugacio.thermo.measured_regression import MeasuredFit
+from fugacio.thermo import MeasuredFit
 
 fit.save("ethanol-water-fit.json")
 fit = MeasuredFit.load("ethanol-water-fit.json")

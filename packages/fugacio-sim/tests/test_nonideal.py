@@ -30,7 +30,9 @@ ALKANES = ("n-pentane", "n-hexane", "n-heptane")  # light -> heavy
 def _activity_package(names: list[str], activity) -> GammaPhiPackage:
     arr = component_arrays(names)
     cp = ideal_gas_coeffs([get(n) for n in names])
-    return gamma_phi_package(activity, arr["tc"], arr["pc"], arr["omega"], cp)
+    return gamma_phi_package(
+        activity, arr["tc"], arr["pc"], arr["omega"], cp, vapor_pressure=vapor_pressures_for(names)
+    )
 
 
 def _ternary_vlle_model() -> GammaPhiPackage:
@@ -207,7 +209,7 @@ def test_three_phase_flash_balance_and_positive_flows() -> None:
     gp = _ternary_vlle_model()
     z = jnp.array([0.47, 0.47, 0.06])
     feed = Stream.from_fractions(("water", "benzene", "ethanol"), z, 100.0, 341.0, 101325.0)
-    vapor, liq_i, liq_ii = three_phase_flash(feed, 341.0, 101325.0, model=gp)
+    vapor, liq_i, liq_ii = three_phase_flash(feed, 340.3, 101325.0, model=gp)
     for stream in (vapor, liq_i, liq_ii):
         assert float(stream.total) > 0.0
     total = vapor.n + liq_i.n + liq_ii.n
