@@ -89,6 +89,19 @@ class VaporPressure:
         t = jnp.asarray(t, dtype=float)
         return (t > 0.0) & (t < self.tc)
 
+    @property
+    def condensable(self) -> Array:
+        """Which components are referred to a pure liquid: all, unless some are dissolved gases."""
+        return jnp.ones(self.tc.shape, dtype=bool)
+
+    def reference_pressure(self, t: ArrayLike) -> Array:
+        """Pressure (Pa) at which each reference applies: the component's vapor pressure."""
+        return self.pressure(t)
+
+    def liquid_volumes(self, pure: Array) -> Array:
+        """Molar volumes (m^3/mol) in the liquid, given those of the pure liquids."""
+        return pure
+
 
 jax.tree_util.register_dataclass(
     VaporPressure,

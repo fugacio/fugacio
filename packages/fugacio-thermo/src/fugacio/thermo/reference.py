@@ -20,9 +20,9 @@ low pressure ``phi_i^sat -> 1`` and ``Poynting -> 1``, recovering the familiar
 modified Raoult's law ``p_i = x_i gamma_i Psat_i``. ``Psat_i`` is a measured vapor
 pressure (`fugacio.thermo.vapor_pressure`), because the parameters of an activity
 model were fitted along with one. A cubic EOS supplies only the two corrections.
-This module also has the saturation pressures of the EOS itself and Henry's-law
-constants for non-condensable gases, all differentiable in temperature, pressure, and
-the underlying parameters.
+A gas dissolved in water is referred to Henry's constant instead (`fugacio.thermo.henry`).
+This module also has the saturation pressures of the EOS itself. All of it is
+differentiable in temperature, pressure, and the underlying parameters.
 """
 
 from __future__ import annotations
@@ -191,6 +191,10 @@ def ln_liquid_reference_fugacity(
     Supercritical components carry extrapolated values; gamma-phi callers reject
     states in which such a component is present.
 
+    A dissolved gas (`fugacio.thermo.henry.HenryReferences`) gets Henry's constant. It
+    has no saturation fugacity coefficient, and its Poynting factor starts at the vapor
+    pressure of water and uses its partial molar volume.
+
     Args:
         vapor_pressure: Vapor pressures and critical constants of the components.
         t: Temperature (K).
@@ -206,35 +210,12 @@ def ln_liquid_reference_fugacity(
     ln_f = vapor_pressure.ln_pressure(t)
     if not (poynting or phi_saturation):
         return ln_f
-    psat, tc, pc = jnp.exp(ln_f), vapor_pressure.tc, vapor_pressure.pc
-    omega = jnp.asarray(omega, dtype=float)
+    psat = vapor_pressure.reference_pressure(t)
+    tc, pc, omega = vapor_pressure.tc, vapor_pressure.pc, jnp.asarray(omega, dtype=float)
     if phi_saturation:
         ln_phi = jax.vmap(lambda ps, a, b, c: ln_phi_pure(eos, t, ps, a, b, c, phase="vapor")[0])
-        ln_f = ln_f + ln_phi(psat, tc, pc, omega)
+        ln_f = ln_f + jnp.where(vapor_pressure.condensable, ln_phi(psat, tc, pc, omega), 0.0)
     if poynting:
-        v_l = pure_liquid_volumes(eos, t, psat, tc, pc, omega)
+        v_l = vapor_pressure.liquid_volumes(pure_liquid_volumes(eos, t, psat, tc, pc, omega))
         ln_f = ln_f + v_l * (jnp.asarray(p) - psat) / (R * jnp.asarray(t))
     return ln_f
-
-
-def henry_constant(t: ArrayLike, a: ArrayLike, b: ArrayLike, c: ArrayLike, d: ArrayLike) -> Array:
-    """Henry's-law constant ``H(T) = exp(a + b/T + c ln T + d T)`` (Pa).
-
-    The standard four-parameter correlation for the solubility of a
-    non-condensable gas in a solvent; the liquid fugacity of a Henry component is
-    ``f_i^L = x_i H_i(T)`` (an unsymmetric reference), replacing the
-    saturation-based reference that doesn't exist above the gas's critical
-    temperature.
-
-    Args:
-        t: Temperature (K).
-        a: Constant term.
-        b: Coefficient of ``1/T`` (K).
-        c: Coefficient of ``ln T``.
-        d: Coefficient of ``T`` (1/K).
-
-    Returns:
-        Henry's constant (Pa).
-    """
-    t = jnp.asarray(t)
-    return jnp.exp(a + b / t + c * jnp.log(t) + d * t)

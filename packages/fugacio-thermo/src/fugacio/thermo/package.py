@@ -1542,9 +1542,9 @@ class GammaPhiPackage(_PackageBase):
         x = jnp.asarray(x)
         t_arr = jnp.asarray(t, dtype=float)
         if not is_vapor(phase):
-            psat = self.vapor_pressure.pressure(t_arr)
+            psat = self.vapor_pressure.reference_pressure(t_arr)
             v_l = pure_liquid_volumes(self.eos, t_arr, psat, self.tc, self.pc, self.omega)
-            return jnp.sum(x * v_l)
+            return jnp.sum(x * self.vapor_pressure.liquid_volumes(v_l))
         if self.vapor == "ideal":
             return R * t_arr / jnp.asarray(p, dtype=float)
         return molar_volume(
