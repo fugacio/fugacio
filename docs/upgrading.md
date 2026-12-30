@@ -91,6 +91,11 @@ Some results change too:
 | `fixed_point_with_info(g, x0, theta)` | `fixed_point_with_info(g, params, x0)` |
 | `binodal_curve(model, temperatures=...)` | `binodal_curve(model, t=...)` |
 | `mixture_liquid_volume` and `mixture_surface_tension` | `liquid_mixture_volume` and `liquid_mixture_surface_tension` |
+| `nrtl_gamma`, `uniquac_gamma`, `wilson_gamma`, `margules_gamma`, `van_laar_gamma`, `regular_solution_gamma`, `flory_huggins_gamma` | `gamma(model, x, t)`, or `jnp.exp` of the function's `ln_gamma` twin |
+| `residual_enthalpy(...)`, `residual_entropy(...)`, `residual_gibbs(...)` | `residual_properties(...).enthalpy`, `.entropy`, `.gibbs` |
+| `equilibrium_constant_of(reaction, t)` | `reaction_properties(reaction, t).k` |
+| `parse_reaction(equation, components)` | `Reaction.parse(equation, components).nu` |
+| `gradient_descent` | `levenberg_marquardt`, or an optimizer library |
 | `equilibrium.classify_trivial(z, k, beta, k_wilson, z_factor)` | `equilibrium.classify_single_phase(z, k_wilson, z_factor)` |
 
 - Ideal-gas heat capacities of the common gases and solvents follow the TRC tables within 0.4% from cryogenic temperatures to 1500 K. They were up to four times too low in the cold.
