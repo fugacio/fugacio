@@ -50,6 +50,7 @@ from fugacio.thermo.diagnostics import (
     nan_unless_converged,
     require_converged,
     residual_report,
+    with_status,
 )
 from fugacio.thermo.implicit import bracketed_root_with_info
 
@@ -263,6 +264,28 @@ def _driving_force(t_h: Array, t_c: Array) -> Array:
     return jnp.where(closest > 0.0, zones, closest)
 
 
+def _reach(pkg: PropertyPackage, stream: Stream, p: Array, t: Array) -> tuple[Array, Array]:
+    """The temperature nearest ``t`` that the model covers, and whether it falls short of ``t``.
+
+    An activity model has no liquid above a critical temperature, and a reference fluid
+    has a published range. The other stream can be outside both.
+    """
+    at, p_, z, far = lax.stop_gradient((stream.t, p, stream.z, t))
+    inside = pkg.in_domain(far, p_, z)
+
+    def halve(carry: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
+        near, out, i = carry
+        middle = 0.5 * (near + out)
+        ok = pkg.in_domain(middle, p_, z)
+        return jnp.where(ok, middle, near), jnp.where(ok, out, middle), i + 1
+
+    edge, _, _ = lax.while_loop(
+        lambda carry: ~inside & (carry[2] < 60), halve, (at, far, jnp.asarray(0))
+    )
+    # A flash needs room on both sides of its answer.
+    return jnp.where(inside, t, edge + 1e-6 * (at - edge)), ~inside
+
+
 def _report(
     pkg_h: PropertyPackage,
     pkg_c: PropertyPackage,
@@ -273,6 +296,7 @@ def _report(
     q: Array,
     miss: Array,
     dt: Array,
+    outside: Array,
 ) -> SolveReport:
     """Audit the solved state without linearizing diagnostic-only properties.
 
@@ -311,7 +335,9 @@ def _report(
             jnp.where(empty, 0.0, jnp.maximum(-jnp.min(dt), 0.0) / 300.0),
         ]
     )
-    return residual_report(errors, tol=1e-6, failure=SolveStatus.INFEASIBLE)
+    report = residual_report(errors, tol=1e-6, failure=SolveStatus.INFEASIBLE)
+    covered = pkg_h.in_domain(hot.t, hot.p, hot.z) & pkg_c.in_domain(cold.t, cold.p, cold.z)
+    return with_status(report, ~report.converged & (outside | ~covered), SolveStatus.OUT_OF_DOMAIN)
 
 
 @lru_cache(maxsize=64)
@@ -347,11 +373,12 @@ def _solve(
     zones: int,
     flow: str,
     tol: float,
-) -> tuple[Array, tuple[Array, Array, Array, Array], Array, Array, Array]:
+) -> tuple[Array, tuple[Array, Array, Array, Array], Array, Array, Array, Array]:
     """Duty, what `_curves` returns, the outlet pressures, and the missed specification.
 
-    The last result is zero when the exchanger meets its specification. Otherwise, the
-    duty is as close as the second law allows.
+    The miss is zero when the exchanger meets its specification. Otherwise, the
+    duty is as close as the second law and the property models allow. The last result
+    says whether the limit of a property model is in the way.
     """
     p_hot_out = hot.p - dp_hot
     p_cold_out = cold.p - dp_cold
@@ -359,9 +386,13 @@ def _solve(
     h_cold_in = molar_enthalpy(cold, model=pkg_c)
 
     # Second-law duty cap: hot cooled to the cold inlet, cold heated to the hot inlet.
-    q_hot_max = hot.total * (h_hot_in - pkg_h.mixture_enthalpy(cold.t, p_hot_out, hot.z))
-    q_cold_max = cold.total * (pkg_c.mixture_enthalpy(hot.t, p_cold_out, cold.z) - h_cold_in)
+    # Either stops early if its property model does.
+    t_hot_end, hot_ends = _reach(pkg_h, hot, p_hot_out, cold.t)
+    t_cold_end, cold_ends = _reach(pkg_c, cold, p_cold_out, hot.t)
+    q_hot_max = hot.total * (h_hot_in - pkg_h.mixture_enthalpy(t_hot_end, p_hot_out, hot.z))
+    q_cold_max = cold.total * (pkg_c.mixture_enthalpy(t_cold_end, p_cold_out, cold.z) - h_cold_in)
     q_max = jnp.maximum(smallest(jnp.stack([q_hot_max, q_cold_max])), 1e-9)
+    outside = jnp.where(q_hot_max < q_cold_max, hot_ends, cold_ends)
 
     curves, residual = _curve_functions(spec, zones, flow)
     theta_curves: Any = (pkg_h, pkg_c, hot, cold, h_hot_in, h_cold_in, p_hot_out, p_cold_out)
@@ -386,18 +417,27 @@ def _solve(
         found, room = found & ~empty & (inlets > 0.0), room & ~empty
         q = jnp.where(found, root.value, jnp.where(room, 1.0, 0.0)) * q_max
         # At the duty cap, one end pinches. It takes an infinite size to get there, so
-        # a size whose root is out of reach differs from the cap by roundoff only.
-        miss = jnp.where(found | ((room | empty) & (value >= 0.0)), 0.0, 1.0)
+        # a size whose root is out of reach differs from the cap by roundoff only. The
+        # limit of a property model isn't a pinch.
+        capped = (room & ~outside) | empty
+        miss = jnp.where(found | (capped & (value >= 0.0)), 0.0, 1.0)
     else:
         if spec == "duty":
             wanted = value
         elif spec == "t_hot_out":
-            wanted = hot.total * (h_hot_in - pkg_h.mixture_enthalpy(value, p_hot_out, hot.z))
+            t, short = _reach(pkg_h, hot, p_hot_out, value)
+            wanted = hot.total * (h_hot_in - pkg_h.mixture_enthalpy(t, p_hot_out, hot.z))
         else:
-            wanted = cold.total * (pkg_c.mixture_enthalpy(value, p_cold_out, cold.z) - h_cold_in)
+            t, short = _reach(pkg_c, cold, p_cold_out, value)
+            wanted = cold.total * (pkg_c.mixture_enthalpy(t, p_cold_out, cold.z) - h_cold_in)
         q = clamp(wanted, 0.0, q_max)
         miss = jnp.abs(q - wanted) / jnp.maximum(jnp.abs(wanted), 1e-3 * q_max)
-    return q, curves(q, theta_curves), p_hot_out, p_cold_out, miss
+        if spec == "duty":
+            outside = outside & (wanted > q_max)
+        else:
+            outside = short | (outside & (wanted > q_max))
+            miss = jnp.where(short, 1.0, miss)
+    return q, curves(q, theta_curves), p_hot_out, p_cold_out, miss, outside
 
 
 def heat_exchanger(
@@ -508,7 +548,7 @@ def heat_exchanger(
     else:
         spec, value = "ua", jnp.asarray(area, dtype=float) * jnp.asarray(u, dtype=float)
 
-    q, (t_h, t_c, hot_vapor, cold_vapor), p_hot_out, p_cold_out, miss = _solve(
+    q, (t_h, t_c, hot_vapor, cold_vapor), p_hot_out, p_cold_out, miss, outside = _solve(
         pkg_h,
         pkg_c,
         _nonempty(hot),
@@ -542,7 +582,7 @@ def heat_exchanger(
         min_approach=smallest(dt),
         hot_curve=t_h,
         cold_curve=t_c,
-        report=_report(pkg_h, pkg_c, hot, cold, hot_out, cold_out, q, miss, dt),
+        report=_report(pkg_h, pkg_c, hot, cold, hot_out, cold_out, q, miss, dt, outside),
     )
     if not check:
         return result

@@ -9,7 +9,8 @@ every size when both sides change phase, and (6) the
 implicit gradient of the ``UA``-specified duty against a finite difference.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from importlib import import_module
 from typing import NamedTuple
 
@@ -46,6 +47,7 @@ def test_energy_audit_never_differentiates_its_property_calls(monkeypatch, compi
             hot.p - dp_h,
             cold.p - dp_c,
             jnp.zeros(()),
+            jnp.asarray(False),
         )
 
     def outlet(pkg, stream, temperature, pressure, vapor):
@@ -347,3 +349,30 @@ def test_a_nearly_pure_stream_condenses_partly(names, method, p, index, impurity
     # A pure fluid condenses at the rate of the duty over its latent heat.
     latent = float(phases[1] - phases[0])
     assert float(jax.grad(liquid)(duty)) == pytest.approx(1.0 / latent, rel=20 * impurity + 1e-6)
+
+
+def test_steam_hotter_than_the_critical_point_of_the_other_side() -> None:
+    """The model of the cold side has no liquid at the steam's temperature, or need of one."""
+    names = ("ethanol", "water")
+    models = {"model_hot": package_for(("water",)), "model_cold": package_for(names, "nrtl")}
+    steam = Stream.from_fractions(("water",), jnp.array([1.0]), 0.9, 600.0, 8e5)
+    cold = Stream.from_fractions(names, jnp.array([0.9, 0.1]), 1.6, 330.0, 1e5)
+
+    def rate(t: jax.Array, **spec: float) -> jax.Array:
+        return heat_exchanger(replace(steam, t=t), cold, **models, **spec).duty
+
+    base = heat_exchanger(steam, cold, duty=3e4, **models)
+    for spec in ({"ua": base.ua}, {"t_cold_out": base.cold_out.t}):
+        assert float(rate(steam.t, **spec)) == pytest.approx(3e4, rel=1e-6)
+    pinched = heat_exchanger(steam, cold, min_approach=10.0, zones=6, **models)
+    assert float(pinched.min_approach) == pytest.approx(10.0, abs=1e-5)
+    ua = float(base.ua)
+    slope = float(jax.grad(partial(rate, ua=ua))(steam.t))
+    difference = float(rate(steam.t + 0.01, ua=ua) - rate(steam.t - 0.01, ua=ua)) / 0.02
+    assert slope == pytest.approx(difference, rel=1e-5)
+
+    # Past the critical point of ethanol, the model has no answer.
+    for spec in ({"t_cold_out": 560.0}, {"duty": 1.2e5}, {"ua": 1e6, "zones": 1}):
+        result = heat_exchanger(replace(steam, n=steam.n * 9), cold, check=False, **models, **spec)
+        assert int(result.report.status) == int(SolveStatus.OUT_OF_DOMAIN)
+        assert float(result.cold_out.t) == pytest.approx(513.9, abs=0.1)

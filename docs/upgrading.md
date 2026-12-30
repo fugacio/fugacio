@@ -73,7 +73,7 @@ Some results change too:
 - Binary diagrams run from 0 to 1 by default. Azeotrope searches find heterogeneous azeotropes too, and mark them with `heterogeneous`.
 - `heater` takes any `vapor_fraction` for a mixture, not only 0 and 1.
 - `compressor` and `turbine` raise `ValueError` for a liquid whose model gives it the same energy at any pressure, such as NRTL. They used to return zero work. Use `pump`, or a cubic equation of state.
-- `heat_exchanger` with `ua`, `area`, or `min_approach` now works when the curves pinch inside the exchanger. It used to fail or return half of the largest possible duty.
+- `heat_exchanger` with `ua`, `area`, or `min_approach` now works when the curves pinch inside the exchanger. It used to fail or return half of the largest possible duty. It also works when the hot stream enters above a critical temperature of a cold stream that uses an activity model.
 - `minimize`, `argmin`, and `least_squares` use new methods that scale the problem themselves. Remove any scaling that you added to help them. Their `tol` is now relative.
 - `argmin` raises when an optimization fails under `jax.grad` too, instead of returning NaN derivatives. Compiled code still gets NaN.
 - A failed solve in compiled code has NaN derivatives everywhere. Some, such as those of a flowsheet or a column, used to be zero.
