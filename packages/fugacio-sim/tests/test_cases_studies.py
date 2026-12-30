@@ -325,6 +325,14 @@ def test_sweep_table_for_a_spreadsheet(runner):
     assert second["duty, kW"] == ""
 
 
+def test_cli_refuses_a_table_named_like_a_workbook(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    example_case().save("heater.json")
+    assert main(["run", "heater.json", "--csv", "run.xlsx"]) == 1
+    assert "name it .csv" in capsys.readouterr().err
+    assert not (tmp_path / "run.xlsx").exists()
+
+
 def test_cli_describes_every_command_and_offers_overrides_only_to_run(capsys):
     for argv in (["--help"], ["--version"], ["sweep", "--help"], ["run", "--help"]):
         with pytest.raises(SystemExit) as stopped:
