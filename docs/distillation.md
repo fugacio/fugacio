@@ -221,6 +221,29 @@ result.bottoms.z[0]     # 1.54e-05, so 15 ppm of acetone is left
 result.distillate.z[0]  # 0.2497
 ```
 
+A reboiler can make the stripping vapor instead. Leave out the condenser, feed the top stage, and give one specification, such as the boilup ratio. This column stabilizes a condensate by boiling its light components out:
+
+```python
+from fugacio.sim import ColumnFeed, boilup_ratio, rigorous_column
+
+condensate = Stream.from_fractions(
+    ("methane", "propane", "n-decane"),
+    jnp.array([0.09, 0.23, 0.68]),
+    flow=100.0, t=320.0, p=10e5,
+)
+result = rigorous_column(
+    [ColumnFeed(condensate, stage=1)],
+    n_stages=10,
+    p=10e5,
+    condenser=None,
+    specs=[boilup_ratio(2.0)],
+)
+result.bottoms.z[1]   # 0.01235, so 1.2% of propane is left
+result.reboiler_duty  # 6.673e+06 W
+```
+
+Such a column has a smallest boilup ratio. If the feed is colder than its boiling point, it condenses the first of the vapor, and below that ratio nothing leaves the top. The error then gives the smallest ratio that the column can have.
+
 ## Use a column in a flowsheet
 
 A [flowsheet](flowsheeting.md) unit can return a column result directly. The outlets are the distillate, the bottoms, and any side draws, in that order, and the flowsheet keeps the column's duties and report. In an [equation-oriented](equation-oriented.md) flowsheet, use the `Column` block.
@@ -233,7 +256,7 @@ Newton's method needs a good starting point, and a column with tight purities is
 
 1. It estimates the product flows from your specifications, and a starting profile from a few bubble-point sweeps. A column without a condenser and a reboiler starts at the temperature that its feeds would reach if you mixed them, because a hot stripping gas hardly warms the liquid it meets.
 2. It starts up a column with those product flows and a set reflux ratio. A real column settles into its steady state from almost any starting point, and the solver follows it there with implicit time steps that quickly grow into Newton steps.
-3. It moves from that column to your specifications: at once if it can, or in stages if it can't. A reacting column starts with only as much volume as its first profile can bear, and the volume grows along the way.
+3. It moves from that column to your specifications: at once if it can, or in stages if it can't. A reboiled stripper with a set boilup ratio or duty searches for the product rate that gives it instead. A reacting column starts with only as much volume as its first profile can bear, and the volume grows along the way.
 
 A reactive column can have several steady states at the same specifications, as real ones do. The solver returns the one that it reaches from a column with little reaction. If that branch of solutions ends before the full volume, it lets the column drift to another one and goes on from there. To look for others, start from the `warm_start()` of a different column, such as one with a larger volume.
 

@@ -463,6 +463,12 @@ class _Structure:
         return self.reboiler is not None
 
     @property
+    def seeks_rate(self) -> bool:
+        """Whether a stripper's one specification rises with the rate of its top product."""
+        sought = self.spec_kinds in (("boilup_ratio",), ("reboiler_duty",))
+        return sought and not self.has_condenser and not self.reacting
+
+    @property
     def n_unknowns(self) -> int:
         return self.n * (2 * self.c + 1) + int(self.has_condenser) + int(self.has_reboiler)
 
@@ -1043,25 +1049,49 @@ def _liquid_fed(pkg: PropertyPackage, feeds: Sequence[Stream]) -> Array:
     return jnp.sum(jnp.stack(shares))
 
 
-def _boiled_off(pkg: PropertyPackage, theta: dict[str, Any], feeds: Sequence[Stream]) -> Array:
-    """Rough rate of the vapor from the top of a stripper with a set boilup ratio (mol/s).
+def _boiled_off(
+    pkg: PropertyPackage, theta: dict[str, Any], feeds: Sequence[Stream], st: _Structure
+) -> Array:
+    """Rough rate of the vapor from the top of a stripper with a set boilup or duty (mol/s).
 
-    About half of the reboiler's vapor condenses again, because it heats the feed on its way
-    down. Unless there's much more of it, it carries the light components only. The estimate
-    stays below their total, because a column that splits the feed exactly there is hard to
-    move away from.
+    The heat balance of the whole column gives what the reboiler must do for a rate, if the
+    products divide as in one flash. The reboiler also heats the feed, so a cold feed needs
+    some boilup before any vapor leaves the top at all.
     """
-    boilup, f_total = theta["specs"][0], theta["f_total"]
-    fed = jnp.sum(theta["f"], axis=0)
+    f_total = theta["f_total"]
+    z = jnp.sum(theta["f"], axis=0) / f_total
     p = jnp.mean(theta["p"])
-    liquid = _liquid_fed(pkg, feeds)
-    rate = f_total - liquid + 0.5 * liquid * boilup / (1.0 + boilup)
-    share = jnp.minimum(1.0 - liquid / f_total + 0.1, 0.9)
-    middle = _flash_temperature(pkg, p, fed / f_total, share)
-    k = pkg.k_seed(middle, p, fed / f_total)
-    light = jnp.sum(fed * k / (1.0 + k))
-    rate = jnp.where(rate < 1.65 * light, jnp.minimum(rate, light), rate)
-    return jnp.clip(rate, 0.05 * f_total, 0.95 * f_total)
+    brought = jnp.sum(theta["hf"] + theta["q"]) / f_total
+
+    def needed(share: Array) -> Array:
+        t = _flash_temperature(pkg, p, z, share)
+        k = pkg.k_seed(t, p, z)
+        x = z / (1.0 - share + share * k)
+        x = x / jnp.sum(x)
+        k = _k_estimate(pkg, t, p, x)
+        x = z / (1.0 - share + share * k)
+        y = k * x
+        x, y = x / jnp.sum(x), y / jnp.sum(y)
+        bottom = _stage_temperatures(pkg, t[None], p[None], x[None], steps=6)[0]
+        steam = _k_estimate(pkg, bottom, p, x) * x
+        h_l = pkg.enthalpy(bottom, p, x, phase="liquid")
+        latent = pkg.enthalpy(bottom, p, steam / jnp.sum(steam), phase="vapor") - h_l
+        duty = share * pkg.enthalpy(t, p, y, phase="vapor") + (1.0 - share) * h_l - brought
+        if st.spec_kinds == ("reboiler_duty",):
+            return duty * f_total
+        return duty / ((1.0 - share) * jnp.maximum(latent, 0.1 * _H_MOLAR_SCALE))
+
+    def halve(_: int, bounds: tuple[Array, Array]) -> tuple[Array, Array]:
+        low, high = bounds
+        middle = 0.5 * (low + high)
+        enough = needed(middle) > theta["specs"][0]
+        return jnp.where(enough, low, middle), jnp.where(enough, middle, high)
+
+    # No less can leave than the vapor that comes with the feeds.
+    least = 1.0 - _liquid_fed(pkg, feeds) / f_total
+    least = jnp.clip(least + 0.002, 0.002, 0.97)
+    low, high = jax.lax.fori_loop(0, 14, halve, (least, jnp.asarray(0.98)))
+    return 0.5 * (low + high) * f_total
 
 
 def _calm_volume(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
@@ -1087,6 +1117,37 @@ class _Traffic(NamedTuple):
     liquid: Array
     vapor: Array
     ratio: Array
+
+
+def _barely_boiled(
+    pkg: PropertyPackage, theta: dict[str, Any], vapor_fed: Array, flow: _Traffic
+) -> tuple[Array, Array, _Traffic]:
+    """Profile of a stripper whose reboiler makes little more than what leaves the top.
+
+    Every stage then holds the feeds' own liquid, at their own temperature. Only the last
+    one is hotter, because its liquid has lost what the vapor took.
+    """
+    f_total, rate, n = theta["f_total"], theta["traffic"]["distillate_rate"], theta["p"].size
+    fed = jnp.sum(theta["f"], axis=0)
+    z, p = fed / f_total, theta["p"]
+    t = _mixed_temperature(pkg, jnp.mean(p), z, jnp.sum(theta["hf"] + theta["q"]) / f_total)
+    share = jnp.clip(vapor_fed / f_total, 0.0, 0.98)
+    x = z / (1.0 - share + share * pkg.k_seed(t, jnp.mean(p), z))
+    k = _k_estimate(pkg, t, jnp.mean(p), x / jnp.sum(x))
+    x = z / (1.0 - share + share * k)
+    x = x / jnp.sum(x)
+    top = k * x
+    left = jnp.maximum(fed - rate * top / jnp.sum(top), 1e-3 * fed)
+    left = left / jnp.sum(left)
+    hot = _stage_temperatures(pkg, t[None], p[-1:], left[None], steps=8)[0]
+    risen = jnp.maximum(rate - vapor_fed, 1e-3 * f_total)
+    liquid = jnp.full(n, f_total - rate + risen).at[-1].set(f_total - rate)
+    vapor = jnp.full(n, risen).at[0].set(rate)
+    return (
+        jnp.full(n, t).at[-1].set(hot),
+        jnp.tile(x, (n, 1)).at[-1].set(left),
+        flow._replace(liquid=liquid, vapor=vapor),
+    )
 
 
 def _seed(
@@ -1287,6 +1348,11 @@ def _seed(
         lambda a, b: jnp.stack([a, b]), (swept, x_swept, flow), (t, x, start)
     )
     best, plain = jax.vmap(profile)(*starts)
+    if st.has_reboiler and not st.has_condenser:
+        plain = profile(*_barely_boiled(pkg, theta, jnp.sum(f_vap), flow))
+        # The first one to try depends on how much vapor rises inside the column.
+        calm = (jnp.sum(f_vap) > 0.0) & (d_guess - jnp.sum(f_vap) < 0.1 * jnp.sum(f_liq))
+        best, plain = jnp.where(calm, plain, best), jnp.where(calm, best, plain)
     return best, plain, flow.ratio
 
 
@@ -1366,6 +1432,10 @@ class _March(NamedTuple):
     tries: Array  # Newton steps taken toward the goal
     iterations: Array
     volume: Array  # share of the reacting volume that the relaxed column has
+    top: Array  # distillate rate of the relaxed column
+    kept: Array  # distillate rate of `accepted`
+    low: Array  # largest rate known to be too small for the specification, and its value
+    high: Array  # smallest rate known to be too large for the specification, and its value
     done: Array
     failed: Array
 
@@ -1450,8 +1520,8 @@ def _solve(
     if st.reacting:
         # A reaction can make more moles than are fed, but it's slow in the first column.
         rate = jnp.clip(rate, 0.05 * fixed["f_total"], 0.95 * fixed["f_total"])
-    if known is None and st.spec_kinds == ("boilup_ratio",):
-        rate = _boiled_off(pkg, fixed, feeds)
+    if known is None and st.seeks_rate:
+        rate = _boiled_off(pkg, fixed, feeds, st)
     ratio = hints.get("reflux_ratio", jnp.asarray(1.5))
     if "reflux_ratio" not in hints and known is not None and not st.has_reboiler:
         # Without a reboiler, the condenser returns what's left of the vapor that was fed.
@@ -1501,6 +1571,7 @@ def _solve(
     encode, decode, residual, jacobian, rows, extra = _system(st, fixed, linear_solver)
     fixed = {**fixed, **extra}
 
+    zero, one = jnp.asarray(0.0), jnp.asarray(1.0)
     targets = _spec_goals(fixed, st)
     first_draws = _sustainable_draws(fixed, fixed["traffic"]["reflux_ratio"], st)
 
@@ -1536,6 +1607,8 @@ def _solve(
         }
         path = {"relaxing": m.relaxing, "goals": goals, "rate": rate}
         changed = {"draws": draws, "path": path}
+        if st.seeks_rate:
+            changed["traffic"] = {**fixed["traffic"], "distillate_rate": m.top}
         if st.reacting:
             # A fast reaction reaches equilibrium long before the full volume, so equal
             # steps in the logarithm of the volume are about equally hard.
@@ -1546,6 +1619,14 @@ def _solve(
         """Go on from a converged column: to the specifications, or closer to them."""
         stride = jnp.where(m.relaxing, 1.0, jnp.where(m.tries <= 5, 3.0, 1.5) * m.stride)
         reached = jnp.where(m.relaxing, 0.0, m.goal)
+        if st.seeks_rate:
+            made = measures(m.u, th)[0]
+            here = jnp.stack([m.top, made])
+            m = m._replace(
+                kept=jnp.where(m.relaxing, m.top, m.kept),
+                low=jnp.where(m.relaxing & (made < targets[0]), here, m.low),
+                high=jnp.where(m.relaxing & (made >= targets[0]), here, m.high),
+            )
         return m._replace(
             accepted=m.u,
             origin=jnp.where(m.relaxing, measures(m.u, th), m.origin),
@@ -1626,13 +1707,22 @@ def _solve(
             stuck = rate > 1e9
             again = stuck & ~m.restarted
             u_next = jnp.where(good, settled, jnp.where(damped, part, m.u))
-            return m._replace(
+            if st.seeks_rate:
+                # A new rate that's too far from the last column's isn't worth insisting on.
+                far = m.relaxed & ~good & (m.rate > 1.0)
+                nearer = m.kept + 0.25 * (m.top - m.kept)
+                tiny = jnp.abs(nearer - m.kept) < 1e-6 * fixed["f_total"]
+                back = m._replace(u=m.accepted, top=nearer, rate=jnp.asarray(1e-6), failed=tiny)
+            after = m._replace(
                 u=jnp.where(again, plain, u_next),
                 rate=jnp.where(again, 1e-6, jnp.where(damped, m.rate, rate)),
                 tries=jnp.where(again, 0, tries),
                 restarted=m.restarted | again,
                 failed=stuck & m.restarted,
             )
+            if st.seeks_rate:
+                after = jax.tree_util.tree_map(partial(jnp.where, far), back, after)
+            return after
 
         def track(_: None) -> _March:
             tries = m.tries + 1
@@ -1660,6 +1750,23 @@ def _solve(
                 goal=jnp.where(drift, 1.0, retry.goal),
                 failed=retry.failed & ~drift,
             )
+            if st.seeks_rate:
+                # Where a little boilup changes the product a lot, steps in the boilup fail,
+                # but a column with a set rate still converges. So search for the rate.
+                width = m.high[0] - m.low[0]
+                part = (targets[0] - m.low[1]) / (m.high[1] - m.low[1])
+                part = jnp.where(jnp.isfinite(part), 0.25 + 0.5 * jnp.clip(part, 0.0, 1.0), 0.5)
+                retry = m._replace(
+                    u=m.accepted,
+                    relaxing=jnp.asarray(True),
+                    restarted=m.restarted | m.relaxed,
+                    rate=jnp.asarray(1e-6),
+                    top=jnp.where(m.relaxed, m.low[0] + part * width, m.top),
+                    goal=one,
+                    stride=one,
+                    tries=jnp.asarray(0),
+                    failed=m.relaxed & (width < 1e-6 * fixed["f_total"]),
+                )
             return jax.tree_util.tree_map(
                 partial(jnp.where, good), m._replace(u=u, tries=tries), retry
             )
@@ -1684,7 +1791,6 @@ def _solve(
             None,
         )
 
-    zero, one = jnp.asarray(0.0), jnp.asarray(1.0)
     march = jax.lax.while_loop(
         cond,
         body,
@@ -1702,6 +1808,10 @@ def _solve(
             tries=jnp.asarray(0),
             iterations=jnp.asarray(0),
             volume=first_volume,
+            top=rate,
+            kept=rate,
+            low=jnp.stack([fixed["f_total"] - _liquid_fed(pkg, feeds), jnp.asarray(jnp.nan)]),
+            high=jnp.stack([fixed["f_total"], jnp.asarray(jnp.nan)]),
             done=jnp.asarray(False),
             failed=jnp.asarray(False),
         ),

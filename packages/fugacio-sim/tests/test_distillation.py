@@ -30,6 +30,7 @@ from fugacio.sim import (
     fenske_min_stages,
     package_for,
     purity,
+    reboiler_duty,
     recovery,
     reflux_ratio,
     relative_volatility,
@@ -515,6 +516,56 @@ def test_a_reboiled_stripper_reaches_any_practical_boilup() -> None:
     assert tops == sorted(tops)
     # The light components leave first, and then the heavy one has to follow.
     assert 20.0 < tops[0] < tops[2] < 28.0 < tops[3]
+
+
+@pytest.mark.parametrize(
+    ("temperature", "boilup"), [(320.0, 0.03), (320.0, 0.3), (420.0, 0.2), (250.0, 2.0)]
+)
+def test_a_reboiled_stripper_of_a_wide_boiling_feed_reaches_its_boilup(
+    temperature: float, boilup: float
+) -> None:
+    feed = _stream(HYDROCARBONS, [8.0, 20.0, 60.0], temperature, 10e5)
+    column = rigorous_column(
+        [ColumnFeed(feed, 1)], 10, p=10e5, condenser=None, specs=[boilup_ratio(boilup)]
+    )
+    assert float(column.boilup_ratio) == pytest.approx(boilup, rel=1e-7)
+    # The same column follows from its duty.
+    again = rigorous_column(
+        [ColumnFeed(feed, 1)],
+        10,
+        p=10e5,
+        condenser=None,
+        specs=[reboiler_duty(column.reboiler_duty)],
+    )
+    assert float(again.distillate.total) == pytest.approx(float(column.distillate.total), rel=1e-6)
+
+
+def test_a_reboiled_stripper_takes_a_feed_that_is_mostly_vapor() -> None:
+    feed = _stream(("ethanol", "water"), [30.0, 70.0], 360.0, 1.013e5)
+    package = package_for(("ethanol", "water"), "nrtl")
+    fed = float(package.flash_pt(feed.t, feed.p, feed.z).beta) * 100.0
+
+    def column(boilup: float) -> RigorousColumnResult:
+        specs = [boilup_ratio(boilup)]
+        return rigorous_column(
+            [ColumnFeed(feed, 1)], 20, p=1.013e5, condenser=None, specs=specs, model=package
+        )
+
+    tops = [float(column(b).distillate.total) for b in (0.05, 0.5, 5.0)]
+    assert 50.0 < fed < tops[0] < tops[1] < tops[2]
+
+
+def test_a_boilup_that_the_cold_feed_condenses_is_refused() -> None:
+    feed = _stream(("ethanol", "water"), [10.0, 90.0], 340.0, 1.013e5)
+    with pytest.raises(ConvergenceError, match=r"boilup_ratio 0\.035\d* instead of 0\.01"):
+        rigorous_column(
+            [ColumnFeed(feed, 1)],
+            10,
+            p=1.013e5,
+            condenser=None,
+            specs=[boilup_ratio(0.01)],
+            model="nrtl",
+        )
 
 
 def test_a_rectifier_starts_from_the_reflux_that_its_feed_leaves() -> None:
