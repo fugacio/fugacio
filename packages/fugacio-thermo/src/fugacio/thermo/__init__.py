@@ -15,7 +15,7 @@ The public surface is grouped as:
   `ActivityModel` objects;
 * **group contribution**: `unifac_activity`, `joback_estimate`;
 * **reference state**: `ln_liquid_reference_fugacity`,
-  `poynting_factor`, `henry_constant`;
+  `poynting_factor`, and `henry_constant` for a gas dissolved in water;
 * **reference fluids**: `fugacio.thermo.helmholtz`, multiparameter
   Helmholtz EOS of the REFPROP/CoolProp class (IAPWS-95 water/steam,
   Span-Wagner CO2, ...) with differentiable saturation lines, steam-table
@@ -225,6 +225,7 @@ from fugacio.thermo.helmholtz import (
 from fugacio.thermo.helmholtz import (
     surface_tension as reference_surface_tension,
 )
+from fugacio.thermo.henry import henry_constant, henry_gases, henry_references
 from fugacio.thermo.ideal import (
     cp_ig,
     enthalpy_ig,
@@ -298,7 +299,6 @@ from fugacio.thermo.reactions import (
 )
 from fugacio.thermo.reference import (
     antoine_psat,
-    henry_constant,
     ln_liquid_reference_fugacity,
     poynting_factor,
     pure_liquid_volumes,
@@ -570,6 +570,8 @@ __all__ = [
     "heat_of_vaporization",
     "helmholtz_package",
     "henry_constant",
+    "henry_gases",
+    "henry_references",
     "heterogeneous_azeotrope",
     "hildebrand_ln_gamma",
     "ideal_gas_coeffs",

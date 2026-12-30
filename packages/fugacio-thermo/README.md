@@ -57,7 +57,8 @@ solve are nonfinite.
   `dew_pressure_saft`, and `psat_saft` (each with a `_with_info` form), and
   differentiable parameter regression (`fit_saft_pure`, `fit_saft_kij`).
 - **Reference state**: pure-liquid reference fugacity (`ln_liquid_reference_fugacity`),
-  the `poynting_factor`, saturation fugacity coefficient, and `henry_constant`.
+  the `poynting_factor`, saturation fugacity coefficient, and
+  `henry_constant` for 14 gases dissolved in water.
 - **EOS phase equilibrium**: `rachford_rice`, `flash_pt`, `psat_eos`,
   `bubble_pressure_eos`, and `dew_pressure_eos`, each with a `_with_info` form.
 - **Non-ideal (gamma-phi) VLE**: `flash_pt_gamma`, `bubble_pressure_gamma`,

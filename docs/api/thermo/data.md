@@ -14,4 +14,6 @@ Guide: [Components](../../components.md)
 
 ::: fugacio.thermo.vapor_pressure
 
+::: fugacio.thermo.henry
+
 ::: fugacio.thermo.constants
