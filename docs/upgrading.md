@@ -90,6 +90,10 @@ Some results change too:
 | `helmholtz_package_for("propane")` | `package_for(("propane",), "reference")` |
 | `package_for(("propane",), "iapws")`, or a saved case with that method | `"reference"` for any fluid but water |
 | `diffcheck.max_jacobian_error(f, x)` | Compare `jax.jacobian(f)(x)` with `diffcheck.finite_difference_jacobian(f, x)` |
+| `newton_system_with_info(residual, x0, theta)` | `newton_system_with_info(residual, params, x0)`, the order that every other solver uses |
+| `fixed_point_with_info(g, x0, theta)` | `fixed_point_with_info(g, params, x0)` |
+| `binodal_curve(model, temperatures=...)` | `binodal_curve(model, t=...)` |
+| `mixture_liquid_volume` and `mixture_surface_tension` | `liquid_mixture_volume` and `liquid_mixture_surface_tension` |
 | `equilibrium.classify_trivial(z, k, beta, k_wilson, z_factor)` | `equilibrium.classify_single_phase(z, k_wilson, z_factor)` |
 
 - Ideal-gas heat capacities of the common gases and solvents follow the TRC tables within 0.4% from cryogenic temperatures to 1500 K. They were up to four times too low in the cold.
@@ -101,6 +105,7 @@ Some results change too:
 - `fit_nrtl_binary` and `fit_uniquac_binary` use measured vapor pressures, and warn if they have to estimate or extrapolate one. They used to estimate all of them without a word, which gives other parameters, so refit yours. The copilot's `fit_activity_parameters` had the same fault.
 - If you call `gamma_phi_package` yourself, pass `vapor_pressure=vapor_pressures_for(names)`. Without it, the vapor pressures are estimates. Refit any parameters of your own against the new ones.
 - About 90 other wrong values in the component database are fixed, mostly liquid viscosities and surface tensions.
+- Swap the second and third arguments in every call to `newton_system_with_info` and `fixed_point_with_info`. If you miss one and both are arrays of the same shape, nothing raises an error, and the solver uses your first guess as the parameters.
 - UNIFAC covers 362 components instead of 97, and the NRTL table 299 pairs instead of 186. A UNIFAC mixture whose groups have no interaction parameters now raises `KeyError`.
 - Components can also be given by formula or synonym. A formula that several isomers share raises an error.
 - A phase that doesn't exist at a temperature and pressure gives NaN, and so does a reference fluid outside its published range. Both used to give a plausible number.
@@ -164,6 +169,11 @@ Some results change too:
 - A column feed below the pressure of its stage, and a separator outlet above its inlet pressure, fail the operating limits.
 
 ### Copilot
+
+| Before | After |
+| --- | --- |
+| `steam_turbine` with `mass_flow_kg_s`, `inlet_pressure_pa`, `inlet_temperature_k`, `outlet_pressure_pa` | `mass_flow`, `pressure`, `temperature`, `pressure_out`, in the same units |
+| `steam_state` with `enthalpy_kj_kg` or `entropy_kj_kg_k` | `enthalpy` or `entropy`, in the same units |
 
 - Every tool call is checked against the tool's schema, so an unknown or mistyped argument gets an error instead of being ignored.
 - `composite_curves` no longer takes `points` or `film_coefficient`, and `size_column` no longer takes `pressure_barg`. The `reactor` and `reactive_flash` tools take a list of equations, and return a list of extents.

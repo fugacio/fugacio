@@ -376,7 +376,10 @@ def reaction_tool_specs() -> list[ToolSpec]:
             parameters=parameters(
                 {
                     "temperature": numbers("Temperatures (K)", low=2),
-                    "rate_constant": numbers("Rate constant at each temperature", low=2),
+                    "rate_constant": numbers(
+                        "Rate constant at each temperature (any unit; the prefactor gets the same)",
+                        low=2,
+                    ),
                 }
             ),
             run=_fit_kinetics,

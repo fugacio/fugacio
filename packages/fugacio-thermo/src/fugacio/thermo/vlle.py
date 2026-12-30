@@ -178,7 +178,7 @@ def _solve_three_phases(
         _, _, x_i, x_ii, y = phases(theta[3], jnp.exp(state[0]), jnp.exp(state[1]))
         return jnp.stack(k_values(theta, x_i / jnp.sum(x_i), x_ii / jnp.sum(x_ii), y / jnp.sum(y)))
 
-    solved = fixed_point_with_info(g, jnp.nan_to_num(seed), theta, tol, max_iter)
+    solved = fixed_point_with_info(g, theta, jnp.nan_to_num(seed), tol, max_iter)
     bv, b2, x_i, x_ii, y = phases(z, jnp.exp(solved.value[0]), jnp.exp(solved.value[1]))
     b1 = 1.0 - bv - b2
     # The unclipped root: every phase fraction must be a fraction.

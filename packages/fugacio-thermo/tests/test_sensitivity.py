@@ -36,7 +36,7 @@ def test_linearize_reuses_primal_and_matches_both_jacobian_orientations(
 
 def test_reusable_implicit_linearization_jit_reverse_and_higher_derivatives():
     def solve(x):
-        result = newton_system_with_info(lambda y, t: y**2 - t, jnp.ones(4), x, tol=1e-12)
+        result = newton_system_with_info(lambda y, t: y**2 - t, x, jnp.ones(4), tol=1e-12)
         return jnp.sum(result.value**3)[None], result.report.converged
 
     x = jnp.array([1.1, 1.2, 1.3, 1.4])
