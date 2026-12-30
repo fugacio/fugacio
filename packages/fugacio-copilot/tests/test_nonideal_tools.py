@@ -209,5 +209,6 @@ def test_fit_activity_parameters_recovers_low_residual() -> None:
         },
     )
     assert res["model"] == "nrtl"
-    # A good fit exists (data come from an NRTL), so the residual should be small.
-    assert res["rmse_pa"] < 0.02 * (sum(p_data) / len(p_data))
+    # The data come from an NRTL model over the same measured vapor pressures.
+    assert res["rmse_pa"] < 1e-3 * (sum(p_data) / len(p_data))
+    assert "Perry" in res["vapor_pressures"]["water"]
