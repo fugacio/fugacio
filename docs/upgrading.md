@@ -95,6 +95,12 @@ Some results change too:
 | `fixed_point_with_info(g, x0, theta)` | `fixed_point_with_info(g, params, x0)` |
 | `binodal_curve(model, temperatures=...)` | `binodal_curve(model, t=...)` |
 | `mixture_liquid_volume` and `mixture_surface_tension` | `liquid_mixture_volume` and `liquid_mixture_surface_tension` |
+| `nrtl_gamma`, `uniquac_gamma`, `wilson_gamma`, `margules_gamma`, `van_laar_gamma`, `regular_solution_gamma`, `flory_huggins_gamma` | `gamma(model, x, t)`, or `jnp.exp` of the function's `ln_gamma` twin |
+| `residual_enthalpy(...)`, `residual_entropy(...)`, `residual_gibbs(...)` | `residual_properties(...).enthalpy`, `.entropy`, `.gibbs` |
+| `equilibrium_constant_of(reaction, t)` | `reaction_properties(reaction, t).k` |
+| `parse_reaction(equation, components)` | `Reaction.parse(equation, components).nu` |
+| `gradient_descent` | `levenberg_marquardt`, or an optimizer library |
+| `margules_excess_gibbs`, `volume_fractions`, `gibbs_ig_mixture`, `energy_flash_report`, and `saturation_fugacity_coefficient` from `fugacio.thermo` | Import them from `fugacio.thermo.activity` (the first two), `.ideal`, `.package`, and `.reference` |
 | `equilibrium.classify_trivial(z, k, beta, k_wilson, z_factor)` | `equilibrium.classify_single_phase(z, k_wilson, z_factor)` |
 
 - Ideal-gas heat capacities of the common gases and solvents follow the TRC tables within 0.4% from cryogenic temperatures to 1500 K. They were up to four times too low in the cold.
@@ -104,7 +110,8 @@ Some results change too:
 - NRTL, UNIQUAC, and UNIFAC packages use measured vapor pressures. They used to take them from Peng-Robinson, which is off by up to 10% for water and alcohols. The ethanol and water azeotrope at 1 atm moves from 96% to 88% ethanol, and the measured value is 89%.
 - UNIQUAC parameters from the database come with the molecular sizes that they were fitted with, so ethanol and water have an azeotrope in UNIQUAC too.
 - `fit_nrtl_binary` and `fit_uniquac_binary` use measured vapor pressures, and warn if they have to estimate or extrapolate one. They used to estimate all of them without a word, which gives other parameters, so refit yours. The copilot's `fit_activity_parameters` had the same fault.
-- If you call `gamma_phi_package` yourself, pass `vapor_pressure=vapor_pressures_for(names)`. Without it, the vapor pressures are estimates. Refit any parameters of your own against the new ones.
+- `nrtl_from_database` and `uniquac_from_database` raise `KeyError` for a pair without parameters, as `package_for` does. They used to take it as ideal without a word. Pass `strict=False` if that's what you want.
+- If you call `gamma_phi_package` yourself, pass `vapor_pressure=vapor_pressures_for(names)`. Without it, the vapor pressures are estimates, and the call warns you, as `bubble_pressure_gamma`, `flash_vlle`, and their relatives now do. Refit any parameters of your own against the new ones.
 - About 90 other wrong values in the component database are fixed, mostly liquid viscosities and surface tensions.
 - Swap the second and third arguments in every call to `newton_system_with_info` and `fixed_point_with_info`. If you miss one and both are arrays of the same shape, nothing raises an error, and the solver uses your first guess as the parameters.
 - UNIFAC covers 362 components instead of 97, and the NRTL table 299 pairs instead of 186. A UNIFAC mixture whose groups have no interaction parameters now raises `KeyError`.

@@ -108,7 +108,7 @@ bubble.value        # 117398 Pa
 bubble.composition  # [0.7087, 0.2913]
 ```
 
-Without `vapor_pressure`, these functions estimate the curves from the critical constants. The estimate can be 10% off for an alcohol, so pass the measured ones when you know the components.
+Without `vapor_pressure`, these functions estimate the curves from the critical constants, and warn you. The estimate can be 10% off for an alcohol, so pass the measured ones when you know the components.
 
 To use the model in a unit or a column, wrap it in a package:
 

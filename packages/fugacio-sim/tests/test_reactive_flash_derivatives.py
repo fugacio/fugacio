@@ -12,6 +12,7 @@ from fugacio.thermo import Reaction, component_arrays, get
 from fugacio.thermo.activity.models import nrtl
 from fugacio.thermo.ideal import ideal_gas_coeffs
 from fugacio.thermo.package import gamma_phi_package
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 NAMES = ("acetic acid", "ethanol", "ethyl acetate", "water")
 
@@ -28,7 +29,12 @@ def test_jitted_reactive_flash_differentiates_activity_feed_and_thermochemistry(
     def objective(q):
         activity = nrtl(a=q * direction, b=jnp.zeros((4, 4)), alpha=alpha)
         model = gamma_phi_package(
-            activity, constants["tc"], constants["pc"], constants["omega"], cp
+            activity,
+            constants["tc"],
+            constants["pc"],
+            constants["omega"],
+            cp,
+            vapor_pressure=vapor_pressures_for(NAMES),
         )
         rx = replace(
             system, formation_gibbs=system.formation_gibbs + q * jnp.array([0.0, 0.0, 10.0, 0.0])

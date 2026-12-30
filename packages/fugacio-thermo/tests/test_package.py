@@ -57,7 +57,9 @@ def _cubic(names: list[str] = LIGHT) -> CubicPackage:
 def _ethanol_water() -> GammaPhiPackage:
     names = ["ethanol", "water"]
     tc, pc, omega, cp = _consts(names)
-    return gamma_phi_package(nrtl_from_database(names), tc, pc, omega, cp)
+    return gamma_phi_package(
+        nrtl_from_database(names), tc, pc, omega, cp, vapor_pressure=vapor_pressures_for(names)
+    )
 
 
 @dataclass(frozen=True)
