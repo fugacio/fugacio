@@ -13,6 +13,7 @@ and the property formulas simultaneously.
 
 import jax
 import jax.numpy as jnp
+import pytest
 
 from fugacio.thermo import helmholtz as hh
 from fugacio.thermo.helmholtz.terms import residual_alpha
@@ -115,6 +116,52 @@ def test_density_solve_gradient_matches_finite_difference() -> None:
     rho = float(rho_of_p(jnp.asarray(p)))
     kappa_t = float(hh.isothermal_compressibility(WATER, rho, t))
     assert abs(ad / (rho * kappa_t) - 1.0) < 1e-9
+
+
+@pytest.mark.parametrize("mode", [jax.jacfwd, jax.jacrev])
+def test_inverse_states_obey_the_gibbs_equation(mode) -> None:
+    """``dh = T ds + v dp`` fixes every slope, for a liquid, a vapor, and two phases."""
+
+    def by_enthalpy(x: jax.Array) -> jax.Array:
+        state = hh.state_ph(WATER, x[0], x[1])
+        return jnp.stack([state.s, state.t])
+
+    def by_entropy(x: jax.Array) -> jax.Array:
+        return hh.state_ps(WATER, x[0], x[1]).h
+
+    slopes, inverse = jax.jit(mode(by_enthalpy)), jax.jit(mode(by_entropy))
+    for p, h in ((1e5, 2000.0), (1e5, 20000.0), (1e5, 51000.0), (300e5, 40000.0)):
+        state = hh.state_ph(WATER, p, h)
+        (ds_dp, ds_dh), (dt_dp, dt_dh) = slopes(jnp.array([p, h]))
+        dh_dp, dh_ds = inverse(jnp.array([p, float(state.s)]))
+        assert float(ds_dh * state.t) == pytest.approx(1.0, rel=1e-9)
+        assert float(ds_dp * state.t * state.rho) == pytest.approx(-1.0, rel=1e-7)
+        assert float(dh_ds / state.t) == pytest.approx(1.0, rel=1e-9)
+        assert float(dh_dp * state.rho) == pytest.approx(1.0, rel=1e-7)
+        if bool(state.two_phase):
+            assert float(dt_dh) == pytest.approx(0.0, abs=1e-12)
+        else:
+            assert float(dt_dh * state.cp) == pytest.approx(1.0, rel=1e-9)
+            throttling = float(hh.joule_thomson(WATER, state.rho, state.t))
+            assert float(dt_dp) == pytest.approx(throttling, rel=1e-7)
+
+
+def test_second_derivative_of_an_inverse_state() -> None:
+    def temperature(h: jax.Array) -> jax.Array:
+        return hh.state_ph(WATER, 1e5, h).t
+
+    h, step = 51000.0, 5.0
+    slope = jax.grad(temperature)
+    difference = (slope(h + step) - slope(h - step)) / (2 * step)
+    assert float(jax.grad(slope)(h)) == pytest.approx(float(difference), rel=1e-5)
+
+
+def test_a_gradient_does_not_compile_the_search_again(caplog: pytest.LogCaptureFixture) -> None:
+    hh.state_ph(WATER, 1e5, 20000.0)
+    with jax.log_compiles():
+        jax.grad(lambda p: 1.5 * hh.state_ph(WATER, p, 20000.0).s)(1e5)
+    assert "Finished XLA compilation" in caplog.text
+    assert "XLA compilation of jit(_search_inverse)" not in caplog.text
 
 
 def test_latent_heat_gradient_vanishes_at_critical_point() -> None:

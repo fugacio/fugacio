@@ -33,26 +33,27 @@ differentiable and jit/vmap-composable.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
-from typing import Any
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo._gating import gate_tree
+from fugacio.thermo.diagnostics import nan_unless_converged
 from fugacio.thermo.helmholtz import props
 from fugacio.thermo.helmholtz.density import density_root
 from fugacio.thermo.helmholtz.fluids import HelmholtzFluid, in_published_range
 from fugacio.thermo.helmholtz.saturation import (
     T_SAT_MAX_FRACTION,
-    saturation_densities,
+    boiling_state_with_info,
+    both_phases,
+    saturation_densities_with_info,
     saturation_pressure_with_info,
-    saturation_temperature,
-    saturation_temperature_with_info,
 )
-from fugacio.thermo.implicit import bracketed_root_with_info
+from fugacio.thermo.implicit import bracketed_root_with_info, implicit_solution
 
 ArrayLike = Array | float
 
@@ -99,71 +100,46 @@ jax.tree_util.register_dataclass(
 )
 
 
-def _single_phase_state(fluid: HelmholtzFluid, t: Array, p: Array, rho: Array) -> FluidState:
-    return FluidState(
-        t=t,
-        p=p,
-        rho=rho,
-        z=p / (rho * fluid.gas_constant * t),
-        u=props.internal_energy(fluid, rho, t),
-        h=props.enthalpy(fluid, rho, t),
-        s=props.entropy(fluid, rho, t),
-        g=props.gibbs_energy(fluid, rho, t),
-        cv=props.isochoric_heat_capacity(fluid, rho, t),
-        cp=props.isobaric_heat_capacity(fluid, rho, t),
-        w=props.speed_of_sound(fluid, rho, t),
-        q=jnp.asarray(jnp.nan),
-        two_phase=jnp.asarray(False),
-    )
+def _bulk_state(
+    fluid: HelmholtzFluid, t: Array, p: Array, rho: Array, q: Array, two_phase: Array | bool
+) -> FluidState:
+    """Every bulk property but ``cv``, ``cp``, and ``w`` of one or two phases.
 
+    ``rho`` holds the densities of the liquid and the vapor (mol/m^3). A single-phase
+    state has its own density in both places, and ``q`` is then ignored.
+    """
+    phase = both_phases(fluid, rho, t)
+    two_phase = jnp.asarray(two_phase)
+    vapor = jnp.where(two_phase, q, 0.0)
 
-def _mixture_state(fluid: HelmholtzFluid, t: Array, p: Array, q: Array) -> FluidState:
-    rho_liquid, rho_vapor = saturation_densities(fluid, t)
-    volume = (1.0 - q) / rho_liquid + q / rho_vapor
-    h = (1.0 - q) * props.enthalpy(fluid, rho_liquid, t) + q * props.enthalpy(fluid, rho_vapor, t)
-    s = (1.0 - q) * props.entropy(fluid, rho_liquid, t) + q * props.entropy(fluid, rho_vapor, t)
-    u = (1.0 - q) * props.internal_energy(fluid, rho_liquid, t) + q * props.internal_energy(
-        fluid, rho_vapor, t
-    )
+    def bulk(values: Array) -> Array:
+        return (1.0 - vapor) * values[0] + vapor * values[1]
+
+    volume = bulk(1.0 / rho)
+    h, s = bulk(phase.h), bulk(phase.s)
     nan = jnp.asarray(jnp.nan)
     return FluidState(
         t=t,
         p=p,
         rho=1.0 / volume,
         z=p * volume / (fluid.gas_constant * t),
-        u=u,
+        u=bulk(phase.u),
         h=h,
         s=s,
-        g=h - t * s,
+        g=jnp.where(two_phase, h - t * s, phase.g[0]),
         cv=nan,
         cp=nan,
         w=nan,
-        q=q,
-        two_phase=jnp.asarray(True),
-    )
-
-
-def _select(two_phase: Array, mixture: FluidState, single: FluidState) -> FluidState:
-    """Branch-free selection between a dome state and a single-phase state."""
-
-    def pick(a: Array, b: Array) -> Array:
-        return jnp.where(two_phase, a, b)
-
-    return FluidState(
-        t=pick(mixture.t, single.t),
-        p=pick(mixture.p, single.p),
-        rho=pick(mixture.rho, single.rho),
-        z=pick(mixture.z, single.z),
-        u=pick(mixture.u, single.u),
-        h=pick(mixture.h, single.h),
-        s=pick(mixture.s, single.s),
-        g=pick(mixture.g, single.g),
-        cv=pick(mixture.cv, single.cv),
-        cp=pick(mixture.cp, single.cp),
-        w=pick(mixture.w, single.w),
-        q=pick(mixture.q, single.q),
+        q=jnp.where(two_phase, q, jnp.nan),
         two_phase=two_phase,
     )
+
+
+def _with_calorics(fluid: HelmholtzFluid, state: FluidState, rho: Array) -> FluidState:
+    """Add ``cv``, ``cp``, and ``w``, which only a single phase of density ``rho`` has."""
+    single = props.caloric_properties(fluid, rho, state.t)
+    cv, cp, w = (jnp.where(state.two_phase, jnp.nan, value) for value in single)
+    return replace(state, cv=cv, cp=cp, w=w)
 
 
 def _checked(state: FluidState, ok: Array, inputs: Any) -> FluidState:
@@ -177,20 +153,39 @@ def _checked(state: FluidState, ok: Array, inputs: Any) -> FluidState:
 
 
 @partial(jax.jit, static_argnames=("phase",))
-def _state_tp(fluid: HelmholtzFluid, t: Array, p: Array, phase: str) -> FluidState:
-    subcritical = t < fluid.t_critical
+def density_tp(fluid: HelmholtzFluid, t: Array, p: Array, phase: str) -> tuple[Array, Array]:
+    """The density behind `state_tp`, for a caller that needs few of the properties.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+        p: Pressure (Pa).
+        phase: One of the phases of `state_tp`.
+
+    Returns:
+        The density (mol/m^3), and whether the state exists in the published range. Its
+        value and derivative aren't gated, so the caller must act on the second result.
+    """
     ok = in_published_range(fluid, t, p)
     if phase == "auto":
         # Stability against the solved saturation line. Above the critical
         # temperature there's one branch, so either side leads to the state.
         t_sat = jnp.clip(t, fluid.t_triple, T_SAT_MAX_FRACTION * fluid.t_critical)
-        liquid = p > jax.lax.stop_gradient(saturation_pressure_with_info(fluid, t_sat).value)
+        frozen, t_sat = jax.lax.stop_gradient((fluid, t_sat))
+        liquid = p > saturation_pressure_with_info(frozen, t_sat).value
     else:
         liquid = jnp.asarray(phase == "liquid")
         if phase == "supercritical":
-            ok = ok & ~subcritical
+            ok = ok & (t >= fluid.t_critical)
     rho, found = density_root(fluid, t, p, liquid)
-    return _checked(_single_phase_state(fluid, t, p, rho), ok & found, (fluid, t, p))
+    return rho, ok & found
+
+
+@partial(jax.jit, static_argnames=("phase",))
+def _state_tp(fluid: HelmholtzFluid, t: Array, p: Array, phase: str) -> FluidState:
+    rho, ok = density_tp(fluid, t, p, phase)
+    state = _bulk_state(fluid, t, p, jnp.stack([rho, rho]), jnp.asarray(0.0), False)
+    return _checked(_with_calorics(fluid, state, rho), ok, (fluid, t, p))
 
 
 def state_tp(
@@ -227,9 +222,11 @@ def state_tp(
 
 @jax.jit
 def _state_tq(fluid: HelmholtzFluid, t: Array, q: Array) -> FluidState:
-    solved = saturation_pressure_with_info(fluid, t)
+    solved = saturation_densities_with_info(fluid, t)
+    pressures = both_phases(fluid, solved.value, t).p
     ok = solved.report.converged & (q >= 0.0) & (q <= 1.0)
-    return _checked(_mixture_state(fluid, t, solved.value, q), ok, (fluid, t, q))
+    state = _bulk_state(fluid, t, 0.5 * (pressures[0] + pressures[1]), solved.value, q, True)
+    return _checked(state, ok, (fluid, t, q))
 
 
 def state_tq(fluid: HelmholtzFluid, t: ArrayLike, q: ArrayLike) -> FluidState:
@@ -252,9 +249,10 @@ def state_tq(fluid: HelmholtzFluid, t: ArrayLike, q: ArrayLike) -> FluidState:
 
 @jax.jit
 def _state_pq(fluid: HelmholtzFluid, p: Array, q: Array) -> FluidState:
-    solved = saturation_temperature_with_info(fluid, p)
+    solved = boiling_state_with_info(fluid, p)
     ok = solved.report.converged & (q >= 0.0) & (q <= 1.0)
-    return _checked(_mixture_state(fluid, solved.value, p, q), ok, (fluid, p, q))
+    state = _bulk_state(fluid, solved.value[2], p, solved.value[:2], q, True)
+    return _checked(state, ok, (fluid, p, q))
 
 
 def state_pq(fluid: HelmholtzFluid, p: ArrayLike, q: ArrayLike) -> FluidState:
@@ -275,51 +273,138 @@ def state_pq(fluid: HelmholtzFluid, p: ArrayLike, q: ArrayLike) -> FluidState:
     return _state_pq(fluid, jnp.asarray(p, dtype=float), jnp.asarray(q, dtype=float))
 
 
-def _inverse_state(fluid: HelmholtzFluid, p: Array, target: Array, prop: str) -> FluidState:
-    """Shared ``(P, h)`` / ``(P, s)`` resolution; ``prop`` is ``"h"`` or ``"s"``."""
-    value = props.enthalpy if prop == "h" else props.entropy
+class InverseState(NamedTuple):
+    """The solved variables of a ``(P, h)`` or ``(P, s)`` state.
 
+    Attributes:
+        t: Temperature (K).
+        rho: Densities of the liquid and the vapor (mol/m^3), shape ``(2,)``. A
+            single-phase state has its own density in both places.
+        q: Vapor quality, which means nothing for a single-phase state.
+        two_phase: Whether the state lies inside the vapor-liquid dome.
+        ok: Whether the state exists in the published range. The other values and their
+            derivatives aren't gated, so the caller must act on this.
+    """
+
+    t: Array
+    rho: Array
+    q: Array
+    two_phase: Array
+    ok: Array
+
+
+@partial(jax.jit, static_argnames=("prop",))
+def _search_inverse(fluid: HelmholtzFluid, p: Array, target: Array, prop: str) -> InverseState:
+    """Find a ``(P, h)`` or ``(P, s)`` state. The inputs must be detached.
+
+    It's compiled apart from the derivative, so that a gradient outside a larger compiled
+    function doesn't compile the search again.
+    """
     # Saturation state at this pressure (clipped into the subcritical band; the
     # clipped solve also runs, and is discarded, for a supercritical pressure).
     p_sat = jnp.clip(p, fluid.p_triple, 0.9999 * fluid.p_critical)
-    t_sat = saturation_temperature(fluid, p_sat)
-    rho_liquid_sat, rho_vapor_sat = saturation_densities(fluid, t_sat)
-    value_liquid = value(fluid, rho_liquid_sat, t_sat)
-    value_vapor = value(fluid, rho_vapor_sat, t_sat)
+    boiling = boiling_state_with_info(fluid, p_sat)
+    saturated = nan_unless_converged(boiling.value, boiling.report)
+    rho_sat, t_sat = saturated[:2], saturated[2]
+    value_liquid, value_vapor = getattr(both_phases(fluid, rho_sat, t_sat), prop)
 
     subcritical = p < fluid.p_critical
     two_phase = subcritical & (target >= value_liquid) & (target <= value_vapor)
-    q = jnp.clip((target - value_liquid) / (value_vapor - value_liquid), 0.0, 1.0)
+    q = (target - value_liquid) / (value_vapor - value_liquid)
 
     # One side of the dome is known to hold a single-phase state, so one root
     # solve on one density branch covers every case. Above the critical pressure,
     # the branch changes from liquid to vapor at the critical temperature, where
     # both starts lead to the same density.
     liquid = target < value_liquid
-    scale = fluid.gas_constant * (fluid.t_reducing if prop == "h" else 1.0)
     t_low = jnp.where(subcritical & ~liquid, t_sat, fluid.t_triple)
     t_high = jnp.where(subcritical & liquid, t_sat, fluid.t_max)
-    dense = jax.lax.stop_gradient(jnp.where(subcritical, liquid, True))
+    dense = jnp.where(subcritical, liquid, True)
 
     def residual(t: Array, params: tuple[HelmholtzFluid, Array, Array, Array]) -> Array:
         f, pp, tt, side = params
         rho, _ = density_root(f, t, pp, side)
-        return (value(f, rho, t) - tt) / scale
+        return (getattr(props.phase_properties(f, rho, t), prop) - tt) / _scale(f, prop)
 
     solved = bracketed_root_with_info(
         residual, (fluid, p, target, dense), t_low, t_high, 1e-9, 200, gate=False
     )
     rho, found = density_root(fluid, solved.value, p, dense)
-    single_ok = solved.report.converged & found
-    single = _single_phase_state(fluid, solved.value, p, rho)
-    mixture = _mixture_state(fluid, t_sat, p, q)
-    ok = (two_phase | single_ok) & (p >= fluid.p_triple) & (p <= fluid.p_max)
-    return _checked(_select(two_phase, mixture, single), ok, (fluid, p, target))
+    in_range = (p >= fluid.p_triple) & (p <= fluid.p_max)
+    return InverseState(
+        t=jnp.where(two_phase, t_sat, solved.value),
+        rho=jnp.where(two_phase, rho_sat, rho),
+        q=jnp.where(two_phase, q, 0.0),
+        two_phase=two_phase,
+        ok=(two_phase | (solved.report.converged & found)) & in_range,
+    )
+
+
+def _scale(fluid: HelmholtzFluid, prop: str) -> float:
+    return fluid.gas_constant * (fluid.t_reducing if prop == "h" else 1.0)
+
+
+def _inverse_equations(x: Array, params: Any, *, prop: str) -> Array:
+    """What a ``(P, h)`` or ``(P, s)`` state solves, in ``(ln delta_l, ln delta_v, T/Tc, q)``."""
+    fluid, p, target, two_phase, quality = params
+    t, q = x[2] * fluid.t_critical, x[3]
+    phase = both_phases(fluid, jnp.exp(x[:2]) * fluid.rho_reducing, t)
+    values = getattr(phase, prop)
+    pressures = phase.p / p - 1.0
+    chemical = (phase.g[0] - phase.g[1]) / (fluid.gas_constant * t)
+    bulk = (1.0 - q) * values[0] + q * values[1]
+    scale = _scale(fluid, prop)
+    coexisting = jnp.stack([pressures[0], pressures[1], chemical, (bulk - target) / scale])
+    single = jnp.stack([pressures[0], x[1] - x[0], (values[0] - target) / scale, q - quality])
+    return jnp.where(two_phase, coexisting, single)
+
+
+@partial(jax.jit, static_argnames=("prop",))
+def _attach_inverse(
+    fluid: HelmholtzFluid, p: Array, target: Array, found: InverseState, prop: str
+) -> InverseState:
+    """Differentiate a state that `_search_inverse` found."""
+    logs = jnp.log(found.rho / fluid.rho_reducing)
+    x = implicit_solution(
+        partial(_inverse_equations, prop=prop),
+        jnp.concatenate([logs, jnp.stack([found.t / fluid.t_critical, found.q])]),
+        (fluid, p, target, found.two_phase, found.q),
+        jnp.asarray(True),
+    )
+    rho = jnp.exp(x[:2]) * fluid.rho_reducing
+    return found._replace(t=x[2] * fluid.t_critical, rho=rho, q=x[3])
+
+
+def inverse_state(fluid: HelmholtzFluid, p: Array, target: Array, prop: str) -> InverseState:
+    """Solve for the state with a given pressure and enthalpy or entropy.
+
+    The search is detached. Its result solves one small system of equations, which
+    gives the derivative without differentiating the nested searches.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        p: Pressure (Pa).
+        target: Molar enthalpy (J/mol) or entropy (J/mol/K).
+        prop: ``"h"`` or ``"s"``.
+
+    Returns:
+        The state.
+    """
+    found = _search_inverse(*jax.lax.stop_gradient((fluid, p, target)), prop)
+    return _attach_inverse(fluid, p, target, found, prop)
 
 
 @jax.jit
-def _state_ph(fluid: HelmholtzFluid, p: Array, h: Array) -> FluidState:
-    return _inverse_state(fluid, p, h, "h")
+def _inverse_properties(
+    fluid: HelmholtzFluid, p: Array, target: Array, found: InverseState
+) -> FluidState:
+    state = _bulk_state(fluid, found.t, p, found.rho, found.q, found.two_phase)
+    return _checked(_with_calorics(fluid, state, found.rho[0]), found.ok, (fluid, p, target))
+
+
+def _state_inverse(fluid: HelmholtzFluid, p: ArrayLike, target: ArrayLike, prop: str) -> FluidState:
+    p, target = jnp.asarray(p, dtype=float), jnp.asarray(target, dtype=float)
+    return _inverse_properties(fluid, p, target, inverse_state(fluid, p, target, prop))
 
 
 def state_ph(fluid: HelmholtzFluid, p: ArrayLike, h: ArrayLike) -> FluidState:
@@ -340,12 +425,7 @@ def state_ph(fluid: HelmholtzFluid, p: ArrayLike, h: ArrayLike) -> FluidState:
         The state and its properties. They're NaN if the solve failed or the state lies outside the
         fluid's range.
     """
-    return _state_ph(fluid, jnp.asarray(p, dtype=float), jnp.asarray(h, dtype=float))
-
-
-@jax.jit
-def _state_ps(fluid: HelmholtzFluid, p: Array, s: Array) -> FluidState:
-    return _inverse_state(fluid, p, s, "s")
+    return _state_inverse(fluid, p, h, "h")
 
 
 def state_ps(fluid: HelmholtzFluid, p: ArrayLike, s: ArrayLike) -> FluidState:
@@ -363,11 +443,14 @@ def state_ps(fluid: HelmholtzFluid, p: ArrayLike, s: ArrayLike) -> FluidState:
         The state and its properties. They're NaN if the solve failed or the state lies outside the
         fluid's range.
     """
-    return _state_ps(fluid, jnp.asarray(p, dtype=float), jnp.asarray(s, dtype=float))
+    return _state_inverse(fluid, p, s, "s")
 
 
 __all__ = [
     "FluidState",
+    "InverseState",
+    "density_tp",
+    "inverse_state",
     "state_ph",
     "state_pq",
     "state_ps",
