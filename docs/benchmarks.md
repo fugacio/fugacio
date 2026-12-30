@@ -8,37 +8,37 @@ description: Recorded run times and memory use for Fugacio's columns and plant s
 
 The raw records, including the failed attempts of earlier versions, are in the repository's [`benchmarks` directory](https://github.com/fugacio/fugacio/tree/main/benchmarks). Here, 1 GB is \(10^9\) bytes, and peak memory is the largest resident size of the process.
 
-All the current results come from one revision, on December 29, 2026. The studies ran one after another in a cloud Linux machine with four CPUs and JAX 0.10.1.
+All the current results come from one revision, on December 30, 2026. The studies ran one after another in a cloud Linux machine with four CPUs and JAX 0.10.1.
 
 ## Plants
 
 | Study | Time, s | Memory, GB | Evidence |
 | --- | ---: | ---: | --- |
-| Depropanizer with heat recovery, 16 stages: optimize annual cost | 265.5 | 4.102 | Four optimizer iterations, and a final cold-start audit |
-| Ethanol-water NRTL train, 12 stages: sensitivities | 182.0 | 3.043 | Seven audited runs and six finite-difference checks |
-| 24 heaters, one derivative of total duty | 49.2 | 1.139 | Audited runs and repeated derivatives |
+| Depropanizer with heat recovery, 16 stages: optimize annual cost | 125.8 | 2.425 | Four optimizer iterations, and a final cold-start audit |
+| Ethanol-water NRTL train, 12 stages: sensitivities | 103.8 | 2.082 | Seven audited runs and six finite-difference checks |
+| 24 heaters, one derivative of total duty | 41.9 | 0.958 | Audited runs and repeated derivatives |
 
-Compilation dominates all three. In the depropanizer study, the first linearization of the plant took 152.1 s and the second took 19.2 s. After that, each new design point took 2 to 4 s. In the ethanol train, the only linearization took 114.0 s. The largest relative error against finite differences was \(7.0 \times 10^{-7}\).
+Compilation dominates all three. In the depropanizer study, the first linearization of the plant took 58.9 s. After that, each new design point took 2 to 4 s, and each of its two directions took 0.04 s. In the ethanol train, the only linearization took 57.7 s. The derivatives agreed with finite differences within \(6.4 \times 10^{-5}\). Most of that is the error of the finite differences: 10 Pa more pressure changes the duty by only 2 W out of several megawatts.
 
 ## Columns
 
 | Workload | Time, s | Memory, GB | One derivative once compiled, ms |
 | --- | ---: | ---: | ---: |
-| 32 stages, block solver | 93.9 | 1.953 | 12 |
-| 32 stages, dense solver | 89.1 | 1.666 | 14 |
-| 64 stages, block solver | 104.0 | 1.752 | 23 to 24 |
-| 64 stages, dense solver | 92.2 | 1.626 | 86 to 106 |
+| 32 stages, block solver | 86.4 | 1.713 | 10 to 11 |
+| 32 stages, dense solver | 81.6 | 1.854 | 21 to 22 |
+| 64 stages, block solver | 85.4 | 1.735 | 18 |
+| 64 stages, dense solver | 84.9 | 1.874 | 81 to 82 |
 
 Every column is binary, and passed checks of its balances and finite differences. The time covers everything from starting Python to the last check.
 
-The block solver uses the same 17 forward and two reverse directions at 64 stages as at 32, so its cost to compile hardly grows, and its derivative takes about twice as long for twice the stages. The dense one takes about seven times as long. But the dense solver compiles a little faster, so it's the better choice for a column of this size that you solve just once.
+The block solver uses the same 17 forward and two reverse directions at 64 stages as at 32, so its cost to compile hardly grows, and its derivative takes less than twice as long for twice the stages. The dense one takes about four times as long. In total time, the two are close, because nearly all of it is compilation.
 
 ## What changed over time
 
 | Study | 0.9 | 0.10 | Now |
 | --- | --- | --- | --- |
-| Depropanizer optimization | 639 s at 8.043 GB | 367.8 s at 4.795 GB | 265.5 s at 4.102 GB |
-| Ethanol train sensitivities | Didn't fit in 16 GB | 1,096.2 s at 7.920 GB | 182.0 s at 3.043 GB |
+| Depropanizer optimization | 639 s at 8.043 GB | 367.8 s at 4.795 GB | 125.8 s at 2.425 GB |
+| Ethanol train sensitivities | Didn't fit in 16 GB | 1,096.2 s at 7.920 GB | 103.8 s at 2.082 GB |
 
 These runs used different machines, so compare them only roughly. The figures for 0.9 come from that release's documentation and have no raw record. The optimizer changed too, and now needs fewer steps for the depropanizer.
 

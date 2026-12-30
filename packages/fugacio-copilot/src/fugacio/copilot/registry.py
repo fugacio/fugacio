@@ -85,7 +85,12 @@ def _check_value(value: Any, schema: Mapping[str, Any], path: str) -> Any:
     """Check one value, and return it with whole floats made into integers."""
     kind = schema.get("type")
     if kind is not None and not _is_type(value, kind):
-        raise ValueError(f"{path} must be {_TYPE_NAMES.get(kind, kind)}, not {_shown(value)}")
+        meaning = (
+            f"; it means: {schema['description']}" if "(" in schema.get("description", "") else ""
+        )
+        raise ValueError(
+            f"{path} must be {_TYPE_NAMES.get(kind, kind)}, not {_shown(value)}{meaning}"
+        )
     if "enum" in schema and value not in schema["enum"]:
         raise ValueError(
             f"{path} must be one of {', '.join(map(str, schema['enum']))}, not {_shown(value)}"
@@ -132,7 +137,13 @@ def _check_object(value: Mapping[str, Any], schema: Mapping[str, Any], path: str
                 )
     missing = [name for name in required if name not in given]
     if missing:
-        raise ValueError(f"missing required arguments{where}: {', '.join(missing)}")
+        named = [
+            f"{name} ({properties[name]['description']})"
+            if "description" in properties.get(name, {})
+            else name
+            for name in missing
+        ]
+        raise ValueError(f"missing required arguments{where}: {', '.join(named)}")
     prefix = f"{path}." if path else ""
     return {k: _check_value(v, properties.get(k, {}), prefix + k) for k, v in given.items()}
 
@@ -156,6 +167,71 @@ def check_arguments(spec: ToolSpec, arguments: JsonDict) -> JsonDict:
         return _check_object(arguments, spec.parameters, "")
     except ValueError as exc:
         raise ValueError(f"{spec.name}: {exc}") from None
+
+
+#: Below this pressure (Pa), a value in bar, kPa, or atm is the likelier explanation.
+_LOW_PRESSURE = 1000.0
+#: Below this reduced temperature, nearly every substance is a solid.
+_LOW_REDUCED_TEMPERATURE = 0.35
+
+
+def unit_notes(spec: ToolSpec, arguments: JsonDict) -> list[str]:
+    """Point out temperatures and pressures that look like another unit.
+
+    A number carries no unit, so a pressure in bar passes every check and gives a sound
+    answer to the wrong question. Such states do exist, so this is advice, not an error.
+
+    Args:
+        spec: The tool.
+        arguments: Its checked arguments.
+
+    Returns:
+        One sentence for each suspicious value.
+    """
+    notes: list[str] = []
+    coldest = [100.0 / _LOW_REDUCED_TEMPERATURE]
+    names = arguments.get("components")
+    if isinstance(names, list):
+        coldest = [get(name).tc for name in names if _is_known(name)] or coldest
+    limit = _LOW_REDUCED_TEMPERATURE * min(coldest)
+
+    def visit(value: Any, schema: Mapping[str, Any], path: str) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                inner = schema.get("properties", {}).get(key, {})
+                visit(item, inner, f"{path}.{key}" if path else key)
+        elif isinstance(value, list):
+            for i, item in enumerate(value):
+                visit(item, {**schema, **schema.get("items", {})}, f"{path}[{i}]")
+        elif isinstance(value, int | float) and not isinstance(value, bool):
+            meaning = schema.get("description", "")
+            if meaning.endswith("(Pa, absolute)") and value < _LOW_PRESSURE:
+                notes.append(
+                    f"{path} is {value:g} Pa, a deep vacuum. Pressures are in Pa: "
+                    "1 bar is 100000, and 1 kPa is 1000."
+                )
+            elif _is_temperature(meaning) and value < limit:
+                notes.append(
+                    f"{path} is {value:g} K, or {value - 273.15:.4g} °C, where everything here "
+                    f"is likely to be solid. Temperatures are in K: {value:g} °C is "
+                    f"{value + 273.15:g}."
+                )
+
+    visit(arguments, spec.parameters, "")
+    return notes
+
+
+def _is_temperature(meaning: str) -> bool:
+    relative = "difference" in meaning or "approach" in meaning
+    return "emperature" in meaning and meaning.endswith("(K)") and not relative
+
+
+def _is_known(name: Any) -> bool:
+    try:
+        get(name)
+    except (KeyError, AttributeError, ValueError):
+        return False
+    return True
 
 
 # --------------------------------------------------------------------------- #
@@ -310,7 +386,11 @@ COMPONENT = {
     "type": "string",
     "description": "Component name, such as 'n-butane' (list_components has them all)",
 }
-METHOD = choice(METHODS, "Property package (default pr, Peng-Robinson)")
+METHOD = choice(
+    METHODS,
+    "Property package. The default, pr (Peng-Robinson), suits hydrocarbons and gases. Choose nrtl, "
+    "uniquac, unifac, or dortmund for polar liquids, such as alcohols with water",
+)
 #: Arguments that describe a feed stream.
 FEED: JsonDict = {
     "components": component_list(),

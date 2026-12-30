@@ -46,6 +46,8 @@ from fugacio.thermo.diagnostics import (
 from fugacio.thermo.eos import CubicEOS, ln_phi_mixture, ln_phi_pure, pressure
 from fugacio.thermo.implicit import (
     Substitution,
+    _parameter_direction,
+    attach_rule,
     gate_tree,
     implicit_solution,
     iterate_fixed_point,
@@ -137,7 +139,6 @@ def _rr_residual(beta: Array, z: Array, k: Array) -> Array:
     return jnp.sum(z * (k - 1.0) / (1.0 + beta * (k - 1.0)))
 
 
-@jax.custom_jvp
 def rachford_rice(z: Array, k: Array) -> Array:
     """Solve the Rachford-Rice equation for the vapor fraction ``beta``.
 
@@ -155,6 +156,11 @@ def rachford_rice(z: Array, k: Array) -> Array:
     """
     z = jnp.asarray(z)
     k = jnp.asarray(k)
+    beta = _bisect_rachford_rice(*jax.lax.stop_gradient((z, k)))
+    return attach_rule(_rachford_rice_rule, beta, (z, k))
+
+
+def _bisect_rachford_rice(z: Array, k: Array) -> Array:
     f0 = _rr_residual(jnp.asarray(0.0), z, k)
     f1 = _rr_residual(jnp.asarray(1.0), z, k)
 
@@ -175,23 +181,17 @@ def rachford_rice(z: Array, k: Array) -> Array:
     return jnp.where(f0 <= 0.0, 0.0, jnp.where(f1 >= 0.0, 1.0, beta_interior))
 
 
-@rachford_rice.defjvp
-def _rachford_rice_jvp(
-    primals: tuple[Array, Array], tangents: tuple[Array, Array]
-) -> tuple[Array, Array]:
-    z, k = primals
-    z_dot, k_dot = tangents
-    beta = rachford_rice(z, k)
+def _rachford_rice_rule(beta: Array, inputs: tuple[Array, Array], directions: Any) -> Array:
+    z, k = inputs
     f0 = _rr_residual(jnp.asarray(0.0), z, k)
     f1 = _rr_residual(jnp.asarray(1.0), z, k)
     interior = (f0 > 0.0) & (f1 < 0.0)
     # With every K at one, any fraction solves the equation and this slope is zero.
     f_beta = jnp.where(interior, jax.grad(_rr_residual, argnums=0)(beta, z, k), 1.0)
-    f_z = jax.grad(_rr_residual, argnums=1)(beta, z, k)
-    f_k = jax.grad(_rr_residual, argnums=2)(beta, z, k)
-    beta_dot_interior = -(jnp.vdot(f_z, z_dot) + jnp.vdot(f_k, k_dot)) / f_beta
-    beta_dot = jnp.where(interior, beta_dot_interior, 0.0)
-    return beta, beta_dot
+    direction = _parameter_direction(
+        lambda b, both: _rr_residual(b, *both), beta, inputs, directions
+    )
+    return jnp.where(interior, -direction / f_beta, 0.0)
 
 
 #: ``max |ln K|`` below which a converged K-iteration is the trivial solution.

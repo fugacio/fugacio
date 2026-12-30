@@ -26,17 +26,8 @@ from fugacio.sim import (
     total_annual_cost,
     utility_cost,
 )
-from fugacio.sim.economics import UTILITIES
+from fugacio.sim.economics import COST_COVERAGE, UTILITIES
 
-#: What each kind's size means and which sizes and pressures its cost covers.
-_COVERAGE = {
-    "heat_exchanger": "area of 10 to 1000 m^2, up to 140 barg",
-    "pump": "shaft power of 1 to 300 kW, up to 100 barg",
-    "compressor": "fluid power of 450 to 3000 kW",
-    "vessel": "volume of 0.3 to 520 m^3",
-    "tray": "area of one tray of 0.07 to 12.3 m^2",
-    "fired_heater": "duty of 1000 to 100,000 kW, up to 200 barg",
-}
 MATERIAL = choice(
     ["CS", "SS", "Ni", "Ti"],
     "Carbon steel (default), stainless steel, nickel alloy, or titanium",
@@ -73,7 +64,7 @@ def priced(
     if not bool(item.in_range):
         raise ValueError(
             f"a {kind} of size {float(size):.4g} at {pressure_barg:.4g} barg is outside the cost "
-            f"correlation, which covers an {_COVERAGE[kind]}. Divide larger equipment into "
+            f"correlation, which covers {COST_COVERAGE[kind]}. Divide larger equipment into "
             "parallel units within the range, and cost each one."
         )
     return item
@@ -163,7 +154,7 @@ def economics_tool_specs() -> list[ToolSpec]:
         The tools.
     """
     rate = "a year, as a fraction (default 0.1, which is 10%)"
-    coverage = "; ".join(f"{kind}: {text}" for kind, text in _COVERAGE.items())
+    coverage = "; ".join(f"{kind}: {text}" for kind, text in COST_COVERAGE.items())
     return [
         ToolSpec(
             name="equipment_cost",
@@ -174,7 +165,7 @@ def economics_tool_specs() -> list[ToolSpec]:
             ),
             parameters=parameters(
                 {
-                    "kind": choice(list(_COVERAGE), "Kind of equipment"),
+                    "kind": choice(list(COST_COVERAGE), "Kind of equipment"),
                     "size": positive("Size in the unit that belongs to the kind"),
                 },
                 {"pressure_barg": _GAUGE_PRESSURE, "material": MATERIAL},

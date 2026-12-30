@@ -79,7 +79,7 @@ structure = runner.diagnose_structure()
 
 | Option | Default | Alternative | Use the alternative to |
 | --- | --- | --- | --- |
-| `column_solver` (`linear_solver` in `rigorous_column`) | `"block"` | `"dense"` | Cross-check a column, or [solve one just once](benchmarks.md#columns) |
+| `column_solver` (`linear_solver` in `rigorous_column`) | `"block"` | `"dense"` | Cross-check a column |
 | `plant_solver` (`linear_solver` in `EOFlowsheet`) | `"sparse"` | `"dense"` | Cross-check a small process |
 | `recycle_method` | `"broyden"` | `"wegstein"`, `"newton"` | Handle an [unusual recycle](flowsheeting.md#tear-methods) |
 
@@ -141,7 +141,7 @@ The object belongs to one point and keeps the intermediate results for it. Delet
 
 ## Limit memory use
 
-Compiling the derivative of a large plant can take several gigabytes. The [reference equations](reference-fluids.md) for steam and other pure fluids are longer than a cubic, so their gradients take longer to compile too. The first gradient through one `turbine` with `"iapws"` takes about 25 seconds and 1.5 GB, and through a steam cycle with reheat about 80 seconds and 2 GB. `steam_turbine` takes about 12 seconds. To optimize a single variable, a search without gradients, such as SciPy's `minimize_scalar`, avoids the cost.
+Compiling the derivative of a large plant can take several gigabytes. The [reference equations](reference-fluids.md) for steam and other pure fluids are longer than a cubic, so their gradients take longer to compile too. The first gradient through one `turbine` with `"iapws"` takes about 30 seconds and 1.5 GB, and through a steam cycle with reheat about 50 seconds and 2 GB. `steam_turbine` takes about 10 seconds. To optimize a single variable, a search without gradients, such as SciPy's `minimize_scalar`, avoids the cost.
 
 If a study runs out of memory:
 
