@@ -543,8 +543,9 @@ def test_mhe_gradients_match_finite_differences(bounds: tuple | None) -> None:
         ).x
 
     theta = jnp.array([1.0, 0.0, 1.0])
-    step = 1e-5 * jnp.eye(3)
-    slope = jnp.stack([(estimate(theta + h) - estimate(theta - h)) / 2e-5 for h in step], axis=1)
+    # The estimates are good to about 1e-9, which a smaller step would magnify.
+    step = 1e-3 * jnp.eye(3)
+    slope = jnp.stack([(estimate(theta + h) - estimate(theta - h)) / 2e-3 for h in step], axis=1)
     assert float(jnp.max(jnp.abs(slope))) > 0.01
     assert np.allclose(jax.jacrev(estimate)(theta), slope, atol=1e-6)
 
