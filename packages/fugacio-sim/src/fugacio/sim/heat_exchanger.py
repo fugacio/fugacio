@@ -264,6 +264,7 @@ def _driving_force(t_h: Array, t_c: Array) -> Array:
     return jnp.where(closest > 0.0, zones, closest)
 
 
+@compile_kernel
 def _reach(pkg: PropertyPackage, stream: Stream, p: Array, t: Array) -> tuple[Array, Array]:
     """The temperature nearest ``t`` that the model covers, and whether it falls short of ``t``.
 
