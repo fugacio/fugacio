@@ -21,10 +21,10 @@ from __future__ import annotations
 from functools import partial
 from typing import Any
 
-import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo._saturation import SaturationSeed, solve_saturation
 from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
@@ -157,7 +157,7 @@ def fugacity_and_z(
     return ln_fugacity_coefficients_at(params, rho, t, p, x), p / (rho * R * t)
 
 
-@partial(jax.jit, static_argnames="bubble")
+@partial(compile_kernel, static_argnames=("bubble",))
 def _saturation_pressure(
     params: SaftParameters,
     t: ArrayLike,
@@ -262,7 +262,7 @@ def dew_pressure_saft(
     return nan_unless_converged(solved.value, solved.report)
 
 
-@jax.jit
+@compile_kernel
 def psat_saft_with_info(params: SaftParameters, t: ArrayLike, p_guess: ArrayLike) -> SolveResult:
     """Pure-component saturation pressure (Pa) by equifugacity, from a guess ``p_guess``.
 

@@ -55,6 +55,7 @@ from fugacio.sim.integration.targeting import (
     side_segments,
 )
 from fugacio.sim.numerics import only_if
+from fugacio.thermo._kernel import compile_kernel
 
 ArrayLike = Array | float
 
@@ -387,7 +388,7 @@ def _tac(streams: list[HeatStream], dt_min: Array, settings: Any) -> SuperTarget
     )
 
 
-_tac_kernel = jax.jit(_tac)
+_tac_kernel = compile_kernel(_tac)
 _tac_curve = jax.jit(jax.vmap(_tac, in_axes=(None, 0, None)))
 
 

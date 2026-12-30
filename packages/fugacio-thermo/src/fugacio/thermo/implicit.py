@@ -30,7 +30,13 @@ from jax.flatten_util import ravel_pytree
 from fugacio.thermo._gating import gate_derivative as gate_derivative
 from fugacio.thermo._gating import gate_tree as gate_tree
 from fugacio.thermo._gating import gated_tangents
-from fugacio.thermo._iteration import lift_captures, primal_call, while_loop
+from fugacio.thermo._iteration import (
+    beneath,
+    captures_tracer,
+    lift_captures,
+    primal_call,
+    while_loop,
+)
 from fugacio.thermo.diagnostics import SolveResult, SolveStatus, residual_report
 from fugacio.thermo.linear import DenseJacobian, Jacobian, JacobianFn
 
@@ -81,14 +87,18 @@ def _residual_linearization(
         i for i, dot in enumerate(dots) if not isinstance(dot, jax.custom_derivatives.SymbolicZero)
     ]
 
-    def selected(x: Array, values: tuple[Any, ...]) -> Array:
-        parameters = list(leaves)
-        for i, value in zip(active, values, strict=True):
-            parameters[i] = value
-        return residual(x, jax.tree_util.tree_unflatten(tree, parameters))
+    def linearize(root: Array, leaves: list[Any]) -> tuple[Array, Any]:
+        def selected(x: Array, values: tuple[Any, ...]) -> Array:
+            inputs = list(leaves)
+            for i, value in zip(active, values, strict=True):
+                inputs[i] = value
+            return residual(x, jax.tree_util.tree_unflatten(tree, inputs))
 
+        return jax.linearize(selected, root, tuple(leaves[i] for i in active))
+
+    call = linearize if captures_tracer(residual) else partial(beneath, linearize)
+    value, push = call(root, leaves)
     parameters = tuple(leaves[i] for i in active)
-    value, push = jax.linearize(selected, root, parameters)
     zeros = jax.tree_util.tree_map(jnp.zeros_like, parameters)
     direction = (
         push(jnp.zeros_like(root), tuple(dots[i] for i in active))

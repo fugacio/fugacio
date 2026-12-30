@@ -35,6 +35,7 @@ from fugacio.sim.dynamics.integrate import odeint
 from fugacio.sim.units import _f, _run
 from fugacio.thermo import PropertyPackage
 from fugacio.thermo._iteration import primal_call
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.diagnostics import SolveStatus
 from fugacio.thermo.implicit import gate_derivative, implicit_solution
 from fugacio.thermo.lle import flash_lle_with_info
@@ -279,8 +280,8 @@ def _txy_impl(
     return jax.lax.map(one, x1)
 
 
-_pxy_kernel = jax.jit(_pxy_impl)
-_txy_kernel = jax.jit(_txy_impl)
+_pxy_kernel = compile_kernel(_pxy_impl)
+_txy_kernel = compile_kernel(_txy_impl)
 
 
 def _grid(n: int, eps: float) -> Array:
@@ -417,7 +418,7 @@ def _azeotrope_impl(
     return AzeotropeResult(exists=exists, x1=x1, t=t, p=p, heterogeneous=exists & two)
 
 
-_azeotrope_kernel = jax.jit(_azeotrope_impl, static_argnames=("isothermal",))
+_azeotrope_kernel = compile_kernel(_azeotrope_impl, static_argnames=("isothermal",))
 
 
 def _azeotrope(
@@ -569,7 +570,7 @@ def _curves_impl(
     return jax.lax.map(both, starts)
 
 
-_curves_kernel = jax.jit(_curves_impl, static_argnames=("steps",))
+_curves_kernel = compile_kernel(_curves_impl, static_argnames=("steps",))
 
 
 def _curves(

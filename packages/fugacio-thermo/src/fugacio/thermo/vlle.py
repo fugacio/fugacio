@@ -37,6 +37,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -375,7 +376,7 @@ def flash_vlle(
     return nan_unless_converged(solved.value, solved.report)
 
 
-@partial(jax.jit, static_argnames=("tol", "max_iter"))
+@partial(compile_kernel, static_argnames=("tol", "max_iter"))
 def heterogeneous_azeotrope(
     model: ActivityModel,
     p: ArrayLike,

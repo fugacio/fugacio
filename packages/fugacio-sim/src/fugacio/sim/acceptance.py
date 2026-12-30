@@ -18,6 +18,7 @@ from jax import Array, lax
 from fugacio.sim.properties import _composition, enthalpy_flow, resolve_package
 from fugacio.sim.stream import Stream
 from fugacio.sim.units import _run
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.acceptance import (
     DEFAULT_POLICY,
     AcceptancePolicy,
@@ -80,7 +81,7 @@ def _audited_split(
     return lax.stop_gradient(report), vapor_n
 
 
-_audit_kernel = jax.jit(_audit_impl, static_argnames=("policy",))
+_audit_kernel = compile_kernel(_audit_impl, static_argnames=("policy",))
 
 
 def audit_stream(

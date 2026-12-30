@@ -6,12 +6,80 @@ from types import FunctionType, MethodType
 from typing import Any
 
 import jax
-import jax.numpy as jnp
+from jax.custom_derivatives import zero_from_primal
+
+try:
+    from jax._src.core import eval_context as _eval_context
+except ImportError:  # pragma: no cover - private module moved
+    # It works too, but JAX then keeps a second copy of each program.
+    _eval_context = jax.ensure_compile_time_eval
 
 
 def is_traced(tree: Any) -> bool:
     """Whether numerical inputs are being staged by a JAX transformation."""
     return any(isinstance(x, jax.core.Tracer) for x in jax.tree_util.tree_leaves(tree))
+
+
+def settled(tree: Any, *, detach: bool = False) -> Any:
+    """Take the values that are already known out of their tracers.
+
+    `jax.grad` and `jax.linearize` calculate with known numbers, but wrap them to follow
+    their derivatives. A compiled function that's called with a wrapped number is compiled
+    again for each level of wrapping, although the numbers are the same.
+
+    Args:
+        tree: Values, some of which can be tracers.
+        detach: Drop the derivatives. Otherwise, a value that carries one keeps its tracer.
+
+    Returns:
+        The same tree. Values that aren't known yet, such as those inside `jax.jit`, stay
+        tracers.
+    """
+
+    def settle(value: Any) -> Any:
+        while isinstance(value, jax.core.Tracer):
+            partial_value = getattr(value, "pval", None)
+            if partial_value is not None and partial_value.is_known():
+                value = partial_value.get_known()
+            elif hasattr(value, "primal") and (
+                detach or type(getattr(value, "tangent", None)).__name__ == "Zero"
+            ):
+                value = value.primal
+            else:
+                break
+        return value
+
+    return jax.tree_util.tree_map(settle, tree)
+
+
+def _staging() -> bool:
+    """Whether an operation on plain numbers would wait for an enclosing program to run."""
+    return is_traced(settled(jax.lax.add(1.0, 1.0), detach=True))
+
+
+def known(tree: Any) -> bool:
+    """Whether every value is a number by now, perhaps one whose derivative is followed."""
+    return not is_traced(settled(tree, detach=True)) and not _staging()
+
+
+def beneath(function: Callable[..., Any], *arguments: Any, detach: bool = False) -> Any:
+    """Call a function below any transformation that follows derivatives of known numbers.
+
+    Compiled functions then reuse the programs of an ordinary call.
+
+    Args:
+        function: The function. It mustn't use traced values other than its arguments.
+        *arguments: Its arguments.
+        detach: Drop the derivatives of the arguments, and so those of the result.
+
+    Returns:
+        The result of the function.
+    """
+    values = settled(arguments, detach=detach)
+    if is_traced(values) or _staging():
+        return function(*(jax.lax.stop_gradient(arguments) if detach else arguments))
+    with _eval_context():
+        return function(*values)
 
 
 def while_loop(condition: Callable[..., Any], body: Callable[..., Any], state: Any) -> Any:
@@ -32,6 +100,16 @@ def while_loop(condition: Callable[..., Any], body: Callable[..., Any], state: A
 
 
 @partial(jax.custom_jvp, nondiff_argnums=(0,))
+def _primal(function: Callable[..., Any], arguments: Any) -> Any:
+    return beneath(function, *arguments, detach=True)
+
+
+@partial(_primal.defjvp, symbolic_zeros=True)
+def _primal_jvp(function: Callable[..., Any], primals: Any, tangents: Any) -> Any:
+    value = _primal(function, primals[0])
+    return value, jax.tree_util.tree_map(partial(zero_from_primal, symbolic_zeros=True), value)
+
+
 def primal_call(function: Callable[..., Any], arguments: Any) -> Any:
     """Execute a detached solver below the ambient derivative trace.
 
@@ -39,21 +117,7 @@ def primal_call(function: Callable[..., Any], arguments: Any) -> Any:
     under partial evaluation. This boundary reuses the ordinary primal kernels.
     The caller must attach the converged equation's derivative separately.
     """
-    return function(*jax.lax.stop_gradient(arguments))
-
-
-@primal_call.defjvp
-def _primal_jvp(function: Callable[..., Any], primals: Any, tangents: Any) -> Any:
-    value = primal_call(function, primals[0])
-
-    def zero(x: Any) -> Any:
-        dtype = jnp.asarray(x).dtype
-        return jnp.zeros_like(
-            x, dtype=dtype if jnp.issubdtype(dtype, jnp.inexact) else jax.dtypes.float0
-        )
-
-    zeros = jax.tree_util.tree_map(zero, value)
-    return value, zeros
+    return _primal(function, arguments)
 
 
 def captures_tracer(function: Any) -> bool:

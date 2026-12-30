@@ -61,6 +61,8 @@ from fugacio.sim.reaction_units import reaction_parameter_validity
 from fugacio.sim.stream import Stream, component_index
 from fugacio.sim.unit_limits import COLUMN_PRESSURE_FALLS
 from fugacio.thermo import PropertyPackage
+from fugacio.thermo._iteration import primal_call
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.components import get
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -525,7 +527,7 @@ def _product_flows(name: str, liq: Array, v: Array, theta: dict[str, Any], st: _
 # --------------------------------------------------------------------------- #
 
 
-@jax.jit
+@compile_kernel
 def _incipient_vapor_k(pkg: PropertyPackage, t: Array, p: Array, x: Array) -> Array:
     """Self-consistent incipient-vapor K-values above a specified liquid.
 
@@ -1265,7 +1267,7 @@ def _system(st: _Structure, theta: dict[str, Any], linear_solver: str) -> tuple[
     return same, same, residual, jacobian, jnp.arange(st.n_unknowns), {}
 
 
-@partial(jax.jit, static_argnames=("st", "linear_solver"))
+@partial(compile_kernel, static_argnames=("st", "linear_solver"))
 @share_kernels
 def _attach_derivative(
     u: Array, theta: dict[str, Any], converged: Array, st: _Structure, linear_solver: str
@@ -1819,8 +1821,8 @@ def rigorous_column(
     ]
     hints = {k: jnp.asarray(v, dtype=float) for k, v in hints.items()}
     make_room()
-    detached = jax.lax.stop_gradient((theta, canon, hints))
-    u_star, solve_report = _solve(*detached, st, tol, max_iter, linear_solver)
+    solver = partial(_solve, st=st, tol=tol, max_iter=max_iter, linear_solver=linear_solver)
+    u_star, solve_report = primal_call(solver, (theta, canon, hints))
     u_star = _attach_derivative(u_star, theta, solve_report.converged, st, linear_solver)
     valid = jnp.all(jnp.isfinite(raw_volumes)) & jnp.all(raw_volumes >= 0)
     if reactions is not None:

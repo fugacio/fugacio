@@ -45,6 +45,7 @@ from fugacio.sim.units import (
     _run,
     _state_report,
 )
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 from fugacio.thermo.diagnostics import (
     ConvergenceError,
@@ -227,8 +228,8 @@ def _three_phase_impl(
     )
 
 
-_decanter_kernel = jax.jit(_decanter_impl, static_argnames=("duty", "tol", "max_iter"))
-_three_phase_kernel = jax.jit(_three_phase_impl, static_argnames=("duty", "tol", "max_iter"))
+_decanter_kernel = compile_kernel(_decanter_impl, static_argnames=("duty", "tol", "max_iter"))
+_three_phase_kernel = compile_kernel(_three_phase_impl, static_argnames=("duty", "tol", "max_iter"))
 
 
 def _split_liquids(

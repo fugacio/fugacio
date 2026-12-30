@@ -19,6 +19,7 @@ from jax import Array
 
 from fugacio.sim.numerics import SparseJacobian
 from fugacio.sim.stream import Stream
+from fugacio.thermo._iteration import beneath, captures_tracer
 from fugacio.thermo.diagnostics import (
     ConvergenceError,
     SolveReport,
@@ -727,21 +728,27 @@ def _local_linearizer(function: Any, active: tuple[int, ...]) -> Any:
 
     def linearize(local: Array, parameters: Any, direction: Any) -> tuple[Array, Array]:
         leaves, tree = jax.tree_util.tree_flatten(parameters)
-        selected = tuple(leaves[i] for i in active)
 
-        def evaluate(x: Array, selected: Any) -> Array:
-            values = list(leaves)
-            for index, item in zip(active, selected, strict=True):
-                values[index] = item
-            return function(x, jax.tree_util.tree_unflatten(tree, values))
+        def assemble(local: Array, leaves: list[Any]) -> tuple[Array, Any, Array]:
+            selected = tuple(leaves[i] for i in active)
 
-        primal, push = jax.linearize(evaluate, local, selected)
-        zeros = tuple(jnp.zeros_like(leaf) for leaf in selected)
-        matrix = (
-            _state_matrix(push, jnp.zeros_like(local), zeros)
-            if local.size
-            else jnp.empty((primal.size, 0), dtype=primal.dtype)
-        )
+            def evaluate(x: Array, selected: Any) -> Array:
+                values = list(leaves)
+                for index, item in zip(active, selected, strict=True):
+                    values[index] = item
+                return function(x, jax.tree_util.tree_unflatten(tree, values))
+
+            primal, push = jax.linearize(evaluate, local, selected)
+            zeros = tuple(jnp.zeros_like(leaf) for leaf in selected)
+            matrix = (
+                _state_matrix(push, jnp.zeros_like(local), zeros)
+                if local.size
+                else jnp.empty((primal.size, 0), dtype=primal.dtype)
+            )
+            return primal, push, matrix
+
+        call = assemble if captures_tracer(function) else partial(beneath, assemble)
+        primal, push, matrix = call(local, leaves)
         rhs = push(jnp.zeros_like(local), direction) if active else jnp.zeros_like(primal)
         return matrix, rhs
 

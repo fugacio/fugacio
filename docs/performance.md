@@ -22,7 +22,7 @@ JAX compiles a program the first time it sees a new structure. Fugacio arranges 
 | Rigorous column | Stage count, components, condenser and reboiler types, kinds of specification, and the stages of feeds, side draws, and duties | Feed streams and specification values |
 | Saved-case unit | Fixed settings of the unit | Bound parameter values, names, and the case itself |
 
-A gradient compiles a program for the derivative as well, the first time you ask for it.
+A gradient compiles two more programs for each kernel, the first time you ask for it. They're the same ones whichever inputs you vary, so a second gradient with respect to something else is quick. The parameters of a property package are the exception: the first gradient with respect to one of them compiles its own.
 
 A new structure compiles again. For example, a heater on `duty` is a different program from a heater on `t_out`, and so is a package with another component. Adding a unit or a tear to a `Flowsheet` rebuilds its graph but keeps the compiled units.
 
@@ -45,6 +45,7 @@ The cache is keyed by the JAX version, the backend, and the exact program, so it
 - **Pass numbers as arguments.** A value captured in a new lambda looks like a new program to `jax.jit`.
 - **Don't wrap a whole plant in `jax.jit`.** That fuses every unit into one large program. Fugacio already compiles the pieces, so call `Flowsheet.solve` or a [case study](process-cases.md) directly.
 - **Keep the structure fixed in a loop.** Sweep operating values where you can. Each new stage count, feed stage, or component list compiles a new column.
+- **Compile a tight loop.** An eager gradient of a single unit takes about 40 ms once it's compiled, and most of that is JAX's bookkeeping. If you need thousands of them, put `jax.jit` around the gradient.
 - **Reuse the objects.** One `Flowsheet` or `CaseRunner` keeps its caches for as long as it lives.
 
 ## Run several studies at once
@@ -108,7 +109,7 @@ A column's internal stages stay inside its own solver and don't enlarge the proc
 
 ## Derivative studies
 
-A sensitivity study or an optimization linearizes the plant once at each operating point, then applies that linearization in as many directions as it needs. With `derivative_mode="auto"`, it goes forward when there are no more inputs than outputs, and backward otherwise. Here, 24 inputs and one output take a single direction:
+A sensitivity study or an optimization linearizes the plant once at each operating point, then applies that linearization in as many directions as it needs. With `derivative_mode="auto"`, it goes forward unless there are more than eight inputs for each output, because a backward pass through a plant takes several times as long as a forward one. Here, 24 inputs and one output take a single direction:
 
 ```python
 from fugacio.sim.cases import sensitivities

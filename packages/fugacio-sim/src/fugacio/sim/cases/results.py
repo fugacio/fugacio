@@ -21,6 +21,7 @@ from fugacio.sim.cases.quantities import display_value
 from fugacio.sim.cases.schema import resolve_value
 from fugacio.sim.properties import _split_property
 from fugacio.sim.stream import Stream
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.acceptance import AcceptancePolicy
 
 
@@ -178,7 +179,7 @@ class CaseAcceptanceError(RuntimeError):
         super().__init__(f"case run {run.run_id[:12]} failed: {', '.join(failed)}")
 
 
-@partial(jax.jit, static_argnames="policy")
+@partial(compile_kernel, static_argnames=("policy",))
 def _audit(stream: Stream, package: Any, policy: AcceptancePolicy) -> dict[str, Any]:
     """Audit a stream, and give what a run records about its state."""
     report, vapor_n = _audited_split(stream, package, policy)

@@ -24,6 +24,7 @@ from fugacio.sim.numerics import clamp
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.stream import Stream
 from fugacio.thermo._iteration import primal_call
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -588,7 +589,7 @@ def _reactor_impl(
     )
 
 
-_reactor_kernel = jax.jit(
+_reactor_kernel = compile_kernel(
     _reactor_impl,
     static_argnames=("kind", "steps", "integration_rtol", "integration_atol", "tol", "max_iter"),
 )
@@ -842,7 +843,7 @@ def _batch_impl(
     )
 
 
-_batch_kernel = jax.jit(
+_batch_kernel = compile_kernel(
     _batch_impl, static_argnames=("steps", "integration_rtol", "integration_atol")
 )
 
