@@ -32,7 +32,6 @@ from fugacio.thermo._gating import gate_tree as gate_tree
 from fugacio.thermo._gating import gated_tangents
 from fugacio.thermo._iteration import (
     beneath,
-    captures_tracer,
     lift_captures,
     primal_call,
     while_loop,
@@ -96,8 +95,7 @@ def _residual_linearization(
 
         return jax.linearize(selected, root, tuple(leaves[i] for i in active))
 
-    call = linearize if captures_tracer(residual) else partial(beneath, linearize)
-    value, push = call(root, leaves)
+    value, push = beneath(linearize, root, leaves)
     parameters = tuple(leaves[i] for i in active)
     zeros = jax.tree_util.tree_map(jnp.zeros_like, parameters)
     direction = (
