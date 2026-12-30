@@ -151,7 +151,7 @@ Almost all of the parameters come from ChemSep. NRTL for cyclohexane/ethanol and
 from fugacio.sim import package_for
 
 package_for(("ethanol", "isooctane"), "nrtl").evidence.pairs[0].source
-# 'Fitted by Fugacio to 87 boiling points in the NIST ThermoML Archive, from 344 to ...'
+# 'Fitted by Fugacio to 87 boiling points in the NIST ThermoML Archive, ...'
 ```
 
 ## One interface
