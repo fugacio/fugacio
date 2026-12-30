@@ -180,7 +180,8 @@ def newton_root(
 
     Args:
         residual: Function ``residual(x, params)`` whose root is wanted.
-        params: Differentiable parameters of the residual.
+        params: Differentiable parameters of the residual. Values that ``residual``
+            closes over are differentiated as well.
         x0: First estimate; it carries no derivative.
         tol: Step size that ends the iteration.
         max_iter: Largest number of iterations.
@@ -189,6 +190,7 @@ def newton_root(
     Returns:
         The final iterate; differentiable with respect to ``params``.
     """
+    residual, params = lift_captures(residual, jnp.asarray(x0, dtype=float), params)
     start, frozen = jax.lax.stop_gradient((jnp.asarray(x0, dtype=float), params))
 
     def cond(carry: tuple[Array, Array, Array]) -> Array:
@@ -399,6 +401,11 @@ def _newton_iterations(
     return SolveResult(y * scale, report._replace(status=status))
 
 
+def _declared_jacobian(jacobian: JacobianFn, x: Array, joint: tuple[Any, Any]) -> Jacobian:
+    """The Jacobian for parameters that `lift_captures` has joined with captured values."""
+    return jacobian(x, joint[0])
+
+
 def newton_system_with_info(
     residual: ResidualFn,
     x0: Array,
@@ -419,7 +426,8 @@ def newton_system_with_info(
     Args:
         residual: Vector residual ``F(x, theta)`` with the same shape as ``x``.
         x0: Starting vector; may be a previously converged solution.
-        theta: Differentiable parameters. Pass all varying quantities here.
+        theta: Differentiable parameters. Values that ``residual`` closes over are
+            differentiated as well.
         tol: Maximum scaled residual accepted as converged.
         max_iter: Maximum number of Newton steps.
         scale: Positive characteristic variable magnitudes; defaults to one.
@@ -445,6 +453,11 @@ def newton_system_with_info(
     if tol <= 0 or max_iter < 0 or stall_tol < 0:
         raise ValueError("tolerances must be positive and max_iter must be nonnegative")
     x0 = jnp.asarray(x0, dtype=float)
+    lifted, joint = lift_captures(residual, x0, theta)
+    if lifted is not residual:
+        if jacobian is not None:
+            jacobian = partial(_declared_jacobian, jacobian)
+        residual, theta = lifted, joint
     ones = jnp.ones_like(x0)
     sc = ones if scale is None else jnp.broadcast_to(jnp.asarray(scale), x0.shape)
     rs = ones if residual_scale is None else jnp.broadcast_to(jnp.asarray(residual_scale), x0.shape)
@@ -946,7 +959,8 @@ def newton_root_with_info(
 
     Args:
         residual: Function ``residual(x, params)`` whose root is wanted.
-        params: Differentiable parameters of the residual.
+        params: Differentiable parameters of the residual. Values that ``residual``
+            closes over are differentiated as well.
         x0: First estimate; it carries no derivative.
         tol: Largest residual of a root.
         max_iter: Largest number of iterations.

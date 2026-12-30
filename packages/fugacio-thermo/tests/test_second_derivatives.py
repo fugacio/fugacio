@@ -18,7 +18,6 @@ from fugacio.thermo.implicit import (
 from fugacio.thermo.saft.association import site_fractions
 from fugacio.thermo.saft.parameters import saft_parameters_for
 
-
 WATER = saft_parameters_for(["water"])
 
 

@@ -147,3 +147,29 @@ def test_a_solver_that_captures_a_batched_value_runs_eagerly():
     slope = jax.grad(lambda target: root(target).value)
     assert jnp.allclose(jax.vmap(slope)(targets), 0.5 / expected, rtol=1e-8)
     assert float(jax.jit(slope)(4.0)) == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize("structured", [False, True])
+def test_newton_differentiates_captured_values(structured):
+    from fugacio.thermo.implicit import newton_root, newton_root_with_info, newton_system_with_info
+    from fugacio.thermo.linear import DenseJacobian
+
+    def system(target):
+        jacobian = (lambda x, scale: DenseJacobian(2.0 * scale * x[None])) if structured else None
+        solved = newton_system_with_info(
+            lambda x, scale: scale * x**2 - target, jnp.ones(1), 1.0, jacobian=jacobian
+        )
+        return solved.value[0]
+
+    def scalar(target):
+        return newton_root(lambda x, _: x**2 - target, None, jnp.asarray(1.0))
+
+    def checked(target):
+        return newton_root_with_info(lambda x, _: x**2 - target, None, jnp.asarray(1.0)).value
+
+    targets = jnp.array([1.0, 4.0, 9.0])
+    for root in (system,) if structured else (system, scalar, checked):
+        assert jnp.allclose(jax.vmap(root)(targets), jnp.sqrt(targets), rtol=1e-8)
+        assert float(jax.grad(root)(4.0)) == pytest.approx(0.25)
+        assert float(jax.jit(jax.jacfwd(root))(4.0)) == pytest.approx(0.25)
+        assert jnp.allclose(jax.vmap(jax.grad(root))(targets), 0.5 / jnp.sqrt(targets), rtol=1e-8)
