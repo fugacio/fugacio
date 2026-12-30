@@ -107,6 +107,37 @@ To leave out the missing NRTL or UNIQUAC interactions, pass `parameter_policy="a
 
 To build a package from your own constants and parameters, use `cubic_package`, `gamma_phi_package`, `saft_package`, or `helmholtz_package` from `fugacio.thermo`.
 
+### Check an NRTL pair before a separation
+
+The 299 curated NRTL pairs were fitted to boiling data, so their boiling points and vapor compositions are usually good. Two things can be qualitatively wrong: where the liquid splits, and an azeotrope close to a pure component. `curated_nrtl_pairs` lists every pair with what it predicts, and it says whether measurements in the [NIST ThermoML Archive](qualification.md#the-measured-data) agree:
+
+```python
+from fugacio.thermo import curated_nrtl_pairs
+
+pairs = {p.components: p for p in curated_nrtl_pairs("water")}
+pair = pairs["tert-butanol", "water"]
+pair.gap           # (0.0229, 0.2875)
+pair.gap_evidence  # 'contradicted'
+```
+
+Tert-butanol and water mix in any proportion, but the parameters say that they split. This is the verdict on all pairs:
+
+| At 298 K, the parameters give | Pairs |
+| --- | --- |
+| Two liquids, and the measured compositions are close | 4 |
+| Two liquids, but a measured composition is off by more than 0.1, or by a factor of 3 | 18 |
+| Two liquids where a single one was measured | 13 |
+| Two liquids, and the archive has no measurement | 16 |
+| One liquid, and the archive has no two-liquid measurement | 248 |
+
+| At 1 atm, the parameters give | Pairs |
+| --- | --- |
+| What was measured: an azeotrope, or none | 45 |
+| No azeotrope, but one was measured at a lower pressure | 1 |
+| An azeotrope or none, and the archive has too few measurements to tell | 253 |
+
+A package with a doubtful pair says so in `evidence.assumptions`, and so does the report of a run that uses it. If a decanter or a split column depends on one of them, compare with UNIFAC and fit parameters to measured solubilities.
+
 ## One interface
 
 Every package has the same methods, whichever model is behind them:
