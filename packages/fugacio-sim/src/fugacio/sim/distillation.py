@@ -2020,7 +2020,11 @@ def rigorous_column(
         hint = ""
         if not isinstance(solve_report.status, jax.core.Tracer) and not solve_report.converged:
             attempt = jax.lax.stop_gradient((u_star, theta))
-            hint = _closest_column(*attempt, st) or _uncondensed(*attempt, st)
+            hint = (
+                _closest_column(*attempt, st)
+                or _uncondensed(*attempt, st)
+                or _one_phase(attempt[1], st)
+            )
         require_converged(solve_report, "rigorous column", labels, hint)
         u_star = jnp.where(solve_report.converged, u_star, jnp.nan)
     # After the mask, which would hide the derivative of a failed solve.
@@ -2129,6 +2133,23 @@ def _uncondensed(u: Array, theta: dict[str, Any], st: _Structure) -> str:
     if not gases:
         return ""
     return f"A total condenser can't condense {' or '.join(gases)}; use condenser='partial'."
+
+
+def _one_phase(theta: dict[str, Any], st: _Structure) -> str:
+    """Say so if the feeds of an absorber or a stripper make a single phase together."""
+    if st.has_condenser or st.has_reboiler or st.reacting:
+        return ""
+    pkg, p = theta["pkg"], jnp.mean(theta["p"])
+    z = jnp.sum(theta["f"], axis=0) / theta["f_total"]
+    t = _mixed_temperature(pkg, p, z, jnp.sum(theta["hf"] + theta["q"]) / theta["f_total"])
+    flash = pkg.flash_pt_with_info(t, p, z)
+    if not flash.report.converged or 0.0 < float(flash.value.beta) < 1.0:
+        return ""
+    lost = "liquid can evaporate" if float(flash.value.beta) > 0.0 else "gas can dissolve"
+    return (
+        f"Together, the feeds make a single phase at {float(t):.4g} K and "
+        f"{float(p) / 1e5:.4g} bar, so all of the {lost}."
+    )
 
 
 def absorber(
