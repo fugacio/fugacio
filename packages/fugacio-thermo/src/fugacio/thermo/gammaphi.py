@@ -50,7 +50,7 @@ from jax import Array, lax
 
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, nan_unless_converged, with_status
-from fugacio.thermo.eos import PR, CubicEOS, ln_phi_mixture
+from fugacio.thermo.eos import PR, CubicEOS, ln_phi_mixture, vapor_limit_pressure
 from fugacio.thermo.equilibrium import (
     FlashResult,
     FlashSolveResult,
@@ -66,6 +66,46 @@ from fugacio.thermo.vapor_pressure import VaporPressure, given_or_estimated
 ArrayLike = Array | float
 
 
+def vapor_pressure_limit(
+    eos: CubicEOS,
+    t: ArrayLike,
+    p: ArrayLike,
+    y: Array,
+    tc: Array,
+    pc: Array,
+    omega: Array,
+    kij: Array | None,
+    condensable: Array,
+) -> Array:
+    """The pressure at which to evaluate a cubic vapor beside an activity model's liquid.
+
+    It's ``p`` as long as the equation has a vapor. Above that pressure, its only root is a
+    liquid, which the activity model describes already. Taken for a vapor, it would compete
+    with that liquid, and win or lose by the error of the cubic equation. So the fugacity
+    coefficients stay at their last values, and the vapor's fugacity keeps rising with
+    pressure. A dense phase that's mostly dissolved gases, such as liquid carbon dioxide
+    beside water, has no other description, and it keeps the equation's root.
+
+    Args:
+        eos: Cubic equation of state.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        y: Vapor mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        kij: Binary interaction matrix of the cubic equation.
+        condensable: Which components the activity model describes as liquids.
+
+    Returns:
+        The pressure (Pa), which is never above ``p``.
+    """
+    p = jnp.asarray(p, dtype=float)
+    limit = vapor_limit_pressure(eos, t, y, tc, pc, omega, kij=kij)
+    liquid = jnp.sum(jnp.where(condensable, y, 0.0)) > 0.5 * jnp.sum(y)
+    return jnp.where(liquid & (limit < p), limit, p)
+
+
 def _vapor_phase(
     eos: CubicEOS,
     t: ArrayLike,
@@ -76,12 +116,15 @@ def _vapor_phase(
     omega: Array,
     kij: Array | None,
     vapor: str,
+    condensable: Array,
 ) -> tuple[Array, Array]:
     """``(ln phi, Z)`` of the vapor: zeros and one for an ideal gas."""
     if vapor == "ideal":
         return jnp.zeros_like(jnp.asarray(y)), jnp.asarray(1.0)
     if vapor == "eos":
-        return ln_phi_mixture(eos, t, p, y, tc, pc, omega, phase="vapor", kij=kij)
+        limit = vapor_pressure_limit(eos, t, p, y, tc, pc, omega, kij, condensable)
+        ln_phi, z = ln_phi_mixture(eos, t, limit, y, tc, pc, omega, phase="vapor", kij=kij)
+        return ln_phi, z * limit / p
     raise ValueError(f"unknown vapor model {vapor!r}; use 'ideal' or 'eos'")
 
 
@@ -170,7 +213,9 @@ def _phase_fugacities(
     ln_f_ref = ln_liquid_reference_fugacity(
         vapor_pressure, t, p, omega, eos=eos, poynting=poynting, phi_saturation=phi_saturation
     )
-    ln_phi_v, z_v = _vapor_phase(eos, t, p, y, tc, pc, omega, kij, vapor)
+    ln_phi_v, z_v = _vapor_phase(
+        eos, t, p, y, tc, pc, omega, kij, vapor, vapor_pressure.condensable
+    )
     return model.ln_gamma(x, t) + ln_f_ref - jnp.log(p), ln_phi_v, z_v
 
 
