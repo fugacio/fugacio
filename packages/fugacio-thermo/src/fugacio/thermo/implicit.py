@@ -33,6 +33,7 @@ from fugacio.thermo._gating import gated_tangents
 from fugacio.thermo._iteration import (
     beneath,
     captures_tracer,
+    is_traced,
     lift_captures,
     primal_call,
     while_loop,
@@ -41,6 +42,54 @@ from fugacio.thermo.diagnostics import SolveResult, SolveStatus, residual_report
 from fugacio.thermo.linear import DenseJacobian, Jacobian, JacobianFn
 
 ResidualFn = Callable[[Array, Any], Array]
+#: Tangent of a value, from ``(value, inputs, tangents of the inputs)``. Inputs that don't
+#: vary have a `jax.custom_derivatives.SymbolicZero`.
+Rule = Callable[[Array, Any, Any], Array]
+
+
+@partial(jax.custom_jvp, nondiff_argnums=(0,))
+def attach_rule(rule: Rule, value: Array, inputs: Any) -> Array:
+    """Return a detached value whose derivative is given by a rule, to any order.
+
+    A `jax.custom_jvp` function that returns ``value`` isn't enough. When JAX
+    differentiates a scan in reverse mode, it first moves the part that doesn't
+    depend on the scanned values out of the loop. On the way, it replaces the
+    remaining custom functions by their bodies, since it expects no further
+    derivative. A second derivative then takes that of the body, which is zero
+    here. JAX leaves a conditional alone if it can't tell which branch is taken,
+    so the body keeps the rule inside one. Its branches are the same.
+
+    Args:
+        rule: Function that gives the tangent of ``value``.
+        value: The value, which carries no derivative of its own.
+        inputs: Everything that the value depends on, as a pytree.
+
+    Returns:
+        ``value``, with the derivative from ``rule``.
+    """
+    if not is_traced((value, inputs)):
+        return value
+    # The choice has to depend on every input, or JAX could tell it for some of them.
+    leaves = [jnp.asarray(x) for x in jax.tree_util.tree_leaves((value, inputs))]
+    anchors = [jnp.ravel(x)[0].astype(bool) for x in leaves if x.size]
+    if not anchors:
+        return value
+    ruled = partial(_attach_rule_once, rule)
+    return jax.lax.cond(jnp.any(jnp.stack(anchors)), ruled, ruled, value, inputs)
+
+
+@partial(jax.custom_jvp, nondiff_argnums=(0,))
+def _attach_rule_once(rule: Rule, value: Array, inputs: Any) -> Array:
+    return value
+
+
+@partial(_attach_rule_once.defjvp, symbolic_zeros=True)
+@partial(attach_rule.defjvp, symbolic_zeros=True)
+def _attach_rule_jvp(
+    rule: Rule, primals: tuple[Array, Any], tangents: tuple[Array, Any]
+) -> tuple[Array, Array]:
+    value = attach_rule(rule, *primals)
+    return value, rule(value, primals[1], tangents[1])
 
 
 def _parameter_direction(residual: ResidualFn, root: Array, params: Any, params_dot: Any) -> Array:
@@ -108,7 +157,6 @@ def _residual_linearization(
     return value, lambda v: push(v, zeros), direction
 
 
-@partial(jax.custom_jvp, nondiff_argnums=(0, 3, 4, 5))
 def newton_root(
     residual: ResidualFn,
     params: Any,
@@ -141,6 +189,7 @@ def newton_root(
     Returns:
         The final iterate; differentiable with respect to ``params``.
     """
+    start, frozen = jax.lax.stop_gradient((jnp.asarray(x0, dtype=float), params))
 
     def cond(carry: tuple[Array, Array, Array]) -> Array:
         _x, i, err = carry
@@ -148,35 +197,20 @@ def newton_root(
 
     def body(carry: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
         x, i, _ = carry
-        r, dr = jax.jvp(lambda xx: residual(xx, params), (x,), (jnp.ones_like(x),))
+        r, dr = jax.jvp(lambda xx: residual(xx, frozen), (x,), (jnp.ones_like(x),))
         dr = jnp.where(jnp.abs(dr) < 1e-30, 1e-30, dr)
         x_new = x - damping * r / dr
         return x_new, i + 1, jnp.abs(x_new - x)
 
-    x_star, _, _ = jax.lax.while_loop(
-        cond, body, (jnp.asarray(x0, dtype=float), jnp.asarray(0), jnp.asarray(jnp.inf))
-    )
-    return x_star
+    x_star, _, _ = jax.lax.while_loop(cond, body, (start, jnp.asarray(0), jnp.asarray(jnp.inf)))
+    return attach_rule(partial(_newton_root_rule, residual), x_star, params)
 
 
-@partial(newton_root.defjvp, symbolic_zeros=True)
-def _newton_root_jvp(
-    residual: ResidualFn,
-    tol: float,
-    max_iter: int,
-    damping: float,
-    primals: tuple[Any, Array],
-    tangents: tuple[Any, Array],
-) -> tuple[Array, Array]:
-    params, x0 = primals
-    params_dot, _ = tangents
-    x_star = newton_root(residual, params, x0, tol, max_iter, damping)
-    _, push, r_dot = _residual_linearization(residual, x_star, params, params_dot)
-    r_x = push(jnp.ones_like(x_star))
-    return x_star, -r_dot / r_x
+def _newton_root_rule(residual: ResidualFn, root: Array, params: Any, params_dot: Any) -> Array:
+    _, push, direction = _residual_linearization(residual, root, params, params_dot)
+    return -direction / push(jnp.ones_like(root))
 
 
-@partial(jax.custom_jvp, nondiff_argnums=(0, 4))
 def implicit_solution(
     residual: ResidualFn,
     value: Array,
@@ -206,39 +240,37 @@ def implicit_solution(
     Returns:
         ``value``, with its implicit derivative.
     """
-    return value
+    return attach_rule(partial(_implicit_rule, residual, jacobian), value, (theta, valid))
 
 
-@partial(implicit_solution.defjvp, symbolic_zeros=True)
-def _implicit_solution_jvp(
+def _implicit_rule(
     residual: ResidualFn,
     jacobian: JacobianFn | Literal["sequential"] | None,
-    primals: tuple[Array, Any, Array],
-    tangents: tuple[Array, Any, Any],
-) -> tuple[Array, Array]:
-    value, theta, valid = primals
-    _, theta_dot, _ = tangents
-    root = implicit_solution(residual, value, theta, valid, jacobian)
+    root: Array,
+    inputs: tuple[Any, Array],
+    directions: tuple[Any, Any],
+) -> Array:
+    theta, valid = inputs
+    theta_dot, _ = directions
     if isinstance(jacobian, str):
         if jacobian != "sequential":
             raise ValueError("the dense implicit Jacobian strategy must be sequential")
         tangent = _joint_dense_tangent(residual, root, theta, theta_dot)
-        return root, _gated_root_tangent(tangent, valid, theta_dot)
+        return _gated_root_tangent(tangent, valid, theta_dot)
     # The root system is square. Forward assembly avoids a reverse trace of
     # nested unit solvers; reverse callers still transpose the linear solve.
     matrix: Jacobian
     if jacobian is None:
         _, push, rhs = _residual_linearization(residual, root, theta, theta_dot)
-        directions = jnp.eye(root.size, dtype=root.dtype).reshape((root.size, *root.shape))
-        matrix = DenseJacobian(jax.vmap(push)(directions).reshape(root.size, root.size).T)
+        basis = jnp.eye(root.size, dtype=root.dtype).reshape((root.size, *root.shape))
+        matrix = DenseJacobian(jax.vmap(push)(basis).reshape(root.size, root.size).T)
     else:
         matrix = jacobian(root, theta)
         rhs = _parameter_direction(residual, root, theta, theta_dot)
     tangent = matrix.solve(-jnp.ravel(rhs)).reshape(root.shape)
-    return root, _gated_root_tangent(tangent, valid, theta_dot)
+    return _gated_root_tangent(tangent, valid, theta_dot)
 
 
-@partial(jax.custom_jvp, nondiff_argnums=(0,))
 def attach_derivative(function: ResidualFn, value: Array, params: Any) -> Array:
     """Return ``value``, differentiated as ``function(value, params)``.
 
@@ -254,16 +286,7 @@ def attach_derivative(function: ResidualFn, value: Array, params: Any) -> Array:
     Returns:
         ``value``, with the derivative of ``function``.
     """
-    return value
-
-
-@partial(attach_derivative.defjvp, symbolic_zeros=True)
-def _attach_derivative_jvp(
-    function: ResidualFn, primals: tuple[Array, Any], tangents: tuple[Array, Any]
-) -> tuple[Array, Array]:
-    value, params = primals
-    direction = _parameter_direction(function, value, params, tangents[1])
-    return attach_derivative(function, value, params), direction
+    return attach_rule(partial(_parameter_direction, function), value, params)
 
 
 def _gated_root_tangent(tangent: Array, valid: Array, theta_dot: Any) -> Array:
