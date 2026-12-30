@@ -30,7 +30,7 @@ from fugacio.sim.integration import (
     composite_curves,
     grand_composite_curve,
     heat_stream,
-    make_stream,
+    make_heat_stream,
     minimum_utilities,
     optimal_dt_min,
     pinch_analysis,
@@ -46,10 +46,10 @@ from fugacio.sim.integration.area import _tac_kernel
 # Analysis*). CP in kW/K, temperatures in degrees: the energy targets are
 # scale-free, so the bare numbers stand in for SI throughout.
 FOUR_STREAM = [
-    make_stream(20.0, 135.0, 2.0, h=1.0, name="C1"),
-    make_stream(170.0, 60.0, 3.0, h=1.0, name="H1"),
-    make_stream(80.0, 140.0, 4.0, h=1.0, name="C2"),
-    make_stream(150.0, 30.0, 1.5, h=1.0, name="H2"),
+    make_heat_stream(20.0, 135.0, 2.0, h=1.0, name="C1"),
+    make_heat_stream(170.0, 60.0, 3.0, h=1.0, name="H1"),
+    make_heat_stream(80.0, 140.0, 4.0, h=1.0, name="C2"),
+    make_heat_stream(150.0, 30.0, 1.5, h=1.0, name="H2"),
 ]
 
 
@@ -84,8 +84,8 @@ def test_larger_dt_min_costs_more_utility() -> None:
 def test_threshold_problem_has_no_pinch() -> None:
     # Large hot stream against a small cold load: only cold utility is needed.
     streams = [
-        make_stream(200.0, 50.0, 10.0, name="H"),
-        make_stream(40.0, 120.0, 2.0, name="C"),
+        make_heat_stream(200.0, 50.0, 10.0, name="H"),
+        make_heat_stream(40.0, 120.0, 2.0, name="C"),
     ]
     res = pinch_analysis(streams, 10.0)
     assert not bool(res.has_pinch)
@@ -120,8 +120,8 @@ def test_grand_composite_matches_cascade() -> None:
 def test_area_target_matches_single_match_analytic() -> None:
     # One hot + one cold, equal CP, equal film coefficients: a threshold problem
     # whose area target is exactly Q/(U*LMTD) with 1/U = 1/h_hot + 1/h_cold.
-    hot = make_stream(200.0, 100.0, 2.0, h=1000.0, name="H")
-    cold = make_stream(80.0, 180.0, 2.0, h=1000.0, name="C")
+    hot = make_heat_stream(200.0, 100.0, 2.0, h=1000.0, name="H")
+    cold = make_heat_stream(80.0, 180.0, 2.0, h=1000.0, name="C")
     area = area_target([hot, cold], 20.0)
     u = 1.0 / (1.0 / 1000.0 + 1.0 / 1000.0)
     expected = 200.0 / (u * 20.0)  # Q = 200, LMTD = 20 (constant 20 K approach)
@@ -169,10 +169,10 @@ def test_supertarget_grid_and_optimum() -> None:
 def test_the_optimum_of_a_flat_cost_is_the_threshold_approach() -> None:
     # Up to an approach of 4.5 K, these streams need no hot utility, and the area is free.
     streams = [
-        make_stream(453.0, 333.0, cp=30e3, name="H1"),
-        make_stream(423.0, 303.0, cp=20e3, name="H2"),
-        make_stream(293.0, 408.0, cp=25e3, name="C1"),
-        make_stream(353.0, 433.0, cp=35e3, name="C2"),
+        make_heat_stream(453.0, 333.0, cp=30e3, name="H1"),
+        make_heat_stream(423.0, 303.0, cp=20e3, name="H2"),
+        make_heat_stream(293.0, 408.0, cp=25e3, name="C1"),
+        make_heat_stream(353.0, 433.0, cp=35e3, name="C2"),
     ]
     free = (0.0, 0.0, 1.0)
     threshold = optimal_dt_min(streams, area_cost=free).dt_min
@@ -223,10 +223,10 @@ def test_target_derivatives_where_temperatures_coincide(seed: int) -> None:
 def test_targets_differentiable_in_stream_cp() -> None:
     def hot_utility(cp_h1: jnp.ndarray) -> jnp.ndarray:
         streams = [
-            make_stream(20.0, 135.0, 2.0, name="C1"),
-            make_stream(170.0, 60.0, cp_h1, name="H1"),
-            make_stream(80.0, 140.0, 4.0, name="C2"),
-            make_stream(150.0, 30.0, 1.5, name="H2"),
+            make_heat_stream(20.0, 135.0, 2.0, name="C1"),
+            make_heat_stream(170.0, 60.0, cp_h1, name="H1"),
+            make_heat_stream(80.0, 140.0, 4.0, name="C2"),
+            make_heat_stream(150.0, 30.0, 1.5, name="H2"),
         ]
         return pinch_analysis(streams, 10.0).hot_utility
 
@@ -259,8 +259,8 @@ def test_network_synthesis_four_stream_is_feasible_mer() -> None:
 
 def test_network_threshold_problem() -> None:
     streams = [
-        make_stream(200.0, 50.0, 10.0, name="H"),
-        make_stream(40.0, 120.0, 2.0, name="C"),
+        make_heat_stream(200.0, 50.0, 10.0, name="H"),
+        make_heat_stream(40.0, 120.0, 2.0, name="C"),
     ]
     net = synthesize_network(streams, 10.0)
     assert net.feasible
@@ -273,10 +273,10 @@ def test_network_threshold_problem() -> None:
 def test_network_of_a_threshold_problem_that_is_tight_inside(dt_min: float) -> None:
     # It needs 50 kW of heating and no cooling, up to an approach of 13.33 K.
     streams = [
-        make_stream(180.0, 80.0, 30e3, name="H1"),
-        make_stream(150.0, 40.0, 15e3, name="H2"),
-        make_stream(20.0, 135.0, 20e3, name="C1"),
-        make_stream(80.0, 140.0, 40e3, name="C2"),
+        make_heat_stream(180.0, 80.0, 30e3, name="H1"),
+        make_heat_stream(150.0, 40.0, 15e3, name="H2"),
+        make_heat_stream(20.0, 135.0, 20e3, name="C1"),
+        make_heat_stream(80.0, 140.0, 40e3, name="C2"),
     ]
     assert not bool(pinch_analysis(streams, dt_min).has_pinch)
     net = synthesize_network(streams, dt_min)
@@ -298,10 +298,10 @@ def test_network_area_at_least_target() -> None:
 # --------------------------------------------------------------------------- #
 #: Hot stream H1 and cold stream C2 lie entirely below the pinch.
 ONE_SIDED = [
-    make_stream(340.0, 310.0, 2000.0, name="H1"),
-    make_stream(460.0, 390.0, 2000.0, name="H2"),
-    make_stream(440.0, 520.0, 1000.0, name="C1"),
-    make_stream(340.0, 370.0, 1000.0, name="C2"),
+    make_heat_stream(340.0, 310.0, 2000.0, name="H1"),
+    make_heat_stream(460.0, 390.0, 2000.0, name="H2"),
+    make_heat_stream(440.0, 520.0, 1000.0, name="C1"),
+    make_heat_stream(340.0, 370.0, 1000.0, name="C2"),
 ]
 
 
@@ -313,7 +313,7 @@ def random_streams(seed: int) -> list[HeatStream]:
         low = 290.0 + 10.0 * int(rng.integers(0, 20))
         high = low + 10.0 * int(rng.integers(1, 12))
         ends = (high, low) if i < 3 else (low, high)
-        streams.append(make_stream(*ends, 1000.0 * float(rng.integers(1, 9)), name=f"N{i}"))
+        streams.append(make_heat_stream(*ends, 1000.0 * float(rng.integers(1, 9)), name=f"N{i}"))
     return streams
 
 
@@ -370,10 +370,10 @@ def test_smith_four_stream_problem() -> None:
     # Smith, Chemical Process Design and Integration: 7.5 MW hot and 10 MW cold utility,
     # with the pinch at 150 and 140 degrees C.
     streams = [
-        make_stream(20.0, 180.0, 0.2e6, name="C1"),
-        make_stream(250.0, 40.0, 0.15e6, name="H1"),
-        make_stream(140.0, 230.0, 0.3e6, name="C2"),
-        make_stream(200.0, 80.0, 0.25e6, name="H2"),
+        make_heat_stream(20.0, 180.0, 0.2e6, name="C1"),
+        make_heat_stream(250.0, 40.0, 0.15e6, name="H1"),
+        make_heat_stream(140.0, 230.0, 0.3e6, name="C2"),
+        make_heat_stream(200.0, 80.0, 0.25e6, name="H2"),
     ]
     targets = pinch_analysis(streams, 10.0)
     assert float(targets.hot_utility) == pytest.approx(7.5e6)
@@ -386,9 +386,9 @@ def test_smith_four_stream_problem() -> None:
 def test_network_reports_when_the_target_needs_a_split() -> None:
     # Above the pinch, one hot stream faces two cold streams with smaller CPs.
     streams = [
-        make_stream(400.0, 300.0, 10.0, name="H"),
-        make_stream(290.0, 420.0, 6.0, name="C1"),
-        make_stream(290.0, 420.0, 6.0, name="C2"),
+        make_heat_stream(400.0, 300.0, 10.0, name="H"),
+        make_heat_stream(290.0, 420.0, 6.0, name="C1"),
+        make_heat_stream(290.0, 420.0, 6.0, name="C2"),
     ]
     net = synthesize_network(streams, 10.0)
     assert_network_is_physical(net, streams)
@@ -405,7 +405,10 @@ def test_unnamed_streams_get_a_name_by_position() -> None:
 
 
 def test_repeated_names_are_rejected() -> None:
-    streams = [make_stream(400.0, 300.0, 1.0, name="A"), make_stream(300.0, 350.0, 1.0, name="A")]
+    streams = [
+        make_heat_stream(400.0, 300.0, 1.0, name="A"),
+        make_heat_stream(300.0, 350.0, 1.0, name="A"),
+    ]
     with pytest.raises(ValueError, match="repeated: A"):
         synthesize_network(streams, 10.0)
     with pytest.raises(ValueError, match="repeated: A"):
@@ -413,7 +416,10 @@ def test_repeated_names_are_rejected() -> None:
 
 
 def test_verify_accepts_a_network_from_elsewhere() -> None:
-    streams = [make_stream(400.0, 300.0, 10.0, name="H"), make_stream(290.0, 340.0, 10.0, name="C")]
+    streams = [
+        make_heat_stream(400.0, 300.0, 10.0, name="H"),
+        make_heat_stream(290.0, 340.0, 10.0, name="C"),
+    ]
     units = [
         Exchanger("process", "H", "C", 500.0, 400.0, 350.0, 290.0, 340.0, 1.0),
         Exchanger("cooler", "H", "CU", 500.0, 350.0, 300.0, 280.0, 290.0, 1.0),
@@ -441,7 +447,10 @@ def test_verify_accepts_a_network_from_elsewhere() -> None:
 def test_verify_rejects_a_flawed_network(
     index: int, change: dict[str, object], message: str
 ) -> None:
-    streams = [make_stream(400.0, 300.0, 10.0, name="H"), make_stream(290.0, 340.0, 10.0, name="C")]
+    streams = [
+        make_heat_stream(400.0, 300.0, 10.0, name="H"),
+        make_heat_stream(290.0, 340.0, 10.0, name="C"),
+    ]
     units = [
         Exchanger("process", "H", "C", 500.0, 400.0, 350.0, 290.0, 340.0, 1.0),
         Exchanger("cooler", "H", "CU", 500.0, 350.0, 300.0, 280.0, 290.0, 1.0),
@@ -472,7 +481,7 @@ def test_utility_that_is_too_cold_makes_the_network_infeasible() -> None:
 )
 def test_make_stream_rejects_impossible_data(arguments: dict[str, float]) -> None:
     with pytest.raises(ValueError, match="stream"):
-        make_stream(**arguments)
+        make_heat_stream(**arguments)
 
 
 def test_negative_approach_and_bad_bounds_are_rejected() -> None:
@@ -487,10 +496,10 @@ def test_negative_approach_and_bad_bounds_are_rejected() -> None:
 def test_area_of_the_published_four_stream_problem() -> None:
     """Smith's four streams, in MW and degrees C, with an area of 7410 m^2."""
     streams = [
-        make_stream(20.0, 180.0, 0.20, h=0.0006, name="1"),
-        make_stream(250.0, 40.0, 0.15, h=0.0010, name="2"),
-        make_stream(140.0, 230.0, 0.30, h=0.0008, name="3"),
-        make_stream(200.0, 80.0, 0.25, h=0.0008, name="4"),
+        make_heat_stream(20.0, 180.0, 0.20, h=0.0006, name="1"),
+        make_heat_stream(250.0, 40.0, 0.15, h=0.0010, name="2"),
+        make_heat_stream(140.0, 230.0, 0.30, h=0.0008, name="3"),
+        make_heat_stream(200.0, 80.0, 0.25, h=0.0008, name="4"),
     ]
     utilities = {
         "hot_utility_t": (240.0, 239.0),
@@ -502,8 +511,8 @@ def test_area_of_the_published_four_stream_problem() -> None:
     # The same utilities as ordinary streams give a problem that needs no utility.
     closed = [
         *streams,
-        make_stream(240.0, 239.0, 7.5, h=0.0030, name="steam"),
-        make_stream(20.0, 30.0, 1.0, h=0.0010, name="water"),
+        make_heat_stream(240.0, 239.0, 7.5, h=0.0030, name="steam"),
+        make_heat_stream(20.0, 30.0, 1.0, h=0.0010, name="water"),
     ]
     assert float(area_target(closed, 10.0)) == pytest.approx(7410.0, abs=1.0)
     # A pair of equal temperatures and a single one mean the same.
@@ -542,7 +551,7 @@ def test_area_is_nan_when_a_utility_cannot_deliver_its_heat() -> None:
 
 
 def test_problem_with_only_hot_streams() -> None:
-    streams = [make_stream(400.0, 300.0, 10.0, name="H")]
+    streams = [make_heat_stream(400.0, 300.0, 10.0, name="H")]
     curves = composite_curves(streams, 10.0)
     assert float(curves.min_approach) == float("inf")
     assert float(units_target(streams, 10.0).units) == 1.0
@@ -552,7 +561,7 @@ def test_problem_with_only_hot_streams() -> None:
 
 def test_cost_targets_differentiate_with_respect_to_temperatures() -> None:
     def cost(t: jax.Array) -> jax.Array:
-        streams = [FOUR_STREAM[0], make_stream(t, 60.0, 3.0, name="H1"), *FOUR_STREAM[2:]]
+        streams = [FOUR_STREAM[0], make_heat_stream(t, 60.0, 3.0, name="H1"), *FOUR_STREAM[2:]]
         return total_annual_cost_target(streams, 10.0).total_annual_cost
 
     step = 1e-3

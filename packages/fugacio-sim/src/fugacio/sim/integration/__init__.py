@@ -44,7 +44,7 @@ from fugacio.sim.integration.streams import (
     DEFAULT_FILM_COEFFICIENT,
     HeatStream,
     heat_stream,
-    make_stream,
+    make_heat_stream,
 )
 from fugacio.sim.integration.targeting import (
     CompositeCurves,
@@ -77,7 +77,7 @@ __all__ = [
     "grand_composite_curve",
     "heat_cascade",
     "heat_stream",
-    "make_stream",
+    "make_heat_stream",
     "minimum_utilities",
     "optimal_dt_min",
     "pinch_analysis",

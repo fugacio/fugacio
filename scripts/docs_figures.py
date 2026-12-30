@@ -370,13 +370,13 @@ def column_profile() -> None:
 
 @figure
 def pinch() -> None:
-    from fugacio.sim import composite_curves, make_stream
+    from fugacio.sim import composite_curves, make_heat_stream
 
     streams = [
-        make_stream(20.0, 135.0, cp=2.0, name="C1"),
-        make_stream(170.0, 60.0, cp=3.0, name="H1"),
-        make_stream(80.0, 140.0, cp=4.0, name="C2"),
-        make_stream(150.0, 30.0, cp=1.5, name="H2"),
+        make_heat_stream(20.0, 135.0, cp=2.0, name="C1"),
+        make_heat_stream(170.0, 60.0, cp=3.0, name="H1"),
+        make_heat_stream(80.0, 140.0, cp=4.0, name="C2"),
+        make_heat_stream(150.0, 30.0, cp=1.5, name="H2"),
     ]
     cc = composite_curves(streams, dt_min=10.0)
     fig = Figure(560, 364, label="Hot and cold composite curves with a ten degree pinch.")
@@ -419,13 +419,13 @@ def pinch() -> None:
 
 @figure
 def supertarget_cost() -> None:
-    from fugacio.sim import make_stream, optimal_dt_min, supertarget
+    from fugacio.sim import make_heat_stream, optimal_dt_min, supertarget
 
     streams = [
-        make_stream(20.0, 135.0, cp=2.0, name="C1"),
-        make_stream(170.0, 60.0, cp=3.0, name="H1"),
-        make_stream(80.0, 140.0, cp=4.0, name="C2"),
-        make_stream(150.0, 30.0, cp=1.5, name="H2"),
+        make_heat_stream(20.0, 135.0, cp=2.0, name="C1"),
+        make_heat_stream(170.0, 60.0, cp=3.0, name="H1"),
+        make_heat_stream(80.0, 140.0, cp=4.0, name="C2"),
+        make_heat_stream(150.0, 30.0, cp=1.5, name="H2"),
     ]
     dts = np.linspace(1.5, 40.0, 155)
     curve = supertarget(streams, jnp.asarray(dts))

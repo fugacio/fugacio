@@ -213,7 +213,7 @@ def units_target(streams: list[HeatStream], dt_min: ArrayLike) -> UnitsTarget:
     the MER target sums ``(S - 1)`` over the above- and below-pinch regions.
 
     Args:
-        streams: Hot and cold streams, from `make_stream` or `heat_stream`.
+        streams: Hot and cold streams, from `make_heat_stream` or `heat_stream`.
         dt_min: Minimum approach temperature (K).
 
     Returns:
@@ -261,7 +261,7 @@ def capital_cost_target(
     stream data and ``dt_min``.
 
     Args:
-        streams: Hot and cold streams, from `make_stream` or `heat_stream`.
+        streams: Hot and cold streams, from `make_heat_stream` or `heat_stream`.
         dt_min: Minimum approach temperature (K).
         area_cost: The coefficients ``(a, b, c)`` of the cost law, for an area in m^2.
         area_kwargs: Extra arguments for `area_target`, such as utility temperatures.
@@ -372,7 +372,7 @@ def _tac(streams: list[HeatStream], dt_min: Array, settings: Any) -> SuperTarget
     area = area_target(streams, dt_min, **area_kwargs)
     units = units_target(streams, dt_min).units
     capital = _capital(area, units, area_cost)
-    ann_cap = annualized_capital(capital, rate=rate, years=years)
+    ann_cap = annualized_capital(capital, interest_rate=rate, years=years)
     heating = utility_cost(casc.hot_utility, Utility("hot", hot_price), hours_per_year=hours)
     cooling = utility_cost(casc.cold_utility, Utility("cold", cold_price), hours_per_year=hours)
     return SuperTargetResult(
@@ -404,7 +404,7 @@ def supertarget(
     plot.
 
     Args:
-        streams: Hot and cold streams, from `make_stream` or `heat_stream`.
+        streams: Hot and cold streams, from `make_heat_stream` or `heat_stream`.
         dt_min_grid: Approach temperatures to evaluate (K).
         **kwargs: Arguments for `total_annual_cost_target`.
 

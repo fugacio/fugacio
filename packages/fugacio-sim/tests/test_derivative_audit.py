@@ -42,7 +42,7 @@ from fugacio.sim.dynamics.units import CSTRState
 from fugacio.sim.integration import (
     area_target,
     composite_curves,
-    make_stream,
+    make_heat_stream,
     minimum_utilities,
     pinch_analysis,
 )
@@ -151,14 +151,15 @@ def test_economics_at_round_numbers() -> None:
     rates = (0.0, 1e-6, 0.1)
     assert_sound(lambda x: capital_recovery_factor(*x), *((rate, 10.0) for rate in rates))
     assert_sound(
-        lambda x: discounted_payback(x[0], x[1], rate=x[2]), *((1e6, 3e5, rate) for rate in rates)
+        lambda x: discounted_payback(x[0], x[1], discount_rate=x[2]),
+        *((1e6, 3e5, rate) for rate in rates),
     )
 
 
 def test_results_that_do_not_exist_have_no_gradient() -> None:
     assert _nan_gradient(lmtd, 0.0, 10.0)
     assert _nan_gradient(lmtd, -1.0, 10.0)
-    assert _nan_gradient(lambda c, a, r: discounted_payback(c, a, rate=r), 1e6, 5e4, 0.1)
+    assert _nan_gradient(lambda c, a, r: discounted_payback(c, a, discount_rate=r), 1e6, 5e4, 0.1)
     assert _nan_gradient(
         lambda s, p: bare_module_cost("vessel", s, pressure_barg=p).bare_module, 0.0, 5.0
     )
@@ -181,7 +182,7 @@ PROBLEMS = [
 
 def _streams(x: Any) -> list[Any]:
     rows = zip(*x[:3], [500.0, 300.0, 800.0], strict=True)
-    return [make_stream(a, b, cp=c, h=h, name=str(i)) for i, (a, b, c, h) in enumerate(rows)]
+    return [make_heat_stream(a, b, cp=c, h=h, name=str(i)) for i, (a, b, c, h) in enumerate(rows)]
 
 
 def test_targets_at_coinciding_temperatures() -> None:
@@ -311,9 +312,7 @@ def test_shortcut_with_components_that_boil_alike() -> None:
 # --------------------------------------------------------------------------- #
 def test_steam_at_saturation() -> None:
     def flow(x: Any) -> jax.Array:
-        return steam_heating(
-            1e6, pressure=11e5, superheat=x[0], condensate_subcooling=x[1]
-        ).mass_flow
+        return steam_heating(1e6, p=11e5, superheat=x[0], condensate_subcooling=x[1]).mass_flow
 
     # One program gives the values and the slopes.
     run = jax.jit(jax.jacfwd(lambda x: (flow(x), flow(x)), has_aux=True))

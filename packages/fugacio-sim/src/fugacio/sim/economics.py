@@ -530,12 +530,12 @@ UTILITIES: dict[str, Utility] = {
 
 
 def utility_cost(
-    duty_w: ArrayLike, kind: str | Utility, *, hours_per_year: ArrayLike = HOURS_PER_YEAR
+    duty: ArrayLike, kind: str | Utility, *, hours_per_year: ArrayLike = HOURS_PER_YEAR
 ) -> Array:
     """Annual cost of a utility duty ($/yr) from its energy price.
 
     Args:
-        duty_w: Duty (W); the magnitude is used (heating or cooling alike).
+        duty: Duty (W); the magnitude is used (heating or cooling alike).
         kind: Utility key in `UTILITIES`, or a `Utility` with your own price.
         hours_per_year: Operating hours per year.
 
@@ -545,7 +545,7 @@ def utility_cost(
     Raises:
         KeyError: For an unknown ``kind``.
     """
-    energy_gj = jnp.abs(jnp.asarray(duty_w)) * jnp.asarray(hours_per_year) * 3600.0 / 1e9
+    energy_gj = jnp.abs(jnp.asarray(duty)) * jnp.asarray(hours_per_year) * 3600.0 / 1e9
     return energy_gj * _priced(kind).price_per_gj
 
 
@@ -564,19 +564,19 @@ def _priced(kind: str | Utility) -> Utility:
 _SMALL_RATE = 1e-7
 
 
-def capital_recovery_factor(rate: ArrayLike, years: ArrayLike) -> Array:
+def capital_recovery_factor(interest_rate: ArrayLike, years: ArrayLike) -> Array:
     """Capital-recovery factor ``i(1+i)^n / ((1+i)^n - 1)`` for interest ``i`` over ``n`` years.
 
     Without interest, it's ``1 / n``.
 
     Args:
-        rate: Interest rate per year, as a fraction.
+        interest_rate: Interest rate per year, as a fraction.
         years: Life of the plant (years).
 
     Returns:
         The factor (1/yr).
     """
-    i = jnp.asarray(rate, dtype=float)
+    i = jnp.asarray(interest_rate, dtype=float)
     n = jnp.asarray(years, dtype=float)
     small = jnp.abs(i) < _SMALL_RATE
     gain = jnp.expm1(n * jnp.log1p(jnp.where(small, 0.1, i)))
@@ -585,70 +585,72 @@ def capital_recovery_factor(rate: ArrayLike, years: ArrayLike) -> Array:
 
 
 def annualized_capital(
-    capex: ArrayLike, *, rate: ArrayLike = 0.1, years: ArrayLike = 10.0
+    capex: ArrayLike, *, interest_rate: ArrayLike = 0.1, years: ArrayLike = 10.0
 ) -> Array:
     """Annualized capital charge ``CRF * CAPEX`` ($/yr).
 
     Args:
         capex: Installed capital ($).
-        rate: Interest rate per year, as a fraction.
+        interest_rate: Interest rate per year, as a fraction.
         years: Life of the plant (years).
 
     Returns:
         Cost ($/yr).
     """
-    return capital_recovery_factor(rate, years) * jnp.asarray(capex)
+    return capital_recovery_factor(interest_rate, years) * jnp.asarray(capex)
 
 
 def total_annual_cost(
-    capex: ArrayLike, opex: ArrayLike, *, rate: ArrayLike = 0.1, years: ArrayLike = 10.0
+    capex: ArrayLike, opex: ArrayLike, *, interest_rate: ArrayLike = 0.1, years: ArrayLike = 10.0
 ) -> Array:
     """Total annual cost ``TAC = CRF * CAPEX + OPEX`` ($/yr), the screening objective.
 
     Args:
         capex: Installed capital ($).
         opex: Operating cost ($/yr).
-        rate: Interest rate per year, as a fraction.
+        interest_rate: Interest rate per year, as a fraction.
         years: Life of the plant (years).
 
     Returns:
         Cost ($/yr).
     """
-    return annualized_capital(capex, rate=rate, years=years) + jnp.asarray(opex)
+    return annualized_capital(capex, interest_rate=interest_rate, years=years) + jnp.asarray(opex)
 
 
-def npv(cash_flows: Array, *, rate: ArrayLike = 0.1) -> Array:
-    """Net present value of a cash-flow stream (index 0 is now), discounted at ``rate``.
+def npv(cash_flows: Array, *, discount_rate: ArrayLike = 0.1) -> Array:
+    """Net present value of a cash-flow stream (index 0 is now), discounted at ``discount_rate``.
 
     Args:
         cash_flows: Net cash flow of each year ($), starting now.
-        rate: Discount rate per year, as a fraction.
+        discount_rate: Discount rate per year, as a fraction.
 
     Returns:
         Net present value ($).
     """
     cf = jnp.asarray(cash_flows, dtype=float)
     periods = jnp.arange(cf.shape[0])
-    return jnp.sum(cf / (1.0 + jnp.asarray(rate)) ** periods)
+    return jnp.sum(cf / (1.0 + jnp.asarray(discount_rate)) ** periods)
 
 
-def discounted_payback(capex: ArrayLike, annual_cash: ArrayLike, *, rate: ArrayLike = 0.1) -> Array:
+def discounted_payback(
+    capex: ArrayLike, annual_cash: ArrayLike, *, discount_rate: ArrayLike = 0.1
+) -> Array:
     """Discounted payback period (years) for a uniform annual cash inflow.
 
     Solves ``CAPEX = annual_cash * (1 - (1+i)^-n) / i`` for ``n`` in closed form;
     differentiable in all arguments. Without interest, it's ``capex / annual_cash``. The
     result is ``nan`` when the project never pays back, that is, when
-    ``capex * rate >= annual_cash``.
+    ``capex * discount_rate >= annual_cash``.
 
     Args:
         capex: Capital cost ($).
         annual_cash: Cash inflow per year ($/yr).
-        rate: Interest or discount rate per year, as a fraction.
+        discount_rate: Discount rate per year, as a fraction.
 
     Returns:
         Time (years).
     """
-    i = jnp.asarray(rate, dtype=float)
+    i = jnp.asarray(discount_rate, dtype=float)
     a = jnp.asarray(annual_cash, dtype=float)
     c = jnp.asarray(capex, dtype=float)
     simple = c / a

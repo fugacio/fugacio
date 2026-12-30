@@ -27,9 +27,8 @@ The layer provides:
 * a differentiable optimization toolkit (`minimize`, `argmin`,
   `least_squares`) that differentiates *through the optimum* by the
   implicit function theorem;
-* design specifications and setpoint controllers (`meet_spec`,
-  `solve_design`, `controller`) that adjust a degree of freedom to
-  hit a target, plus end-to-end flowsheet optimization (`optimize_flowsheet`);
+* design specifications (`DesignSpec`, `meet_spec`, `solve_design`) that adjust a
+  degree of freedom to hit a target, plus end-to-end flowsheet optimization (`optimize_flowsheet`);
 * equipment sizing, Turton bare-module costing, utility pricing, and financial
   metrics (`heat_exchanger_area`, `bare_module_cost`,
   `utility_cost`, `total_annual_cost`, `npv`) for money-valued
@@ -100,7 +99,6 @@ from fugacio.sim.design import (
     DesignSpec,
     FlowsheetOptResult,
     SpecResult,
-    controller,
     meet_spec,
     optimize_flowsheet,
     solve_design,
@@ -241,7 +239,7 @@ from fugacio.sim.integration import (
     grand_composite_curve,
     heat_cascade,
     heat_stream,
-    make_stream,
+    make_heat_stream,
     minimum_utilities,
     optimal_dt_min,
     pinch_analysis,
@@ -526,7 +524,6 @@ __all__ = [
     "condenser_duty",
     "constant_setpoint",
     "continuation_solve",
-    "controller",
     "conversion",
     "cooling_water",
     "cstr",
@@ -577,7 +574,7 @@ __all__ = [
     "liquid_volumetric_flow",
     "lmtd",
     "lqr",
-    "make_stream",
+    "make_heat_stream",
     "mass_flow",
     "meet_spec",
     "minimize",
