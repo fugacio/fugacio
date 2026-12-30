@@ -175,6 +175,11 @@ def compile_kernel(
 ) -> Callable[..., Any]:
     """Compile a function, and share the programs of its derivatives.
 
+    One program serves every input and output, so none of them can be left out. Where one
+    output has an infinite slope, such as a square root at zero, the derivatives of the
+    others with respect to the same input are NaN, even if nothing uses that output.
+    `jax.jit` would drop it. Gate or mask such an output inside the function.
+
     Args:
         function: Function of arrays, and of trees such as streams and property packages.
         static_argnames: Arguments that are part of the program, such as options. They have
