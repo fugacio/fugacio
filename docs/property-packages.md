@@ -268,6 +268,8 @@ float(fugacity_enthalpy_residual(corrected, 350.0, 1.013e5, x)) < 1e-9  # True
 
 Don't use `phi_saturation` without `vapor="eos"`. The correction would then apply to the liquid but not to the vapor, and the phase split would get worse instead of better.
 
+A cubic equation has no vapor of a mixture that's far above its dew pressure, only a liquid, which the activity model describes already. There, the vapor keeps the fugacity coefficients from the highest pressure at which the equation still has one, so it can't be mistaken for the stable phase.
+
 ## Speed
 
 Package methods compile once and then reuse the compiled code for new states and new parameter values. An activity model that JAX can't treat as a pytree runs without compilation, which is much slower. See [Performance](performance.md).
