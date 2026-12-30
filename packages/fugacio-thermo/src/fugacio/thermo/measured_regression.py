@@ -22,7 +22,7 @@ from fugacio.thermo.activity.models import NRTL
 from fugacio.thermo.components import component_arrays
 from fugacio.thermo.experimental import Observation
 from fugacio.thermo.package import excess_enthalpy
-from fugacio.thermo.vapor_pressure import vapor_pressures_for
+from fugacio.thermo.vapor_pressure import vapor_pressures_for, warn_of_estimates
 
 
 @dataclass(frozen=True)
@@ -111,6 +111,25 @@ class MeasuredFit:
             or not 0 <= self.composition_range[0] <= self.composition_range[1] <= 1
         ):
             raise ValueError("observed fit bounds are outside physical input domains")
+
+    def coefficients(self) -> dict[str, tuple[float, float | None]]:
+        """``tau_ij = a_ij + b_ij / T`` as values with standard errors.
+
+        ``a`` is dimensionless and ``b`` is in kelvins. A standard error is ``None`` if the
+        data don't determine it, and zero for an ``a`` that the fit left out. The errors of
+        ``a`` and ``b`` are strongly correlated, so don't combine them as if they were
+        independent.
+        """
+        tref = self.reference_temperature
+        change = np.array([[1, 0, -1, 0], [0, 1, 0, -1], [0, 0, tref, 0], [0, 0, 0, tref]])
+        values = change @ np.asarray(self.theta)
+        covariance = self.diagnostics.covariance
+        errors: list[float | None] = [None] * 4
+        if covariance is not None:
+            variances = np.diag(change @ np.asarray(covariance) @ change.T)
+            errors = [float(v) for v in np.sqrt(np.maximum(variances, 0.0))]
+        names = ("a12", "a21", "b12", "b21")
+        return {n: (float(v), e) for n, v, e in zip(names, values, errors, strict=True)}
 
     def model(self, components: tuple[str, str] | None = None) -> NRTL:
         """Build a differentiable model, preserving requested component order."""
@@ -247,19 +266,24 @@ def fit_measured_nrtl(
     weights: FitWeights = DEFAULT_WEIGHTS,
     max_iter: int = 150,
     initial: tuple[float, float, float, float] = (0.5, 0.5, 1.0, 1.0),
+    constant_term: bool = True,
 ) -> MeasuredFit:
-    """Fit four NRTL coefficients across temperatures and/or VLE and enthalpy.
+    """Fit two or four NRTL coefficients to VLE, excess enthalpies, or both.
 
     Uses damped Gauss-Newton with exact autodiff Jacobians. Rank deficiency is a
     failed fit even if the objective is stationary; covariance is then unknown.
     The returned status must be checked before using coefficients in a package.
 
     Args:
-        observations: Measurements of one binary pair.
+        observations: Measurements of one binary pair, such as those that
+            `fugacio.thermo.experimental.tabulated_observations` makes from your own table.
         alpha: Fixed nonrandomness factor.
         weights: Assumed uncertainty of each kind of measurement that doesn't state one.
         max_iter: Largest number of iterations.
-        initial: First estimate of the four scaled coefficients.
+        initial: First estimate of the four scaled coefficients. Without a constant term, only
+            the first two count.
+        constant_term: Fit ``tau = a + b/T``. Vapor-liquid data at one temperature can't tell
+            ``a`` from ``b``, so pass ``False`` for them, which fits ``tau = b/T``.
 
     Returns:
         The fit, with its diagnostics.
@@ -268,10 +292,16 @@ def fit_measured_nrtl(
     if not 0 < alpha < 1 or max_iter < 1 or not np.all(np.isfinite(initial)):
         raise ValueError("invalid optimizer configuration")
     arrays = _arrays(observations, weights)
+    if arrays["t"].size:
+        warn_of_estimates(components, vapor_pressures_for(components), arrays["t"], stacklevel=3)
     tref = float(np.mean([o.temperature for o in observations]))
 
-    def residual(theta: jax.Array) -> jax.Array:
-        p, y, h = _predictions(_model(theta, tref, alpha), arrays)
+    # Without a constant term, tau at the reference temperature is b/Tref.
+    expand = np.eye(4) if constant_term else np.vstack([np.eye(2), np.eye(2)])
+    count = expand.shape[1]
+
+    def residual(free: jax.Array) -> jax.Array:
+        p, y, h = _predictions(_model(jnp.asarray(expand) @ free, tref, alpha), arrays)
         return jnp.concatenate(
             (
                 (p - arrays["p"]) / arrays["p_scale"],
@@ -281,7 +311,7 @@ def fit_measured_nrtl(
         )
 
     r_fn, j_fn = jax.jit(residual), jax.jit(jax.jacfwd(residual))
-    theta = np.asarray(initial, dtype=float)
+    theta = np.asarray(initial, dtype=float)[:count]
     damping = 1e-2
     converged, reason = False, "maximum_iterations"
     for _iteration in range(1, max_iter + 1):
@@ -313,15 +343,15 @@ def fit_measured_nrtl(
         raise ValueError("fit ended at a nonfinite state")
     singular = np.linalg.svd(jac, compute_uv=False)
     rank = int(np.sum(singular > singular[0] * 1e-8)) if singular.size else 0
-    condition = float(singular[0] / singular[-1]) if rank == 4 else None
-    dof = len(r) - 4
+    condition = float(singular[0] / singular[-1]) if rank == count else None
+    dof = len(r) - count
     covariance = None
     standard_errors = None
-    if rank == 4 and dof > 0:
-        cov = np.linalg.pinv(jac.T @ jac) * float(r @ r) / dof
+    if rank == count and dof > 0:
+        cov = expand @ np.linalg.pinv(jac.T @ jac) @ expand.T * float(r @ r) / dof
         covariance = tuple(tuple(float(v) for v in row) for row in cov)
         standard_errors = tuple(float(v) for v in np.sqrt(np.maximum(np.diag(cov), 0)))
-    if rank < 4:
+    if rank < count:
         converged, reason = False, "unidentifiable_parameters"
     diag = FitDiagnostics(
         converged,
@@ -345,7 +375,7 @@ def fit_measured_nrtl(
         components,
         alpha,
         tref,
-        tuple(float(v) for v in theta),
+        tuple(float(v) for v in expand @ theta),
         tuple(sorted(o.id for o in observations)),
         tuple(sorted({(o.source, o.source_sha256) for o in observations})),
         bounds([o.temperature for o in observations]),

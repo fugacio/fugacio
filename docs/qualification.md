@@ -71,7 +71,33 @@ That qualifies the fit for interpolation from 307 K to 335 K and for nothing els
 
 Each residual is divided by the source's standard uncertainty if it gives one, and otherwise by a stated default: 2% in pressure, 0.02 in vapor composition, or 100 J/mol in excess enthalpy. None of the bundled sources gives one, so they all use the defaults. The measured temperature and liquid composition are treated as exact.
 
-The diagnostics report whether the optimizer finished, how well the data determine the parameters, and the standard errors. A fit fails if the data can't determine all four coefficients, which is always the case for vapor-liquid data at a single temperature. The standard errors describe the fit, not the error of the model.
+The diagnostics report whether the optimizer finished, how well the data determine the parameters, and the standard errors. A fit fails if the data can't determine all four coefficients, which is always the case for vapor-liquid data at a single temperature unless you [leave out the constant term](#fit-your-own-measurements). The standard errors describe the fit, not the error of the model.
+
+## Fit your own measurements
+
+`tabulated_observations` turns a table into the same kind of data. It takes one column per quantity, or a single number for all rows:
+
+```python
+from fugacio.thermo.experimental import tabulated_observations
+
+x1 = [0.05, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9]
+p_kpa = [68.6, 86.7, 108.5, 119.3, 121.4, 120.3, 120.6, 117.1]
+table = tabulated_observations(
+    ("ethanol", "water"), 350.0, x1,
+    pressure=[1e3 * p for p in p_kpa],
+    pressure_uncertainty=300.0,
+    source="my still, March",
+)
+
+own = fit_measured_nrtl(table, constant_term=False)
+own.diagnostics.converged    # True
+own.coefficients()["b12"]    # (669.5, 5.2) K, the value and its standard error
+own.coefficients()["b21"]    # (310.2, 3.3) K
+```
+
+Data at one temperature can't tell \(a_{ij}\) from \(b_{ij}\), so `constant_term=False` leaves \(a_{ij}\) out. With several temperatures, or heats of mixing, drop that argument to fit all four coefficients.
+
+Add `y` for vapor mole fractions. For heats of mixing, make a second table with `excess_enthalpy` instead of `pressure`, and fit the sum of the two. Everything else on this page works with your own data too, including `grouped_split` by temperature or source and `validate_fit`.
 
 ## Use the fit in a process
 
