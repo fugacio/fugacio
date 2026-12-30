@@ -46,7 +46,7 @@ from fugacio.thermo.diagnostics import (
     with_status,
 )
 from fugacio.thermo.eos import PR, CubicEOS
-from fugacio.thermo.equilibrium import input_report
+from fugacio.thermo.equilibrium import input_report, rachford_rice
 from fugacio.thermo.gammaphi import (
     flash_pt_gamma_with_info,
     gamma_phi_k_values,
@@ -59,6 +59,7 @@ from fugacio.thermo.implicit import (
     scanned_root_with_info,
 )
 from fugacio.thermo.lle import flash_lle_with_info, unstable_composition
+from fugacio.thermo.stability import StabilityResult
 from fugacio.thermo.vapor_pressure import VaporPressure, ambrose_walton
 
 if TYPE_CHECKING:
@@ -144,6 +145,13 @@ def _two_phase_rr(z: Array, kv: Array, kl: Array, iters: int = 80) -> Array:
         return beta + lam * jnp.array([dv, d2])
 
     return jax.lax.fori_loop(0, iters, body, jnp.zeros(2))
+
+
+def _two_phases(z: Array, ln_k: Array) -> tuple[Array, Array]:
+    """The normalized compositions that ``ln K`` splits the feed into."""
+    k = jnp.exp(ln_k)
+    first = z / (1.0 + rachford_rice(z, k) * (k - 1.0))
+    return first / jnp.sum(first), k * first / jnp.sum(k * first)
 
 
 def _solve_three_phases(
@@ -296,7 +304,8 @@ def flash_vlle_package_with_info(
 
     One model describes all three phases, so a component can be above its critical
     temperature. The two-phase flash gives two of the phases, and the stability search
-    on them gives the third.
+    on them gives the third. If that flash finds only one phase and it's unstable, it's
+    split in two first. The phase with the largest molar volume is the vapor.
 
     Args:
         pkg: Property package.
@@ -314,21 +323,69 @@ def flash_vlle_package_with_info(
     t, p = jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float)
     theta = (pkg, t, p, z)
     fixed, t0, p0, z0 = jax.lax.stop_gradient(theta)
-    two = fixed.flash_pt(t0, p0, z0)
-    x = jnp.where(two.beta < 1.0, two.x, z0)
-    y = jnp.where(two.beta > 0.0, two.y, z0)
-    trials = [fixed.stability(t0, p0, phase) for phase in (x, y)]
-    third = jax.tree_util.tree_map(
-        lambda a, b: jnp.where(trials[0].tpd <= trials[1].tpd, a, b), *trials
-    )
+
+    def lowest(w: Array) -> tuple[Array, Array]:
+        """``ln phi`` and volume of a composition on its branch with the lower Gibbs energy."""
+        ln_phi, volume = (
+            jnp.stack(pair)
+            for pair in zip(
+                *(
+                    (fixed.ln_phi(t0, p0, w, phase=b), fixed.volume(t0, p0, w, phase=b))
+                    for b in ("liquid", "vapor")
+                ),
+                strict=True,
+            )
+        )
+        gibbs = ln_phi @ w
+        best = jnp.argmin(jnp.where(jnp.isfinite(gibbs), gibbs, jnp.inf))
+        return ln_phi[best], volume[best]
 
     def ln_ratio(a: Array, b: Array) -> Array:
         return jnp.log(jnp.maximum(a, 1e-30)) - jnp.log(jnp.maximum(b, 1e-30))
 
-    # If the third phase is vapor-like, the two-phase flash had found the two liquids.
-    is_vapor = third.branch == 1
-    kv0 = ln_ratio(jnp.where(is_vapor, third.trial, y), x)
-    kl0 = ln_ratio(jnp.where(is_vapor, y, third.trial), x)
+    def split(pair: Array) -> Array:
+        """Two phases of the feed, by substitution from a phase and an unstable trial."""
+
+        def proceed(carry: tuple[Array, Array, Array]) -> Array:
+            _, change, i = carry
+            return (change > 1e-6) & (i < 200)
+
+        def substitute(carry: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
+            ln_k, _, i = carry
+            a, b = _two_phases(z0, ln_k)
+            following = lowest(a)[0] - lowest(b)[0]
+            return following, jnp.max(jnp.abs(following - ln_k)), i + 1
+
+        first = (ln_ratio(pair[1], pair[0]), jnp.asarray(jnp.inf), jnp.asarray(0))
+        return jnp.stack(_two_phases(z0, jax.lax.while_loop(proceed, substitute, first)[0]))
+
+    def search(carry: tuple[Array, Array], _: None) -> tuple[tuple[Array, Array], StabilityResult]:
+        """Test both phases. A single unstable phase is split for the next test."""
+        pair, single = carry
+        trials = jax.vmap(lambda w: fixed.stability(t0, p0, w))(pair)
+        worst = jax.tree_util.tree_map(lambda v: v[jnp.argmin(trials.tpd)], trials)
+        worst = worst._replace(converged=jnp.all(trials.converged))
+        seeds = jnp.stack([pair[0], worst.trial])
+        pair = jax.lax.cond(single & ~worst.stable, split, lambda _: pair, seeds)
+        return (pair, jnp.asarray(False)), worst
+
+    two = fixed.flash_pt(t0, p0, z0)
+    present = jnp.stack(
+        [jnp.where(two.beta < 1.0, two.x, z0), jnp.where(two.beta > 0.0, two.y, z0)]
+    )
+    single = (two.beta <= 0.0) | (two.beta >= 1.0)
+    (pair, _), tests = jax.lax.scan(search, (present, single), None, length=2)
+    third = jax.tree_util.tree_map(lambda v: v[-1], tests)
+
+    # The branch of a phase with a single root says nothing about what it is.
+    candidates = jnp.concatenate([pair, third.trial[None]])
+    vapor = jnp.argmax(jax.vmap(lambda w: lowest(w)[1])(candidates))
+    y, *liquids = candidates[(vapor + jnp.arange(3)) % 3]
+    # Refer the K-values to the liquid that keeps them small, such as the oil beside water.
+    reach = [jnp.maximum(jnp.max(ln_ratio(y, b)), jnp.max(ln_ratio(a, b))) for a, b in
+             (liquids[::-1], liquids)]  # fmt: skip
+    first, second = (jnp.where(reach[0] <= reach[1], a, b) for a, b in (liquids, liquids[::-1]))
+    kv0, kl0 = ln_ratio(y, first), ln_ratio(second, first)
 
     def k_values(theta: Any, x_i: Array, x_ii: Array, y: Array) -> tuple[Array, Array]:
         pkg_, t_, p_, _ = theta
@@ -340,7 +397,11 @@ def flash_vlle_package_with_info(
 
     value, report = _solve_three_phases(k_values, theta, z, jnp.stack([kv0, kl0]), tol, max_iter)
     # Two copies of one phase also balance, and so do phases that would rather merge.
-    report = with_status(report, third.stable, SolveStatus.INFEASIBLE)
+    found = jnp.stack([value.y, value.x_i, value.x_ii])
+    apart = jnp.min(jnp.max(jnp.abs(found - jnp.roll(found, 1, axis=0)), axis=1))
+    report = with_status(report, ~(apart > 1e-6), SolveStatus.INFEASIBLE)
+    settled = jnp.where(third.converged, SolveStatus.INFEASIBLE, SolveStatus.MAX_ITERATIONS)
+    report = with_status(report, third.stable, settled)
     report = with_status(report, ~pkg.in_domain(t, p, z), SolveStatus.OUT_OF_DOMAIN)
     report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
     return VLLESolveResult(gate_tree(value, report.converged, theta), report)
