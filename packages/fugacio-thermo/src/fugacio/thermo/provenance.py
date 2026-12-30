@@ -234,7 +234,8 @@ def database_evidence(
         if "water" in names and len(names) > 1:
             assumptions.append(
                 "One kij can't describe both a water-rich liquid and the phase beside it; "
-                "the solubility of a gas in water can be wrong by a factor of ten."
+                "the solubility of a gas in water can be wrong by a factor of ten. For a gas that "
+                "dissolves in water, choose the method 'henry'."
             )
     unknown = [name for name in names if get(name).cp_ig is None]
     if unknown and method not in ("iapws", "reference"):

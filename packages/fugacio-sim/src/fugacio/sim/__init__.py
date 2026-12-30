@@ -255,6 +255,7 @@ from fugacio.sim.models import (
     METHODS,
     IdealSolution,
     UnifacModel,
+    package_evidence,
     package_for,
 )
 
@@ -598,6 +599,7 @@ __all__ = [
     "optimize_flowsheet_eo",
     "overshoot",
     "p_only",
+    "package_evidence",
     "package_for",
     "pfr",
     "pi",
