@@ -221,7 +221,7 @@ def _split_property(stream: Stream, vapor_n: Array, pkg: PropertyPackage, prop: 
     nl = stream.n - vapor_n
     beta = _share(vapor_n, stream.total)
     x, y = _composition(nl), _composition(vapor_n)
-    return phase_average(getattr(pkg, prop), stream.t, stream.p, x, y, beta)
+    return phase_average(pkg, prop, stream.t, stream.p, x, y, beta)
 
 
 @partial(compile_kernel, static_argnames=("prop",))
