@@ -84,6 +84,25 @@ def _failure_detail(check: dict[str, Any]) -> str:
     return ", ".join(reasons[:6]) + (" (and more)" if len(reasons) > 6 else "")
 
 
+def failure_reason(run: CaseRun) -> str:
+    """Name the checks that a run fails, and why.
+
+    Args:
+        run: The run.
+
+    Returns:
+        One sentence fragment, empty if every check passed.
+    """
+    failed = {k: v for k, v in run.to_dict()["checks"].items() if not v["accepted"]}
+    # A failed solve makes the later checks fail as well; it's the cause.
+    if "numerical" in failed:
+        failed = {"numerical": failed["numerical"]}
+    return "; ".join(
+        f"{name.replace('_', ' ')} check: {_failure_detail(check)}"
+        for name, check in failed.items()
+    )
+
+
 def render_report(run: CaseRun) -> str:
     """Render only recorded values, keeping qualification and acceptance distinct.
 

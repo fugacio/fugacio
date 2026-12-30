@@ -19,6 +19,7 @@ from fugacio.sim.cases.expressions import output_derived
 from fugacio.sim.cases.jsonio import canonical_json, digest, loads, read_json, write_json
 from fugacio.sim.cases.quantities import display_value
 from fugacio.sim.cases.schema import resolve_value
+from fugacio.sim.economics import COST_COVERAGE
 from fugacio.sim.properties import _split_property
 from fugacio.sim.stream import Stream
 from fugacio.thermo._kernel import compile_kernel
@@ -193,6 +194,18 @@ def _audit(stream: Stream, package: Any, policy: AcceptancePolicy) -> dict[str, 
         "enthalpy": stream.total * _split_property(stream, vapor_n, package, "enthalpy"),
         "vapor_fraction": jnp.sum(vapor_n) / stream.total,
     }
+
+
+def _uncovered(name: str, item: dict[str, Any]) -> str:
+    """Say how a piece of equipment falls outside its cost correlation."""
+    kind = item["kind"]
+    in_kilowatts = kind in ("pump", "compressor", "fired_heater")
+    size = float(item["size_si"]) / (1000.0 if in_kilowatts else 1.0)
+    unit = "kW" if in_kilowatts else "m^3" if kind == "vessel" else "m^2"
+    return (
+        f"{name} is outside the range of its cost correlation: its size is {size:.4g} {unit}, and "
+        f"the correlation covers a {kind.replace('_', ' ')} with {COST_COVERAGE[kind]}"
+    )
 
 
 def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> list[str]:
@@ -517,7 +530,7 @@ def build_run(
         "economics": {
             "accepted": bool(evaluation.plant.get("cost_valid", True)),
             "issues": [
-                f"{name} is outside the range of its cost correlation"
+                _uncovered(name, item)
                 for name, item in evaluation.equipment.items()
                 if not bool(item["in_range"])
             ],

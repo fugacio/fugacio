@@ -282,6 +282,7 @@ def evaluate_economics(
         valid = valid & accepted
         capital = capital + installed
         items[raw["name"]] = {
+            "kind": kind,
             "size_si": size,
             "quantity": quantity,
             "purchased_usd": count * cost.purchased,
