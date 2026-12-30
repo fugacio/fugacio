@@ -68,7 +68,7 @@ def _linprog_utilities(streams: list, dt_min: float) -> tuple[float, float]:
         a_eq[i, i] = -1.0
         a_eq[i, i + 1] = 1.0
     res = linprog(c, A_eq=a_eq, b_eq=d, bounds=[(0.0, None)] * n, method="highs")
-    assert res.converged
+    assert res.success
     return float(res.x[0]), float(res.x[-1])
 
 
