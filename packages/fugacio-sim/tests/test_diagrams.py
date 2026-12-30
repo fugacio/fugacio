@@ -235,6 +235,8 @@ def test_diagrams_reject_what_they_cannot_draw() -> None:
             call(ALKANES, 300.0)
         with pytest.raises(TypeError, match="property package"):
             call("nrtl", 300.0)
+        with pytest.raises(ValueError, match="dilute gas"):
+            call(package_for(("carbon dioxide", "water"), "henry"), 300.0)
     with pytest.raises(ValueError, match="two points"):
         pxy_diagram(LIGHT_HEAVY, 300.0, n=1)
     with pytest.raises(ValueError, match=r"\(0, 1\)"):

@@ -137,7 +137,7 @@ The method has these limits:
 
 - **The constants are for pure water.** A solvent mixed into the water, such as ethanol, can dissolve much more gas, and salt makes it dissolve less. Neither is included.
 - **Nothing reacts.** An amine or caustic solution takes up far more CO2 and H2S than the method predicts.
-- **The liquid is mostly water.** Don't use it for gases in an organic liquid. Peng-Robinson or PC-SAFT suits those.
+- **The liquid is mostly water.** Don't use it for gases in an organic liquid. Peng-Robinson or PC-SAFT suits those. The phase diagrams, which cover every composition, don't accept the method either.
 
 [A comparison with 457 measurements](qualification.md#gases-dissolved-in-water) shows how accurate it is.
 

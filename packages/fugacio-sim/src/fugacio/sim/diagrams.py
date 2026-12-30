@@ -37,6 +37,7 @@ from fugacio.thermo import PropertyPackage
 from fugacio.thermo._iteration import primal_call
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.diagnostics import SolveStatus
+from fugacio.thermo.henry import HenryReferences
 from fugacio.thermo.implicit import gate_derivative, implicit_solution
 from fugacio.thermo.lle import flash_lle_with_info
 from fugacio.thermo.package import GammaPhiPackage
@@ -253,6 +254,11 @@ def _require_binary(model: PropertyPackage) -> None:
         )
     if model.n_components != 2:
         raise ValueError(f"a binary diagram needs two components, got {model.n_components}")
+    if isinstance(model, GammaPhiPackage) and isinstance(model.vapor_pressure, HenryReferences):
+        raise ValueError(
+            "a diagram covers every composition, but Henry's law holds only for a dilute gas; use "
+            "the package's bubble_pressure at small mole fractions, or an equation of state"
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -310,7 +316,7 @@ def pxy_diagram(
 
     Raises:
         TypeError: If ``model`` isn't a property package.
-        ValueError: If ``model`` isn't binary, or for an unusable grid.
+        ValueError: If ``model`` isn't binary or uses Henry's law, or for an unusable grid.
     """
     _require_binary(model)
     x1 = _grid(n, eps)
@@ -347,7 +353,7 @@ def txy_diagram(
 
     Raises:
         TypeError: If ``model`` isn't a property package.
-        ValueError: If ``model`` isn't binary, or for an unusable grid.
+        ValueError: If ``model`` isn't binary or uses Henry's law, or for an unusable grid.
     """
     _require_binary(model)
     x1 = _grid(n, eps)
@@ -473,7 +479,8 @@ def azeotrope_pressure(
 
     Raises:
         TypeError: If ``model`` isn't a property package.
-        ValueError: If ``model`` isn't binary, or for a range outside ``(0, 1)``.
+        ValueError: If ``model`` isn't binary or uses Henry's law, or for a range outside
+            ``(0, 1)``.
     """
     return _azeotrope(model, t, x_lo, x_hi, {}, isothermal=True)
 
@@ -504,7 +511,8 @@ def azeotrope_temperature(
 
     Raises:
         TypeError: If ``model`` isn't a property package.
-        ValueError: If ``model`` isn't binary, or for a range outside ``(0, 1)``.
+        ValueError: If ``model`` isn't binary or uses Henry's law, or for a range outside
+            ``(0, 1)``.
     """
     return _azeotrope(model, p, x_lo, x_hi, _bracket(t_min, t_max), isothermal=False)
 
