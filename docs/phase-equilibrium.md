@@ -269,25 +269,26 @@ When you have measurements, fit the model to them. `fit_nrtl_binary` and `fit_un
 
 `read_thermoml` reads measurements in the [NIST ThermoML](https://www.nist.gov/mml/acmd/trc/thermoml/thermoml-archive) format. With no data at all, `predict_nrtl_from_unifac` and `predict_uniquac_from_unifac` fit a model to UNIFAC predictions.
 
-Pass measured vapor pressures of the pure components as `vapor_pressure`. Without them, a fit uses estimates from the critical constants, and it bends the parameters to make up for their error. These eight points come from the NRTL model [above](#choose-an-activity-model), whose parameters are 670 K and 310 K:
+These eight points come from the NRTL model [above](#choose-an-activity-model), whose parameters are 670 K and 310 K:
 
 ```python
 from fugacio.thermo import fit_nrtl_binary
 
+names = ["ethanol", "water"]
 x1 = jnp.array([0.05, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9])
 x = jnp.stack([x1, 1.0 - x1], axis=1)
 t = jnp.full(8, 350.0)
 p = 1e3 * jnp.array(
     [68.47, 87.01, 108.26, 119.48, 121.07, 120.58, 120.39, 117.36]
 )
-data = t, x, p, constants["tc"], constants["pc"], constants["omega"]
 
-fitted, _ = fit_nrtl_binary(*data, vapor_pressure=curves)
+fitted, _ = fit_nrtl_binary(names, t, x, p)
 fitted.b[0, 1], fitted.b[1, 0]  # (669.95, 310.04) K
-
-wrong, _ = fit_nrtl_binary(*data)
-wrong.b[0, 1], wrong.b[1, 0]    # (735.03, 334.91) K
 ```
+
+A fit absorbs any error in the vapor pressures of the pure components. With values estimated from the critical constants, the same points give 735 K and 335 K. So the fits take the measured curves of `vapor_pressures_for`, and warn if a component has none or your data lie below its range. To use your own values, pass them as `vapor_pressure`.
+
+For standard errors, and to fit vapor compositions and heats of mixing with stated uncertainties, use [`fit_measured_nrtl`](qualification.md#fit-your-own-measurements).
 
 A close fit isn't evidence that the model predicts. [Measured qualification](qualification.md) shows how to test a fit on data it hasn't seen.
 

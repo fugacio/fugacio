@@ -40,12 +40,12 @@ def depropanizer(target):
     )
 
 column = depropanizer(0.95)
-column.reflux_ratio         # 2.898
+column.reflux_ratio         # 2.897
 column.reboiler_duty / 1e6  # 2.417 MW
 
 # The extra reboiler duty for each additional 1% of purity
 slope = jax.grad(lambda target: depropanizer(target).reboiler_duty)(0.95)
-slope * 0.01 / 1e3          # 68.6 kW
+slope * 0.01 / 1e3          # 68.5 kW
 ```
 
 The first run takes about a minute, because JAX compiles the column and its derivative.
