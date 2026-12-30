@@ -48,7 +48,7 @@ def locate_temperature(
     t_max: ArrayLike,
     *,
     tol: float,
-    max_iter: int,
+    max_iter: ArrayLike,
 ) -> tuple[Array, Any, Array, Array]:
     """Find where an increasing energy residual crosses zero, and return the state there.
 
