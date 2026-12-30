@@ -130,7 +130,7 @@ def _value(call: _Call, moving: list[Array], fixed: list[Array]) -> Any:
 
 @partial(jax.custom_jvp, nondiff_argnums=(0,))
 def _evaluate(call: _Call, moving: list[Array], fixed: list[Array]) -> Any:
-    return beneath(partial(_value, call), moving, fixed)
+    return beneath(partial(_value, call), moving, fixed, closed=True)
 
 
 @partial(_evaluate.defjvp, symbolic_zeros=True)
@@ -143,7 +143,7 @@ def _evaluate_jvp(call: _Call, primals: Any, tangents: Any) -> Any:
         for kind in (False, True)
     }
     active = tuple(needed[p] for p in call.parameters)
-    value, linear = beneath(partial(_linearize, call, active), moving, fixed)
+    value, linear = beneath(partial(_linearize, call, active), moving, fixed, closed=True)
     directions: list[Array] = [
         t if g else jnp.zeros_like(x)
         for x, t, g, on in zip(moving, tangents[0], given, active, strict=True)
@@ -186,7 +186,7 @@ def compile_kernel(
     @wraps(function)
     def call(*args: Any, **kwargs: Any) -> Any:
         if not is_traced((args, kwargs)):
-            return beneath(lambda: compiled(*args, **kwargs))
+            return beneath(lambda: compiled(*args, **kwargs), closed=True)
         if not known((args, kwargs)):
             # Part of a larger program, which JAX differentiates as a whole.
             return compiled(*args, **kwargs)

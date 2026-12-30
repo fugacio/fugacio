@@ -19,7 +19,7 @@ from jax import Array
 
 from fugacio.sim.numerics import SparseJacobian
 from fugacio.sim.stream import Stream
-from fugacio.thermo._iteration import beneath, captures_tracer
+from fugacio.thermo._iteration import beneath, known
 from fugacio.thermo.diagnostics import (
     ConvergenceError,
     SolveReport,
@@ -747,26 +747,11 @@ def _local_linearizer(function: Any, active: tuple[int, ...]) -> Any:
             )
             return primal, push, matrix
 
-        call = assemble if captures_tracer(function) else partial(beneath, assemble)
-        primal, push, matrix = call(local, leaves)
+        primal, push, matrix = beneath(assemble, local, leaves)
         rhs = push(jnp.zeros_like(local), direction) if active else jnp.zeros_like(primal)
         return matrix, rhs
 
     return linearize
-
-
-def _staged(value: Any) -> bool:
-    """Whether a value is unknown until an enclosing trace runs.
-
-    `jax.linearize` puts some values that it knows in tracers too, such as constants from
-    `jnp.asarray`. Operations on those run right away.
-    """
-    while isinstance(value, jax.core.Tracer):
-        partial_value = getattr(value, "pval", None)
-        if partial_value is None or not partial_value.is_known():
-            return True
-        value = partial_value.get_known()
-    return False
 
 
 def _state_matrix(push: Any, local: Array, selected: Any) -> Array:
@@ -779,6 +764,6 @@ def _state_matrix(push: Any, local: Array, selected: Any) -> Array:
     sequential map, retaining bounded direction storage and higher derivatives.
     """
     basis = jnp.eye(local.size, dtype=local.dtype)
-    if any(_staged(leaf) for leaf in jax.tree_util.tree_leaves((push, local, selected))):
+    if not known((push, local, selected)):
         return jax.lax.map(lambda v: push(v, selected), basis).T
     return jnp.stack([push(v, selected) for v in basis]).T

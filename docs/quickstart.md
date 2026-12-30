@@ -154,7 +154,7 @@ Each `lambda` is a small function. Its last argument, `th`, is the dictionary of
 
 `solve_with_info` returns every stream, the heat and work of every unit, and a report on every solve. `plant.solve(...)` returns just the streams, and it raises an error if anything failed.
 
-You can differentiate a converged plant in the same way as a single drum. The first gradient through a recycle can take minutes to compile, so read [Performance](performance.md) before you optimize one.
+You can differentiate a converged plant in the same way as a single drum. The first gradient through a recycle can take a minute or more to compile, so read [Performance](performance.md) before you optimize one.
 
 ## Save and share a process
 
