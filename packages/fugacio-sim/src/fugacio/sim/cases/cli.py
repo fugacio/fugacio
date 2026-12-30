@@ -192,6 +192,8 @@ def main(argv: list[str] | None = None) -> int:
     # These two describe themselves only as data.
     as_json = getattr(args, "json", args.command in ("registry", "diagnose"))
     try:
+        if Path(getattr(args, "csv", None) or "").suffix.lower() in (".xlsx", ".xls", ".ods"):
+            raise ValueError(f"--csv writes text, so {args.csv} wouldn't open; name it .csv")
         if hasattr(args, "jax_cache"):
             _enable_cache(args.jax_cache or os.environ.get("FUGACIO_JAX_CACHE"))
         result: Any

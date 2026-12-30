@@ -18,8 +18,9 @@ from typing import Any, NamedTuple
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._binary_params import NRTL_FITTED
 from fugacio.thermo.components import get
-from fugacio.thermo.data import nrtl_params, nrtl_warning, pr_kij, uniquac_params
+from fugacio.thermo.data import nrtl_params, pair_warning, pr_kij, uniquac_params
 
 
 @lru_cache(maxsize=8)
@@ -186,6 +187,8 @@ def database_evidence(
             source = (
                 "ChemSep interaction table" if found else "Explicit zero interaction assumption"
             )
+            if method == "nrtl":
+                source = NRTL_FITTED.get((min(a, b), max(a, b)), source)
             if not found and not allow_ideal:
                 source = "No interaction parameters in the curated table"
         elif method in ("unifac", "dortmund"):
@@ -218,8 +221,9 @@ def database_evidence(
     zero = ["/".join(p.components) for p in pairs if p.kind == "assumed_zero"]
     if zero:
         assumptions.append(f"Binary interactions taken as zero: {', '.join(zero)}.")
-    if method == "nrtl":
-        assumptions += [text for a, b in combinations(names, 2) if (text := nrtl_warning(a, b))]
+    if method in ("nrtl", "uniquac"):
+        warnings = (pair_warning(a, b, method=method) for a, b in combinations(names, 2))
+        assumptions += [text for text in warnings if text]
     if method in ("nrtl", "uniquac") and allow_ideal:
         assumptions.append(
             "Missing activity-model interactions may be zero; "

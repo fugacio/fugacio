@@ -26,7 +26,7 @@ from fugacio.copilot.mpc_tools import mpc_tool_specs
 from fugacio.copilot.phase_tools import phase_tool_specs
 from fugacio.copilot.property_tools import property_tool_specs
 from fugacio.copilot.reaction_tools import reaction_tool_specs
-from fugacio.copilot.registry import JsonDict, ToolSpec, check_arguments
+from fugacio.copilot.registry import JsonDict, ToolSpec, check_arguments, unit_notes
 from fugacio.copilot.saft_tools import saft_tool_specs
 from fugacio.copilot.steam_tools import steam_tool_specs
 from fugacio.copilot.unit_tools import unit_tool_specs
@@ -107,7 +107,16 @@ def call_tool(
     registry = default_registry() if registry is None else registry
     if name not in registry:
         raise KeyError(f"unknown tool {name!r}; available: {sorted(registry)}")
-    result = registry[name].run(**check_arguments(registry[name], arguments))
+    checked = check_arguments(registry[name], arguments)
+    notes = unit_notes(registry[name], checked)
+    try:
+        result = registry[name].run(**checked)
+    except (ValueError, RuntimeError) as exc:
+        if notes:
+            exc.args = (f"{exc}. {' '.join(notes)}".replace("..", "."), *exc.args[1:])
+        raise
+    if notes:
+        result = {**result, "check_units": notes}
     where = _nonfinite(result)
     if where is not None:
         raise ValueError(

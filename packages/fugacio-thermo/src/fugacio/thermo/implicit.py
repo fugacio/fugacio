@@ -32,7 +32,7 @@ from fugacio.thermo._gating import gate_tree as gate_tree
 from fugacio.thermo._gating import gated_tangents
 from fugacio.thermo._iteration import (
     beneath,
-    is_traced,
+    known,
     lift_captures,
     primal_call,
     while_loop,
@@ -66,8 +66,8 @@ def attach_rule(rule: Rule, value: Array, inputs: Any) -> Array:
     Returns:
         ``value``, with the derivative from ``rule``.
     """
-    if not is_traced((value, inputs)):
-        return value
+    if known((value, inputs)):
+        return value  # There's no loop around it.
     # The choice has to depend on every input, or JAX could tell it for some of them.
     leaves = [jnp.asarray(x) for x in jax.tree_util.tree_leaves((value, inputs))]
     anchors = [jnp.ravel(x)[0].astype(bool) for x in leaves if x.size]
