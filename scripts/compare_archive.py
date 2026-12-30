@@ -274,6 +274,7 @@ CAS = {
     "VXNZUUAINFGPBY-UHFFFAOYSA-N": "106-98-9",  # 1-butene
     "QPUYECUOLPXSFR-UHFFFAOYSA-N": "90-12-0",  # 1-methylnaphthalene
     "AMQJEAYHLZJPGS-UHFFFAOYSA-N": "71-41-0",  # 1-pentanol
+    "BDERNNFJNOPAEC-UHFFFAOYSA-N": "71-23-8",  # 1-propanol
     "HNRMPXKDFBEGFZ-UHFFFAOYSA-N": "75-83-2",  # 2,2-dimethylbutane
     "ZFFMLCVRJBZUDZ-UHFFFAOYSA-N": "79-29-8",  # 2,3-dimethylbutane
     "AFABGHUZZDYHJO-UHFFFAOYSA-N": "107-83-5",  # 2-methylpentane
@@ -281,6 +282,7 @@ CAS = {
     "KFZMGEQAYNKOFK-UHFFFAOYSA-N": "67-63-0",  # 2-propanol
     "PFEOZHBOMNWTJB-UHFFFAOYSA-N": "96-14-0",  # 3-methylpentane
     "CSCPPACGZOOCGX-UHFFFAOYSA-N": "67-64-1",  # acetone
+    "WEVYAHXRMPXWCK-UHFFFAOYSA-N": "75-05-8",  # acetonitrile
     "HSFWRNGVRCDJHI-UHFFFAOYSA-N": "74-86-2",  # acetylene
     "QGZKDVFQNNGYKY-UHFFFAOYSA-N": "7664-41-7",  # ammonia
     "XKRFYHLGVUSROY-UHFFFAOYSA-N": "7440-37-1",  # argon
@@ -331,6 +333,7 @@ CAS = {
     "XPDWGBQVDMORPB-UHFFFAOYSA-N": "75-46-7",  # r23
     "RWRIWBAIICGTTQ-UHFFFAOYSA-N": "75-10-5",  # r32
     "RAHZWNYVWXNFOC-UHFFFAOYSA-N": "7446-09-5",  # sulfur dioxide
+    "DKGAVHZHDRPRBM-UHFFFAOYSA-N": "75-65-0",  # tert-butanol
     "CXWXQJXEFPUFDZ-UHFFFAOYSA-N": "119-64-2",  # tetralin
     "YXFVVABEGXRONW-UHFFFAOYSA-N": "108-88-3",  # toluene
     "XLYOFNOQVPJJNP-UHFFFAOYSA-N": "7732-18-5",  # water
