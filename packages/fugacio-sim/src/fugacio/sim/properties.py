@@ -63,13 +63,13 @@ from fugacio.thermo import (
     liquid_density as _liquid_density,
 )
 from fugacio.thermo import (
+    liquid_mixture_surface_tension as _surface_tension,
+)
+from fugacio.thermo import (
     liquid_mixture_thermal_conductivity as _liquid_k,
 )
 from fugacio.thermo import (
     liquid_mixture_viscosity as _liquid_mu,
-)
-from fugacio.thermo import (
-    mixture_surface_tension as _surface_tension,
 )
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.data import kij_from_database

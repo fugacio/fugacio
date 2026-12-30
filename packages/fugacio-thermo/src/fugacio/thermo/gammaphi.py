@@ -260,7 +260,7 @@ def bubble_pressure_gamma_with_info(
         s = jnp.sum(y_unnorm)
         return jnp.concatenate([(state[0] + jnp.log(s))[None], y_unnorm / s])
 
-    solved = fixed_point_with_info(g, state0, theta, tol, max_iter)
+    solved = fixed_point_with_info(g, theta, state0, tol, max_iter)
     report = _domain_report(solved.report, t, x, source)
     report = with_status(report, ~input_report(t, 1.0, x), SolveStatus.INVALID_INPUT)
     value = SaturationResult(jnp.exp(solved.value[0]), solved.value[1:])
@@ -363,7 +363,7 @@ def dew_pressure_gamma_with_info(
         s = jnp.sum(x_unnorm)
         return jnp.concatenate([(state[0] - jnp.log(s))[None], x_unnorm / s])
 
-    solved = fixed_point_with_info(g, state0, theta, tol, max_iter)
+    solved = fixed_point_with_info(g, theta, state0, tol, max_iter)
     report = _domain_report(solved.report, t, y, source)
     report = with_status(report, ~input_report(t, 1.0, y), SolveStatus.INVALID_INPUT)
     value = SaturationResult(jnp.exp(solved.value[0]), solved.value[1:])

@@ -69,7 +69,7 @@ import jax
 import jax.numpy as jnp
 from fugacio.thermo import (
     gas_diffusivity, heat_of_vaporization, liquid_heat_capacity,
-    liquid_mixture_viscosity, mixture_surface_tension,
+    liquid_mixture_viscosity, liquid_mixture_surface_tension,
 )
 
 heat_of_vaporization(["water", "ethanol"], 298.15)  # [43869, 42542] J/mol
@@ -77,7 +77,7 @@ liquid_heat_capacity(["water", "ethanol"], 298.15)  # [75.4, 112.3] J/(mol K)
 
 x = jnp.array([0.5, 0.5])
 liquid_mixture_viscosity(["benzene", "toluene"], 298.15, x)  # 0.000577 Pa*s
-mixture_surface_tension(["benzene", "toluene"], 298.15, x)   # 0.02804 N/m
+liquid_mixture_surface_tension(["benzene", "toluene"], 298.15, x)  # 0.02804 N/m
 gas_diffusivity("ethanol", "nitrogen", 313.15, 101325.0)     # 1.373e-05 m^2/s
 
 # How fast does water's heat of vaporization fall as it warms?
@@ -102,12 +102,12 @@ Mixtures use these rules:
 
 | Property | Function | Rule |
 | --- | --- | --- |
-| Liquid volume | `mixture_liquid_volume` | Ideal mixing, or COSTALD on request |
+| Liquid volume | `liquid_mixture_volume` | Ideal mixing, or COSTALD on request |
 | Gas viscosity | `gas_mixture_viscosity` | Wilke |
 | Gas thermal conductivity | `gas_mixture_thermal_conductivity` | Wassiljewa with Mason-Saxena |
 | Liquid viscosity | `liquid_mixture_viscosity` | Grunberg-Nissan |
 | Liquid thermal conductivity | `liquid_mixture_thermal_conductivity` | DIPPR 9H |
-| Surface tension | `mixture_surface_tension` | Winterfeld-Scriven-Davis |
+| Surface tension | `liquid_mixture_surface_tension` | Winterfeld-Scriven-Davis |
 
 For diffusion, `gas_diffusivity` uses the Fuller method, and `liquid_diffusivity` uses Wilke-Chang at infinite dilution.
 
