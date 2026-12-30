@@ -19,6 +19,7 @@ import pytest
 
 from fugacio.sim import (
     ColumnFeed,
+    RigorousColumnResult,
     SideDraw,
     Stream,
     absorber,
@@ -34,6 +35,7 @@ from fugacio.sim import (
     relative_volatility,
     rigorous_column,
     stage_temperature,
+    stripper,
 )
 from fugacio.sim.properties import default_package
 from fugacio.thermo.diagnostics import ConvergenceError
@@ -461,3 +463,66 @@ def test_components_missing_from_the_feed_change_nothing() -> None:
     names = ("hydrogen", "methane", "benzene", "toluene")
     padded = jax.value_and_grad(partial(column, names, [0.0, 0.0, 0.75, 0.25]))(2.5)
     np.testing.assert_allclose(padded, duty, rtol=1e-7)
+
+
+HYDROCARBONS = ("methane", "propane", "n-decane")
+
+
+def _stream(components: tuple[str, ...], n: list[float], t: float, p: float) -> Stream:
+    return Stream(jnp.asarray(n), jnp.asarray(t), jnp.asarray(p), components)
+
+
+@pytest.mark.parametrize(
+    ("liquid_t", "gas_t"), [(330.0, 330.0), (330.0, 380.0), (330.0, 480.0), (380.0, 300.0)]
+)
+def test_a_stripper_takes_gas_of_any_temperature(liquid_t: float, gas_t: float) -> None:
+    # The gas carries little heat, so the liquid's temperature hardly changes.
+    liquid = _stream(HYDROCARBONS, [1.0, 9.0, 60.0], liquid_t, 5e5)
+    gas = _stream(HYDROCARBONS, [20.0, 1.0, 0.5], gas_t, 5e5)
+    column = stripper(liquid, gas, 5, p=5e5)
+    assert int(column.report.iterations) <= 10
+    assert float(jnp.max(jnp.abs(column.t - liquid_t))) < 15.0
+    fed = enthalpy_flow(liquid) + enthalpy_flow(gas)
+    left = enthalpy_flow(column.distillate) + enthalpy_flow(column.bottoms)
+    assert float(left - fed) == pytest.approx(0.0, abs=1e-3)
+
+
+def test_an_absorber_takes_a_very_hot_gas() -> None:
+    components = ("methane", "ethane", "propane", "n-butane", "n-octane")
+    gas = _stream(components, [70.0, 15.0, 10.0, 5.0, 0.0], 500.0, 20e5)
+    oil = _stream(components, [0.0, 0.0, 0.0, 0.0, 60.0], 290.0, 20e5)
+    column = absorber(gas, oil, 8, p=20e5)
+    assert float(column.t[0]) < float(column.t[-1]) < 400.0
+
+
+def test_a_reboiled_stripper_reaches_any_practical_boilup() -> None:
+    feed = _stream(HYDROCARBONS, [8.0, 20.0, 60.0], 320.0, 10e5)
+
+    def column(boilup: float) -> RigorousColumnResult:
+        return rigorous_column(
+            [ColumnFeed(feed, 1)],
+            10,
+            p=10e5,
+            condenser=None,
+            specs=[boilup_ratio(boilup)],
+        )
+
+    tops = [float(column(b).distillate.total) for b in (0.5, 1.0, 2.0, 5.0)]
+    assert tops == sorted(tops)
+    # The light components leave first, and then the heavy one has to follow.
+    assert 20.0 < tops[0] < tops[2] < 28.0 < tops[3]
+
+
+def test_a_rectifier_starts_from_the_reflux_that_its_feed_leaves() -> None:
+    components = ("ethanol", "water")
+    feed = _stream(components, [30.0, 70.0], 375.0, 1.013e5)
+    column = rigorous_column(
+        [ColumnFeed(feed, 15)],
+        15,
+        p=1.013e5,
+        reboiler=None,
+        specs=[distillate_rate(25.0)],
+        model=package_for(components, "nrtl"),
+    )
+    assert float(column.x[0, 0]) == pytest.approx(0.836, abs=0.002)
+    assert int(column.report.iterations) < 40

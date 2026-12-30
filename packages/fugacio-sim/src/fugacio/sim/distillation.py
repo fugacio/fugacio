@@ -85,6 +85,9 @@ _H_MOLAR_SCALE = 1.0e4
 _SWEEPS = 4
 #: Changes in mole fraction and in temperature (K) that one relaxation step aims for.
 _RELAX_X, _RELAX_T = 0.15, 20.0
+#: Inverse relaxation step that all but fixes the liquids, and how many shortened steps
+#: may then bring the temperatures and the vapor flows in line with them.
+_HELD, _DAMPED_STEPS = 10.0, 25
 #: Ways to set a side draw.
 _DRAW_KINDS = ("rate", "ratio")
 #: Floor on any component flow used to seed the logarithmic unknowns (mol/s).
@@ -869,7 +872,7 @@ def _stage_temperatures(
     return jax.vmap(one)(t, p, z, jnp.broadcast_to(vapor, t.shape))
 
 
-def _flash_temperature(pkg: PropertyPackage, p: Array, z: Array, vapor: float) -> Array:
+def _flash_temperature(pkg: PropertyPackage, p: Array, z: Array, vapor: ArrayLike) -> Array:
     """Approximate temperature that vaporizes a fraction of ``z``, from the seed K-values."""
 
     def halve(_: int, bounds: tuple[Array, Array]) -> tuple[Array, Array]:
@@ -880,6 +883,39 @@ def _flash_temperature(pkg: PropertyPackage, p: Array, z: Array, vapor: float) -
         return jnp.where(boils, cold, middle), jnp.where(boils, middle, hot)
 
     cold, hot = jax.lax.fori_loop(0, 30, halve, (jnp.asarray(60.0), jnp.asarray(1500.0)))
+    return jnp.sqrt(cold * hot)
+
+
+def _mixed_temperature(pkg: PropertyPackage, p: Array, z: Array, h: Array) -> Array:
+    """Approximate temperature of a mixture of enthalpy ``h`` (J/mol), from the seed K-values."""
+
+    def enthalpy(t: Array) -> Array:
+        k = pkg.k_seed(t, p, z)
+
+        def halve(_: int, bounds: tuple[Array, Array]) -> tuple[Array, Array]:
+            low, high = bounds
+            middle = 0.5 * (low + high)
+            more = jnp.sum(z * (k - 1.0) / (1.0 + middle * (k - 1.0))) > 0.0
+            return jnp.where(more, middle, low), jnp.where(more, high, middle)
+
+        low, high = jax.lax.fori_loop(0, 40, halve, (jnp.asarray(0.0), jnp.asarray(1.0)))
+        vapor = 0.5 * (low + high)
+        x = z / (1.0 + vapor * (k - 1.0))
+        y = k * x
+        h_l = pkg.enthalpy(t, p, x / jnp.sum(x), phase="liquid")
+        h_v = pkg.enthalpy(t, p, y / jnp.sum(y), phase="vapor")
+        # A phase that's absent may have no enthalpy at this temperature.
+        return jnp.where(vapor < 1.0 - 1e-9, (1.0 - vapor) * h_l, 0.0) + jnp.where(
+            vapor > 1e-9, vapor * h_v, 0.0
+        )
+
+    def bisect(_: int, bounds: tuple[Array, Array]) -> tuple[Array, Array]:
+        cold, hot = bounds
+        middle = jnp.sqrt(cold * hot)
+        cooler = enthalpy(middle) > h
+        return jnp.where(cooler, cold, middle), jnp.where(cooler, middle, hot)
+
+    cold, hot = jax.lax.fori_loop(0, 20, bisect, (jnp.asarray(60.0), jnp.asarray(1500.0)))
     return jnp.sqrt(cold * hot)
 
 
@@ -985,6 +1021,33 @@ def _sustainable_draws(theta: dict[str, Any], ratio: Array, st: _Structure) -> d
     return {name: jnp.minimum(draw, limit(name)) for name, draw in draws.items()}
 
 
+def _liquid_fed(pkg: PropertyPackage, feeds: Sequence[Stream]) -> Array:
+    """Total liquid in the feeds, at their own conditions (mol/s)."""
+    shares = [(1.0 - pkg.flash_pt(fd.t, fd.p, fd.z).beta) * fd.total for fd in feeds]
+    return jnp.sum(jnp.stack(shares))
+
+
+def _boiled_off(pkg: PropertyPackage, theta: dict[str, Any], feeds: Sequence[Stream]) -> Array:
+    """Rough rate of the vapor from the top of a stripper with a set boilup ratio (mol/s).
+
+    About half of the reboiler's vapor condenses again, because it heats the feed on its way
+    down. Unless there's much more of it, it carries the light components only. The estimate
+    stays below their total, because a column that splits the feed exactly there is hard to
+    move away from.
+    """
+    boilup, f_total = theta["specs"][0], theta["f_total"]
+    fed = jnp.sum(theta["f"], axis=0)
+    p = jnp.mean(theta["p"])
+    liquid = _liquid_fed(pkg, feeds)
+    rate = f_total - liquid + 0.5 * liquid * boilup / (1.0 + boilup)
+    share = jnp.minimum(1.0 - liquid / f_total + 0.1, 0.9)
+    middle = _flash_temperature(pkg, p, fed / f_total, share)
+    k = pkg.k_seed(middle, p, fed / f_total)
+    light = jnp.sum(fed * k / (1.0 + k))
+    rate = jnp.where(rate < 1.65 * light, jnp.minimum(rate, light), rate)
+    return jnp.clip(rate, 0.05 * f_total, 0.95 * f_total)
+
+
 class _Traffic(NamedTuple):
     """Flows on every stage of the starting profile, and the reflux ratio."""
 
@@ -1031,6 +1094,10 @@ def _seed(
         big_v = big_v.at[0].set(d_guess)
         big_l = r_guess * d_guess + cum_liq
         big_l = big_l.at[n - 1].set(jnp.maximum(f_total - d_guess, 0.05 * f_total))
+    elif st.has_reboiler:
+        # What leaves the top has come up from the reboiler, or in with a vapor feed.
+        big_v = d_guess - (jnp.sum(f_vap) - vap_from_below)
+        big_l = cum_liq.at[n - 1].set(f_total - d_guess)
     else:
         big_v = jnp.maximum(vap_from_below, 0.05 * f_total)
         big_l = jnp.maximum(cum_liq, 0.05 * f_total)
@@ -1039,7 +1106,7 @@ def _seed(
 
     s_l, s_v = _draw_ratios(big_l, big_v, theta)
 
-    # An absorber or a stripper keeps the temperatures of its feeds.
+    # An absorber or a stripper starts at the temperature of its mixed feeds.
     refine_t = st.has_condenser or st.has_reboiler
     balanced = st.has_condenser and st.has_reboiler
     coldest, hottest = jnp.asarray(60.0), jnp.asarray(1500.0)
@@ -1060,9 +1127,11 @@ def _seed(
             return _stage_temperatures(
                 pkg, jnp.full(n, theta["t_feed"]), p, jnp.tile(z, (n, 1)), steps=6
             )
-        # Absorber / stripper: the combined feed has no meaningful bubble point.
-        order = sorted(range(len(feeds)), key=lambda i: st.feed_stages[i])
-        return jnp.linspace(feeds[order[0]].t, feeds[order[-1]].t, n)
+        # The combined feed of an absorber or a stripper has no meaningful bubble point.
+        # Its enthalpy balance has one temperature, whatever the feeds' own ones: a hot gas
+        # hardly warms the liquid that it meets.
+        brought = jnp.sum(theta["hf"] + theta["q"]) / f_total
+        return jnp.full(n, _mixed_temperature(pkg, jnp.mean(p), z, brought))
 
     if "t" in guess:
         t = jnp.asarray(guess["t"], dtype=float)
@@ -1091,6 +1160,26 @@ def _seed(
             ratio,
         )
         sound = jnp.all(jnp.isfinite(vapor)) & jnp.isfinite(ratio)
+        return jax.tree_util.tree_map(partial(jnp.where, sound), after, before)
+
+    def stripping(t: Array, x: Array, y: Array, before: _Traffic) -> _Traffic:
+        """Flows that close the energy balance from the top vapor down to each stage.
+
+        The vapor from a reboiler also heats the feed on its way down, which can take
+        several times as much as what leaves the top.
+        """
+        h_l = jax.vmap(lambda a, b, z: pkg.enthalpy(a, b, z, phase="liquid"))(t, p, x)[:-1]
+        h_v = jax.vmap(lambda a, b, z: pkg.enthalpy(a, b, z, phase="vapor"))(t, p, y)
+        fed = jnp.cumsum(jnp.sum(f, axis=1))[:-1]
+        brought = jnp.cumsum(theta["hf"] + theta["q"])[:-1] - fed * h_l
+        latent = jnp.maximum(h_v[1:] - h_l, 0.1 * _H_MOLAR_SCALE)
+        vapor = (d_guess * (h_v[0] - h_l) - brought) / latent
+        vapor = jnp.clip(vapor, 0.02 * f_total, 20.0 * f_total)
+        liquid = jnp.maximum(vapor + fed - d_guess, 0.02 * f_total)
+        after = _Traffic(
+            before.liquid.at[:-1].set(liquid), before.vapor.at[1:].set(vapor), before.ratio
+        )
+        sound = jnp.all(jnp.isfinite(vapor))
         return jax.tree_util.tree_map(partial(jnp.where, sound), after, before)
 
     def liquid_part(t: Array, held: Array, share: Array) -> Array:
@@ -1130,9 +1219,10 @@ def _seed(
             t = _stage_temperatures(pkg, t, p, held, share)
             t = jnp.clip(t, coldest - 10.0, hottest + 10.0)
             x = liquid_part(t, held, share)
-        if balanced:
+        if st.has_reboiler:
             y = k * x
-            flow = traffic(t, x, y / jnp.sum(y, axis=1)[:, None], flow)
+            close = traffic if balanced else stripping
+            flow = close(t, x, y / jnp.sum(y, axis=1)[:, None], flow)
         return t, x, flow
 
     # Keep initialization loops compact: unrolling the nested EOS derivatives
@@ -1319,7 +1409,13 @@ def _solve(
     known = hints.get("distillate_rate")
     top = _distillate_estimate(pkg, fixed, known, st)
     rate = jnp.sum(top) if known is None else known
+    if known is None and st.spec_kinds == ("boilup_ratio",):
+        rate = _boiled_off(pkg, fixed, feeds)
     ratio = hints.get("reflux_ratio", jnp.asarray(1.5))
+    if "reflux_ratio" not in hints and known is not None and not st.has_reboiler:
+        # Without a reboiler, the condenser returns what's left of the vapor that was fed.
+        vapor = fixed["f_total"] - _liquid_fed(pkg, feeds)
+        ratio = jnp.clip(vapor / rate - 1.0, 0.1, 100.0)
     if "reflux_rate" in st.spec_kinds:
         ratio = fixed["specs"][st.spec_kinds.index("reflux_rate")] / rate
     fixed["traffic"] = {
@@ -1462,16 +1558,27 @@ def _solve(
                 jnp.max(jnp.abs(composition(u) - composition(m.u))) / _RELAX_X,
                 jnp.max(jnp.abs(jnp.where(is_t, newton, 0.0))) * _T_SCALE / _RELAX_T,
             )
-            good = usable & jnp.isfinite(score) & (change <= 2.0)
+            # The relative changes of each phase's total flow.
+            each = jax.nn.softmax(m.u[:flows].reshape(share.shape), axis=2)
+            totals = jnp.sum(each * newton[:flows].reshape(share.shape), axis=2)
+            flow_change = jnp.max(jnp.abs(totals))
+            good = usable & jnp.isfinite(score) & (change <= 2.0) & (flow_change <= 20.0)
             faster = m.rate / jnp.clip(1.0 / jnp.maximum(change, 1e-9), 0.3, 10.0)
             rate = jnp.where(good, faster, jnp.maximum(10.0 * m.rate, 1e-4))
             # The temperatures of a long step miss the boiling points of its liquid.
             settled = jax.lax.cond(change > 0.3, settle, lambda w: w, u)
+            # Holding the liquid back harder doesn't help if the temperatures and the vapor
+            # flows are inconsistent with it, so go part of the way toward the ones that are.
+            damped = ~good & usable & (m.rate >= _HELD) & (m.tries < _DAMPED_STEPS)
+            part = move(1.0 / jnp.maximum(jnp.maximum(change, flow_change), 1.0), jnp.asarray(True))
+            tries = jnp.where(good, 0, jnp.where(damped, m.tries + 1, m.tries))
             stuck = rate > 1e9
             again = stuck & ~m.restarted
+            u_next = jnp.where(good, settled, jnp.where(damped, part, m.u))
             return m._replace(
-                u=jnp.where(again, plain, jnp.where(good, settled, m.u)),
-                rate=jnp.where(again, 1e-6, rate),
+                u=jnp.where(again, plain, u_next),
+                rate=jnp.where(again, 1e-6, jnp.where(damped, m.rate, rate)),
+                tries=jnp.where(again, 0, tries),
                 restarted=m.restarted | again,
                 failed=stuck & m.restarted,
             )
