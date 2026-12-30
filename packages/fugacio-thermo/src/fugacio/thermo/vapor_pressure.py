@@ -21,6 +21,7 @@ mixture model carry an absent or a trial supercritical component.
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -186,9 +187,39 @@ def vapor_pressures_for(components: Sequence[str] | Sequence[Component]) -> Vapo
     )
 
 
+def warn_of_estimates(
+    names: Sequence[str], curves: VaporPressure, t: Array, *, stacklevel: int
+) -> None:
+    """Warn if a fit rests on a vapor pressure that nobody measured.
+
+    Args:
+        names: Component names.
+        curves: Their vapor pressures, from `vapor_pressures_for`.
+        t: Temperatures of the data (K).
+        stacklevel: Frames between this function and the caller of the fit.
+    """
+    coldest = float(jnp.min(t))
+    doubts = []
+    for name, source, low in zip(names, curves.sources, curves.t_min, strict=True):
+        if source.startswith("Ambrose-Walton"):
+            doubts.append(f"the vapor pressure of {name} is an estimate ({source})")
+        elif coldest < float(low):
+            doubts.append(
+                f"the vapor pressure of {name} is extrapolated to {coldest:g} K from its curve "
+                f"({source})"
+            )
+    if doubts:
+        warnings.warn(
+            f"{'; '.join(doubts)}. Its error ends up in the fitted parameters",
+            UserWarning,
+            stacklevel=stacklevel,
+        )
+
+
 __all__ = [
     "VaporPressure",
     "ambrose_walton",
     "boiling_point_omega",
     "vapor_pressures_for",
+    "warn_of_estimates",
 ]
