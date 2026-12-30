@@ -86,6 +86,8 @@ Some results change too:
 | `reference_domain(t, composition, tc, eos, pc, omega)` | `reference_domain(t, composition, vapor_pressure)` |
 | `heterogeneous_azeotrope(..., eos=)` | Remove the argument |
 | `eos.a_pure(eos, t, tc, pc, omega)` | `eos.omega_a * (R * tc)**2 / pc * alpha(eos, t, tc, omega)` |
+| `helmholtz_package_for("propane")` | `package_for(("propane",), "reference")` |
+| `package_for(("propane",), "iapws")`, or a saved case with that method | `"reference"` for any fluid but water |
 | `diffcheck.max_jacobian_error(f, x)` | Compare `jax.jacobian(f)(x)` with `diffcheck.finite_difference_jacobian(f, x)` |
 | `equilibrium.classify_trivial(z, k, beta, k_wilson, z_factor)` | `equilibrium.classify_single_phase(z, k_wilson, z_factor)` |
 

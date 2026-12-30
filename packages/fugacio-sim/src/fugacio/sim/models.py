@@ -29,7 +29,6 @@ from fugacio.thermo import (
     SRK,
     VDW,
     CubicEOS,
-    HelmholtzPackage,
     PropertyPackage,
     gamma_phi_package,
     get,
@@ -65,6 +64,7 @@ METHODS: tuple[str, ...] = (
     "dortmund",
     "pcsaft",
     "iapws",
+    "reference",
 )
 
 
@@ -107,25 +107,9 @@ jax.tree_util.register_dataclass(
 )
 
 
-def helmholtz_package_for(component: str) -> HelmholtzPackage:
-    """One-component reference-fluid package for a pure fluid such as ``"carbon dioxide"``.
-
-    ``component`` is the database name of any of the 26 vendored multiparameter
-    formulations. Short names that `fugacio.thermo.reference_fluid` accepts, such as
-    ``"CO2"`` and ``"steam"``, raise ``KeyError`` here.
-
-    Args:
-        component: Component name or alias.
-
-    Returns:
-        The package.
-    """
-    return replace(
-        helmholtz_package(reference_fluid(component)), component_names=(get(component).name,)
-    )
-
-
 _ACTIVITY_METHODS = ("ideal", "nrtl", "uniquac", "unifac", "dortmund")
+#: Methods that use the reference equation of one pure fluid.
+REFERENCE_METHODS = ("iapws", "reference")
 _GAMMA_PHI_OPTIONS = frozenset({"eos", "kij", "vapor", "poynting", "phi_saturation"})
 
 
@@ -180,11 +164,13 @@ def _build(names: tuple[str, ...], key: str, options: dict[str, Any]) -> Propert
             comps, kij=opts.get("kij"), use_database_kij=opts.get("use_database_kij", True)
         )
         return replace(saft_package(params, tc, pc, omega, cp), component_names=names)
-    if key in ("iapws", "helmholtz", "reference"):
+    if key in REFERENCE_METHODS:
         take(frozenset())
         if len(comps) != 1:
             raise ValueError("the reference-fluid package describes exactly one pure component")
-        return helmholtz_package_for(comps[0])
+        if key == "iapws" and names != ("water",):
+            raise ValueError(f"'iapws' is the equation for water; use 'reference' for {comps[0]}")
+        return replace(helmholtz_package(reference_fluid(comps[0])), component_names=names)
     raise ValueError(f"unknown thermodynamic method {key!r}; choose one of {METHODS}")
 
 
@@ -243,7 +229,9 @@ def package_for(
               (modified) UNIFAC (same options, no fitted parameters);
             * ``"pcsaft"``: PC-SAFT package. The database ``kij`` values are used
               unless you pass your own or ``use_database_kij=False``;
-            * ``"iapws"``: a single reference fluid (one component only).
+            * ``"reference"``: the multiparameter reference equation of one pure fluid. See
+              `fugacio.thermo.reference_fluid_names` for the fluids that have one;
+            * ``"iapws"``: the same for water, whose equation is IAPWS-95.
         parameter_policy: ``"strict"`` (default) raises for missing NRTL/UNIQUAC
             interactions; ``"allow_ideal"`` explicitly permits zero interactions.
             Cubic zero-kij assumptions remain visible in the package evidence.
@@ -342,7 +330,6 @@ __all__ = [
     "METHODS",
     "IdealSolution",
     "UnifacModel",
-    "helmholtz_package_for",
     "package_for",
     "resolve_package",
 ]

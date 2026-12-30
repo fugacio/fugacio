@@ -388,7 +388,7 @@ def validate_feed_values(feeds: tuple[FeedDefinition, ...], parameters: dict[str
 
 
 def _package_schema(raw: Any, components: tuple[str, ...]) -> None:
-    from fugacio.sim.models import CUBICS, METHODS
+    from fugacio.sim.models import CUBICS, METHODS, REFERENCE_METHODS
 
     d = object_fields(
         raw,
@@ -404,7 +404,7 @@ def _package_schema(raw: Any, components: tuple[str, ...]) -> None:
         supported |= {"eos", "kij", "vapor", "poynting", "phi_saturation"}
         supported |= {"alpha_default"} if method == "nrtl" else set()
     opts = object_fields(d.get("options", {}), "property_package.options", allowed=supported)
-    if method == "iapws" and len(components) != 1:
+    if method in REFERENCE_METHODS and len(components) != 1:
         raise CaseValidationError(
             "property_package", "reference-fluid packages require one component"
         )

@@ -76,6 +76,25 @@ def test_missing_parameters_are_named(components, method: str, message: str) -> 
         package_for(components, method)
 
 
+def test_reference_package_holds_any_pure_fluid_with_a_reference_equation() -> None:
+    propane = package_for("C3H8", "reference")
+    assert propane.component_names == ("propane",)
+    # The normal boiling point of propane is 231.04 K.
+    p = propane.bubble_pressure(231.04, jnp.ones(1))[0]
+    assert float(p) == pytest.approx(101325.0, rel=1e-3)
+    steam, water = package_for("steam", "iapws"), package_for("water", "reference")
+    assert steam.component_names == ("water",)
+    assert float(steam.bubble_pressure(373.0, jnp.ones(1))[0]) == pytest.approx(
+        float(water.bubble_pressure(373.0, jnp.ones(1))[0]), rel=1e-12
+    )
+    with pytest.raises(ValueError, match="use 'reference' for propane"):
+        package_for("propane", "iapws")
+    with pytest.raises(ValueError, match="exactly one pure component"):
+        package_for(("propane", "n-butane"), "reference")
+    with pytest.raises(KeyError, match="no reference Helmholtz EOS"):
+        package_for("acetic acid", "reference")
+
+
 def test_gamma_phi_flash_drum_two_phase_balance() -> None:
     model = package_for(EW, "nrtl")
     z = jnp.array([0.5, 0.5])

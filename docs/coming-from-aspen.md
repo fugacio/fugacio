@@ -53,6 +53,7 @@ Fugacio has no electrolytes, solids, petroleum assays, or multistream exchangers
 | UNIFAC, UNIF-DMD | `"unifac"`, `"dortmund"` |
 | PC-SAFT | `"pcsaft"` |
 | IAPWS-95 | `"iapws"` |
+| REFPROP, for one pure fluid | `"reference"` |
 
 The equations match in kind, not in every parameter, so expect small differences. [Property packages](property-packages.md) helps you choose.
 
