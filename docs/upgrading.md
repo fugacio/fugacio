@@ -123,7 +123,7 @@ Some results change too:
 - If you call `gamma_phi_package` yourself, pass `vapor_pressure=vapor_pressures_for(names)`. Without it, the vapor pressures are estimates, and the call warns you, as `bubble_pressure_gamma`, `flash_vlle`, and their relatives now do. Refit any parameters of your own against the new ones.
 - About 90 other wrong values in the component database are fixed, mostly liquid viscosities and surface tensions.
 - Swap the second and third arguments in every call to `newton_system_with_info` and `fixed_point_with_info`. If you miss one and both are arrays of the same shape, nothing raises an error, and the solver uses your first guess as the parameters.
-- UNIFAC covers 362 components instead of 97, and the NRTL table 299 pairs instead of 186. A UNIFAC mixture whose groups have no interaction parameters now raises `KeyError`.
+- UNIFAC covers 362 components instead of 97, and the NRTL table 320 pairs instead of 186. A UNIFAC mixture whose groups have no interaction parameters now raises `KeyError`.
 - Components can also be given by formula or synonym. A formula that several isomers share raises an error.
 - A phase that doesn't exist at a temperature and pressure gives NaN, and so does a reference fluid outside its published range. Both used to give a plausible number.
 - `package_for(components, "henry")` is new. It models gases dissolved in water, which no other method does well. See [Gases dissolved in water](property-packages.md#gases-dissolved-in-water).

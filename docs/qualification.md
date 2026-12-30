@@ -209,6 +209,42 @@ To repeat the comparison, which downloads the papers' files and prints these tab
 uv run python scripts/compare_archive.py
 ```
 
+## The NRTL pairs that ChemSep lacks
+
+ChemSep has no NRTL parameters for many common pairs, such as 2-propanol/water. Fugacio fits them to the archive's boiling points wherever there are enough. The rules were set before any fit was made. A pair needs 30 points from three independent papers. Then each paper is predicted by a fit without it, and the median errors over the papers have to stay below 5% in pressure and 0.03 in the vapor's mole fraction. The fitted liquid may split only where a split was measured.
+
+Of 5,047 pairs of common liquids without parameters, 40 have enough measurements, and 21 of those pass. They use 2,263 points from 89 papers, and the last two columns are the errors for papers that were held out:
+
+| Pair | Points | Papers | Temperature, K | Error in pressure | Error in y |
+| --- | --- | --- | --- | --- | --- |
+| 1-butanol, n-butyl acetate | 63 | 3 | 390-413 | 1.6% | 0.007 |
+| 1-pentanol, isooctane | 59 | 3 | 313-370 | 3.6% | 0.008 |
+| 1-propanol, acetonitrile | 58 | 3 | 353-366 | 1.7% | 0.017 |
+| 2-butanol, dimethyl carbonate | 111 | 3 | 336-371 | 2.4% | 0.008 |
+| 2-butanol, n-hexane | 180 | 3 | 303-343 | 2.0% | 0.013 |
+| 2-propanol, dimethyl carbonate | 116 | 3 | 328-362 | 2.3% | 0.005 |
+| 2-propanol, isooctane | 119 | 4 | 330-361 | 3.6% | 0.022 |
+| 2-propanol, methanol | 111 | 3 | 322-355 | 4.3% | 0.022 |
+| 2-propanol, water | 229 | 15 | 352-416 | 3.6% | 0.021 |
+| Acetic acid, water | 110 | 7 | 333-443 | 1.7% | 0.025 |
+| Benzene, cyclohexane | 128 | 3 | 323-403 | 2.4% | 0.012 |
+| Benzene, diisopropyl ether | 35 | 5 | 313-313 | 0.1% | |
+| Cyclohexane, cyclohexanone | 36 | 3 | 355-484 | 3.3% | 0.025 |
+| Cyclohexane, n-heptane | 42 | 5 | 298-370 | 0.9% | 0.010 |
+| Cyclohexane, tetrahydrofuran | 44 | 3 | 303-351 | 1.4% | 0.008 |
+| Cyclohexane, toluene | 36 | 4 | 303-382 | 2.2% | 0.011 |
+| Dimethyl carbonate, ethanol | 143 | 4 | 325-362 | 3.6% | 0.019 |
+| Dimethyl carbonate, methanol | 342 | 13 | 311-411 | 1.9% | 0.010 |
+| Ethylene glycol, water | 137 | 4 | 333-463 | 2.9% | 0.005 |
+| Monoethanolamine, water | 124 | 3 | 313-373 | 2.3% | 0.001 |
+| N-heptane, toluene | 40 | 3 | 313-423 | 2.7% | 0.011 |
+
+The pairs that failed have no NRTL parameters, so `package_for` raises an error for them, and UNIFAC is the alternative. Among them are 1-propanol/water and acetonitrile/water, whose vapor is off by 0.035, and glycerol/water, whose pressure is off by 13.5%. Six pairs, such as triethylene glycol/water, failed because Fugacio only has an estimated vapor pressure for one component.
+
+A pair is only as good as its measurements. Most of these were made near 1 atm, and none of the fits saw a pressure above 5 bar. The evidence of a package lists the papers.
+
+`scripts/fit_new_pairs.py` repeats the search and all fits. It also says why each rejected pair failed, and it leaves out one paper, whose mole fractions are swapped in the archive.
+
 ## The interaction parameters of the cubic equations
 
 The database has a \(k_{ij}\) for 161 pairs, from ChemSep. The archive has bubble points for 60 of them. This is the median error in the bubble pressure, and then the median over those pairs:

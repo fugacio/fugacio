@@ -10,7 +10,7 @@ they do no worse than ChemSep's on the held-out papers and the liquid stays whol
 
 Both NRTL pairs passed. No UNIQUAC pair did (December 2026): with two parameters, a liquid
 that stays whole costs too much accuracy. With the penalty raised until the split was gone,
-the error of the pressure on the held-out papers went from 2.0% to 3.0% for 1-propanol/water,
+the error of the pressure on the held-out papers went from 2.1% to 2.9% for 1-propanol/water,
 2.4% to 5.1% for acetonitrile/water, 2.2% to 7.3% for cyclohexane/ethanol, 3.1% to 10% for
 ethanol/isooctane, and 6.3% to 13% for ethanol/n-octane. Tert-butanol/water improved there,
 from 3.7% to 3.2%, but its error over all papers doubled.
@@ -38,7 +38,6 @@ from fugacio.thermo.data import nrtl_params, uniquac_params, uniquac_rq
 #: Papers with boiling points of each pair, found by a search in December 2026.
 PAPERS = {
     ("1-propanol", "water"): (
-        "10.1016/j.fluid.2011.08.009",
         "10.1016/j.fluid.2017.05.012",
         "10.1016/j.jct.2012.12.019",
         "10.1016/j.jct.2016.10.001",

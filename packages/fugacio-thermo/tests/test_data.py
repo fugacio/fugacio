@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo import data
-from fugacio.thermo._binary_params import NRTL_BINARY, UNIQUAC_BINARY, UNIQUAC_RQ
+from fugacio.thermo._binary_params import NRTL_BINARY, NRTL_FITTED, UNIQUAC_BINARY, UNIQUAC_RQ
 from fugacio.thermo.activity.models import nrtl
 from fugacio.thermo.data import (
     curated_pairs,
@@ -223,3 +223,37 @@ def test_refitted_pairs_predict_papers_that_were_held_out(pair: tuple[str, str])
     source = database_evidence(pair, "nrtl").pairs[0].source
     assert source.startswith("Fitted by Fugacio")
     assert "held out" in source
+
+
+#: The liquids at 1 atm between which each paper's vapor changes from richer to poorer in the
+#: first component, over all papers of the fit. Two fits miss such a range by 0.001.
+MEASURED_AZEOTROPES = {
+    ("1-butanol", "n-butyl acetate"): (0.699, 0.802),
+    ("1-propanol", "acetonitrile"): (0.202, 0.276),
+    ("2-butanol", "dimethyl carbonate"): (0.231, 0.259),
+    ("2-propanol", "dimethyl carbonate"): (0.638, 0.685),
+    ("2-propanol", "isooctane"): (0.608, 0.684),
+    ("2-propanol", "water"): (0.572, 0.818),
+    ("dimethyl carbonate", "methanol"): (0.098, 0.228),
+}
+
+
+@pytest.mark.parametrize("pair", list(MEASURED_AZEOTROPES))
+def test_new_pairs_have_the_measured_azeotropes(pair: tuple[str, str]) -> None:
+    low, high = MEASURED_AZEOTROPES[pair]
+    found = {p.components: p for p in curated_pairs(pair[0])}[pair]
+    assert len(found.azeotropes) == 1
+    assert low - 0.002 <= found.azeotropes[0] <= high + 0.002
+    assert found.azeotrope_evidence == "confirmed"
+    source = database_evidence(pair, "nrtl").pairs[0].source
+    assert source.startswith("Fitted by Fugacio") and "10." in source
+
+
+def test_new_pairs_dont_split_a_liquid_that_mixes() -> None:
+    pairs = {pair.components: pair for pair in curated_pairs()}
+    new = [pair for pair, source in NRTL_FITTED.items() if "Fits without a paper" in source]
+    assert len(new) == 21
+    assert not any(pairs[pair].gap for pair in new)
+    # The vapor over 2% to 6% cyclohexane was measured to be the same as the liquid within the
+    # error, so the archive doesn't settle whether there's an azeotrope.
+    assert [pair for pair in new if pair_warning(*pair)] == [("cyclohexane", "tetrahydrofuran")]
