@@ -193,7 +193,7 @@ def test_absorber_recovers_the_heavy_gas() -> None:
     comps = ("methane", "propane", "n-decane")
     gas = Stream.from_fractions(comps, jnp.array([0.85, 0.15, 0.0]), 100.0, 300.0, 20e5)
     oil = Stream.from_fractions(comps, jnp.array([0.0, 0.0, 1.0]), 150.0, 300.0, 20e5)
-    res = absorber(gas, oil, 6, p=20e5)
+    res = absorber(gas=gas, liquid=oil, n_stages=6, p=20e5)
     assert float(res.residual_norm) < 1e-8
     _check_balances(res, [oil, gas])
     propane_recovery = 1.0 - float(res.distillate.n[1] / gas.n[1])

@@ -1960,10 +1960,10 @@ def _uncondensed(u: Array, theta: dict[str, Any], st: _Structure) -> str:
 
 
 def absorber(
+    *,
     gas: Stream,
     liquid: Stream,
     n_stages: int,
-    *,
     p: ArrayLike | None = None,
     p_top: ArrayLike | None = None,
     p_bottom: ArrayLike | None = None,
@@ -2006,10 +2006,10 @@ def absorber(
 
 
 def stripper(
-    liquid: Stream,
-    gas: Stream,
-    n_stages: int,
     *,
+    gas: Stream,
+    liquid: Stream,
+    n_stages: int,
     p: ArrayLike | None = None,
     p_top: ArrayLike | None = None,
     p_bottom: ArrayLike | None = None,
@@ -2019,11 +2019,11 @@ def stripper(
 ) -> RigorousColumnResult:
     """Countercurrent stripper: rich liquid to the top stage, stripping gas to the bottom.
 
-    It has the stages of an `absorber`, and the feeds in the opposite order.
+    It's the same column as an `absorber`, and takes the same arguments.
 
     Args:
-        liquid: Rich liquid, fed to the top stage.
         gas: Stripping gas, fed to the bottom stage.
+        liquid: Rich liquid, fed to the top stage.
         n_stages: Number of equilibrium stages.
         p: Uniform pressure (Pa); or give ``p_top`` and ``p_bottom`` for a linear profile.
         p_top: Pressure of the top stage (Pa).

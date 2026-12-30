@@ -175,13 +175,32 @@ gas = Stream.from_fractions(
 oil = Stream.from_fractions(
     components, jnp.array([0.0, 0.0, 1.0]), flow=60.0, t=300.0, p=20e5,
 )
-result = absorber(gas, oil, n_stages=6, p=20e5)
+result = absorber(gas=gas, liquid=oil, n_stages=6, p=20e5)
 
 result.distillate.n  # [83.59, 0.759, 0.0237] mol/s of treated gas
 result.bottoms.n     # [6.41, 9.24, 59.98] mol/s of rich oil
 ```
 
-The oil takes up 92% of the propane, and 7% of the methane comes with it. `stripper` works the same way in reverse.
+The oil takes up 92% of the propane, and 7% of the methane comes with it.
+
+`stripper` is the same column with the opposite purpose: its gas carries something out of the liquid. Here, live steam strips acetone from water:
+
+```python
+from fugacio.sim import stripper
+
+components = ("acetone", "water")
+waste = Stream.from_fractions(
+    components, jnp.array([0.05, 0.95]), flow=100.0, t=350.0, p=101325.0,
+)
+steam = Stream.from_fractions(
+    components, jnp.array([0.0, 1.0]), flow=20.0, t=374.0, p=101325.0,
+)
+result = stripper(
+    gas=steam, liquid=waste, n_stages=4, p=101325.0, model="nrtl",
+)
+result.bottoms.z[0]     # 1.54e-05, so 15 ppm of acetone is left
+result.distillate.z[0]  # 0.2497
+```
 
 ## Use a column in a flowsheet
 

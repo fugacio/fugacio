@@ -30,6 +30,7 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | `heat_exchanger` returning a capped duty that misses its specification | It raises `ConvergenceError`; pass `check=False` for the capped duty |
 | `purity(product, i, x)`, `component_flow(product, i, flow)` | `purity(i, product, x)`, `component_flow(i, product, flow)`, in the same order as `recovery`. The component `i` can also be a name |
 | `SideDraw(stage, phase, fraction)` | `SideDraw(stage, phase, ratio=fraction)`, or `rate=` for a draw in mol/s |
+| `absorber(gas, liquid, n_stages)`, `stripper(liquid, gas, n_stages)` | Name the arguments, as in `absorber(gas=gas, liquid=liquid, n_stages=6)`. The two functions took them in different orders |
 | `sweeps=` and `homotopy=` on `rigorous_column` | Remove them; the solver now does what they were for by itself |
 | `conversion(feed, outlet, component_index=0)` | `conversion(feed, outlet, component)`, with a name or an index |
 | `decanter(feed, pkg, t=t)`, `three_phase_flash(feed, t, p, pkg)`, `reactive_flash(feed, reactions, t, p, pkg)` | Pass the package as `model=pkg`; without it, they use Peng-Robinson |
