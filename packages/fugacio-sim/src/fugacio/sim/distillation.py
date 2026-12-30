@@ -88,6 +88,10 @@ _RELAX_X, _RELAX_T = 0.15, 20.0
 #: Inverse relaxation step that all but fixes the liquids, and how many shortened steps
 #: may then bring the temperatures and the vapor flows in line with them.
 _HELD, _DAMPED_STEPS = 10.0, 25
+#: What a stage of the first column may generate and consume, as a share of the feed.
+_CONVERSION = 0.1
+#: How far past the end of a path a reactive column drifts, as a share of the whole path.
+_BEYOND = 0.1
 #: Ways to set a side draw.
 _DRAW_KINDS = ("rate", "ratio")
 #: Floor on any component flow used to seed the logarithmic unknowns (mol/s).
@@ -1048,6 +1052,23 @@ def _boiled_off(pkg: PropertyPackage, theta: dict[str, Any], feeds: Sequence[Str
     return jnp.clip(rate, 0.05 * f_total, 0.95 * f_total)
 
 
+def _calm_volume(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
+    """Share of the reacting volume that converts little of the feed on a stage.
+
+    The profile ``u`` is a start, so it can be far from chemical equilibrium.
+    """
+    if not st.reacting:
+        return jnp.asarray(1.0)
+    un = _unpack(u, st)
+    x, y = jax.nn.softmax(un.ln_l, axis=1), jax.nn.softmax(un.ln_v, axis=1)
+    # Every stage may become as hot as the hottest one, where the reaction is fastest.
+    hottest = jnp.full_like(un.t, jnp.max(un.t))
+    generation, _, _ = _reaction_sources(theta, hottest, theta["p"], x, y, st)
+    most = jnp.max(jnp.sum(jnp.abs(generation), axis=1))
+    calm = _CONVERSION * theta["f_total"] / jnp.where(most > 0.0, most, 1.0)
+    return jnp.where((most > 0.0) & jnp.isfinite(most), jnp.clip(calm, 1e-12, 1.0), 1.0)
+
+
 class _Traffic(NamedTuple):
     """Flows on every stage of the starting profile, and the reflux ratio."""
 
@@ -1331,6 +1352,7 @@ class _March(NamedTuple):
     stride: Array
     tries: Array  # Newton steps taken toward the goal
     iterations: Array
+    volume: Array  # share of the reacting volume that the relaxed column has
     done: Array
     failed: Array
 
@@ -1392,8 +1414,10 @@ def _solve(
        steady state when it runs, whatever it starts from. Implicit steps that grow as
        the changes shrink follow it there. The last steps are plain Newton steps.
     2. *Continuation.* The specified quantities move from their values in that column to
-       their targets, and so do side draws that are too large for that column. The first
-       attempt goes all the way. If Newton's method fails, the stride gets shorter.
+       their targets, and so do side draws that are too large for that column, and
+       reacting volumes that would convert it at once. The first attempt goes all the
+       way. If Newton's method fails, the stride gets shorter. Where the path of a
+       reactive column ends, relaxation a little beyond it finds another steady state.
 
     A full warm start tries the specifications directly first.
 
@@ -1409,6 +1433,9 @@ def _solve(
     known = hints.get("distillate_rate")
     top = _distillate_estimate(pkg, fixed, known, st)
     rate = jnp.sum(top) if known is None else known
+    if st.reacting:
+        # A reaction can make more moles than are fed, but it's slow in the first column.
+        rate = jnp.clip(rate, 0.05 * fixed["f_total"], 0.95 * fixed["f_total"])
     if known is None and st.spec_kinds == ("boilup_ratio",):
         rate = _boiled_off(pkg, fixed, feeds)
     ratio = hints.get("reflux_ratio", jnp.asarray(1.5))
@@ -1460,6 +1487,8 @@ def _solve(
     targets = _spec_goals(fixed, st)
     first_draws = _sustainable_draws(fixed, fixed["traffic"]["reflux_ratio"], st)
 
+    first_volume = _calm_volume(u0, fixed, st)
+
     def composition(u: Array) -> Array:
         return jax.nn.softmax(_unpack(u, st).ln_l, axis=1)
 
@@ -1489,7 +1518,12 @@ def _solve(
             name: along(first, fixed["draws"][name], share) for name, first in first_draws.items()
         }
         path = {"relaxing": m.relaxing, "goals": goals, "rate": rate}
-        return {**fixed, "draws": draws, "path": path}
+        changed = {"draws": draws, "path": path}
+        if st.reacting:
+            # A fast reaction reaches equilibrium long before the full volume, so equal
+            # steps in the logarithm of the volume are about equally hard.
+            changed["reaction_volumes"] = fixed["reaction_volumes"] * m.volume ** (1.0 - share)
+        return {**fixed, **changed}
 
     def arrive(m: _March, th: dict[str, Any]) -> _March:
         """Go on from a converged column: to the specifications, or closer to them."""
@@ -1596,6 +1630,19 @@ def _solve(
                 tries=jnp.asarray(0),
                 failed=m.relaxed & (stride < 1e-3),
             )
+            # A reactive column can have several steady states, and the path to the full
+            # volume ends where two of them meet. With a little more volume, the column
+            # drifts to another one, and the path goes on from there.
+            drift = retry.failed & (m.volume < 1.0)
+            beyond = jnp.minimum(m.reached + _BEYOND, 1.0)
+            retry = retry._replace(
+                relaxing=retry.relaxing | drift,
+                rate=jnp.where(drift, 1.0, m.rate),
+                volume=jnp.where(drift, m.volume ** (1.0 - beyond), m.volume),
+                stride=jnp.where(drift, 1.0, stride),
+                goal=jnp.where(drift, 1.0, retry.goal),
+                failed=retry.failed & ~drift,
+            )
             return jax.tree_util.tree_map(
                 partial(jnp.where, good), m._replace(u=u, tries=tries), retry
             )
@@ -1637,6 +1684,7 @@ def _solve(
             stride=one,
             tries=jnp.asarray(0),
             iterations=jnp.asarray(0),
+            volume=first_volume,
             done=jnp.asarray(False),
             failed=jnp.asarray(False),
         ),
