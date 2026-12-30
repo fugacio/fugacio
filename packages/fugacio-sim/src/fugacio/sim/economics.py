@@ -271,7 +271,7 @@ def column_diameter(
     vapor_density: ArrayLike,
     liquid_density: ArrayLike,
     *,
-    molar_mass: ArrayLike = 0.05,
+    molar_mass: ArrayLike,
     k_drum: ArrayLike = 0.07,
     flooding: ArrayLike = 0.8,
 ) -> Array:
@@ -285,19 +285,20 @@ def column_diameter(
         vapor_molar_flow: Vapor molar flow (mol/s).
         vapor_density: Vapor mass density (kg/m^3).
         liquid_density: Liquid mass density (kg/m^3).
-        molar_mass: Vapor molar mass (kg/mol) to convert molar to mass flow.
+        molar_mass: Molar mass of the vapor (g/mol), as from `fugacio.sim.molar_mass`.
         k_drum: Souders-Brown coefficient (m/s).
         flooding: Design fraction of the flooding velocity.
 
     Returns:
-        Diameter (m), or NaN if the vapor isn't lighter than the liquid.
+        Diameter (m), or NaN if the vapor isn't lighter than the liquid, or its molar
+        mass is below 1 g/mol, which suggests a value in kg/mol.
     """
     rho_v = jnp.asarray(vapor_density)
     rho_l = jnp.asarray(liquid_density)
-    separates = rho_l > rho_v
+    separates = (rho_l > rho_v) & (jnp.asarray(molar_mass) >= 1.0)
     u_max = jnp.asarray(k_drum) * jnp.sqrt(jnp.where(separates, rho_l - rho_v, 1.0) / rho_v)
     u_design = jnp.asarray(flooding) * u_max
-    mass_flow = jnp.asarray(vapor_molar_flow) * jnp.asarray(molar_mass)  # kg/s
+    mass_flow = jnp.asarray(vapor_molar_flow) * jnp.asarray(molar_mass) * 1e-3  # kg/s
     volumetric = mass_flow / rho_v  # m^3/s
     area = volumetric / u_design
     return only_if(separates, jnp.sqrt(4.0 * area / jnp.pi), vapor_molar_flow, rho_v, rho_l, k_drum)

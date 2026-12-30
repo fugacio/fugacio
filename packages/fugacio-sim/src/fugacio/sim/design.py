@@ -36,7 +36,14 @@ from jax import Array
 from fugacio.sim.optimize import minimize
 from fugacio.sim.stream import Stream
 from fugacio.thermo._iteration import lift_captures
-from fugacio.thermo.diagnostics import nan_unless_converged
+from fugacio.thermo.diagnostics import (
+    SolveReport,
+    SolveStatus,
+    nan_unless_converged,
+    require_converged,
+    residual_report,
+    with_status,
+)
 from fugacio.thermo.implicit import bracketed_root_with_info, newton_system_with_info
 
 ArrayLike = Array | float
@@ -82,14 +89,19 @@ class SpecResult(NamedTuple):
         streams: The solved flowsheet streams at the converged spec.
         manipulated: The converged manipulated values, aligned with the specs.
         residual: Controlled-variable errors ``measure - target`` at the solution.
-        converged: Whether every spec met its target within tolerance.
+        report: Report of the solve. ``INFEASIBLE`` means that it left the bounds.
     """
 
     theta: dict[str, Any]
     streams: dict[str, Stream]
     manipulated: Array
     residual: Array
-    converged: Array
+    report: SolveReport
+
+    @property
+    def converged(self) -> Array:
+        """Whether every spec met its target within tolerance."""
+        return self.report.converged
 
 
 def meet_spec(
@@ -162,6 +174,7 @@ def solve_design(
     *,
     tol: float = 1e-8,
     max_iter: int = 50,
+    check: bool = True,
 ) -> SpecResult:
     """Adjust the manipulated variables so every design spec meets its target.
 
@@ -181,17 +194,21 @@ def solve_design(
         specs: The design specs to satisfy simultaneously.
         tol: Convergence tolerance on the controlled-variable residuals.
         max_iter: Newton iteration cap.
+        check: Raise for a failed concrete solve, and return NaN values for a traced
+            one. ``False`` returns the best attempt with its report.
 
     Returns:
-        A `SpecResult`. A failure doesn't raise, so check ``converged``.
+        The parameters and streams that meet the specs, with a report.
 
     Raises:
+        ConvergenceError: If no value within the bounds meets the specs.
         ValueError: If a spec has crossed bounds, or names a variable that
             ``theta`` doesn't have or that another spec already manipulates.
     """
     if not specs:
         streams = simulate(theta)
-        return SpecResult(dict(theta), streams, jnp.zeros((0,)), jnp.zeros((0,)), jnp.asarray(True))
+        none = jnp.zeros((0,))
+        return SpecResult(dict(theta), streams, none, none, residual_report(none))
 
     keys = [s.manipulated for s in specs]
     if unknown := sorted(set(keys) - set(theta)):
@@ -229,11 +246,28 @@ def solve_design(
         residual, (params, targets), u0, tol, max_iter, lower=lower, upper=upper
     )
     u_star = solved.value
-    theta_star = _inject(theta, u_star)
-    streams = simulate(theta_star)
+    outside = ~jnp.all((u_star >= lower) & (u_star <= upper))
+    report = with_status(solved.report, solved.report.converged & outside, SolveStatus.INFEASIBLE)
+    if check:
+        labels = tuple(s.name or f"the target of {s.manipulated}" for s in specs)
+        require_converged(report, "design specification", labels, _at_bounds(specs, u_star))
+    streams = simulate(_inject(theta, u_star))
     res = jnp.array([m(streams) for m in measures]) - targets
-    within = jnp.all((u_star >= lower) & (u_star <= upper))
-    return SpecResult(theta_star, streams, u_star, res, solved.report.converged & within)
+    if check:
+        u_star, streams, res = nan_unless_converged((u_star, streams, res), report)
+    return SpecResult(_inject(theta, u_star), streams, u_star, res, report)
+
+
+def _at_bounds(specs: Sequence[DesignSpec], u: Array) -> str:
+    """Which manipulated variables a concrete search left at a bound."""
+    if isinstance(u, jax.core.Tracer):
+        return ""
+    stuck = [
+        f"{s.manipulated} at {value:g}"
+        for s, value in zip(specs, u.tolist(), strict=True)
+        if value in (float(s.lo), float(s.hi))
+    ]
+    return f"The search stopped at a bound: {', '.join(stuck)}" if stuck else ""
 
 
 def controller(

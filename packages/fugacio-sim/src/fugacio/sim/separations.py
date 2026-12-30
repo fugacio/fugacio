@@ -254,15 +254,16 @@ def _split_liquids(
         tol=float(tol),
         max_iter=int(max_iter),
     )
-    if not check:
-        return result
-    require_converged(result.report, "decanter liquid-liquid split")
-    if not isinstance(result.report.status, jax.core.Tracer):
+    if check:
+        require_converged(result.report, "decanter liquid-liquid split")
+    if not isinstance(result.report.status, jax.core.Tracer) and bool(result.report.converged):
         # Detached, so that the check also has a concrete result while something differentiates.
         outlets, package = _detached((result.outlets, pkg))
         tpd = _run(_outlet_stability_kernel, _outlet_stability_impl, package, *outlets)
         if float(tpd) < -_STABILITY_TOLERANCE:
             warnings.warn(PhysicalAcceptanceWarning(_BOILING), stacklevel=3)
+    if not check:
+        return result
     return nan_unless_converged(result, result.report)._replace(report=result.report)
 
 
@@ -273,7 +274,6 @@ def decanter_with_info(
     t: ArrayLike | None = None,
     tol: float = 1e-12,
     max_iter: int = 400,
-    check: bool = True,
 ) -> DecanterResult:
     """Split a feed into two conjugate liquids, with the duty and the report.
 
@@ -290,20 +290,16 @@ def decanter_with_info(
         t: Decanter temperature (K); defaults to the feed's.
         tol: Convergence tolerance on the logarithms of the distribution ratios.
         max_iter: Iteration cap.
-        check: Raise for a failed concrete solve, and return NaN products for a traced
-            one. ``False`` returns the best attempt with its report.
 
     Returns:
         The products, richest in the first component first, the duty, and the report.
-
-    Raises:
-        ConvergenceError: If an eager split fails.
+        If the report says that the split failed, the rest is only the best attempt.
 
     Warns:
         PhysicalAcceptanceWarning: If an eager call's product would boil or split again
             at the feed pressure.
     """
-    return _split_liquids(feed, model, t, tol, max_iter, duty=True, check=check)
+    return _split_liquids(feed, model, t, tol, max_iter, duty=True, check=False)
 
 
 def decanter(
@@ -382,7 +378,6 @@ def three_phase_flash_with_info(
     model: Model = None,
     tol: float = 1e-11,
     max_iter: int = 300,
-    check: bool = True,
 ) -> ThreePhaseFlashResult:
     """Split a feed into a vapor and two liquids, with the duty and the report.
 
@@ -400,20 +395,16 @@ def three_phase_flash_with_info(
             polar liquids.
         tol: Convergence tolerance on the logarithms of the K-values.
         max_iter: Iteration cap.
-        check: Raise for a failed concrete solve, and return NaN products for a traced
-            one. ``False`` returns the best attempt with its report.
 
     Returns:
         The vapor, the two liquids (richest in the first component first), the duty, and
-        the report. A feed that isn't three-phase at ``(t, p)`` is ``INFEASIBLE``.
+        the report. A feed that isn't three-phase at ``(t, p)`` is ``INFEASIBLE``. If
+        the report says that the flash failed, the rest is only the best attempt.
 
     Raises:
         ValueError: If ``p`` exceeds the feed pressure.
-        ConvergenceError: If an eager flash fails. For a feed that isn't three-phase, the
-            message points to `fugacio.sim.flash_drum` (vapor-liquid) and `decanter`
-            (liquid-liquid).
     """
-    return _split_three_phases(feed, t, p, model, tol, max_iter, duty=True, check=check)
+    return _split_three_phases(feed, t, p, model, tol, max_iter, duty=True, check=False)
 
 
 def three_phase_flash(

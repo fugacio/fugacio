@@ -87,8 +87,9 @@ def test_npv_and_payback_consistency() -> None:
 
 
 def test_sizing_helpers_sane() -> None:
-    d = ec.column_diameter(50.0, 5.0, 600.0, molar_mass=0.06)
+    d = ec.column_diameter(50.0, 5.0, 600.0, molar_mass=60.0)
     assert float(d) > 0.0
+    assert jnp.isnan(ec.column_diameter(50.0, 5.0, 600.0, molar_mass=0.06))  # kg/mol
     assert float(ec.column_height(20.0)) == pytest.approx(20.0 * 0.6 + 4.0, abs=1e-6)
     assert float(ec.vessel_volume(0.01, residence_time=300.0, fill=0.5)) == pytest.approx(
         6.0, rel=1e-6
@@ -204,7 +205,7 @@ def test_impossible_sizes_are_nan_with_nan_derivatives() -> None:
     for function, bad in (
         (lambda dt: ec.lmtd(dt, 40.0), -60.0),
         (lambda dt: ec.heat_exchanger_area(1e6, 500.0, dt, -40.0), -60.0),
-        (lambda rho: ec.column_diameter(10.0, rho, 700.0), 800.0),
+        (lambda rho: ec.column_diameter(10.0, rho, 700.0, molar_mass=50.0), 800.0),
         (lambda size: ec.purchased_cost("pump", size), -1.0),
         (lambda cash: ec.discounted_payback(1000.0, cash), 90.0),
     ):

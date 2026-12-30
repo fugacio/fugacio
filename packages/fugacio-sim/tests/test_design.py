@@ -12,7 +12,8 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.sim import Stream, flash_drum
-from fugacio.sim.design import DesignSpec, controller, meet_spec, solve_design
+from fugacio.sim.design import DesignSpec, SpecResult, controller, meet_spec, solve_design
+from fugacio.thermo.diagnostics import ConvergenceError
 
 COMPONENTS = ("propane", "n-butane", "n-pentane")
 
@@ -130,6 +131,29 @@ def test_solve_design_differentiates_targets_captures_and_whole_theta() -> None:
         return solve_design(simulate, {"a": 0.0, "b": 0.0}, specs(3.0)).manipulated[0]
 
     assert float(jax.grad(captured)(1.0)) == pytest.approx(-0.5, abs=1e-8)
+
+
+def test_solve_design_follows_the_failure_contract() -> None:
+    base = {"a": 0.0, "b": 0.0, "gain": 1.0}
+
+    def out_of_reach(gain: jax.Array | float, check: bool = True) -> SpecResult:
+        # a - b = 0 and a + gain * b = 30 meet at a = 15, above the bound.
+        specs = [
+            DesignSpec("a", lambda s: s["out"].n[0], 30.0, -10.0, 10.0),
+            DesignSpec("b", lambda s: s["out"].n[1], 0.0, -10.0, 10.0),
+        ]
+        return solve_design(_linear_plant, {**base, "gain": gain}, specs, check=check)
+
+    with pytest.raises(ConvergenceError, match=r"stopped at a bound: a at 10"):
+        out_of_reach(1.0)
+    attempt = out_of_reach(1.0, check=False)
+    assert not attempt.converged and bool(jnp.all(jnp.isfinite(attempt.manipulated)))
+
+    compiled = jax.jit(out_of_reach)(1.0)
+    assert not compiled.converged
+    for value in (compiled.theta["a"], compiled.manipulated, compiled.streams["out"].n):
+        assert bool(jnp.all(jnp.isnan(value)))
+    assert jnp.isnan(jax.grad(jax.jit(lambda g: out_of_reach(g).manipulated[0]))(1.0))
 
 
 def test_solve_design_rejects_ambiguous_specs() -> None:

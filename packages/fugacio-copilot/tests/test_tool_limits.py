@@ -102,8 +102,8 @@ HOT = {"t_supply": 400.0, "t_target": 300.0}
         (
             "size_column",
             {"vapor_molar_flow": 100.0, "temperature": 350.0, "pressure": 1e5, "n_stages": 10}
-            | {"molar_mass": 44.0},
-            "molar_mass is in kg/mol",
+            | {"molar_mass": 0.044},
+            "molar_mass must be at least 1",
         ),
         ("equipment_cost", {"kind": "compressor", "size": 5e4}, "450 to 3000 kW"),
         ("equipment_cost", {"kind": "fired_heater", "size": 5e3, "material": "Ti"}, "'CS', 'SS'"),
@@ -151,7 +151,7 @@ def test_impossible_requests_are_refused(
 
 
 def test_column_shell_is_costed_for_its_pressure() -> None:
-    column = {"vapor_molar_flow": 100.0, "temperature": 350.0, "n_stages": 10}
+    column = {"vapor_molar_flow": 100.0, "temperature": 350.0, "n_stages": 10, "molar_mass": 60.0}
     out = call_tool("size_column", column | {"pressure": 20e5})
     shell = bare_module_cost(
         "vessel", out["shell_volume_m3"], pressure_barg=18.98675, diameter=out["diameter_m"]

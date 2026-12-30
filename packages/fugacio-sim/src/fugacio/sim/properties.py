@@ -538,7 +538,7 @@ def column_diameter_for(
         vapor.total,
         rho_v,
         rho_l,
-        molar_mass=molar_mass(vapor) * 1.0e-3,
+        molar_mass=molar_mass(vapor),
         k_drum=k_drum,
         flooding=flooding,
     )
