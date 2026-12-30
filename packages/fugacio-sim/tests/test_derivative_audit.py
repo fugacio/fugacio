@@ -8,6 +8,7 @@ branch dropped it.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable
 from typing import Any
 
@@ -73,32 +74,39 @@ def _side(f: Callable[[np.ndarray], np.ndarray], x: np.ndarray, i: int, sign: fl
 
 
 def assert_sound(
-    f: Callable[[Any], Any], x: Any, *, rtol: float = 1e-4, atol: float = 1e-7
-) -> np.ndarray:
-    """Check every derivative of ``f`` at ``x``, and return the Jacobian."""
-    x = jax.tree_util.tree_map(lambda v: jnp.asarray(v, dtype=float), x)
-    flat, restore = ravel_pytree(x)
+    f: Callable[[Any], Any], *points: Any, rtol: float = 1e-4, atol: float = 1e-7
+) -> list[np.ndarray]:
+    """Check every derivative of ``f`` at each of the points, and return the Jacobians.
+
+    The points share their programs, so they have to be of one shape.
+    """
+    points = tuple(jax.tree_util.tree_map(lambda v: jnp.asarray(v, dtype=float), x) for x in points)
+    restore = ravel_pytree(points[0])[1]
 
     def g(v: jax.Array) -> jax.Array:
         return ravel_pytree(f(restore(v)))[0]
 
-    value = jax.jit(g)
-    forward = np.asarray(jax.jit(jax.jacfwd(g))(flat))
-    reverse = np.asarray(jax.jit(jax.jacrev(g))(flat))
-    np.testing.assert_allclose(forward, reverse, rtol=1e-6, atol=atol)
-    point = np.array(flat)
-    for i in range(point.size):
-        right, left = (_side(lambda v: np.asarray(value(v)), point, i, s) for s in (1.0, -1.0))
-        for j, found in enumerate(forward[:, i]):
-            close = [
-                np.isfinite(side) and abs(found - side) <= atol + rtol * abs(side)
-                for side in (left[j], right[j])
-            ]
-            assert np.isnan(found) or any(close), (
-                f"output {j}, input {i}: {found:.8g} is neither {left[j]:.8g} (left) nor "
-                f"{right[j]:.8g} (right)"
+    value, jacfwd, jacrev = jax.jit(g), jax.jit(jax.jacfwd(g)), jax.jit(jax.jacrev(g))
+    jacobians = []
+    for x in points:
+        point = np.array(ravel_pytree(x)[0])
+        forward, reverse = np.asarray(jacfwd(point)), np.asarray(jacrev(point))
+        np.testing.assert_allclose(forward, reverse, rtol=1e-6, atol=atol, err_msg=f"at {point}")
+        for i in range(point.size):
+            right, left = (
+                _side(lambda v: np.asarray(value(v)), point, i, sign) for sign in (1.0, -1.0)
             )
-    return forward
+            for j, found in enumerate(forward[:, i]):
+                close = [
+                    np.isfinite(side) and abs(found - side) <= atol + rtol * abs(side)
+                    for side in (left[j], right[j])
+                ]
+                assert np.isnan(found) or any(close), (
+                    f"output {j}, input {i} at {point}: {found:.8g} is neither {left[j]:.8g} "
+                    f"(left) nor {right[j]:.8g} (right)"
+                )
+        jacobians.append(forward)
+    return jacobians
 
 
 def _nan_gradient(f: Callable[..., jax.Array], *x: float) -> bool:
@@ -130,22 +138,21 @@ def test_the_smallest_of_equal_values_is_one_of_them() -> None:
 # --------------------------------------------------------------------------- #
 # Economics
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("size", [10.0, 57.0, 1000.0, 2000.0])
-@pytest.mark.parametrize("pressure", [0.0, 5.0, 20.0])
-def test_costs_at_the_ends_of_their_range(size: float, pressure: float) -> None:
+def test_costs_at_the_ends_of_their_range() -> None:
     assert_sound(
         lambda x: bare_module_cost("heat_exchanger", x[0], pressure_barg=x[1]).bare_module,
-        (size, pressure),
+        *itertools.product((10.0, 57.0, 1000.0, 2000.0), (0.0, 5.0, 20.0)),
     )
 
 
 def test_economics_at_round_numbers() -> None:
-    for ends in ((20.0, 20.0), (20.0, 20.01), (30.0, 10.0)):
-        assert_sound(lambda x: lmtd(*x), ends)
+    assert_sound(lambda x: lmtd(*x), (20.0, 20.0), (20.0, 20.01), (30.0, 10.0))
     assert_sound(lambda x: heat_exchanger_area(*x), (0.0, 500.0, 20.0, 20.0))
-    for rate in (0.0, 1e-6, 0.1):
-        assert_sound(lambda x: capital_recovery_factor(*x), (rate, 10.0))
-        assert_sound(lambda x: discounted_payback(x[0], x[1], rate=x[2]), (1e6, 3e5, rate))
+    rates = (0.0, 1e-6, 0.1)
+    assert_sound(lambda x: capital_recovery_factor(*x), *((rate, 10.0) for rate in rates))
+    assert_sound(
+        lambda x: discounted_payback(x[0], x[1], rate=x[2]), *((1e6, 3e5, rate) for rate in rates)
+    )
 
 
 def test_results_that_do_not_exist_have_no_gradient() -> None:
@@ -165,11 +172,11 @@ def test_results_that_do_not_exist_have_no_gradient() -> None:
 # --------------------------------------------------------------------------- #
 # Heat integration
 # --------------------------------------------------------------------------- #
-PROBLEMS = {
-    "a common temperature": ([20.0, 180.0, 80.0], [180.0, 40.0, 140.0], [2.0, 3.0, 4.0]),
-    "a stream with no range": ([20.0, 170.0, 80.0], [135.0, 60.0, 80.0], [2.0, 3.0, 4.0]),
-    "a stream with no CP": ([20.0, 170.0, 80.0], [135.0, 60.0, 140.0], [2.0, 3.0, 0.0]),
-}
+PROBLEMS = [
+    ([20.0, 180.0, 80.0], [180.0, 40.0, 140.0], [2.0, 3.0, 4.0]),  # a common temperature
+    ([20.0, 170.0, 80.0], [135.0, 60.0, 80.0], [2.0, 3.0, 4.0]),  # a stream with no range
+    ([20.0, 170.0, 80.0], [135.0, 60.0, 140.0], [2.0, 3.0, 0.0]),  # a stream with no CP
+]
 
 
 def _streams(x: Any) -> list[Any]:
@@ -177,12 +184,11 @@ def _streams(x: Any) -> list[Any]:
     return [make_stream(a, b, cp=c, h=h, name=str(i)) for i, (a, b, c, h) in enumerate(rows)]
 
 
-@pytest.mark.parametrize("case", PROBLEMS)
-def test_targets_at_coinciding_temperatures(case: str) -> None:
-    x = (*(jnp.array(v) for v in PROBLEMS[case]), 10.0)
-    assert_sound(lambda x: minimum_utilities(_streams(x), x[3]), x, atol=1e-6)
-    assert_sound(lambda x: pinch_analysis(_streams(x), x[3]).heat_recovery, x, atol=1e-6)
-    assert_sound(lambda x: area_target(_streams(x), x[3]), x, rtol=1e-3)
+def test_targets_at_coinciding_temperatures() -> None:
+    points = [(*(jnp.array(v) for v in problem), 10.0) for problem in PROBLEMS]
+    assert_sound(lambda x: minimum_utilities(_streams(x), x[3]), *points, atol=1e-6)
+    assert_sound(lambda x: pinch_analysis(_streams(x), x[3]).heat_recovery, *points, atol=1e-6)
+    assert_sound(lambda x: area_target(_streams(x), x[3]), *points, rtol=1e-3)
 
 
 def test_identical_streams_have_the_derivatives_of_one_side() -> None:
@@ -219,7 +225,7 @@ def test_mixing_at_one_pressure_and_splitting_all_of_it() -> None:
         return out.n, out.p / 1e5
 
     n = jnp.array([3.0, 0.0])
-    jacobian = assert_sound(mixed, (n, 5.0, n[::-1], 5.0))
+    (jacobian,) = assert_sound(mixed, (n, 5.0, n[::-1], 5.0))
     # Raising both pressures together raises the outlet's by as much.
     assert jacobian[2, 2] + jacobian[2, 5] == pytest.approx(1.0)
 
@@ -232,8 +238,7 @@ def test_mixing_at_one_pressure_and_splitting_all_of_it() -> None:
     assert_sound(parts, (n, 1.0, jnp.array([1.0, 0.0])))
 
 
-@pytest.mark.parametrize("conversion", [0.0, 0.6, 1.0])
-def test_a_reactant_can_run_out(conversion: float) -> None:
+def test_a_reactant_can_run_out() -> None:
     components = ("methane", "oxygen", "carbon dioxide", "water")
     burn = Reaction.parse("methane + 2 oxygen = carbon dioxide + 2 water", components)
 
@@ -243,35 +248,42 @@ def test_a_reactant_can_run_out(conversion: float) -> None:
             feed, burn, conversion=x[1], key="methane", t_out=600.0, check=False
         ).outlet.n
 
-    jacobian = assert_sound(outlet, (jnp.array([1.0, 2.0, 0.0, 0.0]), conversion))
-    np.testing.assert_allclose(jacobian[:, 4], [-1.0, -2.0, 1.0, 2.0], atol=1e-12)
+    n = jnp.array([1.0, 2.0, 0.0, 0.0])
+    for jacobian in assert_sound(outlet, (n, 0.0), (n, 0.6), (n, 1.0)):
+        np.testing.assert_allclose(jacobian[:, 4], [-1.0, -2.0, 1.0, 2.0], atol=1e-12)
 
 
 @pytest.mark.parametrize("kind", ["cstr", "pfr", "batch"])
 def test_adding_a_reactant_that_the_feed_lacks(kind: str) -> None:
     reaction = Reaction.parse("n-butane = isobutane", PAIR)
     law = PowerLaw(a=jnp.asarray(5.0), ea=jnp.asarray(2e4), orders=jnp.array([1.0, 0.0]))
+    model = package_for(PAIR, "ideal")
 
     def left(n: jax.Array) -> jax.Array:
-        feed = _stream(jnp.stack([n, jnp.asarray(5.0)]), 400.0, 5e5)
+        feed = _stream(jnp.stack([n, jnp.asarray(5.0)]), 360.0, 5e5)
         if kind == "batch":
-            return batch_reactor(feed, reaction, 20.0, law, t_out=410.0).contents.n[0]
+            return batch_reactor(feed, reaction, 20.0, law, t_out=370.0, model=model).contents.n[0]
         reactor = cstr if kind == "cstr" else pfr
-        return reactor(feed, reaction, 2.0, law, t_out=410.0).outlet.n[0]
+        return reactor(feed, reaction, 2.0, law, t_out=370.0, model=model).outlet.n[0]
 
-    slope = float(jax.jit(jax.grad(left))(jnp.asarray(0.0)))
+    # One program gives the values and the slopes.
+    run = jax.jit(jax.value_and_grad(left))
+    slope = float(run(jnp.asarray(0.0))[1])
     assert 0.3 < slope < 0.9  # some of it reacts, and some of it leaves
-    assert slope == pytest.approx(float(jax.jit(left)(jnp.asarray(1e-6))) / 1e-6, rel=1e-4)
+    assert slope == pytest.approx(float(run(jnp.asarray(1e-6))[0]) / 1e-6, rel=1e-4)
 
 
 def test_a_branch_without_flow_leaves_other_gradients_alone() -> None:
-    def purge(x: Any) -> jax.Array:
-        used, idle = splitter(_stream(x[0], 400.0, 5e5), jnp.stack([1.0 - x[1], x[1]]))
-        return used.n[0] + compressor(idle, 1e6).work / 1e4
+    model = package_for(PAIR, "ideal")
 
-    feed, share = jax.grad(purge)((jnp.array([3.0, 2.0]), 0.0))
+    def purge(x: Any) -> jax.Array:
+        used, idle = splitter(_stream(x[0], 360.0, 5e5), jnp.stack([1.0 - x[1], x[1]]))
+        return used.n[0] + compressor(idle, 1e6, model=model).work / 1e4
+
+    run = jax.jit(jax.value_and_grad(purge))
+    at, (feed, share) = run((jnp.array([3.0, 2.0]), 0.0))
     np.testing.assert_allclose(feed, [1.0, 0.0], atol=1e-12)
-    ahead = (purge((jnp.array([3.0, 2.0]), 1e-4)) - purge((jnp.array([3.0, 2.0]), 0.0))) / 1e-4
+    ahead = (run((jnp.array([3.0, 2.0]), 1e-4))[0] - at) / 1e-4
     assert float(share) == pytest.approx(float(ahead), rel=1e-3)
 
 
@@ -316,11 +328,11 @@ def test_steam_at_saturation() -> None:
 def test_diagrams_have_gradients_in_the_model_and_the_start() -> None:
     model = package_for(("ethanol", "water"), "nrtl")
 
-    def boil(tc: jax.Array) -> jax.Array:
-        return txy_diagram(model, tc, n=3).t[1]
+    def boil(model: Any, p: Any) -> jax.Array:
+        return txy_diagram(model, p, n=3).t[1]
 
-    assert jnp.isfinite(jax.grad(boil)(1e5))
-    slopes = jax.grad(lambda m: txy_diagram(m, 1e5, n=3).t[1])(model)
+    slopes, slope = jax.grad(boil, argnums=(0, 1))(model, 1e5)
+    assert 0.0 < slope < 1e-3
     assert any(bool(jnp.any(leaf != 0.0)) for leaf in jax.tree_util.tree_leaves(slopes))
 
     def end(x0: jax.Array) -> jax.Array:
@@ -328,18 +340,15 @@ def test_diagrams_have_gradients_in_the_model_and_the_start() -> None:
 
     start = jnp.array([0.4, 0.6])
     push = jnp.array([1.0, -1.0])
-    expected = (end(start + 1e-4 * push) - end(start - 1e-4 * push)) / 2e-4
-    assert float(jax.grad(end)(start) @ push) == pytest.approx(float(expected), rel=1e-5)
+    run = jax.jit(jax.value_and_grad(end))
+    expected = (run(start + 1e-4 * push)[0] - run(start - 1e-4 * push)[0]) / 2e-4
+    assert float(run(start)[1] @ push) == pytest.approx(float(expected), rel=1e-5)
 
 
 # --------------------------------------------------------------------------- #
 # Dynamics and control
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("holdup", [[300.0, 500.0], [0.0, 500.0], [0.0, 0.0]])
-@pytest.mark.parametrize("opening", [0.0, 1.0])
-def test_a_tank_with_an_absent_component_and_a_valve_at_its_stops(
-    holdup: list[float], opening: float
-) -> None:
+def test_a_tank_with_an_absent_component_and_a_valve_at_its_stops() -> None:
     pair = ("ethanol", "water")
     tank = LevelTank("T", pair, outlet="valve", valve_cv=2e-3)
 
@@ -347,7 +356,12 @@ def test_a_tank_with_an_absent_component_and_a_valve_at_its_stops(
         out = tank.evaluate(x[0], (_stream(x[1], 300.0, 1e5, pair),), {"opening": x[2]})
         return out.dstate, out.measurements["level"]
 
-    assert_sound(step, (jnp.array(holdup), jnp.array([1.0, 0.0]), opening), atol=1e-6)
+    points = [
+        (jnp.array(holdup), jnp.array([1.0, 0.0]), opening)
+        for holdup in ([300.0, 500.0], [0.0, 500.0], [0.0, 0.0])
+        for opening in (0.0, 1.0)
+    ]
+    assert_sound(step, *points, atol=1e-6)
 
 
 def test_a_dynamic_reactor_starts_without_its_reactant() -> None:
@@ -381,8 +395,8 @@ def test_riccati_solutions_for_identical_states() -> None:
 # Second derivatives
 # --------------------------------------------------------------------------- #
 def test_second_derivatives() -> None:
-    for ends in ((20.0, 20.0), (20.0, 20.05), (30.0, 10.0)):
-        assert_sound(jax.grad(lambda x: lmtd(*x)), ends, rtol=1e-3)
+    ends = ((20.0, 20.0), (20.0, 20.05), (30.0, 10.0))
+    assert_sound(jax.grad(lambda x: lmtd(*x)), *ends, rtol=1e-3)
     assert_sound(jax.grad(lambda x: jnp.sum(care(x, jnp.eye(2), 1.0, 1.0))), -jnp.eye(2), rtol=1e-3)
 
     def best(x: Any) -> jax.Array:
