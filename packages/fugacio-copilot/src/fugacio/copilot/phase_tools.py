@@ -57,7 +57,7 @@ _ACTIVITY_METHODS = ("nrtl", "uniquac", "unifac", "dortmund")
 SEPARATOR_METHOD = choice(
     METHODS,
     "Property package (default nrtl, for polar liquids; use pr or srk for water with "
-    "natural gas and other hydrocarbons)",
+    "natural gas and other hydrocarbons, and henry for how much gas dissolves in water)",
 )
 
 
