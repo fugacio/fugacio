@@ -26,6 +26,7 @@ from fugacio.thermo.diagnostics import (
     SolveStatus,
     residual_report,
 )
+from fugacio.thermo.implicit import attach_rule
 from fugacio.thermo.linear import DenseJacobian
 from fugacio.thermo.sparsity import SparsityPattern
 
@@ -498,7 +499,7 @@ class CompiledGraph:
 
     def attach(self, value: Array, parameters: Any, valid: Array) -> Array:
         """Attach assembled implicit derivatives to a detached converged state."""
-        return _graph_solution(self, value, parameters, valid)
+        return attach_rule(partial(_graph_rule, self), value, (parameters, valid))
 
     def diagnose(self) -> dict[str, Any]:
         """Describe actual storage, scalar labels, and graph incidence."""
@@ -527,19 +528,10 @@ class CompiledGraph:
         }
 
 
-@partial(jax.custom_jvp, nondiff_argnums=(0,))
-def _graph_solution(graph: Any, value: Array, parameters: Any, valid: Array) -> Array:
-    return value
-
-
-@partial(_graph_solution.defjvp, symbolic_zeros=True)
-def _graph_jvp(graph: Any, primals: Any, tangents: Any) -> tuple[Array, Array]:
-    value, parameters, valid = primals
-    _, direction, _ = tangents
-    root = _graph_solution(graph, value, parameters, valid)
-    matrix, rhs = graph.linearize(root, parameters, direction)
-    tangent = matrix.solve(-rhs)
-    return root, tangent * jnp.where(valid, 1.0, jnp.nan)
+def _graph_rule(graph: Any, root: Array, inputs: Any, directions: Any) -> Array:
+    parameters, valid = inputs
+    matrix, rhs = graph.linearize(root, parameters, directions[0])
+    return matrix.solve(-rhs) * jnp.where(valid, 1.0, jnp.nan)
 
 
 class SpecifiedGraph:
@@ -642,7 +634,7 @@ class SpecifiedGraph:
 
     def attach(self, value: Array, parameters: Any, valid: Array) -> Array:
         """Attach the full bounded specification system's implicit derivative."""
-        return _graph_solution(self, value, parameters, valid)
+        return attach_rule(partial(_graph_rule, self), value, (parameters, valid))
 
 
 class ResidualGraph:
@@ -702,7 +694,7 @@ class ResidualGraph:
 
     def attach(self, value: Array, parameters: Any, valid: Array) -> Array:
         """Attach implicit derivatives assembled from the same residual blocks."""
-        return _graph_solution(self, value, parameters, valid)
+        return attach_rule(partial(_graph_rule, self), value, (parameters, valid))
 
 
 def _active_direction(direction: Any) -> tuple[tuple[int, ...], tuple[Any, ...]]:
