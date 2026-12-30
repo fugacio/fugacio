@@ -133,16 +133,37 @@ tuned = tune_pid(
 )
 tuned.x["kc"]                         # 1.16
 iae(ts, response(start), 1.0)         # 3.60
-iae(ts, response(tuned.x), 1.0)       # 3.09
+iae(ts, response(tuned.x), 1.0)       # 3.08
+tuned.at_bound["kc"]                  # 0.0, between its bounds
 ```
 
 The tuned loop has 14% less accumulated error, but its overshoot rises from 1% to 13%. A controller does exactly what its objective asks, so choose the objective with care. You can minimize the absolute error (`"iae"`), the squared error (`"ise"`), or the time-weighted error (`"itae"`), which punishes a slow finish.
 
 !!! note "Check the result, not only the flag"
 
-    A tuning run often stops at its iteration limit, so `converged` can be false for a perfectly good result, as it is here. The absolute error also has a kink wherever the response crosses the setpoint, which keeps the gradient from settling at zero. Compare the error before and after, and look at the response.
+    `converged` can be false for a perfectly good result, as it is here. The absolute error has a kink wherever the response crosses the setpoint, so the gradient doesn't settle at zero, and the search ends where it can't improve any further. Compare the error before and after, and look at the response.
+
+    The opposite happens too: a run can converge with a gain on its bound. Then you chose that gain, not the objective. `at_bound` shows it, with -1 for the lower bound and 1 for the upper one. A tank without dead time always asks for the highest gain you allow, so limit it to what your valve and your measurement noise can take.
+
+Each iteration simulates the response several times, so tune with a quick model. Tuning the heated tank above takes about ten times as long with `"iapws"` as with Peng-Robinson, and the gains differ by less than 1%.
 
 `step_info` summarizes any response: overshoot, rise time, settling time, and error. The settling time is NaN if the record ends before the response settles.
+
+After a setpoint change, the response has settled once it stays within 2% of the step. After a disturbance, it starts at its setpoint, and there's no step. `step_info` then uses 2% of the largest deviation, which it reports as `peak_deviation`, and the overshoot and the rise time are NaN. To compare two controllers under the same disturbance, pass the same `size` to both. Otherwise, the one that holds the variable closer also has to meet a narrower band:
+
+```python
+from fugacio.sim import step_info
+
+t = jnp.linspace(0.0, 60.0, 601)
+level = 2.0 + 0.3 * (t / 5.0) * jnp.exp(1.0 - t / 5.0)  # an upset that dies out
+
+upset = step_info(t, level, 2.0)
+upset.peak_deviation  # 0.30 m
+upset.settling_time   # 34.2 s
+
+same_band = step_info(t, level, 2.0, size=1.0)
+same_band.settling_time  # 27.0 s, to within 0.02 m
+```
 
 ### What the PID does
 

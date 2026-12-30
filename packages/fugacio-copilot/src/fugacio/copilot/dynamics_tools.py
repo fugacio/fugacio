@@ -199,7 +199,7 @@ def response_metrics(
     settled = settled and settling_time is not None and settling_time < float(t[-1])
     return {
         "settled": settled,
-        "overshoot_fraction": float(info.overshoot),
+        "overshoot_fraction": finite(info.overshoot),
         "rise_time_s": finite(info.rise_time),
         "settling_time_s": settling_time if settled else None,
         "peak_time_s": float(info.peak_time),
