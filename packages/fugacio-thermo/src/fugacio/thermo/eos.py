@@ -195,7 +195,10 @@ def _real_root(big_a: Array, big_b: Array, u: float, w: float, largest: bool) ->
         z = jnp.min(jnp.where(real & (roots > big_b), roots, jnp.inf), axis=0)
         z = jnp.where(jnp.isfinite(z), z, first)
 
-    # Two Newton polish steps on the exact cubic to tighten the analytic root.
+    # Two Newton polish steps on the exact cubic to tighten the analytic root. They also
+    # give the first three derivatives of the root if JAX drops the rule of
+    # `compress_factor` (see `fugacio.thermo.implicit.attach_rule`).
+    z = jax.lax.stop_gradient(z)
     for _ in range(2):
         f = z**3 + p2 * z**2 + p1 * z + p0
         fp = 3.0 * z**2 + 2.0 * p2 * z + p1
