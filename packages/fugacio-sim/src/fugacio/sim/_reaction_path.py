@@ -85,11 +85,11 @@ def _adapted_mesh(
         return rhs(y, theta)
 
     def condition(state: tuple) -> Array:
-        q, _, _, _, i = state
+        q, _, _, _, _, i = state
         return (q[i] < 1.0) & (i < _ADAPTIVE_STEPS)
 
     def body(state: tuple) -> tuple:
-        q, y, h, tries, i = state
+        q, need, y, h, tries, i = state
         h = jnp.minimum(h, 1.0 - q[i])
         new, estimate = _step(f, y, h)
         error = jnp.max(jnp.abs(estimate) / (1.0 + jnp.abs(y))) / tolerance
@@ -98,8 +98,11 @@ def _adapted_mesh(
             jnp.isfinite(error), jnp.clip(0.9 * jnp.maximum(error, 1e-8) ** -0.25, 0.2, 5.0), 0.2
         )
         q = q.at[i + 1].set(jnp.where(ok, jnp.where(h >= 1.0 - q[i], 1.0, q[i] + h), 1.0))
+        # Splitting a step in m divides its error by m ** 4.
+        need = need.at[i + 1].set(jnp.where(ok, jnp.clip(error, 1e-4, 1.0) ** 0.25, 0.0))
         return (
             q,
+            need,
             jnp.where(ok, new, y),
             h * factor,
             jnp.where(ok, 0, tries + 1),
@@ -109,14 +112,15 @@ def _adapted_mesh(
     slope = jnp.max(jnp.abs(f(start)) / (1.0 + jnp.abs(start)))
     first = jnp.minimum(tolerance**0.25 / jnp.maximum(slope, 1e-300), 1.0)
     q = jnp.ones(_ADAPTIVE_STEPS + 1).at[0].set(0.0)
-    q, _, _, _, count = jax.lax.while_loop(
-        condition, body, (q, start, first, jnp.asarray(0), jnp.asarray(0))
+    need = jnp.zeros(_ADAPTIVE_STEPS + 1)
+    q, need, _, _, _, count = jax.lax.while_loop(
+        condition, body, (q, need, start, first, jnp.asarray(0), jnp.asarray(0))
     )
     uniform = jnp.linspace(0.0, 1.0, points)
-    taken = jnp.minimum(jnp.arange(_ADAPTIVE_STEPS + 1), count) / jnp.maximum(count, 1)
-    # Invert a mean of the fraction of adaptive steps and the distance, which is
-    # strictly increasing.
-    mesh = jnp.interp(uniform, (3 * taken + q) / 4, q)
+    share = jnp.cumsum(need) / jnp.maximum(jnp.sum(need), 1e-300)
+    # Invert a mean of the share of the points that each step needs and the distance,
+    # which is strictly increasing.
+    mesh = jnp.interp(uniform, (3 * share + q) / 4, q)
     return jnp.where(q[count] >= 1.0, mesh, uniform).at[-1].set(1.0)
 
 
@@ -139,7 +143,7 @@ def reaction_path(
         return jnp.append(rhs(state[-1], state[:-1], theta), 1.0)
 
     origin = jnp.append(start, 0.0)
-    tolerance = max(100.0 * rtol, 1e-6)
+    tolerance = max(10.0 * rtol, 1e-7)
     mesh = primal_call(
         lambda y, th: _adapted_mesh(autonomous, y, th, 2 * steps + 1, tolerance), (origin, theta)
     )

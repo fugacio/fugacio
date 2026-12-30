@@ -17,6 +17,8 @@ references:
   differences.
 """
 
+import re
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -24,6 +26,7 @@ import pytest
 from scipy.optimize import brentq
 
 from fugacio.sim import (
+    ReferenceRate,
     Stream,
     batch_reactor,
     conversion,
@@ -43,6 +46,8 @@ from fugacio.thermo.reaction_equilibrium import equilibrium
 from fugacio.thermo.reaction_system import ReactionSet
 from fugacio.thermo.reactions import Reaction, delta_g_rxn, reaction_arrays
 
+HABER = "nitrogen + 3 hydrogen = 2 ammonia"
+METHANOL = "carbon monoxide + 2 hydrogen = methanol"
 ISOM = ("n-butane", "isobutane")
 ISOM_RX = Reaction.of(ISOM, {"n-butane": 1}, {"isobutane": 1})
 
@@ -381,6 +386,63 @@ def test_pfr_follows_a_fast_reaction_to_completion(volume: float) -> None:
         for n, t in zip(res.component_profile[::32], res.temperature_profile[::32], strict=True)
     ]
     assert energies == pytest.approx([_energy(feed)] * len(energies), rel=1e-8)
+
+
+@pytest.mark.parametrize(
+    "equation, z, t, p, k, ea, adiabatic",
+    [
+        # Equilibrium lies 0.2% to 7% away and is reached in a sliver of the tube.
+        (
+            "nitrogen + 3 hydrogen = 2 ammonia",
+            [0.147, 0.831, 0.022],
+            692,
+            1.21e6,
+            4.0,
+            1.1e5,
+            False,
+        ),
+        (HABER, [0.149, 0.0, 0.851], 697, 1.89e7, 1.6, 1.46e5, True),
+        (
+            "carbon monoxide + 2 hydrogen = methanol",
+            [0.946, 0.054, 0.0],
+            513,
+            1.36e6,
+            0.02,
+            0.0,
+            False,
+        ),
+    ],
+)
+def test_a_very_long_pfr_ends_at_equilibrium(equation, z, t, p, k, ea, adiabatic) -> None:
+    names = tuple(re.split(r" [+=] (?:\d )?", equation))
+    reaction = Reaction.parse(equation, names)
+    nu = np.asarray(reaction.nu)
+    rate = ReferenceRate(
+        k_forward=jnp.asarray(k),
+        ea_forward=jnp.asarray(ea),
+        forward_orders=jnp.asarray(np.maximum(-nu, 0.0)),
+        k_reverse=jnp.asarray(0.0),
+        ea_reverse=jnp.asarray(0.0),
+        reverse_orders=jnp.asarray(np.maximum(nu, 0.0)),
+        reference_temperature=jnp.asarray(float(t)),
+        detailed_balance=True,
+    )
+    kinetics = ReactionSet.from_reactions(reaction, [rate], phase="vapor", rate_basis="activity")
+    feed = Stream.from_fractions(names, jnp.asarray(z), flow=1.0, t=float(t), p=p)
+    spec = {"duty": 0.0} if adiabatic else {"t_out": float(t)}
+    settled = equilibrium_reactor(feed, reaction, **spec).outlet
+    tube = pfr(feed, kinetics, 1e4, **spec).outlet
+    np.testing.assert_allclose(tube.n, settled.n, atol=1e-6)
+    assert float(tube.t) == pytest.approx(float(settled.t), abs=1e-3)
+
+
+def test_a_path_with_too_few_steps_says_how_many_to_try() -> None:
+    law = PowerLaw(jnp.asarray(50.0), jnp.asarray(0.0), jnp.array([1.0, 0.0]))
+    feed = _isom_feed()
+    with pytest.raises(ConvergenceError, match="pass steps=2"):
+        pfr(feed, ISOM_RX, 1.0, law, steps=1)
+    with pytest.raises(ConvergenceError, match=r"batch reactor .*pass steps=2"):
+        batch_reactor(feed, ISOM_RX, 1.0, law, steps=1)
 
 
 def test_adiabatic_pfr_gradient_matches_fd() -> None:

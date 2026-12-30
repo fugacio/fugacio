@@ -109,7 +109,20 @@ class ReactionResult(NamedTuple):
                 f"all {wanted} at {float(self.outlet.t):g} K and {float(self.outlet.p) / 1e5:g} "
                 f"bar; {change})"
             )
+        context += _unresolved(self.report, self.integration_error, self.coordinate)
         require_reaction(self.report, context, self.outlet.components)
+
+
+def _unresolved(report: SolveReport, error: Array, coordinate: Array) -> str:
+    """What to do about a path whose steps are too long, for a concrete failed report."""
+    if isinstance(report.status, jax.core.Tracer) or isinstance(error, jax.core.Tracer):
+        return ""
+    if not 1.0 < float(error) < float("inf"):
+        return ""
+    points = coordinate.shape[0] - 1
+    return (
+        f" (its {points // 2} steps don't follow the reaction closely enough; pass steps={points})"
+    )
 
 
 def require_reaction(report: SolveReport, context: str, components: tuple[str, ...]) -> None:
@@ -908,5 +921,6 @@ def batch_reaction(
         integration_atol=float(integration_atol),
     )
     if check:
-        require_reaction(result.report, "batch reactor", charge.components)
+        hint = _unresolved(result.report, result.integration_error, result.coordinate)
+        require_reaction(result.report, "batch reactor" + hint, charge.components)
     return result
