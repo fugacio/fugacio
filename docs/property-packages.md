@@ -141,7 +141,7 @@ Tert-butanol and water mix in any proportion, but the parameters say that they s
 | An azeotrope, but measurements show none | 0 | 1 |
 | An azeotrope or none, and the archive has too few measurements to tell | 253 | 183 |
 
-The two models often disagree about the same pair. For example, UNIQUAC splits 1-propanol/water and acetonitrile/water, which mix in any proportion at 298 K, and the NRTL table has neither pair. New UNIQUAC parameters wouldn't help: with only two per pair, the ones that keep these liquids whole miss the measured boiling pressures by up to three times as much. Two more UNIQUAC pairs, formamide/methanol and n-methylformamide/water, can't be used, because a component has no \(r\) and \(q\).
+The two models often disagree about the same pair. For example, UNIQUAC splits 1-propanol/water and acetonitrile/water, which mix in any proportion at 298 K, and the NRTL table has neither pair. New UNIQUAC parameters wouldn't help: with only two per pair, the ones that keep these liquids whole miss the measured boiling pressures by up to twice as much. Two more UNIQUAC pairs, formamide/methanol and n-methylformamide/water, can't be used, because a component has no \(r\) and \(q\).
 
 A package with a doubtful pair says so in `evidence.assumptions`, and so does the report of a run that uses it. If a decanter or a split column depends on one of them, compare with the other model and with UNIFAC, and fit parameters to measured solubilities.
 
