@@ -55,7 +55,7 @@ from fugacio.thermo.diagnostics import (
 )
 from fugacio.thermo.implicit import gate_tree
 from fugacio.thermo.lle import flash_lle_with_info
-from fugacio.thermo.package import GammaPhiPackage
+from fugacio.thermo.package import GammaPhiPackage, _detached
 from fugacio.thermo.vlle import flash_vlle_package_with_info, flash_vlle_with_info
 
 ArrayLike = Array | float
@@ -257,7 +257,9 @@ def _split_liquids(
         return result
     require_converged(result.report, "decanter liquid-liquid split")
     if not isinstance(result.report.status, jax.core.Tracer):
-        tpd = _run(_outlet_stability_kernel, _outlet_stability_impl, pkg, *result.outlets)
+        # Detached, so that the check also has a concrete result while something differentiates.
+        outlets, package = _detached((result.outlets, pkg))
+        tpd = _run(_outlet_stability_kernel, _outlet_stability_impl, package, *outlets)
         if float(tpd) < -_STABILITY_TOLERANCE:
             warnings.warn(PhysicalAcceptanceWarning(_BOILING), stacklevel=3)
     return nan_unless_converged(result, result.report)._replace(report=result.report)
