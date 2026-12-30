@@ -1083,10 +1083,10 @@ class _PackageBase:
             state = pkg._bulk_state(t, p_, z_, prop)
             return state.value - target_, state
 
-        t, state, _, count = locate_temperature(
+        ended, state, _, count = locate_temperature(
             evaluate, t_init, t_min, t_max, tol=tol, max_iter=max_iter
         )
-        t, state, steps = pkg._boiling_state(t, p_, target_, z_, state, prop)
+        t, state, steps = pkg._boiling_state(ended, p_, target_, z_, state, prop)
         flash, regime, two_phase = state.flash, state.regime, state.regime == 1
         scale = _energy_scale(target_, prop)
         beta = flash.beta
@@ -1102,8 +1102,14 @@ class _PackageBase:
             _ENERGY_TOLERANCE,
             iterations=count + steps,
         )
-        valid = pkg.in_domain(t, p_, z_)
-        report = with_status(report, ~valid, SolveStatus.OUT_OF_DOMAIN)
+        # A search for a target that it can't reach stops at a limit: its own or the model's.
+        below, above = (1.0 - 1e-6) * ended, (1.0 + 1e-6) * ended
+        missed = ~report.converged & jnp.isfinite(target_)
+        at_end = (below <= t_min) | (above >= t_max)
+        report = with_status(report, missed & at_end, SolveStatus.INFEASIBLE)
+        beyond = ~(pkg.in_domain(below, p_, z_) & pkg.in_domain(above, p_, z_))
+        outside = (missed & beyond) | ~pkg.in_domain(t, p_, z_)
+        report = with_status(report, outside, SolveStatus.OUT_OF_DOMAIN)
 
         known = jnp.concatenate([t[None], beta[None], jnp.log(flash.k)])
         detached = lax.stop_gradient((regime.astype(float), known))

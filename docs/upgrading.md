@@ -72,6 +72,7 @@ Some results change too:
 - `shortcut_column` raises `ValueError` if the light key isn't the more volatile one, or if the products don't add up to the feed.
 - Binary diagrams run from 0 to 1 by default. Azeotrope searches find heterogeneous azeotropes too, and mark them with `heterogeneous`.
 - `heater` takes any `vapor_fraction` for a mixture, not only 0 and 1.
+- `compressor` and `turbine` raise `ValueError` for a liquid whose model gives it the same energy at any pressure, such as NRTL. They used to return zero work. Use `pump`, or a cubic equation of state.
 - `heat_exchanger` with `ua`, `area`, or `min_approach` now works when the curves pinch inside the exchanger. It used to fail or return half of the largest possible duty.
 - `minimize`, `argmin`, and `least_squares` use new methods that scale the problem themselves. Remove any scaling that you added to help them. Their `tol` is now relative.
 - `argmin` raises when an optimization fails under `jax.grad` too, instead of returning NaN derivatives. Compiled code still gets NaN.

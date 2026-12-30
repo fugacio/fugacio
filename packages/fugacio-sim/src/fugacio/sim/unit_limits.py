@@ -34,6 +34,15 @@ SPLIT_FRACTIONS = "split fractions must each lie in [0, 1] and sum to one"
 RECOVERIES = "component recoveries must each lie in [0, 1]"
 LIQUID_INLET = "the liquid-pump model requires a liquid inlet; use a compressor for vapor"
 
+WORK_FOR_PRESSURE = (
+    "this property model gives a liquid the same energy at any pressure, so its pressure "
+    "change shows no work; use a pump to raise the pressure of a liquid, or a model with "
+    "a compressible liquid, such as peng-robinson"
+)
+
+#: A molar volume (m^3/mol) below that of any fluid.
+_LEAST_VOLUME = 1e-6
+
 
 def pressure_not_raised(p_in: ArrayLike, p_out: ArrayLike) -> Array:
     """Valves, expanders, separators, and mixers can't raise pressure.
@@ -99,6 +108,22 @@ def liquid_inlet(vapor_fraction: ArrayLike) -> Array:
     return jnp.asarray(vapor_fraction) <= LIQUID_INLET_VAPOR_FRACTION
 
 
+def work_matches_pressure(work: ArrayLike, p_in: ArrayLike, p_out: ArrayLike) -> Array:
+    """Reversible work is the volume times the change in pressure, so it can't be zero.
+
+    Args:
+        work: Reversible work (J/mol).
+        p_in: Inlet pressure (Pa).
+        p_out: Outlet pressure (Pa).
+
+    Returns:
+        Whether the limit holds.
+    """
+    # The first term keeps roundoff in the energy balance from failing a small change.
+    least = _LEAST_VOLUME * jnp.abs(jnp.asarray(p_out) - jnp.asarray(p_in))
+    return 1e-3 + jnp.abs(jnp.asarray(work)) >= least
+
+
 def require(ok: Array, message: str) -> Array:
     """Raise `ValueError` for a concrete violated rule; return the flag for tracing.
 
@@ -129,10 +154,12 @@ __all__ = [
     "PRESSURE_TOLERANCE",
     "RECOVERIES",
     "SPLIT_FRACTIONS",
+    "WORK_FOR_PRESSURE",
     "liquid_inlet",
     "pressure_not_lowered",
     "pressure_not_raised",
     "recoveries_valid",
     "require",
     "split_fractions_valid",
+    "work_matches_pressure",
 ]

@@ -26,7 +26,7 @@ from fugacio.sim import (
     turbine,
     valve,
 )
-from fugacio.thermo.diagnostics import ConvergenceError
+from fugacio.thermo.diagnostics import ConvergenceError, SolveStatus
 
 GAS = ("methane", "propane")
 LIQ = ("propane", "n-pentane")
@@ -174,6 +174,35 @@ def test_turbine_produces_work() -> None:
     assert float(res.work) < 0.0  # the fluid delivers work to the shaft
     assert float(res.ideal_work) < float(res.work) < 0.0  # recovers only a fraction
     assert float(res.outlet.t) < float(feed.t)  # expansion cools the gas
+
+
+@pytest.mark.parametrize("machine, p_out", [(compressor, 2e5), (turbine, 5e4)])
+def test_a_liquid_without_pressure_in_its_energy_takes_no_free_work(machine, p_out) -> None:
+    """The liquid of an activity model has the same energy at any pressure."""
+    pair = ("ethanol", "water")
+    liquid = Stream.from_fractions(pair, jnp.array([0.4, 0.6]), 10.0, 320.0, 1e5)
+    vapor = Stream.from_fractions(pair, jnp.array([0.4, 0.6]), 10.0, 420.0, 1e5)
+    with pytest.raises(ValueError, match="use a pump"):
+        machine(liquid, p_out, model="nrtl")
+    traced = jax.jit(lambda feed: machine(feed, p_out, model="nrtl"))(liquid)
+    assert int(traced.report.status) == int(SolveStatus.INVALID_INPUT)
+    assert jnp.isnan(traced.work)
+    # The same liquid in a cubic equation of state, a vapor, or no pressure change is fine.
+    assert abs(float(machine(liquid, p_out).work)) > 1.0
+    assert abs(float(machine(vapor, p_out, model="nrtl").work)) > 1e3
+    assert float(machine(liquid, 1e5, model="nrtl").work) == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "duty, status", [(5e5, SolveStatus.OUT_OF_DOMAIN), (-2e6, SolveStatus.INFEASIBLE)]
+)
+def test_an_impossible_duty_says_what_stops_it(duty: float, status: SolveStatus) -> None:
+    """Too hot for a liquid reference, or colder than the search goes."""
+    pair = ("ethanol", "water")
+    feed = Stream.from_fractions(pair, jnp.array([0.4, 0.6]), 10.0, 420.0, 1e5)
+    with pytest.raises(ConvergenceError) as error:
+        heater(feed, duty=duty, model="nrtl")
+    assert int(error.value.report.status) == int(status)
 
 
 def test_splitter_conserves_flow() -> None:

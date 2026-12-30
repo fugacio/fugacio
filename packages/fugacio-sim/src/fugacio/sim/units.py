@@ -786,7 +786,11 @@ def _compress_impl(
         if is_turbine
         else limits.pressure_not_lowered(feed.p, p_out)
     )
-    report = _state_report((outlet,), _checked(_efficiency_ok(efficiency) & direction, report))
+    worked = limits.work_matches_pressure(w_ideal, feed.p, p_out) | (feed.total <= 0)
+    # A solve that failed says more than the work it left.
+    worked = worked | ~report.converged
+    ok = _efficiency_ok(efficiency) & direction & worked
+    report = _state_report((outlet,), _checked(ok, report))
     outlet, work, ideal = nan_unless_converged(
         (outlet, w_actual * feed.total, w_ideal * feed.total), report
     )
@@ -824,6 +828,10 @@ def _machine(
         _f(efficiency),
         is_turbine=is_turbine,
     )
+    if not isinstance(result.report.status, jax.core.Tracer) and int(result.report.status) == int(
+        SolveStatus.INVALID_INPUT
+    ):
+        raise ValueError(f"{name}: {limits.WORK_FOR_PRESSURE}")
     _raise(result.report, name, ("outlet state",))
     return result
 
@@ -851,7 +859,8 @@ def compressor(
         The outlet, the actual and the ideal work (W), and the report.
 
     Raises:
-        ValueError: For an efficiency outside ``(0, 1]`` or ``p_out`` below the inlet.
+        ValueError: For an efficiency outside ``(0, 1]``, ``p_out`` below the inlet, or a
+            liquid feed whose model gives it the same energy at any pressure (use `pump`).
         ConvergenceError: If an eager solve fails.
     """
     return _machine(feed, p_out, efficiency, model, is_turbine=False)
@@ -880,7 +889,8 @@ def turbine(
         The outlet, the actual and the ideal work (W), and the report.
 
     Raises:
-        ValueError: For an efficiency outside ``(0, 1]`` or ``p_out`` above the inlet.
+        ValueError: For an efficiency outside ``(0, 1]``, ``p_out`` above the inlet, or a
+            liquid feed whose model gives it the same energy at any pressure.
         ConvergenceError: If an eager solve fails.
     """
     return _machine(feed, p_out, efficiency, model, is_turbine=True)

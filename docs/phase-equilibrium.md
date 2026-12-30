@@ -69,7 +69,9 @@ Each curve is a Wagner equation that ends at the critical point. Below its range
 
 !!! warning "Not for light gases, except in water"
 
-    The reference is a pure saturated liquid, which exists only below a component's critical temperature. If any component in the mixture is above it, the state is outside the package's domain. A flash or saturation call returns NaN, and its checked form reports `OUT_OF_DOMAIN`. The single-phase methods, such as `enthalpy`, `volume`, and `ln_phi`, don't check. They extrapolate, so don't trust them there. For gases dissolved in water, add [Henry's law](property-packages.md#gases-dissolved-in-water). For other mixtures with light gases, use a cubic package or PC-SAFT.
+    The reference is a pure saturated liquid, which exists only below a component's critical temperature. If any component in the mixture is above it, the state is outside the package's domain. A flash or saturation call returns NaN, and its checked form reports `OUT_OF_DOMAIN`. The single-phase methods, such as `enthalpy`, `volume`, and `ln_phi`, don't check. They extrapolate, so don't trust them there. An energy balance whose answer would be that hot, such as a heater with too much duty, reports `OUT_OF_DOMAIN` too. For gases dissolved in water, add [Henry's law](property-packages.md#gases-dissolved-in-water). For other mixtures with light gases, use a cubic package or PC-SAFT.
+
+The liquid also has the same volume, enthalpy, and entropy at any pressure. `pump` computes its work from the volume, so it's right for these liquids. `compressor` and `turbine` take their work from the enthalpy, and raise an error instead of returning zero.
 
 ## Choose an activity model
 

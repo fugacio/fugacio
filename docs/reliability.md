@@ -170,7 +170,7 @@ Early in a recycle, a heat exchanger may be asked for more than the second law a
 
 Work through these in order:
 
-1. **Read the report.** The status and the worst equation often name the problem. `INFEASIBLE` or `OUT_OF_DOMAIN` means that no amount of iteration will help.
+1. **Read the report.** The status and the worst equation often name the problem. `INFEASIBLE` or `OUT_OF_DOMAIN` means that no amount of iteration will help. If a heater, valve, mixer, or machine doesn't converge for a mixture that forms two liquids, the outlet may hold a vapor and both liquids, which the energy balance of a vapor and one liquid can't reach. Test the feed with `pkg.stability`.
 2. **Give it a better start.** Pass `guess=previous.streams` to a flowsheet, or `guess=column.warm_start()` to a column. An equation-oriented flowsheet reuses its last solution automatically.
 3. **Move there gradually.** If one set of conditions works and another doesn't, `solve_path` steps from the first to the second, and shortens its steps when one fails:
 
