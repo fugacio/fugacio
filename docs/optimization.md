@@ -109,7 +109,7 @@ result.multipliers.inequality  # [2.0]
 
 The multiplier is the shadow price of the constraint: if you raise the limit from 4 to 4.01, the objective falls by about 0.02.
 
-The method is sequential quadratic programming, whatever the constraints. It scales the variables, the objective, and the constraints itself, so you can mix pascals and mole fractions. By default, it learns the curvature from gradients. With `method="newton"`, it computes the curvature, which takes fewer iterations when second derivatives are cheap. A failed search doesn't raise, so check `result.converged` or call `result.check()`. If your function solves units or a flowsheet, pass `jit=False`. Those are compiled already, and compiling them again inside your function can take minutes and gigabytes.
+The method is sequential quadratic programming, whatever the constraints. It scales the variables, the objective, and the constraints itself, so you can mix pascals and mole fractions. By default, it learns the curvature from gradients. With `method="newton"`, it computes the curvature, which takes fewer iterations when second derivatives are cheap. The second derivatives of columns and flowsheets are exact as well, but they aren't cheap: for a drum with a recycle, Newton's method needed 4 iterations instead of 9, but three times as long and twice the memory, nearly all of it for compiling. Keep the default there. A failed search doesn't raise, so check `result.converged` or call `result.check()`. If your function solves units or a flowsheet, pass `jit=False`. Those are compiled already, and compiling them again inside your function can take minutes and gigabytes.
 
 For sums of squares, such as fitting a model to data, use `least_squares`.
 

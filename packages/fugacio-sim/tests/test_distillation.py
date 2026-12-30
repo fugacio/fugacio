@@ -170,6 +170,10 @@ def test_distillate_purity_gradient_matches_finite_difference() -> None:
     fd = (x_d(2.02) - x_d(1.98)) / 0.04
     assert float(g) > 0.0  # more reflux, purer distillate
     assert float(g) == pytest.approx(float(fd), rel=2e-3)
+    # Newton's method in an optimization needs the second derivative too.
+    slope = jax.grad(x_d)
+    change = (slope(2.001) - slope(1.999)) / 0.002
+    assert float(jax.grad(slope)(2.0)) == pytest.approx(float(change), rel=1e-5)
 
 
 def test_nrtl_ethanol_water_column_is_limited_by_the_azeotrope() -> None:
