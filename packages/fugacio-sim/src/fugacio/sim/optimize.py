@@ -63,6 +63,8 @@ Residual = Callable[[Any, Any], Array]
 
 _RUNNING = -1
 _STEPS = 30
+#: Sweeps in forward mode that take about as long as one in reverse mode.
+_FORWARD_SWEEPS = 4
 
 
 class Multipliers(NamedTuple):
@@ -100,6 +102,10 @@ class OptimizeResult(NamedTuple):
         report: A `SolveReport`. Its residual is the larger of the scaled optimality and
             feasibility errors.
         multipliers: Shadow prices of the constraints and bounds.
+        at_bound: Where each decision ended, in the structure of ``x0``: -1 on its lower
+            bound, 1 on its upper bound, and 0 in between. That includes a decision
+            within ten times the tolerance of the bound. A bound that holds the
+            optimum has a positive multiplier.
     """
 
     x: Any
@@ -108,6 +114,7 @@ class OptimizeResult(NamedTuple):
     constraint_violation: Array
     report: SolveReport
     multipliers: Multipliers
+    at_bound: Any
 
     @property
     def converged(self) -> Array:
@@ -179,6 +186,14 @@ def _broadcast_bound(bound: Any, unravel: Callable[[Array], Any], n: int, fill: 
     )
     flat, _ = ravel_pytree(filled)
     return flat
+
+
+def _at_bound(
+    x: Array, lower: Array, upper: Array, near: Array, unravel: Callable[[Array], Any]
+) -> Any:
+    """-1 for a decision on its lower bound, 1 on its upper bound, and 0 in between."""
+    side = jnp.where(x <= lower + near, -1.0, jnp.where(x >= upper - near, 1.0, 0.0))
+    return unravel(jax.lax.stop_gradient(side))
 
 
 def _variable_scales(x0: Array, lower: Array, upper: Array) -> Array:
@@ -300,6 +315,7 @@ def _convexify(hessian: Array) -> Array:
 
 def _sqp(
     evaluate: Callable[[Array], _Point],
+    value: Callable[[Array], tuple[Array, Array]],
     exact: Callable[[Array, Array], Array] | None,
     y0: Array,
     lower: Array,
@@ -361,11 +377,8 @@ def _sqp(
         now = merit(state.at)
         slack = 1e-14 * (1.0 + jnp.abs(now))
 
-        def attempt(y: Array, alpha: Array, tries: Array) -> _Trial:
-            y = jnp.clip(y, lower, upper)
-            at = evaluate(y)
-            finite = jnp.isfinite(at.f) & jnp.all(jnp.isfinite(at.c))
-            finite &= jnp.all(jnp.isfinite(at.g)) & jnp.all(jnp.isfinite(at.jac))
+        def attempt(y: Array, at: _Point, alpha: Array, tries: Array) -> _Trial:
+            finite = jnp.all(jnp.stack([jnp.all(jnp.isfinite(part)) for part in at]))
             enough = merit(at) <= now + 1e-4 * alpha * jnp.minimum(descent, 0.0) + slack
             return _Trial(y, at, alpha, finite & enough, tries + 1)
 
@@ -392,10 +405,23 @@ def _sqp(
             alpha = jnp.clip(ideal, 0.1 * trial.alpha, 0.5 * trial.alpha)
             alpha = jnp.where(correct, trial.alpha, alpha)
             y = state.y + alpha * step + jnp.where(correct, fix, 0.0)
-            return attempt(y, alpha, trial.tries)
+            y = jnp.clip(y, lower, upper)
+            f, c = value(y)
+            # The slopes are those of the current point until this one is accepted.
+            return attempt(y, state.at._replace(f=f, c=c), alpha, trial.tries)
 
-        first = attempt(jnp.where(done, state.y, state.y + step), jnp.asarray(1.0), jnp.asarray(0))
-        return while_loop(unfinished, shorten, first)
+        def finish(trial: _Trial) -> _Trial:
+            at = evaluate(trial.y)
+            return attempt(trial.y, at, trial.alpha, trial.tries)
+
+        # Most full steps are accepted, so find their slopes along with the value.
+        y = jnp.clip(jnp.where(done, state.y, state.y + step), lower, upper)
+        first = attempt(y, evaluate(y), jnp.asarray(1.0), jnp.asarray(0))
+        trial = while_loop(unfinished, shorten, first)
+        shortened = trial.accepted & (trial.tries > 1)
+        if is_traced(shortened):
+            return jax.lax.cond(shortened, finish, lambda trial: trial, trial)
+        return finish(trial) if bool(shortened) else trial
 
     def running(state: _State) -> Array:
         return state.status == _RUNNING
@@ -412,8 +438,12 @@ def _sqp(
         )
         safe = jnp.where(moved, slope_change, 0.0)
         hessian = _quasi_newton(state.hessian, state.fresh, jnp.where(moved, s, 0.0), safe)
-        # A failed search means a poor model: start it over once before giving up.
-        stuck = ~moved & (state.fresh | (exact is not None))
+        # A failed search means a poor model: start it over once before giving up. So does
+        # one from a feasible point that has to back off to within the tolerance, as at a kink.
+        creeping = moved & (trial.alpha < 1.0) & (jnp.max(jnp.abs(s)) <= tol)
+        creeping &= state.errors[1] <= tol
+        failed = ~moved | creeping
+        stuck = failed & (state.fresh | (exact is not None))
         near = (state.errors[0] <= np.sqrt(tol)) & (state.errors[1] <= tol)
         i = state.iterations + 1
         status = jnp.where(i >= max_iter, int(SolveStatus.MAX_ITERATIONS), _RUNNING)
@@ -426,8 +456,8 @@ def _sqp(
         return state._replace(
             y=jnp.where(moved, trial.y, state.y),
             at=at,
-            hessian=jnp.where(moved, hessian, initial_model(state.at.g)),
-            fresh=~moved,
+            hessian=jnp.where(failed, initial_model(at.g), hessian),
+            fresh=failed,
             status=status,
             iterations=jnp.where(done, state.iterations, i),
         )
@@ -456,14 +486,20 @@ def _sqp(
 
 
 def _derivatives(function: Callable[[Array], Array], x: Array, rows: int) -> tuple[Array, Array]:
-    """Values and the Jacobian by whichever mode takes fewer sweeps."""
+    """Values and the Jacobian, by the mode that's likely to be faster."""
 
     def twice(x: Array) -> tuple[Array, Array]:
         value = function(x)
         return value, value
 
-    jacobian = jax.jacfwd if x.size < rows else jax.jacrev
-    jac, value = jacobian(twice, has_aux=True)(x)
+    if x.size <= _FORWARD_SWEEPS * rows:
+        try:
+            jac, value = jax.jacfwd(twice, has_aux=True)(x)
+            return value, jac
+        except TypeError as error:
+            if "custom_vjp" not in str(error):
+                raise  # An adaptive integration only has a reverse mode.
+    jac, value = jax.jacrev(twice, has_aux=True)(x)
     return value, jac
 
 
@@ -545,6 +581,7 @@ def minimize(
             n_eq,
             n_in,
             method == "newton",
+            jit,
             tol,
             max_iter,
         ),
@@ -593,6 +630,7 @@ def minimize(
             unravel(jnp.where(at_low, pull, 0.0)),
             unravel(jnp.where(at_high, -pull, 0.0)),
         ),
+        at_bound=_at_bound(x, lower, upper, 10.0 * tol * scales.x, unravel),
     )
 
 
@@ -623,6 +661,7 @@ def _solve_scaled(
     n_eq: int,
     n_in: int,
     newton: bool,
+    compiled: bool,
     tol: float,
     max_iter: int,
     x0: Array,
@@ -635,19 +674,26 @@ def _solve_scaled(
     x_s = _variable_scales(jnp.clip(x0, lower, upper), lower, upper)
     low, high = lower / x_s, upper / x_s
     y0 = jnp.clip(x0 / x_s, low, high)
-    first, slopes = _derivatives(lambda y: values(y * x_s, theta), y0, m + 1)
+
+    def differentiate(y: Array, weights: Array, x_s: Array, theta: Any) -> tuple[Array, Array]:
+        return _derivatives(lambda y: weights * values(y * x_s, theta), y, m + 1)
+
+    if compiled:
+        differentiate = jax.jit(differentiate)
+    first, slopes = differentiate(y0, jnp.ones(m + 1), x_s, theta)
     # A gradient below the roundoff of the objective says nothing about its size.
     f_s = jnp.maximum(jnp.max(jnp.abs(slopes[0])), 1e-8 * jnp.abs(first[0]))
     c_s = jnp.max(jnp.abs(slopes[1:]), axis=1, initial=0.0)
     scales = _Scales(x_s, _outward(f_s), _outward(c_s))
     weights = jnp.concatenate([jnp.reshape(1.0 / scales.f, (1,)), 1.0 / scales.c])
 
-    def scaled(y: Array) -> Array:
-        return weights * values(y * x_s, theta)
-
     def evaluate(y: Array) -> _Point:
-        value, jac = _derivatives(scaled, y, m + 1)
+        value, jac = differentiate(y, weights, x_s, theta)
         return _Point(value[0], value[1:], jac[0], jac[1:])
+
+    def value(y: Array) -> tuple[Array, Array]:
+        scaled = weights * values(y * x_s, theta)
+        return scaled[0], scaled[1:]
 
     def exact(y: Array, lam: Array) -> Array:
         slope = partial(_lagrangian_slope, values, scales)
@@ -655,6 +701,7 @@ def _solve_scaled(
 
     end = _sqp(
         evaluate,
+        value,
         exact if newton else None,
         y0,
         low,
@@ -839,6 +886,7 @@ def _fit_scaled(
     values: Callable[[Array, Any], Array],
     rows: int,
     bounded: bool,
+    compiled: bool,
     tol: float,
     max_iter: int,
     x0: Array,
@@ -849,8 +897,14 @@ def _fit_scaled(
     """Scale the variables and fit, and find the slope and the bounds that hold it."""
     x_s = _variable_scales(jnp.clip(x0, lower, upper), lower, upper)
 
-    def evaluate(y: Array) -> tuple[Array, Array]:
+    def differentiate(y: Array, x_s: Array, theta: Any) -> tuple[Array, Array]:
         return _derivatives(lambda y: values(y * x_s, theta), y, rows)
+
+    if compiled:
+        differentiate = jax.jit(differentiate)
+
+    def evaluate(y: Array) -> tuple[Array, Array]:
+        return differentiate(y, x_s, theta)
 
     end = _levenberg_marquardt(
         evaluate,
@@ -914,7 +968,7 @@ def least_squares(
     rows = int(jax.eval_shape(lifted, flat0, joint).size)
     residuals = jax.jit(lifted) if jit else lifted
     x_s, y, report, pull, at_low, at_high = primal_call(
-        partial(_fit_scaled, residuals, rows, bounds is not None, tol, max_iter),
+        partial(_fit_scaled, residuals, rows, bounds is not None, jit, tol, max_iter),
         (flat0, joint, lower, upper),
     )
 
@@ -941,4 +995,5 @@ def least_squares(
             unravel(jnp.where(at_low, pull, 0.0)),
             unravel(jnp.where(at_high, -pull, 0.0)),
         ),
+        at_bound=_at_bound(x, lower, upper, 10.0 * tol * x_s, unravel),
     )

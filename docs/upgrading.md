@@ -137,6 +137,8 @@ Some results change too:
 - `ThermalMass` holds a liquid by default and takes its enthalpy from a property package.
 - `nonlinear_mpc` needs `u_prev` when you limit the rate of the inputs.
 - `settling_time` interpolates between samples, and returns NaN if the record ends outside the band.
+- `step_info` and the metrics recognize a response to a disturbance, which starts at its setpoint. Its overshoot and rise time are NaN, its settling band is a fraction of the largest deviation, and `StepInfo` has a new last field, `peak_deviation`.
+- `OptimizeResult` has a new last field, `at_bound`, so code that unpacks the whole tuple needs one more name.
 
 ### Heat integration and costs
 

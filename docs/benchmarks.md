@@ -6,13 +6,13 @@ description: Recorded run times and memory use for Fugacio's columns and plant s
 
 <p class="fg-lede" markdown>These are records of particular runs on particular machines, not promises. Every row comes from a fresh process with an empty compilation cache, and every run had to pass its physical and derivative checks to count.</p>
 
-The raw records, including the failed attempts of earlier versions, are in the repository's [`benchmarks` directory](https://github.com/fugacio/fugacio/tree/main/benchmarks). Here, 1 GB is \(10^9\) bytes, and peak memory is the largest resident size of the process.
+The raw records, including the failed attempts of earlier versions, are in the repository's [`benchmarks` directory](https://github.com/fugacio/fugacio/tree/main/benchmarks). Here, 1 GB is a billion bytes, and peak memory is the largest resident size of the process.
 
 All the current results come from one revision, on December 30, 2026. The studies ran one after another in a cloud Linux machine with four CPUs and JAX 0.10.1.
 
 ## Plants
 
-| Study | Time, s | Memory, GB | Evidence |
+| Study | Time,&nbsp;s | Memory,&nbsp;GB | Evidence |
 | --- | ---: | ---: | --- |
 | Depropanizer with heat recovery, 16 stages: optimize annual cost | 125.8 | 2.425 | Four optimizer iterations, and a final cold-start audit |
 | Ethanol-water NRTL train, 12 stages: sensitivities | 103.8 | 2.082 | Seven audited runs and six finite-difference checks |
@@ -22,7 +22,7 @@ Compilation dominates all three. In the depropanizer study, the first linearizat
 
 ## Columns
 
-| Workload | Time, s | Memory, GB | One derivative once compiled, ms |
+| Workload | Time,&nbsp;s | Memory,&nbsp;GB | One derivative once compiled, ms |
 | --- | ---: | ---: | ---: |
 | 32 stages, block solver | 86.4 | 1.713 | 10 to 11 |
 | 32 stages, dense solver | 81.6 | 1.854 | 21 to 22 |
