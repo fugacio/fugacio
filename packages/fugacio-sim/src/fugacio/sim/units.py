@@ -56,6 +56,7 @@ from fugacio.sim.properties import (
     resolve_package,
 )
 from fugacio.sim.stream import Stream
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -296,7 +297,7 @@ def _flash_drum_impl(feed: Stream, t: Array, p: Array, pkg: Any, *, duty: bool) 
     return FlashDrumResult(vapor, liquid, heat, report)
 
 
-_flash_drum_kernel = jax.jit(_flash_drum_impl, static_argnames=("duty",))
+_flash_drum_kernel = compile_kernel(_flash_drum_impl, static_argnames=("duty",))
 
 #: Tangent-plane distance below which an outlet is reported as unstable.
 _STABILITY_TOLERANCE = 1e-7
@@ -319,7 +320,7 @@ def _outlet_stability_impl(vapor: Stream, liquid: Stream, pkg: Any) -> Array:
     return jnp.minimum(distance(vapor), distance(liquid))
 
 
-_outlet_stability_kernel = jax.jit(_outlet_stability_impl)
+_outlet_stability_kernel = compile_kernel(_outlet_stability_impl)
 
 
 def warn_if_unstable(pkg: Any, vapor: Stream, liquid: Stream) -> None:
@@ -421,7 +422,9 @@ def _adiabatic_flash_impl(
     return FlashDrumResult(vapor, liquid, heat, report)
 
 
-_adiabatic_flash_kernel = jax.jit(_adiabatic_flash_impl, static_argnames=("allow_extrapolation",))
+_adiabatic_flash_kernel = compile_kernel(
+    _adiabatic_flash_impl, static_argnames=("allow_extrapolation",)
+)
 
 
 def adiabatic_flash(
@@ -539,7 +542,9 @@ def _heater_impl(
     return HeaterResult(outlet=outlet, duty=duty, report=report)
 
 
-_heater_kernel = jax.jit(_heater_impl, static_argnames=("spec", "allow_extrapolation", "where"))
+_heater_kernel = compile_kernel(
+    _heater_impl, static_argnames=("spec", "allow_extrapolation", "where")
+)
 
 
 def heater(
@@ -644,7 +649,7 @@ def _valve_impl(
     return nan_unless_converged(outlet, report), report
 
 
-_valve_kernel = jax.jit(_valve_impl, static_argnames=("allow_extrapolation",))
+_valve_kernel = compile_kernel(_valve_impl, static_argnames=("allow_extrapolation",))
 
 
 def valve(
@@ -714,7 +719,7 @@ def _pump_impl(feed: Stream, p_out: Array, efficiency: Array, pkg: Any) -> PumpR
     return PumpResult(outlet=outlet, work=work, report=report)
 
 
-_pump_kernel = jax.jit(_pump_impl)
+_pump_kernel = compile_kernel(_pump_impl)
 
 
 def pump(
@@ -789,7 +794,7 @@ def _compress_impl(
     return WorkResult(outlet=outlet, work=work, ideal_work=ideal, report=report)
 
 
-_compress_kernel = jax.jit(_compress_impl, static_argnames=("is_turbine",))
+_compress_kernel = compile_kernel(_compress_impl, static_argnames=("is_turbine",))
 
 
 def _machine(
@@ -995,7 +1000,7 @@ def _mix_impl(streams: tuple[Stream, ...], p_out: Array, pkg: Any) -> tuple[Stre
     return nan_unless_converged(outlet, report), report
 
 
-_mix_kernel = jax.jit(_mix_impl)
+_mix_kernel = compile_kernel(_mix_impl)
 
 
 def mix(

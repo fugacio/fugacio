@@ -39,6 +39,7 @@ from fugacio.sim.flowsheet import Flowsheet
 from fugacio.sim.graph import SpecifiedGraph
 from fugacio.sim.numerics import newton_iterations
 from fugacio.sim.stream import Stream
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.acceptance import DEFAULT_POLICY, AcceptancePolicy
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, residual_report
 from fugacio.thermo.implicit import gate_tree
@@ -115,7 +116,7 @@ def _compiled_template(template: UnitDefinition, column_solver: str) -> Any:
     # Wrapping their preparation and retained profiles in another JIT fuses
     # those boundaries back together and duplicates their nonlinear program
     # when JAX prepares the unit's implicit derivative.
-    kernel = compiled if template.kind in ("column", "heat_exchanger") else jax.jit(compiled)
+    kernel = compiled if template.kind in ("column", "heat_exchanger") else compile_kernel(compiled)
     _TEMPLATE_CACHE[key] = kernel
     while len(_TEMPLATE_CACHE) > _TEMPLATE_CACHE_SIZE:
         _TEMPLATE_CACHE.popitem(last=False)

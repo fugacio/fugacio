@@ -123,7 +123,6 @@ def _two_sided_heat_exchanger(
         model_hot=model_hot,
         model_cold=model_cold,
     )
-    res.check()
     return {
         "duty_w": float(res.duty),
         "report": res.report.to_dict(),

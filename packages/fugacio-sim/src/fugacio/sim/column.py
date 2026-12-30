@@ -27,6 +27,7 @@ from jax import Array
 from fugacio.sim import unit_limits as limits
 from fugacio.sim.stream import component_index
 from fugacio.thermo import PropertyPackage
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.implicit import bracketed_root_with_info, gate_tree
 
 ArrayLike = Array | float
@@ -138,7 +139,7 @@ def underwood_min_reflux(
     return _underwood(z, x_d, alpha, quality, lk, hk, float(tol), int(max_iter))
 
 
-@partial(jax.jit, static_argnames=("lk", "hk", "tol", "max_iter"))
+@partial(compile_kernel, static_argnames=("lk", "hk", "tol", "max_iter"))
 def _underwood(
     z: Array, x_d: Array, alpha: Array, quality: Array, lk: int, hk: int, tol: float, max_iter: int
 ) -> tuple[Array, Array]:

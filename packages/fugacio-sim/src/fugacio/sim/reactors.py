@@ -46,6 +46,7 @@ from fugacio.sim.reaction_units import (
 )
 from fugacio.sim.stream import Stream, component_index
 from fugacio.sim.units import _f, _run
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveStatus,
@@ -343,7 +344,7 @@ def _stoichiometric_impl(
     )
 
 
-_stoichiometric_kernel = jax.jit(
+_stoichiometric_kernel = compile_kernel(
     _stoichiometric_impl, static_argnames=("by_conversion", "adiabatic")
 )
 

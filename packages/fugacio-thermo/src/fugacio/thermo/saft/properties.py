@@ -32,6 +32,7 @@ from jax import Array, lax
 
 from fugacio.thermo._density import follow_branch
 from fugacio.thermo._gating import gate_derivative
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.constants import N_A, R
 from fugacio.thermo.implicit import newton_root
 from fugacio.thermo.saft.parameters import SaftParameters, segment_diameter
@@ -90,7 +91,7 @@ def _log_rho_residual(ln_rho: Array, params_t_p_x: tuple) -> Array:
     return pressure(params, jnp.exp(ln_rho), t, x) / p - 1.0
 
 
-@partial(jax.jit, static_argnames=("phase",))
+@partial(compile_kernel, static_argnames=("phase",))
 def _molar_density(params: SaftParameters, t: Array, p: Array, x: Array, phase: str) -> Array:
     inputs = (params, t, p, x)
     frozen = lax.stop_gradient(inputs)

@@ -56,6 +56,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array, lax
 
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo._saturation import SaturationSeed, solve_saturation
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.constants import P_REF, R
@@ -213,7 +214,7 @@ def _compiled(method: Callable[..., Any]) -> Callable[..., Any]:
             def run(pkg: Any, positional: tuple[Any, ...], named: dict[str, Any]) -> Any:
                 return method(pkg, *positional, **named, **fixed)
 
-            kernel = _KERNELS.setdefault(key, jax.jit(run))
+            kernel = _KERNELS.setdefault(key, compile_kernel(run))
         positional = tuple(jnp.asarray(a, dtype=float) for a in args)
         pkg, named = jax.tree_util.tree_map(_strip_weak_type, (self, dynamic))
         return kernel(pkg, positional, named)

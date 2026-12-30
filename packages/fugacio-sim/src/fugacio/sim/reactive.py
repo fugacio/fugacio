@@ -50,6 +50,7 @@ from fugacio.sim.reaction_units import (
 )
 from fugacio.sim.stream import Stream
 from fugacio.sim.units import _f, _run, warn_if_unstable
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.constants import P_REF
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -177,7 +178,7 @@ def _reactive_flash_impl(
     )
 
 
-_reactive_flash_kernel = jax.jit(_reactive_flash_impl, static_argnames=("tol", "max_iter"))
+_reactive_flash_kernel = compile_kernel(_reactive_flash_impl, static_argnames=("tol", "max_iter"))
 
 
 def reactive_flash(

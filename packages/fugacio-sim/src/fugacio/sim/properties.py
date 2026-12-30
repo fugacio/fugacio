@@ -71,6 +71,7 @@ from fugacio.thermo import (
 from fugacio.thermo import (
     mixture_surface_tension as _surface_tension,
 )
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.data import kij_from_database
 from fugacio.thermo.ideal import CpCoeffs
 
@@ -226,7 +227,7 @@ def _split_property(stream: Stream, vapor_n: Array, pkg: PropertyPackage, prop: 
     return jax.lax.switch(index, [liquid, both, vapor], None)
 
 
-@partial(jax.jit, static_argnames=("prop",))
+@partial(compile_kernel, static_argnames=("prop",))
 def _stream_property(stream: Stream, pkg: PropertyPackage, prop: str) -> Array:
     """Evaluate a preserved phase split or resolve an unspecified PT state."""
     z = _composition(stream.n)
@@ -284,7 +285,7 @@ def molar_volume(stream: Stream, *, model: Model = None) -> Array:
     return _stream_property(stream, resolve_package(stream.components, model), "volume")
 
 
-@jax.jit
+@compile_kernel
 def _vapor_fraction(stream: Stream, pkg: PropertyPackage) -> Array:
     return jax.lax.cond(
         stream.phase_known,

@@ -32,6 +32,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo._saturation import SaturationSeed, solve_saturation
 from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
@@ -729,7 +730,7 @@ def saturation_seed(
     return SaturationSeed(t, wilson_k(t, p, tc, pc, omega), lower, upper)
 
 
-@partial(jax.jit, static_argnames=("eos", "bubble"))
+@partial(compile_kernel, static_argnames=("eos", "bubble"))
 def _eos_saturation_pressure(
     eos: CubicEOS,
     t: ArrayLike,

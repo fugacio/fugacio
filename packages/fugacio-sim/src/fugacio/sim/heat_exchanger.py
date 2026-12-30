@@ -42,6 +42,7 @@ from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.stream import Stream
 from fugacio.sim.units import flash_drum
 from fugacio.thermo import PropertyPackage
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -159,7 +160,7 @@ def _outlet_stream(
     return Stream(stream.n, temperature, pressure, stream.components, vapor.n)
 
 
-@partial(jax.jit, static_argnames=("zones", "flow"))
+@partial(compile_kernel, static_argnames=("zones", "flow"))
 def _curves(
     q: Array,
     zones: int,

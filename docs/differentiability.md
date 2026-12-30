@@ -78,7 +78,7 @@ JAX can push derivatives forward from inputs or pull them back from outputs. The
 | One or two inputs and many results, such as a profile | `jax.jvp` or `jax.jacfwd` | About one extra solve per input |
 | Many of both | `jax.jacrev` or `jax.jacfwd` | Pick the smaller side |
 
-[Case studies](process-cases.md#sweeps-sensitivities-and-optimization) choose for you, and they reuse one linearization for every direction.
+In a plant or a column, a reverse pass costs several times as much as a forward one, so go forward for a handful of inputs. [Case studies](process-cases.md#sweeps-sensitivities-and-optimization) choose for you, and they reuse one linearization for every direction.
 
 ## When there's no derivative
 
