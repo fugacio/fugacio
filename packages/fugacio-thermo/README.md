@@ -26,8 +26,7 @@ solve are nonfinite.
   (`VDW`, `RK`, `SRK`, `PR`), with mixing rules, a differentiable compressibility
   solver, fugacity coefficients (`ln_phi_mixture`, `ln_phi_pure`), and molar
   volume.
-- **Residual properties**: departure functions (`residual_enthalpy`,
-  `residual_entropy`, `residual_gibbs`, `residual_cp`, `residual_properties`)
+- **Residual properties**: departure functions (`residual_properties`, `residual_cp`)
   on the cubic equations of state.
 - **Property packages** (`PropertyPackage`, `cubic_package`, `gamma_phi_package`,
   `saft_package`, `helmholtz_package`): the one model type, an object that owns

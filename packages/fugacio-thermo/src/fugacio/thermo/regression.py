@@ -6,9 +6,8 @@ activity-model parameters (see `fugacio.thermo.gammaphi`,
 optimization: no finite-difference parameter sweeps, no black-box derivatives.
 This module supplies:
 
-* two self-contained optimizers, `levenberg_marquardt` for nonlinear
-  least squares (exact Gauss-Newton Hessian, adaptive damping) and a simple
-  `gradient_descent`, that operate on an arbitrary parameter *pytree*;
+* a self-contained optimizer, `levenberg_marquardt`, for nonlinear least squares
+  (exact Gauss-Newton Hessian, adaptive damping) over an arbitrary parameter *pytree*;
 * residual builders that turn experimental data into a residual vector:
   `bubble_pressure_residuals` (isothermal/isobaric P-x-y VLE),
   `activity_residuals` (measured ``ln gamma``), and
@@ -134,39 +133,6 @@ def levenberg_marquardt(
                 stacklevel=2,
             )
     return unravel(v), jnp.asarray(cost)
-
-
-def gradient_descent(
-    objective: Callable[[Any], Array],
-    theta0: Any,
-    *,
-    learning_rate: float = 1e-2,
-    max_iter: int = 500,
-) -> tuple[Any, Array]:
-    """Minimize a scalar ``objective(theta)`` by fixed-step gradient descent.
-
-    A dependency-free fallback for objectives that aren't least-squares; returns
-    ``(theta, objective(theta))``.
-
-    Args:
-        objective: Scalar function of the parameters.
-        theta0: First estimate: any pytree of arrays.
-        learning_rate: Step length per unit of gradient.
-        max_iter: Largest number of iterations.
-
-    Returns:
-        ``(theta, objective)`` after the last step.
-    """
-    flat0, unravel = ravel_pytree(theta0)
-
-    def obj(v: Array) -> Array:
-        return objective(unravel(v))
-
-    grad = jax.jit(jax.grad(obj))
-    v = flat0
-    for _ in range(max_iter):
-        v = v - learning_rate * grad(v)
-    return unravel(v), obj(v)
 
 
 def bubble_pressure_residuals(

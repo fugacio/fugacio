@@ -7,7 +7,6 @@ from fugacio.thermo.activity.models import nrtl
 from fugacio.thermo.groupcontrib.unifac import unifac_activity
 from fugacio.thermo.regression import (
     activity_residuals,
-    gradient_descent,
     levenberg_marquardt,
     predict_nrtl_from_unifac,
     predict_uniquac_from_unifac,
@@ -29,14 +28,6 @@ def test_levenberg_marquardt_solves_linear_least_squares() -> None:
     assert float(theta[0]) == pytest.approx(3.0, abs=1e-3)
     assert float(theta[1]) == pytest.approx(1.0, abs=1e-3)
     assert float(cost) < 1e-8
-
-
-def test_gradient_descent_minimises_quadratic() -> None:
-    def loss(p: jnp.ndarray) -> jnp.ndarray:
-        return jnp.sum((p - jnp.array([2.0, -1.0])) ** 2)
-
-    theta, _ = gradient_descent(loss, jnp.array([0.0, 0.0]), learning_rate=0.2, max_iter=400)
-    assert float(jnp.max(jnp.abs(theta - jnp.array([2.0, -1.0])))) < 1e-2
 
 
 def test_recover_nrtl_parameter_from_activity_data() -> None:

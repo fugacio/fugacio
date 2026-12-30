@@ -2,7 +2,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from fugacio.thermo import margules_gamma, margules_ln_gamma
+from fugacio.thermo import gamma, margules, margules_ln_gamma
 
 
 def test_infinite_dilution_limits() -> None:
@@ -14,15 +14,14 @@ def test_infinite_dilution_limits() -> None:
 
 
 def test_known_values() -> None:
-    gamma1, gamma2 = margules_gamma(0.3, 0.5, 0.8)
+    gamma1, gamma2 = gamma(margules(0.5, 0.8), jnp.array([0.3, 0.7]), 300.0)
     assert float(gamma1) == pytest.approx(1.39543, rel=1e-4)
     assert float(gamma2) == pytest.approx(1.03479, rel=1e-4)
 
 
 def test_ideal_mixture_has_unit_activity() -> None:
-    gamma1, gamma2 = margules_gamma(jnp.linspace(0.0, 1.0, 5), 0.0, 0.0)
-    assert jnp.allclose(gamma1, 1.0)
-    assert jnp.allclose(gamma2, 1.0)
+    for x1 in (0.0, 0.25, 0.5, 1.0):
+        assert jnp.allclose(gamma(margules(0.0, 0.0), jnp.array([x1, 1.0 - x1]), 300.0), 1.0)
 
 
 def test_gibbs_duhem_consistency_via_autodiff() -> None:

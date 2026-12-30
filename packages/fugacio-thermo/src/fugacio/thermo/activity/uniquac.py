@@ -83,18 +83,3 @@ def uniquac_ln_gamma(x: Array, r: Array, q: Array, tau: Array) -> Array:
     s = theta @ tau  # S_j = sum_k theta_k tau_kj
     ln_gamma_r = q * (1.0 - jnp.log(s) - tau @ (theta / s))
     return ln_gamma_c + ln_gamma_r
-
-
-def uniquac_gamma(x: Array, r: Array, q: Array, tau: Array) -> Array:
-    """Activity coefficients for a multicomponent UNIQUAC mixture.
-
-    Args:
-        x: Liquid mole fractions, shape ``(n,)``.
-        r: Volume parameters of the molecules, shape ``(n,)``.
-        q: Surface-area parameters of the molecules, shape ``(n,)``.
-        tau: Interaction factors ``tau_ij``, shape ``(n, n)``, with a unit diagonal.
-
-    Returns:
-        The activity coefficients, shape ``(n,)``.
-    """
-    return jnp.exp(uniquac_ln_gamma(x, r, q, tau))
