@@ -24,7 +24,7 @@ The public surface is grouped as:
 * **property correlations**: DIPPR-form kernels and corresponding-states
   estimators for enthalpy of vaporization and liquid heat capacity
   (`heat_of_vaporization`, `liquid_heat_capacity`), liquid/vapor
-  volumetric properties (`liquid_density`, `mixture_liquid_volume`,
+  volumetric properties (`liquid_density`, `liquid_mixture_volume`,
   Peneloux translation), and transport properties
   (`gas_viscosities`, `liquid_thermal_conductivities`,
   `surface_tensions`, `gas_diffusivity`, ...), pure and mixture;
@@ -368,11 +368,11 @@ from fugacio.thermo.transport import (
     grunberg_nissan_viscosity,
     letsou_stiel_viscosity,
     liquid_diffusivity,
+    liquid_mixture_surface_tension,
     liquid_mixture_thermal_conductivity,
     liquid_mixture_viscosity,
     liquid_thermal_conductivities,
     liquid_viscosities,
-    mixture_surface_tension,
     sato_riedel_thermal_conductivity,
     surface_tensions,
     wassiljewa_mixture,
@@ -398,8 +398,8 @@ from fugacio.thermo.volumetric import (
     costald_mixture_volume,
     costald_volume,
     liquid_density,
+    liquid_mixture_volume,
     liquid_molar_volumes,
-    mixture_liquid_volume,
     peneloux_shift,
     rackett_volume,
     translated_liquid_volume_for,
@@ -580,8 +580,10 @@ __all__ = [
     "liquid_density",
     "liquid_diffusivity",
     "liquid_heat_capacity",
+    "liquid_mixture_surface_tension",
     "liquid_mixture_thermal_conductivity",
     "liquid_mixture_viscosity",
+    "liquid_mixture_volume",
     "liquid_molar_volumes",
     "liquid_stability",
     "liquid_thermal_conductivities",
@@ -596,8 +598,6 @@ __all__ = [
     "margules_excess_gibbs",
     "margules_gamma",
     "margules_ln_gamma",
-    "mixture_liquid_volume",
-    "mixture_surface_tension",
     "modified_unifac_activity",
     "molar_volume",
     "mulero_cachadina",

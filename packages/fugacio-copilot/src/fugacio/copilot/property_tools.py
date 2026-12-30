@@ -30,9 +30,9 @@ from fugacio.thermo import (
     liquid_density,
     liquid_diffusivity,
     liquid_heat_capacity,
+    liquid_mixture_surface_tension,
     liquid_mixture_thermal_conductivity,
     liquid_mixture_viscosity,
-    mixture_surface_tension,
     names,
     require_converged,
     vapor_density,
@@ -107,7 +107,7 @@ def _physical_properties(
         "vapor_thermal_conductivity_w_m_k": finite(
             gas_mixture_thermal_conductivity(names, t, x_arr)
         ),
-        "surface_tension_n_m": finite(mixture_surface_tension(names, t, x_arr)),
+        "surface_tension_n_m": finite(liquid_mixture_surface_tension(names, t, x_arr)),
         "heat_of_vaporization_j_mol": [finite(v) for v in heat_of_vaporization(names, t)],
         "liquid_heat_capacity_j_mol_k": [finite(v) for v in liquid_heat_capacity(names, t)],
     }

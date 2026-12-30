@@ -40,8 +40,8 @@ def test_scaled_newton_jvp_vjp_hessian_and_batch():
     def solve(target):
         return newton_system_with_info(
             lambda x, th: x**2 - th,
-            jnp.array([1.0]),
             target,
+            jnp.array([1.0]),
             scale=jnp.array([10.0]),
             residual_scale=jnp.array([100.0]),
             tol=1e-12,
@@ -59,7 +59,7 @@ def test_scaled_newton_jvp_vjp_hessian_and_batch():
 def test_iteration_limit_is_not_success_and_has_no_valid_sensitivity():
     def solve(target):
         return newton_system_with_info(
-            lambda x, th: x**2 - th, jnp.array([1.0]), target, max_iter=1
+            lambda x, th: x**2 - th, target, jnp.array([1.0]), max_iter=1
         )
 
     result = jax.jit(solve)(jnp.array([100.0]))
@@ -74,21 +74,21 @@ def test_iteration_limit_is_not_success_and_has_no_valid_sensitivity():
 
 def test_infeasible_bounds_and_nonfinite_residual_are_reported():
     bounded = newton_system_with_info(
-        lambda x, th: x - th, jnp.array([0.0]), jnp.array([2.0]), upper=jnp.array([1.0])
+        lambda x, th: x - th, jnp.array([2.0]), jnp.array([0.0]), upper=jnp.array([1.0])
     )
     assert bounded.report.status == SolveStatus.STALLED
-    invalid = newton_system_with_info(lambda x, _: jnp.log(x), jnp.array([-1.0]), None)
+    invalid = newton_system_with_info(lambda x, _: jnp.log(x), None, jnp.array([-1.0]))
     assert invalid.report.status == SolveStatus.NONFINITE
     assert invalid.report.to_dict()["residual_norm"] is None
     json.dumps(invalid.report.to_dict(), allow_nan=False)
 
 
 def test_fixed_point_checks_the_initial_solution_and_actual_residual():
-    result = fixed_point_with_info(lambda x, th: 0.5 * x + th, jnp.array([2.0]), jnp.array([1.0]))
+    result = fixed_point_with_info(lambda x, th: 0.5 * x + th, jnp.array([1.0]), jnp.array([2.0]))
     assert result.report.converged
     assert result.report.iterations == 0
     assert jax.jacfwd(
-        lambda th: fixed_point_with_info(lambda x, p: 0.5 * x + p, jnp.array([0.0]), th).value
+        lambda th: fixed_point_with_info(lambda x, p: 0.5 * x + p, th, jnp.array([0.0])).value
     )(jnp.array([1.0]))[0, 0] == pytest.approx(2.0)
 
 
@@ -157,7 +157,7 @@ def test_newton_differentiates_captured_values(structured):
     def system(target):
         jacobian = (lambda x, scale: DenseJacobian(2.0 * scale * x[None])) if structured else None
         solved = newton_system_with_info(
-            lambda x, scale: scale * x**2 - target, jnp.ones(1), 1.0, jacobian=jacobian
+            lambda x, scale: scale * x**2 - target, 1.0, jnp.ones(1), jacobian=jacobian
         )
         return solved.value[0]
 

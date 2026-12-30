@@ -546,7 +546,7 @@ def _incipient_vapor_k(pkg: PropertyPackage, t: Array, p: Array, x: Array) -> Ar
         proposed = model.k_values(temperature, pressure, liquid, y) * liquid
         return proposed / jnp.sum(proposed)
 
-    solved = fixed_point_with_info(update, seed, (pkg, t, p, x), tol=1e-12, max_iter=100)
+    solved = fixed_point_with_info(update, (pkg, t, p, x), seed, tol=1e-12, max_iter=100)
     k = pkg.k_values(t, p, x, solved.value)
     return jnp.where(solved.report.converged, k, jnp.nan)
 
