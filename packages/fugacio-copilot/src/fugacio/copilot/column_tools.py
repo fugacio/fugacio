@@ -272,7 +272,7 @@ def _absorber(
         components, solvent_z, solvent_flow, solvent_temperature, pressure, "solvent_z"
     )
     model = package(components, method)
-    res = absorber(gas, solvent, n_stages, p=pressure, model=model)
+    res = absorber(gas=gas, liquid=solvent, n_stages=n_stages, p=pressure, model=model)
     result = {
         "components": list(gas.components),
         "converged": bool(res.report.converged),
