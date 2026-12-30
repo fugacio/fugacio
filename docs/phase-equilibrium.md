@@ -170,7 +170,7 @@ organic.z      # [0.5944, 0.4056]
 organic.total  # 6.096 mol/s
 ```
 
-`decanter_with_info` and `three_phase_flash_with_info` also return the duty and a report. The decanter doesn't make any vapor, so it warns you if a product would boil at the feed's pressure.
+`decanter_with_info` and `three_phase_flash_with_info` also return the duty and a report. They don't raise an error if the split fails, so look at the report before you use the products. The decanter doesn't make any vapor, so it warns you if a product would boil at the feed's pressure.
 
 Natural gas often leaves both condensate and water, and an activity model can't describe methane above its critical temperature. Give these units an equation of state instead, which is also what they use by default:
 

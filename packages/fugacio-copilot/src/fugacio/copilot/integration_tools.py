@@ -30,7 +30,7 @@ from fugacio.sim.integration import (
     DEFAULT_FILM_COEFFICIENT,
     composite_curves,
     grand_composite_curve,
-    make_stream,
+    make_heat_stream,
     optimal_dt_min,
     pinch_analysis,
     synthesize_network,
@@ -52,7 +52,7 @@ def _build_streams(streams: list[JsonDict], default_h: float) -> list[Any]:
         if ("cp" in s) == ("duty" in s):
             raise ValueError(f"stream {name!r} needs either 'cp' or 'duty', and not both")
         cp = s["cp"] if "cp" in s else s["duty"] / abs(t_supply - t_target)
-        out.append(make_stream(t_supply, t_target, cp, h=s.get("h", default_h), name=name))
+        out.append(make_heat_stream(t_supply, t_target, cp, h=s.get("h", default_h), name=name))
     return out
 
 

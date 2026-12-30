@@ -86,13 +86,13 @@ jax.tree_util.register_dataclass(
 def steam_heating(
     duty: ArrayLike,
     *,
-    pressure: ArrayLike = STEAM_LEVELS["lp"],
+    p: ArrayLike = STEAM_LEVELS["lp"],
     superheat: ArrayLike = 0.0,
     condensate_subcooling: ArrayLike = 0.0,
 ) -> SteamHeatingResult:
     """Steam flow required to deliver a heating duty from a saturated header.
 
-    Steam arrives at ``pressure`` with optional ``superheat`` (K above
+    Steam arrives at ``p`` with optional ``superheat`` (K above
     saturation) and leaves as condensate ``condensate_subcooling`` K below
     saturation; the released enthalpy is evaluated from IAPWS-95, so the
     latent heat shrinks correctly as the header pressure rises toward the
@@ -100,18 +100,18 @@ def steam_heating(
 
     Args:
         duty: Heat to deliver to the process (W); the sign is ignored.
-        pressure: Steam header pressure (Pa, absolute).
+        p: Steam header pressure (Pa, absolute).
         superheat: Supply superheat above saturation (K).
         condensate_subcooling: Condensate return subcooling below saturation (K).
 
     Returns:
         A `SteamHeatingResult`; differentiable in every argument. It's NaN if water
-        can't condense at ``pressure``, or if ``superheat`` or ``condensate_subcooling``
+        can't condense at ``p``, or if ``superheat`` or ``condensate_subcooling``
         is negative.
     """
     water = reference_fluid("water")
     duty = jnp.abs(jnp.asarray(duty, dtype=float))
-    p = jnp.asarray(pressure, dtype=float)
+    p = jnp.asarray(p, dtype=float)
     sat = saturation_state(water, p=p)
     t_steam = sat.t + jnp.asarray(superheat, dtype=float)
     t_condensate = sat.t - jnp.asarray(condensate_subcooling, dtype=float)
@@ -168,7 +168,7 @@ def cooling_water(
     *,
     t_supply: ArrayLike = 303.15,
     t_return: ArrayLike = 318.15,
-    pressure: ArrayLike = 4e5,
+    p: ArrayLike = 4e5,
 ) -> CoolingWaterResult:
     """Cooling-water flow to absorb a duty over a supply/return temperature rise.
 
@@ -179,7 +179,7 @@ def cooling_water(
         duty: Heat to remove from the process (W); the sign is ignored.
         t_supply: Cooling-water supply temperature (K).
         t_return: Cooling-water return temperature (K); must exceed supply.
-        pressure: Circuit pressure (Pa).
+        p: Circuit pressure (Pa).
 
     Returns:
         A `CoolingWaterResult`; differentiable in every argument. The flows are NaN if
@@ -189,7 +189,7 @@ def cooling_water(
     duty = jnp.abs(jnp.asarray(duty, dtype=float))
     t_supply = jnp.asarray(t_supply, dtype=float)
     t_return = jnp.asarray(t_return, dtype=float)
-    p = jnp.asarray(pressure, dtype=float)
+    p = jnp.asarray(p, dtype=float)
     dh = (
         state_tp(water, t_return, p, phase="liquid").h
         - state_tp(water, t_supply, p, phase="liquid").h
@@ -300,21 +300,21 @@ def steam_turbine(
     )
 
 
-def saturated_steam_temperature(pressure: ArrayLike) -> Array:
-    """Saturation temperature (K) of steam at ``pressure`` (Pa) from IAPWS-95.
+def saturated_steam_temperature(p: ArrayLike) -> Array:
+    """Saturation temperature (K) of steam at ``p`` (Pa) from IAPWS-95.
 
     The driving-force side of reboiler design: pinch margins against a
     header's condensing temperature, differentiable in the pressure. It's NaN outside
     the triple-point and critical pressures.
 
     Args:
-        pressure: Pressure (Pa).
+        p: Pressure (Pa).
 
     Returns:
         Temperature (K).
     """
     water = reference_fluid("water")
-    p = jnp.asarray(pressure, dtype=float)
+    p = jnp.asarray(p, dtype=float)
     return only_if(_can_boil(water, p), saturation_state(water, p=p).t, p)
 
 
@@ -367,28 +367,28 @@ def condensate_flash_fraction(p_trap: ArrayLike, p_flash: ArrayLike) -> Array:
 
 
 def steam_enthalpy(
-    pressure: ArrayLike, *, quality: ArrayLike | None = None, temperature: ArrayLike | None = None
+    p: ArrayLike, *, quality: ArrayLike | None = None, t: ArrayLike | None = None
 ) -> Array:
     """Molar enthalpy (J/mol) of steam/water at a header condition.
 
-    Provide ``quality`` for a state on the dome or ``temperature`` for a
+    Provide ``quality`` for a state on the dome or ``t`` for a
     single-phase state (exactly one of the two).
 
     Args:
-        pressure: Pressure (Pa).
+        p: Pressure (Pa).
         quality: Mass fraction of vapor, for a wet state.
-        temperature: Temperature (K), for a single-phase state.
+        t: Temperature (K), for a single-phase state.
 
     Returns:
         Enthalpy (J/mol).
     """
     water = reference_fluid("water")
-    p = jnp.asarray(pressure, dtype=float)
-    if (quality is None) == (temperature is None):
-        raise ValueError("specify exactly one of quality or temperature")
+    p = jnp.asarray(p, dtype=float)
+    if (quality is None) == (t is None):
+        raise ValueError("specify exactly one of quality and t")
     if quality is not None:
         return state_tq(water, saturation_state(water, p=p).t, jnp.asarray(quality)).h
-    return state_tp(water, jnp.asarray(temperature, dtype=float), p).h
+    return state_tp(water, jnp.asarray(t, dtype=float), p).h
 
 
 __all__ = [

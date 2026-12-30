@@ -290,7 +290,7 @@ def minimum_utilities(streams: list[HeatStream], dt_min: ArrayLike) -> tuple[Arr
     """Return just ``(hot_utility, cold_utility)`` minimum duties (W), a convenience.
 
     Args:
-        streams: Hot and cold streams, from `make_stream` or `heat_stream`.
+        streams: Hot and cold streams, from `make_heat_stream` or `heat_stream`.
         dt_min: Minimum approach temperature (K).
 
     Returns:
@@ -544,7 +544,7 @@ def grand_composite_curve(streams: list[HeatStream], dt_min: ArrayLike) -> Grand
     internally.
 
     Args:
-        streams: Hot and cold streams, from `make_stream` or `heat_stream`.
+        streams: Hot and cold streams, from `make_heat_stream` or `heat_stream`.
         dt_min: Minimum approach temperature (K).
 
     Returns:

@@ -18,7 +18,7 @@ from importlib.util import find_spec
 import numpy as np
 import pytest
 
-from fugacio.sim.integration import make_stream, pinch_analysis
+from fugacio.sim.integration import make_heat_stream, pinch_analysis
 
 HAVE_SCIPY = find_spec("scipy") is not None
 
@@ -68,7 +68,7 @@ def _linprog_utilities(streams: list, dt_min: float) -> tuple[float, float]:
         a_eq[i, i] = -1.0
         a_eq[i, i + 1] = 1.0
     res = linprog(c, A_eq=a_eq, b_eq=d, bounds=[(0.0, None)] * n, method="highs")
-    assert res.success
+    assert res.converged
     return float(res.x[0]), float(res.x[-1])
 
 
@@ -81,10 +81,10 @@ def _check(streams: list, dt_min: float) -> None:
 
 def test_linprog_matches_four_stream() -> None:
     streams = [
-        make_stream(20.0, 135.0, 2.0, name="C1"),
-        make_stream(170.0, 60.0, 3.0, name="H1"),
-        make_stream(80.0, 140.0, 4.0, name="C2"),
-        make_stream(150.0, 30.0, 1.5, name="H2"),
+        make_heat_stream(20.0, 135.0, 2.0, name="C1"),
+        make_heat_stream(170.0, 60.0, 3.0, name="H1"),
+        make_heat_stream(80.0, 140.0, 4.0, name="C2"),
+        make_heat_stream(150.0, 30.0, 1.5, name="H2"),
     ]
     _check(streams, 10.0)
 
@@ -98,9 +98,9 @@ def test_linprog_matches_random_problems() -> None:
         for i in range(n_hot):
             t_hi = float(rng.uniform(150.0, 320.0))
             t_lo = float(rng.uniform(20.0, t_hi - 10.0))
-            streams.append(make_stream(t_hi, t_lo, float(rng.uniform(0.5, 5.0)), name=f"H{i}"))
+            streams.append(make_heat_stream(t_hi, t_lo, float(rng.uniform(0.5, 5.0)), name=f"H{i}"))
         for i in range(n_cold):
             t_lo = float(rng.uniform(20.0, 250.0))
             t_hi = float(rng.uniform(t_lo + 10.0, 340.0))
-            streams.append(make_stream(t_lo, t_hi, float(rng.uniform(0.5, 5.0)), name=f"C{i}"))
+            streams.append(make_heat_stream(t_lo, t_hi, float(rng.uniform(0.5, 5.0)), name=f"C{i}"))
         _check(streams, float(rng.uniform(5.0, 25.0)))

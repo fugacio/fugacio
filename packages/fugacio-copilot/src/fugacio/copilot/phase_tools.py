@@ -57,7 +57,7 @@ _ACTIVITY_METHODS = ("nrtl", "uniquac", "unifac", "dortmund")
 SEPARATOR_METHOD = choice(
     METHODS,
     "Property package (default nrtl, for polar liquids; use pr or srk for water with "
-    "natural gas and other hydrocarbons)",
+    "natural gas and other hydrocarbons, and henry for how much gas dissolves in water)",
 )
 
 
@@ -239,6 +239,7 @@ def _decanter(
             res = decanter_with_info(feed, model=model, t=t_out)
         except PhysicalAcceptanceWarning as exc:
             raise ValueError(str(exc)) from None
+    require_converged(res.report, "decanter")
     two = float(res.liquid_ii.total) > 0.0
     result = {
         "components": list(feed.components),
@@ -262,7 +263,7 @@ def _three_phase_flash(
     feed = stream(components, z, 1.0 if flow is None else flow, temperature, pressure)
     names = list(feed.components)
     model = package(names, method)
-    res = three_phase_flash_with_info(feed, temperature, pressure, model=model, check=False)
+    res = three_phase_flash_with_info(feed, temperature, pressure, model=model)
     result: JsonDict = {"components": names, "method": method}
     if int(res.report.status) == int(SolveStatus.INFEASIBLE):
         result |= {

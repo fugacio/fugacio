@@ -165,7 +165,7 @@ def _steam_utility_requirements(
         "annual_cost_usd": float(utility_cost(duty, utility, hours_per_year=hours_per_year)),
     }
     if utility in _STEAM_UTILITIES:
-        steam = steam_heating(duty, pressure=STEAM_LEVELS[_STEAM_UTILITIES[utility]])
+        steam = steam_heating(duty, p=STEAM_LEVELS[_STEAM_UTILITIES[utility]])
         return result | {
             "pressure_pa": float(steam.p),
             "steam_mass_flow_kg_s": float(steam.mass_flow),

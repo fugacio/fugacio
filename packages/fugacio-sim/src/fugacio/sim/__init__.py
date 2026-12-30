@@ -27,9 +27,8 @@ The layer provides:
 * a differentiable optimization toolkit (`minimize`, `argmin`,
   `least_squares`) that differentiates *through the optimum* by the
   implicit function theorem;
-* design specifications and setpoint controllers (`meet_spec`,
-  `solve_design`, `controller`) that adjust a degree of freedom to
-  hit a target, plus end-to-end flowsheet optimization (`optimize_flowsheet`);
+* design specifications (`DesignSpec`, `meet_spec`, `solve_design`) that adjust a
+  degree of freedom to hit a target, plus end-to-end flowsheet optimization (`optimize_flowsheet`);
 * equipment sizing, Turton bare-module costing, utility pricing, and financial
   metrics (`heat_exchanger_area`, `bare_module_cost`,
   `utility_cost`, `total_annual_cost`, `npv`) for money-valued
@@ -51,6 +50,7 @@ The layer provides:
   heats, differentiable end to end.
 """
 
+from fugacio.sim.acceptance import flash_drum_checked
 from fugacio.sim.column import (
     ShortcutResult,
     fenske_min_stages,
@@ -87,7 +87,6 @@ from fugacio.sim.control import (
     itae,
     linearize,
     overshoot,
-    p_only,
     pi,
     poles,
     rise_time,
@@ -100,7 +99,6 @@ from fugacio.sim.design import (
     DesignSpec,
     FlowsheetOptResult,
     SpecResult,
-    controller,
     meet_spec,
     optimize_flowsheet,
     solve_design,
@@ -160,7 +158,6 @@ from fugacio.sim.dynamics import (
 )
 from fugacio.sim.economics import (
     CEPCI_DEFAULT,
-    CEPCI_REF,
     EquipmentCost,
     Utility,
     annualized_capital,
@@ -168,7 +165,6 @@ from fugacio.sim.economics import (
     capital_recovery_factor,
     column_diameter,
     column_height,
-    cylinder_volume,
     discounted_payback,
     heat_exchanger_area,
     installed_capital,
@@ -179,7 +175,6 @@ from fugacio.sim.economics import (
     total_annual_cost,
     tray_quantity_factor,
     utility_cost,
-    vapor_molar_volume_ideal,
     vessel_volume,
 )
 
@@ -188,26 +183,13 @@ from fugacio.sim.economics import (
 # differentiable Newton solver, and is an alternative to the sequential-modular
 # engine above.
 from fugacio.sim.eo import (
-    Block,
-    ComponentSeparator,
-    Compressor,
-    Context,
     DOFReport,
     EOFlowsheet,
     EOOptResult,
     EOSolution,
-    Flash,
-    Heater,
-    Mixer,
-    Pump,
-    Scales,
-    Splitter,
-    Turbine,
-    Valve,
     optimize_flowsheet_eo,
 )
 from fugacio.sim.flowsheet import (
-    TEAR_METHODS,
     Flowsheet,
     FlowsheetResult,
     Partition,
@@ -241,7 +223,7 @@ from fugacio.sim.integration import (
     grand_composite_curve,
     heat_cascade,
     heat_stream,
-    make_stream,
+    make_heat_stream,
     minimum_utilities,
     optimal_dt_min,
     pinch_analysis,
@@ -375,6 +357,7 @@ from fugacio.sim.utilities import (
     steam_quality_after_letdown,
     steam_turbine,
 )
+from fugacio.thermo.acceptance import PhysicalAcceptanceError, PhysicalAcceptanceWarning
 from fugacio.thermo.diagnostics import (
     ConvergenceError,
     SolveReport,
@@ -386,22 +369,16 @@ from fugacio.thermo.reaction_system import ReactionSet, ReferenceRate
 
 __all__ = [
     "CEPCI_DEFAULT",
-    "CEPCI_REF",
     "METHODS",
     "PID",
     "STEAM_LEVELS",
-    "TEAR_METHODS",
     "AzeotropeResult",
     "BatchResult",
-    "Block",
     "ClosedLoop",
     "ColumnFeed",
     "ColumnSpec",
     "CompiledGraph",
-    "ComponentSeparator",
     "CompositeCurves",
-    "Compressor",
-    "Context",
     "ContinuationResult",
     "ContinuationStep",
     "ConvergenceError",
@@ -422,7 +399,6 @@ __all__ = [
     "Exchanger",
     "ExtendedKalmanFilter",
     "FOPDTModel",
-    "Flash",
     "FlashDrumResult",
     "Flowsheet",
     "FlowsheetOptResult",
@@ -434,7 +410,6 @@ __all__ = [
     "HeatExchangerNetwork",
     "HeatExchangerResult",
     "HeatStream",
-    "Heater",
     "HeaterResult",
     "IdealSolution",
     "KalmanFilter",
@@ -443,7 +418,6 @@ __all__ = [
     "MHEResult",
     "MPCResult",
     "MPCState",
-    "Mixer",
     "MixingTank",
     "Multipliers",
     "NMPCResult",
@@ -454,10 +428,11 @@ __all__ = [
     "OptimizeResult",
     "PIDState",
     "Partition",
+    "PhysicalAcceptanceError",
+    "PhysicalAcceptanceWarning",
     "PinchResult",
     "ProcessGraph",
     "ProcessUnit",
-    "Pump",
     "PumpResult",
     "PxyDiagram",
     "QPSolution",
@@ -468,7 +443,6 @@ __all__ = [
     "ResidualGraph",
     "ResidueCurve",
     "RigorousColumnResult",
-    "Scales",
     "ShortcutResult",
     "SideDraw",
     "SolveReport",
@@ -476,7 +450,6 @@ __all__ = [
     "SolveStatus",
     "SpecResult",
     "SpecifiedGraph",
-    "Splitter",
     "StageDuty",
     "StateSpace",
     "SteamHeatingResult",
@@ -488,14 +461,12 @@ __all__ = [
     "TearResult",
     "ThermalMass",
     "ThreePhaseFlashResult",
-    "Turbine",
     "TxyDiagram",
     "UnifacModel",
     "UnitRecord",
     "UnitsTarget",
     "UnscentedKalmanFilter",
     "Utility",
-    "Valve",
     "WorkResult",
     "absorber",
     "adiabatic_flash",
@@ -527,11 +498,9 @@ __all__ = [
     "condenser_duty",
     "constant_setpoint",
     "continuation_solve",
-    "controller",
     "conversion",
     "cooling_water",
     "cstr",
-    "cylinder_volume",
     "dare",
     "dc_gain",
     "decanter",
@@ -549,6 +518,7 @@ __all__ = [
     "first_order_step",
     "fit_fopdt",
     "flash_drum",
+    "flash_drum_checked",
     "flash_drum_with_info",
     "fopdt_step",
     "frequency_response",
@@ -578,7 +548,7 @@ __all__ = [
     "liquid_volumetric_flow",
     "lmtd",
     "lqr",
-    "make_stream",
+    "make_heat_stream",
     "mass_flow",
     "meet_spec",
     "minimize",
@@ -598,7 +568,6 @@ __all__ = [
     "optimize_flowsheet",
     "optimize_flowsheet_eo",
     "overshoot",
-    "p_only",
     "package_evidence",
     "package_for",
     "pfr",
@@ -660,7 +629,6 @@ __all__ = [
     "utility_cost",
     "valve",
     "vapor_density",
-    "vapor_molar_volume_ideal",
     "vapor_thermal_conductivity",
     "vapor_viscosity",
     "vapor_volumetric_flow",

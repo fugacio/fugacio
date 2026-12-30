@@ -11,6 +11,7 @@ from fugacio.sim import (
     decanter_with_info,
     enthalpy_flow,
     flash_drum,
+    flash_drum_with_info,
     heater,
     package_for,
     three_phase_flash,
@@ -44,7 +45,7 @@ def test_decanter_liquids_are_in_equilibrium_for_any_feed() -> None:
     @jax.vmap
     def split(n: jax.Array, t: jax.Array) -> tuple[jax.Array, ...]:
         feed = Stream(n, t, jnp.asarray(5e5), COMPONENTS)
-        res = decanter_with_info(feed, model=PACKAGE, check=False)
+        res = decanter_with_info(feed, model=PACKAGE)
         a, b = res.outlets
         gap = _ln_fugacity(a, "liquid") - _ln_fugacity(b, "liquid")
         both = (a.total > 0.0) & (b.total > 0.0)
@@ -65,15 +66,11 @@ def test_three_phase_flash_recovers_known_phase_amounts() -> None:
     @jax.jit
     @jax.vmap
     def recover(n: jax.Array, t: jax.Array, amounts: jax.Array) -> tuple[jax.Array, ...]:
-        split = decanter_with_info(
-            Stream(n, t, jnp.asarray(5e5), COMPONENTS), model=PACKAGE, check=False
-        )
+        split = decanter_with_info(Stream(n, t, jnp.asarray(5e5), COMPONENTS), model=PACKAGE)
         a, b = split.outlets
         p, y = PACKAGE.bubble_pressure(t, a.z)
         mixed = amounts @ jnp.stack((y, a.z, b.z))
-        res = three_phase_flash_with_info(
-            Stream(mixed, t, p, COMPONENTS), t, p, model=PACKAGE, check=False
-        )
+        res = three_phase_flash_with_info(Stream(mixed, t, p, COMPONENTS), t, p, model=PACKAGE)
         found = jnp.array([s.total for s in res.outlets])
         return b.total > 0.0, res.report.converged, found, sum(s.n for s in res.outlets) - mixed
 
@@ -163,8 +160,14 @@ def test_separators_follow_the_failure_contract() -> None:
         three_phase_flash(feed, 320.0, 6e5, model=PACKAGE)
     with pytest.raises(ConvergenceError, match="decanter"):
         three_phase_flash(feed, 300.0, 5e5, model=PACKAGE)
-    tried = three_phase_flash_with_info(feed, 300.0, 5e5, model=PACKAGE, check=False)
+    tried = three_phase_flash_with_info(feed, 300.0, 5e5, model=PACKAGE)
     assert int(tried.report.status) == int(SolveStatus.INFEASIBLE)
+    drum = flash_drum_with_info(feed, -5.0, 5e5, model=PACKAGE)
+    settled = decanter_with_info(feed, model=PACKAGE, t=-5.0)
+    assert not drum.report.converged and not settled.report.converged
+    assert bool(jnp.isnan(drum.vapor.total))
+    with pytest.raises(ValueError, match="pressure"):
+        flash_drum_with_info(feed, 320.0, 6e5, model=PACKAGE)
     compiled = jax.jit(lambda t: three_phase_flash(feed, t, 5e5, model=PACKAGE))
     assert all(bool(jnp.all(jnp.isnan(s.n))) for s in compiled(300.0))
     with pytest.raises(ConvergenceError):
