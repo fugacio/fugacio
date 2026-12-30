@@ -530,3 +530,38 @@ def test_a_rectifier_starts_from_the_reflux_that_its_feed_leaves() -> None:
     )
     assert float(column.x[0, 0]) == pytest.approx(0.836, abs=0.002)
     assert int(column.report.iterations) < 40
+
+
+@pytest.mark.parametrize("method", ["henry", "pr"])
+def test_water_scrubs_a_gas_at_any_pressure(method: str) -> None:
+    components = ("methane", "carbon dioxide", "water")
+    absorbed = []
+    for p in (10e5, 50e5, 80e5):
+        column = absorber(
+            gas=_stream(components, [6.0, 4.0, 0.0], 293.0, p),
+            liquid=_stream(components, [0.0, 0.0, 400.0], 288.0, p),
+            n_stages=8,
+            p=p,
+            model=package_for(components, method),
+        )
+        assert int(column.report.iterations) <= 10
+        # So much water hardly warms up, and little of it leaves with the gas.
+        assert 287.0 < float(jnp.min(column.t)) <= float(jnp.max(column.t)) < 293.0
+        assert float(column.distillate.n[2]) < 0.05
+        absorbed.append(float(column.bottoms.n[1]) / 4.0)
+    assert absorbed == sorted(absorbed)
+    if method == "henry":  # Peng-Robinson hardly dissolves any gas in water.
+        assert absorbed[0] == pytest.approx(0.29, abs=0.02)
+        assert absorbed[-1] > 0.99
+
+
+def test_nitrogen_strips_propane_from_an_oil() -> None:
+    components = ("nitrogen", "propane", "n-decane")
+    column = stripper(
+        liquid=_stream(components, [0.1, 10.0, 60.0], 320.0, 3e5),
+        gas=_stream(components, [30.0, 0.0, 0.0], 420.0, 3e5),
+        n_stages=10,
+        p=3e5,
+    )
+    assert int(column.report.iterations) <= 10
+    assert float(column.distillate.n[1]) > 9.9
