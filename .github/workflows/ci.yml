@@ -13,6 +13,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  oracles:
+    uses: ./.github/workflows/oracle-tests.yml
+
   qualification:
     runs-on: ubuntu-latest
     timeout-minutes: 25
