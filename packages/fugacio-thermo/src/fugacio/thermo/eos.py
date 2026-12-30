@@ -148,8 +148,8 @@ def _cubic_coeffs(
     return p2, p1, p0
 
 
-@partial(jax.jit, static_argnums=(2, 3, 4))
-def _real_root(big_a: Array, big_b: Array, u: float, w: float, largest: bool) -> Array:
+@partial(jax.jit, static_argnums=(2, 3))
+def _real_root(big_a: Array, big_b: Array, u: float, w: float, largest: Array | bool) -> Array:
     """Analytically select a real root of the compressibility cubic.
 
     ``largest=True`` returns the vapor-like (largest) root; otherwise the
@@ -189,11 +189,9 @@ def _real_root(big_a: Array, big_b: Array, u: float, w: float, largest: bool) ->
     third = product / jnp.where(second == 0.0, 1.0, second)
     roots = jnp.stack([first, second, third])
     real = jnp.stack([jnp.isfinite(first), spread >= 0.0, spread >= 0.0])
-    if largest:
-        z = jnp.max(jnp.where(real, roots, -jnp.inf), axis=0)
-    else:
-        z = jnp.min(jnp.where(real & (roots > big_b), roots, jnp.inf), axis=0)
-        z = jnp.where(jnp.isfinite(z), z, first)
+    gas = jnp.max(jnp.where(real, roots, -jnp.inf), axis=0)
+    liquid = jnp.min(jnp.where(real & (roots > big_b), roots, jnp.inf), axis=0)
+    z = jnp.where(largest, gas, jnp.where(jnp.isfinite(liquid), liquid, first))
 
     # Two Newton polish steps on the exact cubic to tighten the analytic root. They also
     # give the first three derivatives of the root if JAX drops the rule of
@@ -208,8 +206,8 @@ def _real_root(big_a: Array, big_b: Array, u: float, w: float, largest: bool) ->
     return z
 
 
-@partial(jax.custom_jvp, nondiff_argnums=(2, 3, 4))
-def compress_factor(big_a: Array, big_b: Array, u: float, w: float, largest: bool) -> Array:
+@partial(jax.custom_jvp, nondiff_argnums=(2, 3))
+def compress_factor(big_a: Array, big_b: Array, u: float, w: float, largest: Array | bool) -> Array:
     """Compressibility factor ``Z`` from the dimensionless ``A``, ``B`` (implicitly diff'd).
 
     Args:
@@ -217,7 +215,8 @@ def compress_factor(big_a: Array, big_b: Array, u: float, w: float, largest: boo
         big_b: Dimensionless covolume ``b P / (R T)``.
         u: Constant ``u`` of the equation's denominator.
         w: Constant ``w`` of the equation's denominator.
-        largest: Whether to return the largest real root (a vapor) or the smallest (a liquid).
+        largest: Whether to return the largest real root (a vapor) or the smallest (a
+            liquid). It can be traced, so that one compiled copy serves both.
 
     Returns:
         Compressibility factor.
@@ -229,12 +228,11 @@ def compress_factor(big_a: Array, big_b: Array, u: float, w: float, largest: boo
 def _compress_factor_jvp(
     u: float,
     w: float,
-    largest: bool,
-    primals: tuple[Array, Array],
-    tangents: tuple[Array, Array],
+    primals: tuple[Array, Array, Array],
+    tangents: tuple[Array, Array, Array],
 ) -> tuple[Array, Array]:
-    big_a, big_b = primals
-    a_dot, b_dot = tangents
+    big_a, big_b, largest = primals
+    a_dot, b_dot, _ = tangents
     z = compress_factor(big_a, big_b, u, w, largest)
     p2, p1, _ = _cubic_coeffs(big_a, big_b, u, w)
     f_z = 3.0 * z**2 + 2.0 * p2 * z + p1
@@ -293,11 +291,11 @@ def _ab_mixture(
     return big_a, big_b, a_ij, a_mix, b_mix, b_i
 
 
-def is_vapor(phase: str) -> bool:
+def is_vapor(phase: str | Array) -> bool | Array:
     """Whether a phase label means the vapor branch.
 
     Args:
-        phase: ``"liquid"`` or ``"vapor"``.
+        phase: ``"liquid"`` or ``"vapor"``. An array is taken as the answer itself.
 
     Returns:
         Whether it does.
@@ -305,6 +303,8 @@ def is_vapor(phase: str) -> bool:
     Raises:
         ValueError: If ``phase`` isn't ``"liquid"`` or ``"vapor"``.
     """
+    if not isinstance(phase, str):
+        return phase
     if phase not in ("liquid", "vapor"):
         raise ValueError(f"unknown phase {phase!r}; use 'liquid' or 'vapor'")
     return phase == "vapor"
@@ -319,7 +319,7 @@ def compressibility(
     pc: Array,
     omega: Array,
     *,
-    phase: str = "vapor",
+    phase: str | Array = "vapor",
     kij: Array | None = None,
 ) -> Array:
     """Mixture compressibility factor ``Z`` for the requested ``phase``.
@@ -352,7 +352,7 @@ def ln_phi_mixture(
     pc: Array,
     omega: Array,
     *,
-    phase: str = "vapor",
+    phase: str | Array = "vapor",
     kij: Array | None = None,
 ) -> tuple[Array, Array]:
     """Log fugacity coefficients ``ln(phi_i)`` of every component, and ``Z``.
@@ -433,7 +433,7 @@ def molar_volume(
     pc: Array,
     omega: Array,
     *,
-    phase: str = "vapor",
+    phase: str | Array = "vapor",
     kij: Array | None = None,
 ) -> Array:
     """Mixture molar volume ``V = Z R T / P`` (m^3/mol).
