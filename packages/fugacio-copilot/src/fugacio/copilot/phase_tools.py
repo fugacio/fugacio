@@ -42,11 +42,11 @@ from fugacio.sim import (
 )
 from fugacio.thermo import (
     SolveStatus,
-    component_arrays,
     fit_nrtl_binary,
     flash_lle_with_info,
     liquid_stability,
     require_converged,
+    vapor_pressures_for,
 )
 from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 
@@ -387,17 +387,16 @@ def _fit_activity_parameters(
         raise ValueError("x1 must be from 0 to 1, and temperatures and pressures above zero")
     if sum(0.0 < x < 1.0 for x in x1) < 2:
         raise ValueError("two parameters need at least two points with 0 < x1 < 1")
-    arr = component_arrays(names)
     x1_arr = jnp.asarray(x1)
     p_exp = jnp.asarray(bubble_pressure)
+    curves = vapor_pressures_for(names)
     model, cost = fit_nrtl_binary(
+        names,
         jnp.asarray(temperature),
         jnp.stack([x1_arr, 1.0 - x1_arr], axis=1),
         p_exp,
-        arr["tc"],
-        arr["pc"],
-        arr["omega"],
         alpha=alpha,
+        vapor_pressure=curves,
     )
     return {
         "model": "nrtl",
@@ -408,6 +407,7 @@ def _fit_activity_parameters(
         "b21_k": float(model.b[1, 0]),
         "rmse_pa": float((2.0 * cost / len(x1)) ** 0.5 * jnp.mean(p_exp)),
         "points": len(x1),
+        "vapor_pressures": dict(zip(names, curves.sources, strict=True)),
         "evidence": "user_supplied_data_fit",
         "empirical_qualification": "not_checked",
     }

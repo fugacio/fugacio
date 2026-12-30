@@ -78,6 +78,8 @@ Some results change too:
 | --- | --- |
 | `bubble_pressure_eos(..., tol=, max_iter=)`, and the same for `dew_pressure_eos`, the PC-SAFT saturation functions, and their `*_with_info` twins | Remove the arguments |
 | `psat_seeds` | `psat_eos_with_info` for one component; the saturation functions seed themselves |
+| `fit_nrtl_binary(t, x, p_exp, tc, pc, omega, vapor_pressure=vapor_pressures_for(names))` | `fit_nrtl_binary(names, t, x, p_exp)`. It takes measured vapor pressures by itself |
+| `fit_uniquac_binary(t, x, p_exp, tc, pc, omega, r, q)` | `fit_uniquac_binary(names, t, x, p_exp)`; `r` and `q` are optional keywords |
 | `joback_estimate(groups, n_atoms, name, formula, mw)` | `joback_estimate(groups, name=name)`; the groups give the rest |
 | Unpacking `ideal_gas_coeffs(...)` into five arrays | Keep the tuple whole and pass it on, because it now holds seven arrays |
 | `liquid_reference_fugacity(eos, t, p, tc, pc, omega)` | `ln_liquid_reference_fugacity(vapor_pressure, t, p, omega)`, which returns the logarithm; get the first argument from `vapor_pressures_for(components)` |
@@ -93,6 +95,7 @@ Some results change too:
 - Peng-Robinson uses its 1978 revision for components with an acentric factor above 0.491, as other simulators do. The RMS error in the vapor pressure of n-octadecane drops from 10% to 3%.
 - NRTL, UNIQUAC, and UNIFAC packages use measured vapor pressures. They used to take them from Peng-Robinson, which is off by up to 10% for water and alcohols. The ethanol and water azeotrope at 1 atm moves from 96% to 88% ethanol, and the measured value is 89%.
 - UNIQUAC parameters from the database come with the molecular sizes that they were fitted with, so ethanol and water have an azeotrope in UNIQUAC too.
+- `fit_nrtl_binary` and `fit_uniquac_binary` use measured vapor pressures, and warn if they have to estimate or extrapolate one. They used to estimate all of them without a word, which gives other parameters, so refit yours. The copilot's `fit_activity_parameters` had the same fault.
 - If you call `gamma_phi_package` yourself, pass `vapor_pressure=vapor_pressures_for(names)`. Without it, the vapor pressures are estimates. Refit any parameters of your own against the new ones.
 - About 90 other wrong values in the component database are fixed, mostly liquid viscosities and surface tensions.
 - UNIFAC covers 362 components instead of 97, and the NRTL table 299 pairs instead of 186. A UNIFAC mixture whose groups have no interaction parameters now raises `KeyError`.

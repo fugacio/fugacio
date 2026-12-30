@@ -6,7 +6,6 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo import (
-    component_arrays,
     fit_nrtl_binary,
     list_samples,
     load_sample,
@@ -14,7 +13,6 @@ from fugacio.thermo import (
     sample_path,
 )
 from fugacio.thermo import thermoml as tml
-from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 ETHANOL_WATER = "ethanol_water_vle_323K"
 WATER_PSAT = "water_vapor_pressure"
@@ -102,16 +100,12 @@ def test_regression_roundtrip_recovers_nrtl_from_thermoml() -> None:
     x = jnp.stack([x1, 1.0 - x1], axis=1)
     p = jnp.array(ds.pressure())  # Pa
 
-    arr = component_arrays(["ethanol", "water"])
     model, cost = fit_nrtl_binary(
+        ["ethanol", "water"],
         t,
         x,
         p,
-        arr["tc"],
-        arr["pc"],
-        arr["omega"],
         alpha=0.3,
-        vapor_pressure=vapor_pressures_for(["ethanol", "water"]),
     )
 
     # Data were generated from b12=330, b21=600 (K); the fit should recover them.

@@ -28,10 +28,9 @@ from pathlib import Path
 import jax.numpy as jnp
 
 from fugacio.thermo.activity.models import NRTL
-from fugacio.thermo.components import DATABASE, component_arrays
+from fugacio.thermo.components import DATABASE
 from fugacio.thermo.regression import fit_nrtl_binary
 from fugacio.thermo.thermoml import Dataset, ThermoMLData, list_samples, load_sample
-from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 __all__ = [
     "FittedBinary",
@@ -144,18 +143,7 @@ def fit_vle_dataset(
     x = jnp.stack([x1, 1.0 - x1], axis=1)
     p = jnp.array(dataset.pressure())
 
-    arr = component_arrays(names)
-    model, cost = fit_nrtl_binary(
-        t,
-        x,
-        p,
-        arr["tc"],
-        arr["pc"],
-        arr["omega"],
-        alpha=alpha,
-        max_iter=max_iter,
-        vapor_pressure=vapor_pressures_for(names),
-    )
+    model, cost = fit_nrtl_binary(names, t, x, p, alpha=alpha, max_iter=max_iter)
     m = int(x.shape[0])
     return FittedBinary(
         components=(names[0], names[1]),
