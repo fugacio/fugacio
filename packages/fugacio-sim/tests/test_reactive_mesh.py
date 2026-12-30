@@ -7,11 +7,13 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from fugacio.sim import Stream, distillate_rate, reactive_column, reflux_ratio
 from fugacio.sim.cases import CaseRunner
 from fugacio.sim.cases.examples import example_case
 from fugacio.sim.cases.reactions import build_reaction_set
 from fugacio.sim.distillation import ColumnFeed, ColumnSpec, rigorous_column
 from fugacio.sim.properties import enthalpy_flow
+from fugacio.thermo import Reaction, ReactionSet, ReferenceRate
 
 
 @pytest.fixture(scope="module")
@@ -150,3 +152,61 @@ def test_jit_cannot_ignore_volumes_without_reactions(problem):
     compiled = jax.jit(run)
     assert compiled(0.0).report.converged
     assert not compiled(0.1).report.converged
+
+
+def _liquid_reaction(components, equation, activation_energy):
+    reaction = Reaction.parse(equation, components)
+    law = ReferenceRate(
+        k_forward=jnp.asarray(1.0),
+        ea_forward=jnp.asarray(activation_energy),
+        forward_orders=jnp.maximum(-reaction.nu, 0.0),
+        k_reverse=jnp.asarray(0.0),
+        ea_reverse=jnp.asarray(0.0),
+        reverse_orders=jnp.maximum(reaction.nu, 0.0),
+        reference_temperature=jnp.asarray(350.0),
+        detailed_balance=True,
+    )
+    return ReactionSet.from_reactions(reaction, [law], phase="liquid", rate_basis="activity")
+
+
+def test_a_fast_reaction_reaches_equilibrium_on_every_stage():
+    components = ("n-butane", "isobutane")
+    feed = Stream(jnp.array([10.0, 0.0]), jnp.asarray(320.0), jnp.asarray(8e5), components)
+    reactions = _liquid_reaction(components, "n-butane = isobutane", 5e4)
+    made = []
+    for volume in (0.0, 0.1, 10.0, 1e3, 1e5):
+        column = reactive_column(
+            [ColumnFeed(feed, 6)],
+            12,
+            reactions,
+            volume,
+            p=8e5,
+            specs=[reflux_ratio(4.0), distillate_rate(6.0)],
+        )
+        assert int(column.report.iterations) < 60
+        made.append(float(jnp.sum(column.generation[:, 1])))
+    assert made[0] == 0.0
+    assert made[0] < made[1] < made[2]
+    # More volume can't push it beyond equilibrium.
+    assert made[3] == pytest.approx(made[4], rel=1e-3)
+    volume_rate = float(jnp.max(jnp.abs(column.reaction_rates[1:-1])))
+    assert volume_rate < 1e-3
+
+
+def test_a_column_passes_the_end_of_a_branch_of_steady_states():
+    # A little cumene keeps the propylene cold and unreacted, until the reaction takes over.
+    components = ("propylene", "benzene", "cumene")
+    streams = [
+        Stream(jnp.array(n), jnp.asarray(350.0), jnp.asarray(15e5), components)
+        for n in ([10.0, 0.0, 0.0], [0.0, 20.0, 0.0])
+    ]
+    column = reactive_column(
+        [ColumnFeed(streams[0], 6), ColumnFeed(streams[1], 3)],
+        12,
+        _liquid_reaction(components, "propylene + benzene = cumene", 3e4),
+        1.0,
+        p=15e5,
+        specs=[reflux_ratio(5.0), distillate_rate(9.0)],
+    )
+    assert float(jnp.sum(column.generation[:, 2])) == pytest.approx(10.0, abs=0.05)
+    assert float(column.bottoms.n[2]) > 9.9
