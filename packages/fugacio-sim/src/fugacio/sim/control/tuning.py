@@ -24,6 +24,7 @@ from jax import Array
 
 from fugacio.sim.control.blocks import fopdt_step
 from fugacio.sim.control.pid import PID
+from fugacio.sim.numerics import clamp
 from fugacio.sim.optimize import least_squares
 
 ArrayLike = Array | float
@@ -103,7 +104,7 @@ def fit_fopdt(
 def _l(model: FOPDTModel) -> Array:
     # Floor the dead time so tuning rules that divide by it stay finite for a
     # delay-free process (a tiny effective delay ~ one integration step).
-    return jnp.maximum(jnp.asarray(model.dead_time), 1e-3 * jnp.asarray(model.tau) + 1e-6)
+    return clamp(model.dead_time, 1e-3 * jnp.asarray(model.tau) + 1e-6)
 
 
 def ziegler_nichols(model: FOPDTModel, *, controller: str = "PID", **kwargs: ArrayLike) -> PID:
@@ -183,7 +184,7 @@ def imc_tuning(
         The controller.
     """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
-    tc = jnp.maximum(0.1 * tau, 0.8 * lag) if tau_c is None else jnp.asarray(tau_c)
+    tc = clamp(0.8 * lag, 0.1 * tau) if tau_c is None else jnp.asarray(tau_c)
     if controller == "PI":
         return PID(kc=tau / (k * (tc + lag)), tau_i=tau, tau_d=0.0, **kwargs)  # type: ignore[arg-type]
     if controller == "PID":

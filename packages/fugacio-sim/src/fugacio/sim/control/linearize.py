@@ -113,6 +113,8 @@ def linearize(
 def poles(ss: StateSpace) -> Array:
     """Eigenvalues of ``A`` (the system poles).
 
+    Where two poles meet, their derivatives can be infinite, as those of a square root are.
+
     Args:
         ss: The linear system.
 

@@ -37,6 +37,7 @@ import jax.numpy as jnp
 from jax import Array, lax
 
 from fugacio.sim.economics import lmtd
+from fugacio.sim.numerics import clamp, smallest
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.stream import Stream
 from fugacio.sim.units import flash_drum
@@ -332,7 +333,7 @@ def _curve_functions(spec: str, zones: int, flow: str) -> tuple[Any, Any]:
         t_h, t_c = curves(frac * q_max, th_curves)
         if spec == "min_approach":
             inlets = jnp.abs(th_curves[2].t - th_curves[3].t)
-            return (jnp.min(t_h - t_c) - target) / jnp.where(inlets > 0.0, inlets, 1.0)
+            return (smallest(t_h - t_c) - target) / jnp.where(inlets > 0.0, inlets, 1.0)
         return target * _driving_force(t_h, t_c) / q_max - frac
 
     return curves, residual
@@ -365,7 +366,7 @@ def _solve(
     # Second-law duty cap: hot cooled to the cold inlet, cold heated to the hot inlet.
     q_hot_max = hot.total * (h_hot_in - pkg_h.mixture_enthalpy(cold.t, p_hot_out, hot.z))
     q_cold_max = cold.total * (pkg_c.mixture_enthalpy(hot.t, p_cold_out, cold.z) - h_cold_in)
-    q_max = jnp.maximum(jnp.minimum(q_hot_max, q_cold_max), 1e-9)
+    q_max = jnp.maximum(smallest(jnp.stack([q_hot_max, q_cold_max])), 1e-9)
 
     curves, residual = _curve_functions(spec, zones, flow)
     theta_curves: Any = (pkg_h, pkg_c, hot, cold, h_hot_in, h_cold_in, p_hot_out, p_cold_out)
@@ -385,7 +386,9 @@ def _solve(
         # An empty side (a recycle that hasn't started) has no heat to exchange, so any
         # size or approach is met at zero duty.
         empty = jnp.minimum(hot.total, cold.total) <= _FLOW_FLOOR
-        found, room = found & ~empty, room & ~empty
+        # At equal inlet temperatures nothing moves, and the derivatives are those of the
+        # side where nothing can.
+        found, room = found & ~empty & (inlets > 0.0), room & ~empty
         q = jnp.where(found, root.value, jnp.where(room, 1.0, 0.0)) * q_max
         # At the duty cap, one end pinches. It takes an infinite size to get there, so
         # a size whose root is out of reach differs from the cap by roundoff only.
@@ -397,7 +400,7 @@ def _solve(
             wanted = hot.total * (h_hot_in - pkg_h.mixture_enthalpy(value, p_hot_out, hot.z))
         else:
             wanted = cold.total * (pkg_c.mixture_enthalpy(value, p_cold_out, cold.z) - h_cold_in)
-        q = jnp.clip(wanted, 0.0, q_max)
+        q = clamp(wanted, 0.0, q_max)
         miss = jnp.abs(q - wanted) / jnp.maximum(jnp.abs(wanted), 1e-3 * q_max)
     t_h, t_c = curves(q, theta_curves)
     return q, t_h, t_c, p_hot_out, p_cold_out, miss
@@ -529,7 +532,7 @@ def heat_exchanger(
     dt = t_h - t_c
     force = _driving_force(t_h, t_c)
     open_ = force > 0.0
-    size = jnp.where(q > 0.0, jnp.where(open_, q / jnp.where(open_, force, 1.0), jnp.inf), 0.0)
+    size = jnp.where(open_, q / jnp.where(open_, force, 1.0), jnp.where(q > 0.0, jnp.inf, 0.0))
     if spec == "ua":
         size = jnp.where(miss > 0.0, size, value)
     result = HeatExchangerResult(
@@ -541,7 +544,7 @@ def heat_exchanger(
         area=size / jnp.asarray(u, dtype=float) if u is not None else jnp.asarray(jnp.nan),
         approach_hot_end=dt[0],
         approach_cold_end=dt[-1],
-        min_approach=jnp.min(dt),
+        min_approach=smallest(dt),
         hot_curve=t_h,
         cold_curve=t_c,
         report=_report(pkg_h, pkg_c, hot, cold, hot_out, cold_out, q, miss, dt),

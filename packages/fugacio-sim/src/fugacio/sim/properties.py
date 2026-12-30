@@ -201,10 +201,16 @@ def _composition(n: Array) -> Array:
     return jnp.where(total > 0.0, n / jnp.where(total > 0, total, 1.0), jnp.ones_like(n) / n.size)
 
 
+def _share(vapor_n: Array, total: Array) -> Array:
+    """Vapor fraction, or zero for an empty stream, with a finite derivative either way."""
+    flows = total > 0.0
+    return jnp.where(flows, jnp.sum(vapor_n) / jnp.where(flows, total, 1.0), 0.0)
+
+
 def _split_property(stream: Stream, vapor_n: Array, pkg: PropertyPackage, prop: str) -> Array:
     """Evaluate a molar property of a stream whose vapor holds ``vapor_n`` (mol/s)."""
     nl = stream.n - vapor_n
-    beta = jnp.sum(vapor_n) / jnp.maximum(stream.total, 1e-300)
+    beta = _share(vapor_n, stream.total)
     fn = getattr(pkg, prop)
 
     def liquid(_: None) -> Array:
@@ -231,7 +237,9 @@ def _stream_property(stream: Stream, pkg: PropertyPackage, prop: str) -> Array:
     def unspecified(_: None) -> Array:
         return getattr(pkg, "mixture_" + prop)(stream.t, stream.p, z)
 
-    return jax.lax.cond(stream.phase_known, resolved, unspecified, None)
+    # No vapor flow doesn't make an empty stream a liquid.
+    known = stream.phase_known & (stream.total > 0.0)
+    return jax.lax.cond(known, resolved, unspecified, None)
 
 
 def molar_enthalpy(stream: Stream, *, model: Model = None) -> Array:
@@ -249,6 +257,9 @@ def molar_enthalpy(stream: Stream, *, model: Model = None) -> Array:
 
 def molar_entropy(stream: Stream, *, model: Model = None) -> Array:
     """Molar entropy of the stream (J/mol/K), relative to the package's reference.
+
+    The first trace of an absent component changes the entropy of mixing infinitely fast.
+    The derivative with respect to its flow leaves that term out.
 
     Args:
         stream: The stream.
@@ -277,7 +288,7 @@ def molar_volume(stream: Stream, *, model: Model = None) -> Array:
 def _vapor_fraction(stream: Stream, pkg: PropertyPackage) -> Array:
     return jax.lax.cond(
         stream.phase_known,
-        lambda _: jnp.sum(jnp.asarray(stream.vapor_n)) / jnp.maximum(stream.total, 1e-300),
+        lambda _: _share(jnp.asarray(stream.vapor_n), stream.total),
         lambda _: pkg.flash_pt(stream.t, stream.p, _composition(stream.n)).beta,
         None,
     )
@@ -321,6 +332,8 @@ def _phase_enthalpy_flow(product: Stream, phase: str, pkg: PropertyPackage) -> A
 
 def entropy_flow(stream: Stream, *, model: Model = None) -> Array:
     """Total entropy flow of the stream (W/K).
+
+    See `molar_entropy` about the derivative with respect to an absent component.
 
     Args:
         stream: The stream.

@@ -33,6 +33,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo._saturation import SaturationSeed, solve_saturation
+from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveResult,
@@ -41,7 +42,7 @@ from fugacio.thermo.diagnostics import (
     residual_report,
     with_status,
 )
-from fugacio.thermo.eos import CubicEOS, ln_phi_mixture, ln_phi_pure
+from fugacio.thermo.eos import CubicEOS, ln_phi_mixture, ln_phi_pure, pressure
 from fugacio.thermo.implicit import (
     Substitution,
     gate_tree,
@@ -183,7 +184,8 @@ def _rachford_rice_jvp(
     f0 = _rr_residual(jnp.asarray(0.0), z, k)
     f1 = _rr_residual(jnp.asarray(1.0), z, k)
     interior = (f0 > 0.0) & (f1 < 0.0)
-    f_beta = jax.grad(_rr_residual, argnums=0)(beta, z, k)
+    # With every K at one, any fraction solves the equation and this slope is zero.
+    f_beta = jnp.where(interior, jax.grad(_rr_residual, argnums=0)(beta, z, k), 1.0)
     f_z = jax.grad(_rr_residual, argnums=1)(beta, z, k)
     f_k = jax.grad(_rr_residual, argnums=2)(beta, z, k)
     beta_dot_interior = -(jnp.vdot(f_z, z_dot) + jnp.vdot(f_k, k_dot)) / f_beta
@@ -513,9 +515,6 @@ def flash_pt_with_info(
 # Pure-component saturation
 # --------------------------------------------------------------------------- #
 
-#: Compressibility separating vapor-like from liquid-like single cubic roots.
-_Z_SPLIT = 0.3
-
 
 def _psat_terms(eos: CubicEOS, ln_p: Array, theta: Any) -> tuple[Array, tuple[Array, Array]]:
     """Equifugacity residual in ``ln P``, whether the roots coincide, and ``Z^V``."""
@@ -525,6 +524,22 @@ def _psat_terms(eos: CubicEOS, ln_p: Array, theta: Any) -> tuple[Array, tuple[Ar
     ln_phi_v, z_v = ln_phi_pure(eos, t, p, tc, pc, omega, phase="vapor")
     single = jnp.abs(z_v - z_l) <= 1e-9 * jnp.maximum(jnp.abs(z_v), 1e-12)
     return ln_phi_l - ln_phi_v, (single, z_v)
+
+
+#: Distances from the critical temperature, over it, below which the pressure on the critical
+#: isochore starts the search for a saturation pressure, and below which it is that pressure.
+_NEAR_CRITICAL, _AT_CRITICAL = 1e-2, 1e-6
+
+
+def _critical_volume(eos: CubicEOS, tc: Array, pc: Array) -> Array:
+    """Molar volume (m^3/mol) at the critical point of the equation."""
+    return (1.0 + (1.0 - eos.u) * eos.omega_b) / 3.0 * R * tc / pc
+
+
+def _critical_isochore(eos: CubicEOS, t: Array, tc: Array, pc: Array, omega: Array) -> Array:
+    """Pressure (Pa) at the critical volume, which ``Psat`` approaches as ``(1 - T/Tc)**2``."""
+    volume = _critical_volume(eos, tc, pc)
+    return pressure(eos, t, volume, jnp.ones(1), tc[None], pc[None], omega[None])
 
 
 def psat_eos_with_info(
@@ -543,8 +558,11 @@ def psat_eos_with_info(
     from the Wilson estimate. A trial pressure outside the three-root region has
     coincident liquid and vapor roots, where the residual vanishes trivially;
     such a step is redirected toward the coexistence region instead of being
-    accepted. The loop stops on its own recorded convergence flag, so scalar and
-    vectorized evaluations follow identical arithmetic.
+    accepted. Close to the critical temperature, that region is too narrow for the
+    Wilson estimate to hit, and the search starts from the pressure on the critical
+    isochore. Within a millionth of ``tc``, the two agree to ten digits, and that
+    pressure is the answer. The loop stops on its own recorded convergence flag, so
+    scalar and vectorized evaluations follow identical arithmetic.
 
     At or above the critical temperature no saturation pressure exists: the
     report is ``OUT_OF_DOMAIN`` and the value is the (differentiable) Wilson
@@ -573,9 +591,15 @@ def psat_eos_with_info(
     in_domain = (t > 0.0) & (t < tc) & jnp.isfinite(t)
     # Every lane (including vectorized supercritical ones) solves inside the
     # domain, so a discarded solve never contributes a nonfinite derivative.
-    params = (jnp.where(in_domain, t, 0.9 * tc), tc, pc, omega)
+    distance = 1.0 - jax.lax.stop_gradient(t / tc)
+    at_critical = in_domain & (distance < _AT_CRITICAL)
+    params = (jnp.where(in_domain & ~at_critical, t, 0.9 * tc), tc, pc, omega)
     theta = jax.lax.stop_gradient(params)
-    ln_p0 = jnp.log(jax.lax.stop_gradient(wilson_psat(*params)))
+    isochore = _critical_isochore(eos, t, tc, pc, omega)
+    near = in_domain & ~at_critical & (distance < _NEAR_CRITICAL)
+    start = jnp.where(near, isochore, wilson_psat(*params))
+    ln_p0 = jnp.log(jax.lax.stop_gradient(start))
+    critical_volume = _critical_volume(eos, *theta[1:3])
 
     # The first pass (``i < 0``) evaluates the estimate, so the model is compiled once.
     def cond(carry: tuple) -> Array:
@@ -583,22 +607,27 @@ def psat_eos_with_info(
         return (i < 0) | (~done & (i < max_iter))
 
     def body(carry: tuple) -> tuple:
-        ln_p, r, slope, single, z_v, i, _ = carry
+        ln_p, r, slope, single, z_v, below, above, i, _ = carry
         newton = jnp.clip(-r / jnp.where(jnp.abs(slope) > 1e-300, slope, -1.0), -3.0, 3.0)
-        # One real root: a vapor-like root means P is below the coexistence
-        # window, a liquid-like root that it's above it.
-        escape = jnp.where(z_v > _Z_SPLIT, 0.7, -0.7)
+        # One real root: a vapor-like volume means P is below the coexistence
+        # window, a liquid-like one that it's above it. Between the two, bisect.
+        low = z_v * R * theta[0] / jnp.exp(ln_p) > critical_volume
+        below = jnp.where(single & low, jnp.maximum(below, ln_p), below)
+        above = jnp.where(single & ~low, jnp.minimum(above, ln_p), above)
+        escape = jnp.where(low, 0.7, -0.7)
+        escape = jnp.where(jnp.isfinite(above - below), 0.5 * (below + above) - ln_p, escape)
         step = jnp.where(single | ~jnp.isfinite(newton), escape, newton)
         ln_p = ln_p + jnp.where(i < 0, 0.0, step)
         (r, (single, z_v)), slope = jax.value_and_grad(
             lambda x: _psat_terms(eos, x, theta), has_aux=True
         )(ln_p)
         done = ((jnp.abs(r) <= tol) & ~single) | ~jnp.isfinite(r)
-        return ln_p, r, slope, single, z_v, i + 1, done
+        return ln_p, r, slope, single, z_v, below, above, i + 1, done
 
     zero, no = jnp.zeros_like(ln_p0), jnp.asarray(False)
-    ln_p, r, _, single, _, iterations, _ = jax.lax.while_loop(
-        cond, body, (ln_p0, zero, zero, no, zero, jnp.asarray(-1), no)
+    unknown = jnp.full_like(ln_p0, jnp.inf)
+    ln_p, r, _, single, *_, iterations, _ = jax.lax.while_loop(
+        cond, body, (ln_p0, zero, zero, no, zero, -unknown, unknown, jnp.asarray(-1), no)
     )
     solve = residual_report(jnp.atleast_1d(r), tol, iterations=iterations)
     solve = with_status(solve, single, SolveStatus.TRIVIAL)
@@ -608,7 +637,8 @@ def psat_eos_with_info(
         params,
         solve.converged,
     )[0]
-    value = jnp.where(in_domain, jnp.exp(ln_psat), wilson_psat(t, tc, pc, omega))
+    value = jnp.where(at_critical, isochore, jnp.exp(ln_psat))
+    value = jnp.where(in_domain, value, wilson_psat(t, tc, pc, omega))
     report = with_status(solve, ~in_domain, SolveStatus.OUT_OF_DOMAIN)
     return SolveResult(value, report)
 

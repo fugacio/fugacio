@@ -41,6 +41,10 @@ from fugacio.thermo.helmholtz.fluids import HelmholtzFluid
 
 ArrayLike = Array | float
 
+#: Added to the reduced density. It's lost to rounding at any density of a real fluid, and at
+#: zero it keeps ``0 * delta**-1``, which the derivatives of a linear term contain, from being NaN.
+_VANISHING = 1e-30
+
 
 def _safe_pow(base: Array, exponent: Array) -> Array:
     """``base**exponent`` for ``base >= 0`` with finite gradients at ``base == 0``.
@@ -103,7 +107,7 @@ def residual_alpha(fluid: HelmholtzFluid, delta: ArrayLike, tau: ArrayLike) -> A
     Returns:
         ``alphar``, dimensionless.
     """
-    delta = jnp.asarray(delta)
+    delta = jnp.asarray(delta) + _VANISHING
     tau = jnp.asarray(tau)
     total = jnp.asarray(0.0)
     if fluid.power_n.shape[0]:
@@ -192,15 +196,16 @@ def first_derivatives(
     tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
     x = jnp.stack([delta, tau])
 
-    def a0(v: Array) -> Array:
-        return ideal_alpha(fluid, v[0], v[1])
+    # Only in tau: the slope of ln(delta) is infinite in the ideal-gas limit, and unused.
+    def a0(tau: Array) -> Array:
+        return ideal_alpha(fluid, delta, tau)
 
     def ar(v: Array) -> Array:
         return residual_alpha(fluid, v[0], v[1])
 
-    a0_value, a0_grad = jax.value_and_grad(a0)(x)
+    a0_value, a0_t = jax.value_and_grad(a0)(tau)
     ar_value, ar_grad = jax.value_and_grad(ar)(x)
-    return a0_value, a0_grad[1], ar_value, ar_grad[0], ar_grad[1]
+    return a0_value, a0_t, ar_value, ar_grad[0], ar_grad[1]
 
 
 def alpha_derivatives(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> AlphaDerivatives:
@@ -222,20 +227,21 @@ def alpha_derivatives(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Al
     tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
     x = jnp.stack([delta, tau])
 
-    def a0(v: Array) -> Array:
-        return ideal_alpha(fluid, v[0], v[1])
+    # Only in tau: the slope of ln(delta) is infinite in the ideal-gas limit, and unused.
+    def a0(tau: Array) -> Array:
+        return ideal_alpha(fluid, delta, tau)
 
     def ar(v: Array) -> Array:
         return residual_alpha(fluid, v[0], v[1])
 
-    a0_value, a0_grad = jax.value_and_grad(a0)(x)
-    a0_hess = jax.hessian(a0)(x)
+    a0_value, a0_t = jax.value_and_grad(a0)(tau)
+    a0_tt = jax.grad(jax.grad(a0))(tau)
     ar_value, ar_grad = jax.value_and_grad(ar)(x)
     ar_hess = jax.hessian(ar)(x)
     return AlphaDerivatives(
         a0=a0_value,
-        a0_t=a0_grad[1],
-        a0_tt=a0_hess[1, 1],
+        a0_t=a0_t,
+        a0_tt=a0_tt,
         ar=ar_value,
         ar_d=ar_grad[0],
         ar_dd=ar_hess[0, 0],

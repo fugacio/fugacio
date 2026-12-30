@@ -22,6 +22,8 @@ JAX compiles a program the first time it sees a new structure. Fugacio arranges 
 | Rigorous column | Stage count, components, condenser and reboiler types, kinds of specification, and the stages of feeds, side draws, and duties | Feed streams and specification values |
 | Saved-case unit | Fixed settings of the unit | Bound parameter values, names, and the case itself |
 
+A gradient compiles a program for the derivative as well, the first time you ask for it.
+
 A new structure compiles again. For example, a heater on `duty` is a different program from a heater on `t_out`, and so is a package with another component. Adding a unit or a tear to a `Flowsheet` rebuilds its graph but keeps the compiled units.
 
 ### Keep compiled code on disk
@@ -154,7 +156,7 @@ If a study runs out of memory:
 
 None of these changes the equations or the acceptance checks. The single largest compilation still sets the floor. The [benchmarks](benchmarks.md) give an idea of where that is.
 
-JAX keeps every kernel it compiles until the process ends. A column with a new number of stages, set of components, or kind of specification adds about 300 MB. Columns, flowsheets, and optimizers release the old kernels if the process gets close to the number of memory maps that Linux allows, because XLA would otherwise stop the program. Anything you use again then compiles again, or loads from the [cache on disk](#keep-compiled-code-on-disk). To free the memory earlier, call `jax.clear_caches()`.
+JAX keeps every kernel it compiles until the process ends. A column with a new number of stages, set of components, or kind of specification adds about 300 MB. Columns, flowsheets, and optimizers release the old kernels if the process gets close to the number of memory maps that Linux allows, because XLA would otherwise stop the program. Anything you use again then compiles again, or loads from the [cache on disk](#keep-compiled-code-on-disk). A plant with several columns can need more maps than the default limit of 65,530, and then it compiles again at each design point. If a long study doesn't get faster after its second point, raise the limit with `sudo sysctl vm.max_map_count=262144`. To free the memory earlier, call `jax.clear_caches()`.
 
 ## Profile a case
 

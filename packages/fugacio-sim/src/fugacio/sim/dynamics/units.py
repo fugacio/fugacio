@@ -37,6 +37,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim.numerics import clamp
 from fugacio.sim.properties import (
     Model,
     _composition,
@@ -188,7 +189,8 @@ class LevelTank(DynamicUnit):
     at a commanded molar flow (``outlet="pump"``, manipulated variable ``"flow"``)
     or through a valve whose discharge follows a Torricelli law
     (``outlet="valve"``, manipulated variable ``"opening"`` in ``[0, 1]``); the
-    outlet always carries the well-mixed holdup composition. The liquid level is
+    outlet always carries the well-mixed holdup composition, at the tank's own ``t`` (K),
+    whatever the temperature of the inlet. The liquid level is
     inferred from the holdup volume and the tank cross-sectional ``area`` using the
     real liquid density.
 
@@ -240,11 +242,17 @@ class LevelTank(DynamicUnit):
         molar_mass = jnp.sum(z * mw) * 1e-3
         return molar_mass / rho_mass
 
+    def _volume(self, n: Array) -> Array:
+        """Liquid volume (m^3). An empty tank starts to fill with what's added to it."""
+        total = jnp.sum(n)
+        pure = jax.vmap(self._molar_volume)(jnp.eye(n.shape[0]))
+        return jnp.where(total > 0.0, total * self._molar_volume(n), n @ pure)
+
     def measured(self, state: Array) -> dict[str, Array]:
         """Return the measurements that controllers can read."""
-        n = jnp.clip(state, 0.0, None)
+        n = clamp(state, 0.0)
         total = jnp.sum(n)
-        volume = total * self._molar_volume(n)
+        volume = self._volume(n)
         return {"level": volume / jnp.asarray(self.area), "volume": volume, "holdup": total}
 
     def evaluate(
@@ -256,24 +264,24 @@ class LevelTank(DynamicUnit):
     ) -> UnitStep:
         """Return the state derivative, outlet streams, and all measurements."""
         self.check_controls(controls)
-        n = jnp.clip(state, 0.0, None)
+        n = clamp(state, 0.0)
         total = jnp.sum(n)
         v_molar = self._molar_volume(n)
-        volume = total * v_molar
+        volume = self._volume(n)
         level = volume / jnp.asarray(self.area)
 
         if self.outlet == "pump":
             f_out = _control(controls, "flow", self.flow_setpoint)
         else:
-            opening = jnp.clip(_control(controls, "opening", 0.0), 0.0, 1.0)
+            opening = clamp(_control(controls, "opening", 0.0), 0.0, 1.0)
             f_out = jnp.asarray(self.valve_cv) * opening * _root(level) / v_molar
-        f_out = jnp.where(total > 0.0, jnp.clip(f_out, 0.0, None), 0.0)
+        f_out = jnp.where(total > 0.0, clamp(f_out, 0.0), 0.0)
 
         flows = [f_out * _composition(n)]
         if self.height is not None:
             # Francis' formula for a sharp-crested weir, in SI units.
             head = level - jnp.asarray(self.height)
-            spill = _WEIR * jnp.asarray(self.weir_length) * jnp.clip(head, 0.0, None) * _root(head)
+            spill = _WEIR * jnp.asarray(self.weir_length) * clamp(head, 0.0) * _root(head)
             flows.append(spill / v_molar * _composition(n))
         dn = _sum_inlets(inlets, self.components) - sum(flows)
         t, p = jnp.asarray(self.t), jnp.asarray(self.p)
@@ -516,7 +524,8 @@ class DynamicCSTR(DynamicUnit):
         excess = sum((jnp.sum(s.n * cp) * (s.t - state.t) for s in inlets), jnp.asarray(0.0))
         rise = excess / jnp.where(flow > 0.0, flow, 1.0)
 
-        conc = jnp.clip(state.c, 0.0, None)
+        # A rate law has no slope at a concentration of exactly zero, so leave a trace.
+        conc = clamp(state.c, 0.0) + 1e-30
         rates = jnp.stack([law.rate(state.t, conc) for law in laws])
         gen = rates @ nu
         dc = (inflow - q * state.c) / v + gen
@@ -586,7 +595,7 @@ class GasReceiver(DynamicUnit):
 
     def measured(self, state: Array) -> dict[str, Array]:
         """Return the measurements that controllers can read."""
-        total = jnp.sum(jnp.clip(state, 0.0, None))
+        total = jnp.sum(clamp(state, 0.0))
         return {
             "pressure": total * R * jnp.asarray(self.t) / jnp.asarray(self.volume),
             "holdup": total,
@@ -601,16 +610,16 @@ class GasReceiver(DynamicUnit):
     ) -> UnitStep:
         """Return the state derivative, outlet streams, and all measurements."""
         self.check_controls(controls)
-        n = jnp.clip(state, 0.0, None)
+        n = clamp(state, 0.0)
         total = jnp.sum(n)
         pressure = total * R * jnp.asarray(self.t) / jnp.asarray(self.volume)
 
         if self.outlet == "flow":
             f_out = _control(controls, "flow", self.flow_setpoint)
         else:
-            opening = jnp.clip(_control(controls, "opening", 0.0), 0.0, 1.0)
+            opening = clamp(_control(controls, "opening", 0.0), 0.0, 1.0)
             f_out = jnp.asarray(self.valve_cv) * opening * _root(pressure - self.p_down)
-        f_out = jnp.where(total > 0.0, jnp.clip(f_out, 0.0, None), 0.0)
+        f_out = jnp.where(total > 0.0, clamp(f_out, 0.0), 0.0)
 
         out = f_out * _composition(n)
         dn = _sum_inlets(inlets, self.components) - out
@@ -673,7 +682,7 @@ class DynamicFlash(DynamicUnit):
 
     def measured(self, state: Array) -> dict[str, Array]:
         """Return the measurements that controllers can read."""
-        m = jnp.clip(state, 0.0, None)
+        m = clamp(state, 0.0)
         return {"holdup": jnp.sum(m), "x": _composition(m)}
 
     def evaluate(
@@ -685,15 +694,15 @@ class DynamicFlash(DynamicUnit):
     ) -> UnitStep:
         """Return the state derivative, outlet streams, and all measurements."""
         self.check_controls(controls)
-        m = jnp.clip(state, 0.0, None)
+        m = clamp(state, 0.0)
         total = jnp.sum(m)
         x = _composition(m)
         pkg = resolve_package(self.components, self.model)
         # Below the bubble point, this is the incipient vapor, so it's continuous where the
         # drum settles.
         y = pkg.flash_pt(jnp.asarray(self.t), jnp.asarray(self.p), x).y
-        v_draw = jnp.clip(_control(controls, "vapor_draw", self.vapor_draw), 0.0, None)
-        l_draw = jnp.clip(_control(controls, "liquid_draw", self.liquid_draw), 0.0, None)
+        v_draw = clamp(_control(controls, "vapor_draw", self.vapor_draw), 0.0)
+        l_draw = clamp(_control(controls, "liquid_draw", self.liquid_draw), 0.0)
         holds = jnp.where(total > 0.0, 1.0, 0.0)  # nothing leaves an empty drum
         v_draw, l_draw = holds * v_draw, holds * l_draw
         # A vapor that isn't drawn can't affect the balance, even if it doesn't exist.

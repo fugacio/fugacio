@@ -98,7 +98,30 @@ jax.grad(vapor_fraction)(12e5) * 1e5  # 0.0, all liquid
 
 An optimizer that starts where the drum is all liquid sees a slope of zero and can't tell which way to move. Start it inside the two-phase region, or set bounds that keep it there.
 
+**A round number sits on a corner.** A valve that's exactly shut, a cost at the end of its range, and two streams at the same temperature all have a different slope on each side. You get the slope of one side, never the average of both. At a limit, it's the side inside the range:
+
+```python
+from fugacio.sim import bare_module_cost
+
+def cost(area):
+    return bare_module_cost("heat_exchanger", area).bare_module
+
+jax.grad(cost)(1000.0)  # $743 for each m^2, just inside the range
+jax.grad(cost)(1001.0)  # 0.0, because the cost stays flat outside it
+```
+
 **A constraint switches on or off.** The derivative of an optimum jumps when the set of active constraints changes.
+
+**A component is absent.** Most derivatives with respect to its flow are exact, so you can ask what adding some of it would do. There are two exceptions, where the true slope is infinite:
+
+- The entropy of a mixture contains \(x \ln x\). Fugacio leaves out the infinite part, so the entropy, the Gibbs energy, and an isentropic flash report a finite slope that isn't the real one.
+- A reaction order below 1 makes the rate rise infinitely fast from zero. The reported slope is 0.
+
+If you need one of those, start from a trace of the component, such as a mole fraction of 1e-6. Derivatives with respect to the components that are present aren't affected.
+
+**A stream is empty.** It has no composition, so units assume equal amounts of every component, and derivatives with respect to its flows are rough. All the others are exact.
+
+**A correlation reaches the critical point.** The heat of vaporization and the surface tension fall to zero there with an infinite slope. At the critical temperature and above, Fugacio reports the value and slope of the far side: zero.
 
 **The solution isn't unique.** A pure fluid at its boiling point can have any vapor fraction at the same temperature and pressure. Specify enthalpy or vapor fraction instead. [Reliability](reliability.md#keep-a-streams-phase-state) explains how.
 
