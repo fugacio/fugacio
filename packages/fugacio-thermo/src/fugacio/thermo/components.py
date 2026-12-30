@@ -6641,6 +6641,7 @@ SYNONYMS: dict[str, str] = {
     "n-propanol": "1-propanol",
     "propanone": "acetone",
     "propene": "propylene",
+    "steam": "water",
     "sulphur dioxide": "sulfur dioxide",
     "teg": "triethylene glycol",
     "tert-amyl methyl ether": "tame",

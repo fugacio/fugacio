@@ -23,7 +23,7 @@ package_for(("propane", "n-butane"))            # Peng-Robinson, the default
 package_for(("ethanol", "water"), "nrtl")
 package_for(("acetone", "chloroform"), "unifac")
 package_for(("methanol", "n-hexane"), "pcsaft")
-package_for(("water",), "iapws")
+package_for(("propane",), "reference")
 ```
 
 | Mixture | Method | Why |
@@ -33,7 +33,7 @@ package_for(("water",), "iapws")
 | Similar liquids at low pressure | `"ideal"` | Raoult's law, with measured vapor pressures |
 | Polar liquids with no data | `"unifac"`, `"dortmund"` | Predicts from molecular structure |
 | Hydrogen bonding with gases or at pressure | `"pcsaft"` | Models association directly |
-| One pure fluid, such as steam | `"iapws"` | Reference accuracy, for any [reference fluid](reference-fluids.md) |
+| One pure fluid, such as steam or a refrigerant | `"reference"`, or `"iapws"` for water | The most accurate, for any [reference fluid](reference-fluids.md) |
 
 `"rk"` and `"vdw"` select the Redlich-Kwong and van der Waals equations, which are mainly useful for teaching.
 
