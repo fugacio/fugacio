@@ -157,3 +157,19 @@ jax.grad(square_root)(4.0)  # 0.25
 ```
 
 `fixed_point_with_info` does the same for \(x = g(x, \theta)\), and `bracketed_root_with_info` for a scalar root inside known bounds. The [solver reference](api/thermo/solvers.md) covers their options.
+
+These solvers can be differentiated twice as well. If you have a solver that isn't written in this form, pass its detached answer to `implicit_solution` rather than writing a `jax.custom_jvp` that returns it. JAX drops such a rule inside a loop when you ask for a second derivative in reverse mode, and it treats the answer as a constant from then on:
+
+```python
+from fugacio.thermo.implicit import implicit_solution
+
+def square_root(a):
+    root = jax.lax.stop_gradient(jnp.sqrt(a))  # any solver
+    return implicit_solution(lambda x, a: x**2 - a, root, a, jnp.asarray(True))
+
+def total(a):
+    add = lambda carry, share: (carry + square_root(share * a), None)
+    return jax.lax.scan(add, 0.0, jnp.array([0.25, 0.75]))[0]
+
+jax.grad(jax.grad(total))(4.0)  # -0.0427
+```
