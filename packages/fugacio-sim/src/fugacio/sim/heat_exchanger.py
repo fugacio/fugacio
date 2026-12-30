@@ -40,7 +40,7 @@ from fugacio.sim.economics import lmtd
 from fugacio.sim.numerics import clamp, smallest
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.stream import Stream
-from fugacio.sim.units import flash_drum
+from fugacio.sim.units import warn_if_unstable
 from fugacio.thermo import PropertyPackage
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.constants import R
@@ -129,35 +129,26 @@ def _nonempty(stream: Stream) -> Stream:
     )
 
 
-def _outlet_temperature(
-    pkg: PropertyPackage, stream: Stream, h_molar: Array, p_out: Array
-) -> Array:
-    return pkg.flash_ph(p_out, h_molar, stream.z, t_init=stream.t).t
+def _state(pkg: PropertyPackage, stream: Stream, h_molar: Array, p: Array) -> tuple[Array, Array]:
+    """Temperature, and the vapor of each component per mole of the stream."""
+    state = pkg.flash_ph(p, h_molar, stream.z, t_init=stream.t)
+    return state.t, state.beta * state.y
 
 
 def _outlet_stream(
-    pkg: PropertyPackage,
-    stream: Stream,
-    temperature: Array,
-    pressure: Array,
-    duty: Array,
+    pkg: PropertyPackage, stream: Stream, temperature: Array, pressure: Array, vapor: Array
 ) -> Stream:
-    """Reuse a curve's solved mixture temperature when resolving its inventory.
+    """The outlet with the phases that the curve's flash found.
 
-    Pure-fluid saturation still needs the PH flash to determine quality: a PT
-    flash cannot recover that inventory from the plateau temperature alone.
+    The temperature alone doesn't give them where a stream boils over a narrow range, as a
+    pure fluid does.
     """
-    if pkg.n_components == 1:
-        nonempty = _nonempty(stream)
-        enthalpy = molar_enthalpy(nonempty, model=pkg) + duty / jnp.maximum(
-            stream.total, _FLOW_FLOOR
-        )
-        result = pkg.flash_ph(pressure, enthalpy, nonempty.z, t_init=stream.t)
-        return Stream(
-            stream.n, result.t, pressure, stream.components, result.beta * stream.total * result.y
-        )
-    vapor, _ = flash_drum(stream, temperature, pressure, model=pkg)
-    return Stream(stream.n, temperature, pressure, stream.components, vapor.n)
+    vapor_n = vapor * stream.total
+    state = (temperature, pressure, stream.components)
+    if pkg.n_components > 1:
+        liquid = Stream(stream.n - vapor_n, *state, jnp.zeros_like(vapor_n))
+        warn_if_unstable(pkg, Stream(vapor_n, *state, vapor_n), liquid)
+    return Stream(stream.n, *state, vapor_n)
 
 
 @partial(compile_kernel, static_argnames=("zones", "flow"))
@@ -173,14 +164,16 @@ def _curves(
     h_cold_in: Array,
     p_hot_out: Array,
     p_cold_out: Array,
-) -> tuple[Array, Array]:
-    """Hot and cold temperatures at ``zones + 1`` positions along the exchanger.
+) -> tuple[Array, Array, Array, Array]:
+    """Hot and cold temperatures along the exchanger, and the vapor in both outlets.
 
+    There are ``zones + 1`` positions.
     Position 0 is the hot inlet. The hot stream has given up ``k/zones`` of the
     duty at position ``k``; counter-current, the cold stream there has absorbed
     ``(zones - k)/zones`` of it (it enters at the far end), parallel it has
     absorbed ``k/zones``. Pressure drops are distributed linearly in each
-    stream's flow direction; the inlet endpoints retain their supplied states.
+    stream's flow direction; the inlet endpoints retain their supplied states. The vapor
+    is that of each component, per mole of the stream.
     """
     frac = jnp.linspace(0.0, 1.0, zones + 1)
     cold_frac = (1.0 - frac) if flow == "counter" else frac
@@ -208,10 +201,11 @@ def _curves(
         and jnp.asarray(a).dtype == jnp.asarray(b).dtype
         for a, b in zip(hot_leaves, cold_leaves, strict=True)
     )
+    cold_outlet = zones + 1 if flow == "counter" else -1
     if compatible:
         sides = [jnp.stack((a, b)) for a, b in zip(hot_leaves, cold_leaves, strict=True)]
 
-        def temperature(position: tuple[Array, Array]) -> Array:
+        def state(position: tuple[Array, Array]) -> tuple[Array, Array]:
             side, fraction = position
             pkg, stream, enthalpy, p_out, change = jax.tree_util.tree_unflatten(
                 hot_tree, [leaf[side] for leaf in sides]
@@ -219,30 +213,30 @@ def _curves(
             pressure = stream.p + fraction * (p_out - stream.p)
             return lax.cond(
                 fraction == 0.0,
-                lambda _: stream.t,
-                lambda _: _outlet_temperature(pkg, stream, enthalpy + fraction * change, pressure),
+                lambda _: (stream.t, jnp.zeros_like(stream.n)),
+                lambda _: _state(pkg, stream, enthalpy + fraction * change, pressure),
                 None,
             )
 
         positions = (jnp.repeat(jnp.arange(2), zones + 1), jnp.concatenate((frac, cold_frac)))
-        values = lax.map(temperature, positions)
-        return values[: zones + 1], values[zones + 1 :]
+        t, vapor = lax.map(state, positions)
+        return t[: zones + 1], t[zones + 1 :], vapor[zones], vapor[cold_outlet]
 
-    def t_hot(fr: Array) -> Array:
+    def hot_state(fr: Array) -> tuple[Array, Array]:
         pressure = hot.p + fr * (p_hot_out - hot.p)
         return lax.cond(
             fr == 0.0,
-            lambda _: hot.t,
-            lambda _: _outlet_temperature(pkg_h, hot, h_hot_in - fr * q / n_hot, pressure),
+            lambda _: (hot.t, jnp.zeros_like(hot.n)),
+            lambda _: _state(pkg_h, hot, h_hot_in - fr * q / n_hot, pressure),
             None,
         )
 
-    def t_cold(fr: Array) -> Array:
+    def cold_state(fr: Array) -> tuple[Array, Array]:
         pressure = cold.p + fr * (p_cold_out - cold.p)
         return lax.cond(
             fr == 0.0,
-            lambda _: cold.t,
-            lambda _: _outlet_temperature(pkg_c, cold, h_cold_in + fr * q / n_cold, pressure),
+            lambda _: (cold.t, jnp.zeros_like(cold.n)),
+            lambda _: _state(pkg_c, cold, h_cold_in + fr * q / n_cold, pressure),
             None,
         )
 
@@ -250,9 +244,9 @@ def _curves(
     # sequentially over the positions; a Python loop would emit ``zones + 1``
     # copies of the nested solver and `vmap` would turn its phase-regime `switch`
     # into a `select` that evaluates non-existent phases.
-    t_h = lax.map(t_hot, frac)
-    t_c = lax.map(t_cold, cold_frac)
-    return t_h, t_c
+    t_h, hot_vapor = lax.map(hot_state, frac)
+    t_c, cold_vapor = lax.map(cold_state, cold_frac)
+    return t_h, t_c, hot_vapor[-1], cold_vapor[0 if flow == "counter" else -1]
 
 
 def _driving_force(t_h: Array, t_c: Array) -> Array:
@@ -324,14 +318,14 @@ def _report(
 def _curve_functions(spec: str, zones: int, flow: str) -> tuple[Any, Any]:
     """Stable callbacks share the same compiled curves at every duty trial."""
 
-    def curves(q: Array, th: Any) -> tuple[Array, Array]:
+    def curves(q: Array, th: Any) -> tuple[Array, Array, Array, Array]:
         pkg_h, pkg_c, hot, cold, hh, hc, ph, pc = th
         return _curves(q, zones, flow, hot, cold, pkg_h, pkg_c, hh, hc, ph, pc)
 
     def residual(frac: Array, th: Any) -> Array:
         """Positive while the exchanger can transfer more than ``frac`` of the duty cap."""
         th_curves, q_max, target = th
-        t_h, t_c = curves(frac * q_max, th_curves)
+        t_h, t_c, *_ = curves(frac * q_max, th_curves)
         if spec == "min_approach":
             inlets = jnp.abs(th_curves[2].t - th_curves[3].t)
             return (smallest(t_h - t_c) - target) / jnp.where(inlets > 0.0, inlets, 1.0)
@@ -353,8 +347,8 @@ def _solve(
     zones: int,
     flow: str,
     tol: float,
-) -> tuple[Array, Array, Array, Array, Array, Array]:
-    """Duty, both temperature curves, the outlet pressures, and the missed specification.
+) -> tuple[Array, tuple[Array, Array, Array, Array], Array, Array, Array]:
+    """Duty, what `_curves` returns, the outlet pressures, and the missed specification.
 
     The last result is zero when the exchanger meets its specification. Otherwise, the
     duty is as close as the second law allows.
@@ -403,8 +397,7 @@ def _solve(
             wanted = cold.total * (pkg_c.mixture_enthalpy(value, p_cold_out, cold.z) - h_cold_in)
         q = clamp(wanted, 0.0, q_max)
         miss = jnp.abs(q - wanted) / jnp.maximum(jnp.abs(wanted), 1e-3 * q_max)
-    t_h, t_c = curves(q, theta_curves)
-    return q, t_h, t_c, p_hot_out, p_cold_out, miss
+    return q, curves(q, theta_curves), p_hot_out, p_cold_out, miss
 
 
 def heat_exchanger(
@@ -515,7 +508,7 @@ def heat_exchanger(
     else:
         spec, value = "ua", jnp.asarray(area, dtype=float) * jnp.asarray(u, dtype=float)
 
-    q, t_h, t_c, p_hot_out, p_cold_out, miss = _solve(
+    q, (t_h, t_c, hot_vapor, cold_vapor), p_hot_out, p_cold_out, miss = _solve(
         pkg_h,
         pkg_c,
         _nonempty(hot),
@@ -528,8 +521,9 @@ def heat_exchanger(
         flow=flow,
         tol=tol,
     )
-    hot_out = _outlet_stream(pkg_h, hot, t_h[-1], p_hot_out, -q)
-    cold_out = _outlet_stream(pkg_c, cold, t_c[0] if flow == "counter" else t_c[-1], p_cold_out, q)
+    t_cold_end = t_c[0] if flow == "counter" else t_c[-1]
+    hot_out = _outlet_stream(pkg_h, hot, t_h[-1], p_hot_out, hot_vapor)
+    cold_out = _outlet_stream(pkg_c, cold, t_cold_end, p_cold_out, cold_vapor)
     dt = t_h - t_c
     force = _driving_force(t_h, t_c)
     open_ = force > 0.0
