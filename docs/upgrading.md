@@ -111,6 +111,7 @@ Some results change too:
 | `margules_excess_gibbs`, `volume_fractions`, `gibbs_ig_mixture`, `energy_flash_report`, and `saturation_fugacity_coefficient` from `fugacio.thermo` | Import them from `fugacio.thermo.activity` (the first two), `.ideal`, `.package`, and `.reference` |
 | `equilibrium.classify_trivial(z, k, beta, k_wilson, z_factor)` | `equilibrium.classify_single_phase(z, k_wilson, z_factor)` |
 
+- With an activity model and `vapor="eos"`, a compressed liquid no longer flashes to a "vapor" that is a liquid root of the cubic equation. Water at 300 K and 50 bar did. The vapor now ends where the equation loses it.
 - Ideal-gas heat capacities of the common gases and solvents follow the TRC tables within 0.4% from cryogenic temperatures to 1500 K. They were up to four times too low in the cold.
 - Peng-Robinson and SRK use the database's interaction parameters by default, as PC-SAFT already did. They used to take every \(k_{ij}\) as zero, which gave the bubble pressure of methane and carbon dioxide an RMS error of 14.6% instead of 0.5%. A pair without a fitted value still gets zero. For the old behavior, pass `use_database_kij=False` to `package_for`, or put it in a saved case's `options`.
 - Peng-Robinson, SRK, and Redlich-Kwong use exact constants, such as 0.4572355 instead of 0.45724, so that their critical point falls exactly on \(T_c\) and \(P_c\). Results change by about 0.01%.

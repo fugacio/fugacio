@@ -343,6 +343,59 @@ def compressibility(
     return compress_factor(big_a, big_b, eos.u, eos.w, is_vapor(phase))
 
 
+def vapor_limit_pressure(
+    eos: CubicEOS,
+    t: ArrayLike,
+    x: Array,
+    tc: Array,
+    pc: Array,
+    omega: Array,
+    *,
+    kij: Array | None = None,
+) -> Array:
+    """The highest pressure at which the equation still has a vapor (Pa).
+
+    Below the critical temperature of the mixture's one fluid, an isotherm rises to a
+    maximum, where a vapor stops being mechanically stable. Above that pressure, the only
+    root is a liquid. This returns the pressure at 90% of the density of the maximum, so that
+    the vapor root there still has finite derivatives.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        The pressure, or infinity above the critical temperature, where there's no limit.
+    """
+    big_a, big_b, *_, b_mix, _ = _ab_mixture(eos, t, 1.0, x, tc, pc, omega, kij)
+    q = big_a / big_b
+    subcritical = q > eos.omega_a / eos.omega_b
+    q = jnp.where(subcritical, q, 2.0 * eos.omega_a / eos.omega_b)
+
+    # With eta = b / V, the slope of the isotherm is zero where q * rise(eta) = 1.
+    def rise(eta: Array) -> Array:
+        denominator = 1.0 + eos.u * eta + eos.w * eta**2
+        return eta * (2.0 + eos.u * eta) * (1.0 - eta) ** 2 / denominator**2
+
+    def newton(eta: Array, q: Array) -> Array:
+        value, slope = jax.jvp(rise, (eta,), (jnp.ones_like(eta),))
+        return eta - (value - 1.0 / q) / slope
+
+    # The steps climb toward the root from zero and never pass it.
+    fixed = jax.lax.stop_gradient(q)
+    eta = jax.lax.fori_loop(0, 10, lambda _, eta: newton(eta, fixed), jnp.zeros_like(q))
+    # Two more steps give the first and second derivatives of the root.
+    eta = 0.9 * newton(newton(jax.lax.stop_gradient(eta), q), q)
+    reduced = eta / (1.0 - eta) - q * eta**2 / (1.0 + eos.u * eta + eos.w * eta**2)
+    return jnp.where(subcritical, reduced * R * jnp.asarray(t) / b_mix, jnp.inf)
+
+
 def ln_phi_mixture(
     eos: CubicEOS,
     t: ArrayLike,

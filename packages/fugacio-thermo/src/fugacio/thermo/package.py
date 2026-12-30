@@ -90,6 +90,7 @@ from fugacio.thermo.gammaphi import (
     dew_temperature_gamma_with_info,
     flash_pt_gamma_with_info,
     reference_domain,
+    vapor_pressure_limit,
 )
 from fugacio.thermo.helmholtz.fluids import HelmholtzFluid, in_published_range
 from fugacio.thermo.helmholtz.props import ln_fugacity_coefficient as _hf_ln_phi
@@ -1508,6 +1509,20 @@ class GammaPhiPackage(_PackageBase):
             phi_saturation=self.phi_saturation,
         )
 
+    def _vapor_pressure(self, t: ArrayLike, p: ArrayLike, y: Array) -> Array:
+        """The pressure at which the cubic equation still has a vapor; ``p`` if it has one."""
+        return vapor_pressure_limit(
+            self.eos,
+            t,
+            p,
+            y,
+            self.tc,
+            self.pc,
+            self.omega,
+            self.kij,
+            self.vapor_pressure.condensable,
+        )
+
     def _liquid_reference(self, t: ArrayLike, p: ArrayLike) -> Array:
         """Composition-independent ``ln f^{0,L} - ln P`` of the liquid branch."""
         return self._ln_reference(t, p) - jnp.log(jnp.asarray(p))
@@ -1524,7 +1539,15 @@ class GammaPhiPackage(_PackageBase):
         if self.vapor == "ideal":
             return jnp.zeros_like(x)
         ln_phi, _ = ln_phi_mixture(
-            self.eos, t, p, x, self.tc, self.pc, self.omega, phase="vapor", kij=self.kij
+            self.eos,
+            t,
+            self._vapor_pressure(t, p, x),
+            x,
+            self.tc,
+            self.pc,
+            self.omega,
+            phase="vapor",
+            kij=self.kij,
         )
         return ln_phi
 
@@ -1572,7 +1595,7 @@ class GammaPhiPackage(_PackageBase):
                     + residual_properties(
                         self.eos,
                         t_arr,
-                        p,
+                        self._vapor_pressure(t_arr, p, x),
                         x,
                         self.tc,
                         self.pc,
@@ -1596,7 +1619,7 @@ class GammaPhiPackage(_PackageBase):
                     + residual_properties(
                         self.eos,
                         t_arr,
-                        p,
+                        self._vapor_pressure(t_arr, p, x),
                         x,
                         self.tc,
                         self.pc,
@@ -1618,9 +1641,11 @@ class GammaPhiPackage(_PackageBase):
             return jnp.sum(x * self.vapor_pressure.liquid_volumes(v_l))
         if self.vapor == "ideal":
             return R * t_arr / jnp.asarray(p, dtype=float)
-        return molar_volume(
-            self.eos, t_arr, p, x, self.tc, self.pc, self.omega, phase="vapor", kij=self.kij
+        limit = self._vapor_pressure(t_arr, p, x)
+        volume = molar_volume(
+            self.eos, t_arr, limit, x, self.tc, self.pc, self.omega, phase="vapor", kij=self.kij
         )
+        return volume * limit / jnp.asarray(p, dtype=float)
 
     def _kw(self) -> dict[str, Any]:
         return {
