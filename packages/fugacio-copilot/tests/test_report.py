@@ -15,6 +15,7 @@ from fugacio.copilot import (
 )
 from fugacio.sim import Stream, bare_module_cost
 from fugacio.sim.design import FlowsheetOptResult
+from fugacio.thermo.diagnostics import residual_report
 
 
 def test_stream_table_has_components_and_columns() -> None:
@@ -35,13 +36,13 @@ def test_summarize_optimization_flowsheet_result() -> None:
         theta={"reflux": jnp.asarray(1.8)},
         streams={},
         objective=jnp.asarray(123456.0),
-        converged=jnp.asarray(True),
-        n_iter=jnp.asarray(12),
+        report=residual_report(jnp.zeros(1), iterations=12),
     )
     md = summarize_optimization(res, title="Column design")
     assert "Column design" in md
     assert "123456" in md.replace(",", "")
     assert "reflux" in md
+    assert "Converged: **True**" in md and "Iterations: 12" in md
 
 
 def test_summarize_economics_table_and_tac() -> None:
