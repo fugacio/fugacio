@@ -106,7 +106,10 @@ def _linearize(
         # Statuses and counts have no tangents, which a compiled function couldn't return.
         # A result that ignores the inputs would leave a tracer in the linear map.
         bond = _bond(varied)
-        return [jnp.asarray(x, dtype=float) + bond for x in jax.tree_util.tree_leaves(result)]
+        return [
+            jnp.asarray(x, dtype=jnp.promote_types(jnp.result_type(x), float)) + bond
+            for x in jax.tree_util.tree_leaves(result)
+        ]
 
     varied = [x for on, x in zip(active, moving, strict=True) if on]
     leaves, linear = jax.linearize(value, varied)
@@ -161,7 +164,7 @@ def _evaluate_jvp(call: _Call, primals: Any, tangents: Any) -> Any:
     return value, jax.tree_util.tree_unflatten(
         structure,
         [
-            next(pushed) if keep else zero_from_primal(x, symbolic_zeros=True)
+            next(pushed).astype(x.dtype) if keep else zero_from_primal(x, symbolic_zeros=True)
             for keep, x in zip(kept, leaves, strict=True)
         ],
     )
