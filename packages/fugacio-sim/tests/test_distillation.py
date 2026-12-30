@@ -565,3 +565,15 @@ def test_nitrogen_strips_propane_from_an_oil() -> None:
     )
     assert int(column.report.iterations) <= 10
     assert float(column.distillate.n[1]) > 9.9
+
+
+@pytest.mark.parametrize(
+    ("gas_flow", "oil_flow", "p", "message"),
+    [(10.0, 1000.0, 10e5, "all of the gas can dissolve"), (1e5, 1.0, 1e5, "liquid can evaporate")],
+)
+def test_absorber_that_has_no_second_phase_says_so(gas_flow, oil_flow, p, message):
+    names = ("methane", "n-butane", "n-decane")
+    gas = Stream.from_fractions(names, jnp.array([0.9, 0.1, 0.0]), flow=gas_flow, t=310.0, p=p)
+    oil = Stream.from_fractions(names, jnp.array([0.0, 0.0, 1.0]), flow=oil_flow, t=295.0, p=p)
+    with pytest.raises(ConvergenceError, match=message):
+        absorber(gas=gas, liquid=oil, n_stages=6, p=p)
