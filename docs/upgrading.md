@@ -52,6 +52,8 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | Building a `SpecResult`, `FlowsheetOptResult`, `EOOptResult`, or `ODEResult` yourself, or unpacking one | They hold a `report` instead of flags and step counts. You can still read `converged`, and `n_iter` or `n_steps` |
 | `controller(simulate, manipulated=, controlled=, set_point=, lo=, hi=)` | `DesignSpec(manipulated=, measure=, target=, lo=, hi=)` |
 | `pressure=` in `steam_heating`, `cooling_water`, `steam_enthalpy`, and `saturated_steam_temperature`; `temperature=` in `steam_enthalpy` | `p=` and `t=`, as in the unit operations |
+| `from fugacio.sim import Flash`, and the other equation-oriented blocks, with `Block`, `Context`, and `Scales` | `from fugacio.sim.eo import Flash`. `EOFlowsheet` is still in both |
+| `cylinder_volume`, `vapor_molar_volume_ideal`, `CEPCI_REF`, and `TEAR_METHODS` from `fugacio.sim` | Import them from `fugacio.sim.economics`, and `TEAR_METHODS` from `fugacio.sim.flowsheet` |
 | `--overrides` on `fugacio study` commands | Put the overrides in the study file; the option always failed |
 
 Some results change too:
@@ -257,7 +259,7 @@ SolveStatus(int(solved.report.status)).name  # "OUT_OF_DOMAIN"
 **Phase stability is always checked.** Every property package has a `stability` method that searches both its liquid and its vapor branch. As a result:
 
 - `flash_drum` warns with `PhysicalAcceptanceWarning` if an outlet would split again.
-- `flash_drum_checked`, in `fugacio.sim.acceptance`, audits the outlets, and its `check()` raises an error instead.
+- `flash_drum_checked` audits the outlets, and its `check()` raises an error instead.
 - `flash_lle` and `decanter` test a liquid before they split it.
 - A `Flowsheet` with a `model` audits every stream, and `solve()` raises `PhysicalAcceptanceError` if one fails.
 
