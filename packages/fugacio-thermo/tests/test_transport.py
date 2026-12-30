@@ -24,7 +24,7 @@ from fugacio.thermo.transport.diffusivity import (
 )
 from fugacio.thermo.transport.surface_tension import (
     brock_bird_surface_tension,
-    mixture_surface_tension,
+    liquid_mixture_surface_tension,
     surface_tensions,
     winterfeld_scriven_davis,
 )
@@ -215,7 +215,7 @@ class TestSurfaceTension:
     def test_mixture_between_pure_values(self) -> None:
         comps = ["ethanol", "water"]
         sigma = surface_tensions(comps, 298.15)
-        mid = float(mixture_surface_tension(comps, 298.15, jnp.array([0.5, 0.5])))
+        mid = float(liquid_mixture_surface_tension(comps, 298.15, jnp.array([0.5, 0.5])))
         assert float(jnp.min(sigma)) < mid < float(jnp.max(sigma))
 
 

@@ -66,7 +66,7 @@ def test_a_discarded_failure_contributes_a_zero_gradient(failed_first):
 def test_a_failed_solve_poisons_a_parameter_that_its_residual_ignores():
     def f(a):
         solved = newton_system_with_info(
-            lambda x, th: x**2 + 1.0 + jnp.where(th > 0, 0.0, th), jnp.array([1.0]), a
+            lambda x, th: x**2 + 1.0 + jnp.where(th > 0, 0.0, th), a, jnp.array([1.0])
         )
         return solved.value[0]
 
