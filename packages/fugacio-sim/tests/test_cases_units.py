@@ -279,6 +279,8 @@ def test_equipment_costs_match_the_correlations():
     run = solve(document)
     assert not run["checks"]["economics"]["accepted"]
     assert not run["equipment"]["drum"]["in_range"]
+    [issue] = run["checks"]["economics"]["issues"]
+    assert "its size is 5000 m^3" in issue and "volume of 0.3 to 520 m^3" in issue
 
 
 def test_gamma_phi_options_reach_the_package():

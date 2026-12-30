@@ -152,3 +152,21 @@ def test_reports_and_comparisons_describe_a_failure():
     lines = rows(study.markdown())
     assert "| failed | 500 K | unavailable | unavailable | unavailable |" in lines
     assert "- Point 2: parameters.temperature: 500 K is above its upper bound of 400 K" in lines
+
+
+def test_a_failed_point_of_a_sweep_says_why():
+    case = example_case().to_dict()
+    case["parameters"]["drop"] = {
+        "default": q(0, "bar"),
+        "lower": q(0, "bar"),
+        "upper": q(500, "bar"),
+        "description": "pressure drop",
+    }
+    case["units"][0]["settings"]["dp"] = {"parameter": "drop"}
+    runner = CaseRunner(ProcessCase.from_dict(case))
+    grid = {"drop": [q(0, "bar"), q(400, "bar")]}
+    study = sweep(runner, grid)
+    good, bad = study.artifact["points"]
+    assert "error" not in good
+    assert "unit heater" in bad["error"]
+    assert f"Point 2: {bad['error']}" in render_artifact(study.artifact)
