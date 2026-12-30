@@ -17,6 +17,7 @@ from fugacio.thermo.acceptance import flash_pt_checked
 from fugacio.thermo.diagnostics import SolveStatus, nan_unless_converged, residual_report
 from fugacio.thermo.eos import PR
 from fugacio.thermo.implicit import gate_derivative, newton_system_with_info
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 X = jnp.array([0.5, 0.5])
 
@@ -84,7 +85,9 @@ def test_rejected_single_phase_flash_has_nan_derivatives():
 @pytest.mark.parametrize("form", ["value", "report"])
 def test_out_of_domain_flash_has_nan_derivatives(form):
     names = ("ethanol", "water")
-    pkg = gamma_phi_package(nrtl_from_database(list(names)), *_arrays(names))
+    pkg = gamma_phi_package(
+        nrtl_from_database(list(names)), *_arrays(names), vapor_pressure=vapor_pressures_for(names)
+    )
 
     def beta(t):
         if form == "value":

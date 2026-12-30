@@ -61,7 +61,7 @@ from fugacio.thermo.equilibrium import (
 )
 from fugacio.thermo.implicit import fixed_point_with_info, gate_tree, scanned_root_with_info
 from fugacio.thermo.reference import ln_liquid_reference_fugacity
-from fugacio.thermo.vapor_pressure import VaporPressure, ambrose_walton
+from fugacio.thermo.vapor_pressure import VaporPressure, given_or_estimated
 
 ArrayLike = Array | float
 
@@ -133,16 +133,14 @@ def gamma_phi_k_values(
         vapor: ``"ideal"`` (phi^V = 1) or ``"eos"``.
         poynting: Include the Poynting pressure correction in the reference.
         phi_saturation: Include the saturation fugacity coefficient in the reference.
-        vapor_pressure: Vapor pressures of the components. Without it, they're
-            estimated from the critical constants (`ambrose_walton`), which is not
-            accurate enough to compare with measurements.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
 
     Returns:
         K-values aligned with ``x``. Supercritical components carry values built
         on an extrapolated vapor pressure; see `reference_domain`.
     """
-    if vapor_pressure is None:
-        vapor_pressure = ambrose_walton(tc, pc, omega)
+    vapor_pressure = given_or_estimated(vapor_pressure, tc, pc, omega)
     ln_phi_l, ln_phi_v, _ = _phase_fugacities(
         model, t, p, x, y, tc, pc, omega, vapor_pressure, eos, kij, vapor, poynting, phi_saturation
     )
@@ -219,8 +217,8 @@ def bubble_pressure_gamma_with_info(
         vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
         poynting: Whether to correct the liquid for pressures above its vapor pressure.
         phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
-        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
-            critical constants.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
         tol: Convergence tolerance.
         max_iter: Largest number of iterations.
 
@@ -228,7 +226,7 @@ def bubble_pressure_gamma_with_info(
         The pressure (Pa) and the incipient composition, with a report.
     """
     x = jnp.asarray(x)
-    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
+    source = given_or_estimated(vapor_pressure, tc, pc, omega)
     psat = source.pressure(t)
     gamma0 = jnp.exp(model.ln_gamma(x, t))
     p0 = jnp.sum(x * gamma0 * psat)
@@ -322,8 +320,8 @@ def dew_pressure_gamma_with_info(
         vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
         poynting: Whether to correct the liquid for pressures above its vapor pressure.
         phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
-        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
-            critical constants.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
         tol: Convergence tolerance.
         max_iter: Largest number of iterations.
 
@@ -331,7 +329,7 @@ def dew_pressure_gamma_with_info(
         The pressure (Pa) and the incipient composition, with a report.
     """
     y = jnp.asarray(y)
-    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
+    source = given_or_estimated(vapor_pressure, tc, pc, omega)
     psat = source.pressure(t)
     p0 = 1.0 / jnp.sum(y / psat)
     x0 = y * p0 / psat
@@ -476,8 +474,8 @@ def bubble_temperature_gamma_with_info(
         vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
         poynting: Whether to correct the liquid for pressures above its vapor pressure.
         phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
-        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
-            critical constants.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
         t_min: Lower end of the search (K). Defaults to `default_temperature_bracket`.
         t_max: Upper end of the search (K).
         tol: Convergence tolerance.
@@ -488,7 +486,7 @@ def bubble_temperature_gamma_with_info(
         The temperature (K) and the incipient composition, with a report.
     """
     x = jnp.asarray(x)
-    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
+    source = given_or_estimated(vapor_pressure, tc, pc, omega)
     options: dict[str, Any] = {
         "eos": eos,
         "kij": kij,
@@ -582,8 +580,8 @@ def dew_temperature_gamma_with_info(
         vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
         poynting: Whether to correct the liquid for pressures above its vapor pressure.
         phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
-        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
-            critical constants.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
         t_min: Lower end of the search (K). Defaults to `default_temperature_bracket`.
         t_max: Upper end of the search (K).
         tol: Convergence tolerance.
@@ -594,7 +592,7 @@ def dew_temperature_gamma_with_info(
         The temperature (K) and the incipient composition, with a report.
     """
     y = jnp.asarray(y)
-    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
+    source = given_or_estimated(vapor_pressure, tc, pc, omega)
     options: dict[str, Any] = {
         "eos": eos,
         "kij": kij,
@@ -721,8 +719,8 @@ def flash_pt_gamma_with_info(
         vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
         poynting: Whether to correct the liquid for pressures above its vapor pressure.
         phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
-        vapor_pressure: Vapor pressures of the components. Without them, they're estimated from the
-            critical constants.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
         tol: Convergence tolerance.
         max_iter: Largest number of iterations.
 
@@ -730,7 +728,7 @@ def flash_pt_gamma_with_info(
         The split and its report.
     """
     z = jnp.asarray(z)
-    source = ambrose_walton(tc, pc, omega) if vapor_pressure is None else vapor_pressure
+    source = given_or_estimated(vapor_pressure, tc, pc, omega)
     psat = source.pressure(t)
     gamma0 = jnp.exp(model.ln_gamma(z, t))
     k0 = gamma0 * psat / jnp.asarray(p)
