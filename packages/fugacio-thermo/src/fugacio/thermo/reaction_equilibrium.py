@@ -280,7 +280,7 @@ def equilibrium(
         tol,
         max_iter,
     )
-    solved = newton_system_with_info(residual, start, theta, tol, max_iter)
+    solved = newton_system_with_info(residual, theta, start, tol, max_iter)
     report = with_status(solved.report, ~valid, SolveStatus.INVALID_INPUT)
     report = report._replace(iterations=report.iterations + steps)
     ln_n, extent = solved.value[:size], total * solved.value[size:]

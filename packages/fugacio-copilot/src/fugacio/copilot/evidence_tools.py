@@ -18,11 +18,11 @@ from fugacio.copilot.registry import (
     pressure,
     temperature,
 )
-from fugacio.sim import METHODS, package_for
+from fugacio.sim import METHODS, package_evidence, package_for
 from fugacio.thermo.acceptance import AcceptancePolicy, flash_pt_checked, require_accepted
 from fugacio.thermo.experimental import corpus_manifest, grouped_split, load_corpus
 from fugacio.thermo.measured_regression import fit_measured_nrtl, validate_fit
-from fugacio.thermo.provenance import PackageEvidence, assess_applicability, database_evidence
+from fugacio.thermo.provenance import PackageEvidence, assess_applicability
 
 
 def measured_corpus() -> dict[str, Any]:
@@ -66,7 +66,7 @@ def inspect_thermodynamic_evidence(
     Returns:
         The evidence, as plain data.
     """
-    evidence = database_evidence(tuple(distinct(components)), method)
+    evidence = package_evidence(distinct(components), method)
     z = jnp.ones(len(components)) / len(components)
     return {
         "parameter_evidence": evidence.to_dict(),

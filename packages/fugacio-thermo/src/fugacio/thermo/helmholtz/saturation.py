@@ -151,7 +151,7 @@ def saturation_densities_with_info(fluid: HelmholtzFluid, t: ArrayLike) -> Solve
         ]
     )
     solved = newton_system_with_info(
-        _coexistence_residual, x0, (fluid, t), 1e-12, 60, stall_tol=_ROUNDOFF_FLOOR
+        _coexistence_residual, (fluid, t), x0, 1e-12, 60, stall_tol=_ROUNDOFF_FLOOR
     )
     # Slack: a saturation temperature at the triple-point pressure can round below it.
     domain = in_published_range(fluid, t) & (t < fluid.t_critical)
@@ -253,7 +253,7 @@ def boiling_state_with_info(fluid: HelmholtzFluid, p: ArrayLike) -> SolveResult:
         ]
     )
     solved = newton_system_with_info(
-        _boiling_residual, x0, (fluid, p), 1e-12, 60, stall_tol=_ROUNDOFF_FLOOR
+        _boiling_residual, (fluid, p), x0, 1e-12, 60, stall_tol=_ROUNDOFF_FLOOR
     )
     domain = (p >= fluid.p_triple) & (p < fluid.p_critical)
     report = with_status(solved.report, ~domain, SolveStatus.OUT_OF_DOMAIN)

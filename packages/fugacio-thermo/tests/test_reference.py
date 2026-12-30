@@ -1,4 +1,4 @@
-"""Pure-liquid reference fugacity: Raoult limit, Poynting, Henry's law."""
+"""Pure-liquid reference fugacity: Raoult limit and Poynting."""
 
 import jax.numpy as jnp
 import pytest
@@ -40,8 +40,3 @@ def test_corrections_keep_reference_positive_and_close_to_psat() -> None:
     ln_f = ref.ln_liquid_reference_fugacity(measured, 360.0, 2e5, omega)
     # Corrections are modest at low pressure: within ~10% of the plain Psat.
     assert float(jnp.max(jnp.abs(jnp.exp(ln_f) / measured.pressure(360.0) - 1.0))) < 0.1
-
-
-def test_henry_constant_is_positive() -> None:
-    h = ref.henry_constant(298.15, 100.0, -5000.0, -12.0, 0.0)
-    assert float(h) > 0.0

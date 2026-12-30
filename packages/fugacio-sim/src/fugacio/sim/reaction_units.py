@@ -701,7 +701,7 @@ def _fill_pressure(
         filled = _volume(n, t, ideal * jnp.exp(u[0]), package, system)
         return jnp.atleast_1d(jnp.log(filled / volume))
 
-    solved = newton_system_with_info(residual, jnp.zeros(1), theta, 1e-12, 60, stall_tol=1e-10)
+    solved = newton_system_with_info(residual, theta, jnp.zeros(1), 1e-12, 60, stall_tol=1e-10)
     return SolveResult(jnp.sum(n) * R * t / volume * jnp.exp(solved.value[0]), solved.report)
 
 

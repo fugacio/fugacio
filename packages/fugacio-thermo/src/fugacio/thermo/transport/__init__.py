@@ -17,7 +17,7 @@ from fugacio.thermo.transport.diffusivity import (
 )
 from fugacio.thermo.transport.surface_tension import (
     brock_bird_surface_tension,
-    mixture_surface_tension,
+    liquid_mixture_surface_tension,
     surface_tensions,
     winterfeld_scriven_davis,
 )
@@ -57,11 +57,11 @@ __all__ = [
     "grunberg_nissan_viscosity",
     "letsou_stiel_viscosity",
     "liquid_diffusivity",
+    "liquid_mixture_surface_tension",
     "liquid_mixture_thermal_conductivity",
     "liquid_mixture_viscosity",
     "liquid_thermal_conductivities",
     "liquid_viscosities",
-    "mixture_surface_tension",
     "sato_riedel_thermal_conductivity",
     "surface_tensions",
     "wassiljewa_mixture",

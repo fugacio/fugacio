@@ -148,7 +148,7 @@ from fugacio.thermo import newton_system_with_info
 
 def square_root(a):
     solved = newton_system_with_info(
-        lambda x, a: x**2 - a, jnp.array([1.0]), a, lower=jnp.array([0.0])
+        lambda x, a: x**2 - a, a, jnp.array([1.0]), lower=jnp.array([0.0])
     )
     return solved.value[0]
 

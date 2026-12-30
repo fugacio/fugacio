@@ -26,7 +26,7 @@ def _cubic(x: jax.Array, params: tuple) -> jax.Array:
 
 
 def _system(v: jax.Array, z: jax.Array) -> jax.Array:
-    return newton_system_with_info(_cubic, jnp.ones(1), (v, z)).value[0]
+    return newton_system_with_info(_cubic, (v, z), jnp.ones(1)).value[0]
 
 
 def _sites(v: jax.Array, z: jax.Array) -> jax.Array:

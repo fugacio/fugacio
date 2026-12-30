@@ -47,7 +47,7 @@ def qualify_ethanol_water() -> tuple[MeasuredFit, dict[str, Any]]:
     report = validate_fit(fit, test)
     report["id"] = "ethanol-water-publication-holdout"
     report["training_source"] = "10.1016/j.fluid.2011.06.009"
-    metrics, _ = prediction_errors(nrtl_from_database(list(fit.components), strict=True), test)
+    metrics, _ = prediction_errors(nrtl_from_database(list(fit.components)), test)
     report["curated_nrtl"] = {
         "accepted": all(v <= report["limits"][k] for k, v in metrics.items()),
         "metrics": metrics,
@@ -106,7 +106,7 @@ def measured_matrix() -> list[dict[str, Any]]:
             ],
         }
         try:
-            model = nrtl_from_database(list(components), strict=True)
+            model = nrtl_from_database(list(components))
         except KeyError as exc:
             cases.append({**case, "status": "unsupported", "reason": str(exc)})
             continue

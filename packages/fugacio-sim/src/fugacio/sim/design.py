@@ -147,8 +147,8 @@ def meet_spec(
     # Newton on a 1-vector keeps the same implicit-diff machinery as multi-spec.
     solved = newton_system_with_info(
         lambda u, th: jnp.atleast_1d(residual(u[0], th)),
-        jnp.atleast_1d(start),
         joint,
+        jnp.atleast_1d(start),
         tol,
         max_iter,
     )
@@ -226,7 +226,7 @@ def solve_design(
         return lifted(u, parameters) - goals
 
     solved = newton_system_with_info(
-        residual, u0, (params, targets), tol, max_iter, lower=lower, upper=upper
+        residual, (params, targets), u0, tol, max_iter, lower=lower, upper=upper
     )
     u_star = solved.value
     theta_star = _inject(theta, u_star)

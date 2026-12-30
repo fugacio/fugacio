@@ -18,7 +18,7 @@ supplies the standard remedies:
   (fugacity ratios are invariant to a composition-linear translation).
 
 The name-based dispatchers (`liquid_molar_volumes`,
-`mixture_liquid_volume`, `liquid_density`) choose the best available
+`liquid_mixture_volume`, `liquid_density`) choose the best available
 route per component (DIPPR fit, then COSTALD, then Rackett) so callers get a
 sensible answer for every database component, differentiable in ``T`` and
 composition throughout.
@@ -278,7 +278,7 @@ def liquid_molar_volumes(components: list[str] | list[Component], t: ArrayLike) 
     return jnp.stack(values)
 
 
-def mixture_liquid_volume(
+def liquid_mixture_volume(
     components: list[str] | list[Component],
     t: ArrayLike,
     x: Array,
@@ -345,7 +345,7 @@ def liquid_density(
     resolved = resolve(components)
     x = jnp.asarray(x)
     mw = jnp.asarray([c.mw for c in resolved])
-    v = mixture_liquid_volume(resolved, t, x, method=method)
+    v = liquid_mixture_volume(resolved, t, x, method=method)
     return jnp.sum(x * mw) * 1.0e-3 / v
 
 

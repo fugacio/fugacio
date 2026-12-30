@@ -24,7 +24,6 @@ wraps each kernel in a differentiable model object implementing
 
 from fugacio.thermo.activity.margules import (
     margules_excess_gibbs,
-    margules_gamma,
     margules_ln_gamma,
 )
 from fugacio.thermo.activity.models import (
@@ -49,27 +48,22 @@ from fugacio.thermo.activity.models import (
 from fugacio.thermo.activity.nrtl import (
     nrtl_excess_gibbs,
     nrtl_g,
-    nrtl_gamma,
     nrtl_ln_gamma,
     nrtl_tau,
 )
 from fugacio.thermo.activity.regular_solution import (
-    flory_huggins_gamma,
     flory_huggins_ln_gamma,
     hildebrand_ln_gamma,
-    regular_solution_gamma,
     regular_solution_ln_gamma,
     volume_fractions,
 )
 from fugacio.thermo.activity.uniquac import (
-    uniquac_gamma,
     uniquac_ln_gamma,
     uniquac_tau,
 )
-from fugacio.thermo.activity.vanlaar import van_laar_gamma, van_laar_ln_gamma
+from fugacio.thermo.activity.vanlaar import van_laar_ln_gamma
 from fugacio.thermo.activity.wilson import (
     wilson_excess_gibbs,
-    wilson_gamma,
     wilson_lambda,
     wilson_ln_gamma,
 )
@@ -85,34 +79,27 @@ __all__ = [
     "VanLaar",
     "Wilson",
     "excess_gibbs",
-    "flory_huggins_gamma",
     "flory_huggins_ln_gamma",
     "gamma",
     "hildebrand_ln_gamma",
     "margules",
     "margules_excess_gibbs",
-    "margules_gamma",
     "margules_ln_gamma",
     "nrtl",
     "nrtl_excess_gibbs",
     "nrtl_from_energies",
     "nrtl_g",
-    "nrtl_gamma",
     "nrtl_ln_gamma",
     "nrtl_tau",
-    "regular_solution_gamma",
     "regular_solution_ln_gamma",
     "uniquac",
     "uniquac_from_energies",
-    "uniquac_gamma",
     "uniquac_ln_gamma",
     "uniquac_tau",
     "van_laar",
-    "van_laar_gamma",
     "van_laar_ln_gamma",
     "volume_fractions",
     "wilson_excess_gibbs",
-    "wilson_gamma",
     "wilson_lambda",
     "wilson_ln_gamma",
 ]

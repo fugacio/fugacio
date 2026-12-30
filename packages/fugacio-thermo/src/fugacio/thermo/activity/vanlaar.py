@@ -38,18 +38,3 @@ def van_laar_ln_gamma(x1: ArrayLike, a12: ArrayLike, a21: ArrayLike) -> tuple[Ar
     ln_gamma1 = a12 * (a21 * x2 / denom) ** 2
     ln_gamma2 = a21 * (a12 * x1 / denom) ** 2
     return ln_gamma1, ln_gamma2
-
-
-def van_laar_gamma(x1: ArrayLike, a12: ArrayLike, a21: ArrayLike) -> tuple[Array, Array]:
-    """Activity coefficients ``(gamma_1, gamma_2)`` for a binary van Laar mixture.
-
-    Args:
-        x1: Mole fraction of component 1.
-        a12: ``ln gamma_1`` at infinite dilution.
-        a21: ``ln gamma_2`` at infinite dilution.
-
-    Returns:
-        ``(gamma_1, gamma_2)``.
-    """
-    ln_gamma1, ln_gamma2 = van_laar_ln_gamma(x1, a12, a21)
-    return jnp.exp(ln_gamma1), jnp.exp(ln_gamma2)

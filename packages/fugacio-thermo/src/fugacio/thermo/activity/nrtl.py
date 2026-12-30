@@ -79,20 +79,6 @@ def nrtl_ln_gamma(x: Array, tau: Array, alpha: Array) -> Array:
     return term1 + term2
 
 
-def nrtl_gamma(x: Array, tau: Array, alpha: Array) -> Array:
-    """Activity coefficients ``gamma_i`` for a multicomponent NRTL mixture.
-
-    Args:
-        x: Liquid mole fractions, shape ``(n,)``.
-        tau: Interaction parameters ``tau_ij``, shape ``(n, n)``, with a zero diagonal.
-        alpha: Nonrandomness factors ``alpha_ij``, shape ``(n, n)``.
-
-    Returns:
-        The activity coefficients, shape ``(n,)``.
-    """
-    return jnp.exp(nrtl_ln_gamma(x, tau, alpha))
-
-
 def nrtl_excess_gibbs(x: Array, tau: Array, alpha: Array) -> Array:
     """Dimensionless excess Gibbs energy ``g^E / (R T)`` for an NRTL mixture.
 

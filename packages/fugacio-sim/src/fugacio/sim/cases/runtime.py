@@ -37,6 +37,7 @@ from fugacio.sim.cases.schema import (
 )
 from fugacio.sim.flowsheet import Flowsheet
 from fugacio.sim.graph import SpecifiedGraph
+from fugacio.sim.models import REFERENCE_METHODS
 from fugacio.sim.numerics import newton_iterations
 from fugacio.sim.stream import Stream
 from fugacio.thermo._kernel import compile_kernel
@@ -272,7 +273,7 @@ class CaseRunner:
         except (KeyError, TypeError, ValueError) as exc:
             reason = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
             raise CaseValidationError("property_package", str(reason)) from exc
-        if self.document["property_package"]["method"] == "iapws" and any(
+        if self.document["property_package"]["method"] in REFERENCE_METHODS and any(
             u.kind == "stoichiometric_reactor" or "reactions" in u.structure for u in self.units
         ):
             raise CaseValidationError(
