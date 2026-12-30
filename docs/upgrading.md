@@ -89,6 +89,7 @@ Some results change too:
 | `eos.a_pure(eos, t, tc, pc, omega)` | `eos.omega_a * (R * tc)**2 / pc * alpha(eos, t, tc, omega)` |
 | `helmholtz_package_for("propane")` | `package_for(("propane",), "reference")` |
 | `package_for(("propane",), "iapws")`, or a saved case with that method | `"reference"` for any fluid but water |
+| `henry_constant(t, a, b, c, d)` for your own coefficients | `henry_constant(gas, t)`, which has the constants of 14 gases in water |
 | `diffcheck.max_jacobian_error(f, x)` | Compare `jax.jacobian(f)(x)` with `diffcheck.finite_difference_jacobian(f, x)` |
 | `newton_system_with_info(residual, x0, theta)` | `newton_system_with_info(residual, params, x0)`, the order that every other solver uses |
 | `fixed_point_with_info(g, x0, theta)` | `fixed_point_with_info(g, params, x0)` |
@@ -109,6 +110,7 @@ Some results change too:
 - UNIFAC covers 362 components instead of 97, and the NRTL table 299 pairs instead of 186. A UNIFAC mixture whose groups have no interaction parameters now raises `KeyError`.
 - Components can also be given by formula or synonym. A formula that several isomers share raises an error.
 - A phase that doesn't exist at a temperature and pressure gives NaN, and so does a reference fluid outside its published range. Both used to give a plausible number.
+- `package_for(components, "henry")` is new. It models gases dissolved in water, which no other method does well. See [Gases dissolved in water](property-packages.md#gases-dissolved-in-water).
 - A pure liquid property above the critical temperature is NaN. In a mixture, a dissolved gas counts as its own liquid at a lower temperature.
 - Vapor-liquid flashes find splits that they used to miss. For an immiscible pair, such as water and hexane, up to 10% of the two-phase states came back as one phase.
 - `binary_binodal`, `binodal_curve`, and `heterogeneous_azeotrope` find a miscibility gap wherever it lies. They used to miss one that didn't include their default `feed`.

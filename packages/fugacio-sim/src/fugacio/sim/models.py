@@ -34,6 +34,7 @@ from fugacio.thermo import (
     gamma_phi_package,
     get,
     helmholtz_package,
+    henry_gases,
     henry_references,
     modified_unifac_activity,
     nrtl_from_database,
@@ -61,6 +62,7 @@ METHODS: tuple[str, ...] = (
     "rk",
     "vdw",
     "ideal",
+    "henry",
     "nrtl",
     "uniquac",
     "unifac",
@@ -110,7 +112,7 @@ jax.tree_util.register_dataclass(
 )
 
 
-_ACTIVITY_METHODS = ("ideal", "nrtl", "uniquac", "unifac", "dortmund")
+_ACTIVITY_METHODS = ("ideal", "henry", "nrtl", "uniquac", "unifac", "dortmund")
 #: Methods that use the reference equation of one pure fluid.
 REFERENCE_METHODS = ("iapws", "reference")
 _GAMMA_PHI_OPTIONS = frozenset({"eos", "henry", "kij", "vapor", "poynting", "phi_saturation"})
@@ -122,13 +124,22 @@ def _vapor_pressure_sources(names: tuple[str, ...], gases: tuple[str, ...]) -> s
     return "; ".join(f"{name}, {source}" for name, source in zip(names, sources, strict=True))
 
 
-def _dissolved_gases(components: tuple[str, ...], henry: Any) -> tuple[str, ...]:
+def _dissolved_gases(components: tuple[str, ...], method: str, henry: Any) -> tuple[str, ...]:
     """Database names of the gases to treat by Henry's law, in the order of ``components``.
+
+    Without a choice, ``"henry"`` takes every gas that has a constant.
 
     Raises:
         KeyError: If a gas has no constant.
         ValueError: If a gas isn't a component, or water isn't.
     """
+    if henry is None:
+        henry = [name for name in components if name in HENRY_WATER] if method == "henry" else ()
+        if method == "henry" and not henry:
+            raise ValueError(
+                f"no Henry's constant for any of {', '.join(components)}; "
+                f"available: {', '.join(henry_gases())}"
+            )
     chosen = [henry] if isinstance(henry, str) else list(henry)
     positions = henry_references(components, chosen).gases if chosen else ()
     return tuple(components[i] for i in positions)
@@ -194,7 +205,7 @@ def _build(names: tuple[str, ...], key: str, options: dict[str, Any]) -> Propert
         alpha = opts.pop("alpha_default", 0.3)
         solvents = [name for name in names if name not in gases]
         activity: Any
-        if key == "ideal" or len(solvents) == 1:
+        if key in ("ideal", "henry") or len(solvents) == 1:
             activity = IdealSolution()
         elif key == "nrtl":
             activity = nrtl_from_database(solvents, strict=False, alpha_default=alpha)
@@ -232,7 +243,7 @@ def _require_parameters(evidence: PackageEvidence) -> None:
     gases = [name for name in evidence.components if name in HENRY_WATER]
     hint = ""
     if gases and "water" in evidence.components:
-        hint = f"; for gases dissolved in water, pass henry={gases}"
+        hint = f"; for gases dissolved in water, choose 'henry' or pass henry={gases}"
     if method in ("nrtl", "uniquac") and pairs:
         raise KeyError(
             f"no curated {method.upper()} parameters for pairs: {pairs}; choose 'unifac' or "
@@ -276,12 +287,16 @@ def package_for(
             * ``"ideal"``: Raoult's law, an ideal solution under an ideal gas, with
               measured vapor pressures. Options: as for ``"nrtl"``, without
               ``alpha_default``;
+            * ``"henry"``: water with dissolved gases. Every gas with a Henry's constant in
+              water (`fugacio.thermo.henry_gases`) follows Henry's law, and the rest of the
+              liquid is an ideal solution. Options: as for ``"ideal"``;
             * ``"nrtl"`` / ``"uniquac"``: gamma-phi package with the curated
               binary parameters. Options: ``vapor`` (``"ideal"`` by default),
               ``poynting`` and ``phi_saturation`` (both off by default), ``eos`` and
               ``kij`` for an equation-of-state vapor, and ``alpha_default`` for NRTL.
-              ``henry`` names the gases that dissolve in the water of the mixture by
-              Henry's law (see `fugacio.thermo.henry`);
+              ``henry`` names the gases to treat by Henry's law (see `fugacio.thermo.henry`).
+              With dissolved gases, ``vapor`` is ``"eos"`` and both corrections are on, unless
+              you say otherwise;
             * ``"unifac"`` / ``"dortmund"``: gamma-phi package with predictive
               (modified) UNIFAC (same options, no fitted parameters);
             * ``"pcsaft"``: PC-SAFT package. The database ``kij`` values are used
@@ -353,20 +368,24 @@ def package_for(
         )
         return replace(fitted, evidence=evidence)
     gases: tuple[str, ...] = ()
-    if key in _ACTIVITY_METHODS and "henry" in options:
-        options["henry"] = gases = _dissolved_gases(names, options["henry"])
+    if key in _ACTIVITY_METHODS:
+        gases = _dissolved_gases(names, key, options.pop("henry", None))
+    if gases:
+        corrections = {"vapor": "eos", "phi_saturation": True, "poynting": True}
+        options = {**corrections, **options, "henry": gases}
     pkg = _build(names, key, options)
     evidence = database_evidence(
         tuple(name for name in names if name not in gases),
-        key,
+        "ideal" if key == "henry" else key,
         allow_ideal=allow,
         use_database_kij=options.get("use_database_kij"),
         explicit_kij=options.get("kij") is not None,
     )
     _require_parameters(evidence)
-    if key == "ideal":
+    if key in ("ideal", "henry"):
         evidence = replace(
             evidence,
+            method=key,
             pairs=tuple(
                 replace(p, kind="assumed_zero", source="Ideal solution") for p in evidence.pairs
             ),

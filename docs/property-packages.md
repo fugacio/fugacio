@@ -1,5 +1,5 @@
 ---
-tags: [kij, interaction parameters, flash, equation of state, activity coefficient, Peng-Robinson, SRK, NRTL, UNIQUAC, UNIFAC]
+tags: [kij, interaction parameters, flash, equation of state, activity coefficient, Peng-Robinson, SRK, NRTL, UNIQUAC, UNIFAC, "Henry's law", solubility, dissolved gas]
 description: One interface for cubic equations of state, activity models, PC-SAFT, and reference fluids, and how to choose between them.
 api:
   - fugacio.sim
@@ -31,6 +31,7 @@ package_for(("propane",), "reference")
 | Hydrocarbons and light gases | `"pr"`, `"srk"` | Accurate at pressure, and valid above the critical point |
 | Polar liquids at low pressure | `"nrtl"`, `"uniquac"` | Fitted to vapor-liquid data for the pair, so azeotropes come out well. For two liquids, [compare with UNIFAC](phase-equilibrium.md#extract-with-a-solvent) |
 | Similar liquids at low pressure | `"ideal"` | Raoult's law, with measured vapor pressures |
+| Gases dissolved in water, as in a scrubber | `"henry"` | [Henry's law](#gases-dissolved-in-water), with measured constants for 14 gases |
 | Polar liquids with no data | `"unifac"`, `"dortmund"` | Predicts from molecular structure |
 | Hydrogen bonding with gases or at pressure | `"pcsaft"` | Models association directly |
 | One pure fluid, such as steam or a refrigerant | `"reference"`, or `"iapws"` for water | The most accurate, for any [reference fluid](reference-fluids.md) |
@@ -87,9 +88,9 @@ Here, `"curated"` means a fitted value from the database, and `"assumed_zero"` m
 
 [A comparison with measurements](qualification.md#the-interaction-parameters-of-the-cubic-equations) shows how well the fitted values work, for Peng-Robinson and for SRK.
 
-!!! warning "Gases dissolved in water"
+!!! warning "Water beside a gas"
 
-    A cubic equation with one \(k_{ij}\) can't describe both a water-rich liquid and the phase beside it. The database's value for CO2 and water suits the gas: the calculated water content of the gas is within about 13% of measurements. The calculated solubility of CO2 in the water is about 16 times too low, and with a \(k_{ij}\) of zero, it's still 5 times too low. To calculate the solubility, pass a \(k_{ij}\) near -0.12 for Peng-Robinson or -0.13 for SRK. The gas then holds about 1.5 times too much water.
+    A cubic equation with one \(k_{ij}\) can't describe both a water-rich liquid and the phase beside it. The database's value for CO2 and water suits the gas: the calculated water content of the gas is within about 13% of measurements. The calculated solubility of CO2 in the water is about 16 times too low, and with a \(k_{ij}\) of zero, it's still 5 times too low. If the solubility matters, use [Henry's law](#gases-dissolved-in-water).
 
 To use your own values, pass a matrix as `kij`. Each method has options like these, such as `poynting=True` for an activity model. [`package_for`](api/sim/models.md) lists them all. An option the method doesn't accept raises an error.
 
@@ -108,6 +109,37 @@ To leave out the missing NRTL or UNIQUAC interactions, pass `parameter_policy="a
 Some components have no ideal-gas heat capacity in the database, such as MIBK, glycerol, and styrene. Their packages still give phase equilibrium and volumes, so a decanter or a flash works. Anything that needs an enthalpy or entropy, such as a heater or a duty, raises an error that names the component.
 
 To build a package from your own constants and parameters, use `cubic_package`, `gamma_phi_package`, `saft_package`, or `helmholtz_package` from `fugacio.thermo`.
+
+### Gases dissolved in water
+
+A gas above its critical temperature has no vapor pressure, so an activity model can't describe it. In water, use Henry's law instead. The `"henry"` method applies it to every gas with a measured constant: argon, CO, CO2, ethane, helium, hydrogen, H2S, krypton, methane, neon, nitrogen, oxygen, SF6, and xenon.
+
+```python
+state = (298.15, 1e5, jnp.array([0.5, 0.5]))
+pair = ("carbon dioxide", "water")
+package_for(pair, "henry").flash_pt(*state).x[0]  # 5.80e-04
+package_for(pair, "pr").flash_pt(*state).x[0]     # 1.85e-05
+```
+
+The measured value is about 5.9e-04. The constants come from the [IAPWS guideline G7-04](https://iapws.org/relguide/HenGuide.html), and the heat that a gas gives off as it dissolves follows from how they change with temperature. `henry_constant("CO2", 298.15)` from `fugacio.thermo` returns one of them. A [water scrubber](distillation.md#absorbers-and-strippers) shows the method at work.
+
+If the water contains other liquids, choose an activity model for them and name the gases:
+
+```python
+wine = package_for(
+    ("ethanol", "water", "carbon dioxide"), "nrtl", henry=["carbon dioxide"],
+)
+```
+
+With dissolved gases, the vapor follows Peng-Robinson, and the pressure corrects the constants. For an ideal vapor and no corrections, pass `vapor="ideal"`, `phi_saturation=False`, and `poynting=False`. That's about as accurate below 10 bar.
+
+The method has these limits:
+
+- **The constants are for pure water.** A solvent mixed into the water, such as ethanol, can dissolve much more gas, and salt makes it dissolve less. Neither is included.
+- **Nothing reacts.** An amine or caustic solution takes up far more CO2 and H2S than the method predicts.
+- **The liquid is mostly water.** Don't use it for gases in an organic liquid. Peng-Robinson or PC-SAFT suits those.
+
+[A comparison with 457 measurements](qualification.md#gases-dissolved-in-water) shows how accurate it is.
 
 ### Check a pair before a separation
 

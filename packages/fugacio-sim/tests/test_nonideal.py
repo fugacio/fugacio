@@ -7,6 +7,7 @@ import pytest
 
 from fugacio.sim import (
     Stream,
+    absorber,
     azeotrope_pressure,
     decanter,
     flash_drum,
@@ -74,6 +75,66 @@ def test_ideal_package_is_raoults_law() -> None:
 def test_missing_parameters_are_named(components, method: str, message: str) -> None:
     with pytest.raises(KeyError, match=message):
         package_for(components, method)
+
+
+def test_henry_package_dissolves_the_gases_in_water() -> None:
+    names = ("CO2", "methane", "water")
+    package = package_for(names, "henry")
+    assert package.vapor == "eos" and package.poynting and package.phi_saturation
+    flash = package.flash_pt(298.15, 50e5, jnp.array([0.3, 0.3, 0.4]))
+    # Water takes up some 20 times as much carbon dioxide as methane.
+    solubility = flash.x[:2] / flash.y[:2]
+    assert float(solubility[0] / solubility[1]) == pytest.approx(20.0, rel=0.15)
+    assert 0.007 < float(flash.x[0]) < 0.012
+    evidence = package.evidence
+    assert evidence.method == "henry" and evidence.components == package.component_names
+    assert [pair.kind for pair in evidence.pairs] == ["assumed_zero", "curated", "curated"]
+    assert (
+        "273.21 to 553.18 K" in package_for(("helium", "water"), "henry").evidence.pairs[0].source
+    )
+    plain = package_for(names, "ideal", henry=["CO2", "methane"], vapor="ideal", poynting=False)
+    assert plain.vapor == "ideal" and not plain.poynting and plain.phi_saturation
+
+
+def test_henry_leaves_the_activity_model_to_the_solvents() -> None:
+    names = ("ethanol", "nitrogen", "water")
+    package = package_for(names, "nrtl", henry="N2", poynting=False, phi_saturation=False)
+    solvents = package_for(EW, "nrtl")
+    x = jnp.array([0.2, 0.0, 0.8])
+    for prop in ("enthalpy", "entropy", "volume"):
+        ours = getattr(package, prop)(320.0, 1e5, x, phase="liquid")
+        theirs = getattr(solvents, prop)(320.0, 1e5, x[jnp.array([0, 2])], phase="liquid")
+        assert float(ours) == pytest.approx(float(theirs), rel=1e-12)
+    assert any("also beside ethanol" in line for line in package.evidence.assumptions)
+
+
+@pytest.mark.parametrize(
+    ("names", "method", "options", "error", "message"),
+    [
+        (("propane", "water"), "henry", {}, ValueError, "no Henry's constant for any of propane"),
+        (("methane", "ethanol"), "henry", {}, ValueError, "water must be a component"),
+        (("propane", "water"), "ideal", {"henry": ["propane"]}, KeyError, "for 'propane'"),
+        (("methane", "water"), "ideal", {"henry": ["CO2"]}, ValueError, "carbon dioxide"),
+        (("methane", "water"), "pr", {"henry": ["methane"]}, TypeError, "henry"),
+        (("methane", "water"), "nrtl", {}, KeyError, "choose 'henry'"),
+    ],
+)
+def test_henry_errors_say_what_is_wrong(names, method, options, error, message: str) -> None:
+    with pytest.raises(error, match=message):
+        package_for(names, method, **options)
+
+
+def test_water_scrubber_with_dissolved_gases() -> None:
+    names = ("methane", "carbon dioxide", "water")
+    biogas = Stream.from_fractions(names, jnp.array([0.6, 0.4, 0.0]), flow=10.0, t=293.0, p=10e5)
+    water = Stream.from_fractions(names, jnp.array([0.0, 0.0, 1.0]), flow=1500.0, t=288.0, p=10e5)
+    column = absorber(
+        gas=biogas, liquid=water, n_stages=8, p=10e5, model=package_for(names, "henry")
+    )
+    product = column.distillate.n
+    assert float(product[1] / (product[0] + product[1])) < 0.02
+    # The water carries off a few percent of the methane, as it does in real scrubbers.
+    assert 0.02 < 1.0 - float(product[0]) / 6.0 < 0.08
 
 
 def test_reference_package_holds_any_pure_fluid_with_a_reference_equation() -> None:
