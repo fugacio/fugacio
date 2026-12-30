@@ -517,7 +517,7 @@ def optimal_dt_min(
     d = a + _INV_PHI * (b - a)
     fc, fd = tac(c), tac(d)
     for _ in range(refine_iters):
-        if fc < fd:
+        if fc * equal < fd:
             b, d, fd = d, c, fc
             c = b - _INV_PHI * (b - a)
             fc = tac(c)
