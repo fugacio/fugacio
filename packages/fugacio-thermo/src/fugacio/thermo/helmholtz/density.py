@@ -27,6 +27,7 @@ from jax import Array, lax
 
 from fugacio.thermo._density import follow_branch
 from fugacio.thermo._gating import gate_derivative
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.helmholtz.fluids import HelmholtzFluid
 from fugacio.thermo.helmholtz.props import pressure
 from fugacio.thermo.helmholtz.saturation import rho_liquid_ancillary
@@ -113,7 +114,7 @@ def liquid_density_guess(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
     return rho_liquid_ancillary(fluid, t_anc)
 
 
-@partial(jax.jit, static_argnames=("phase",))
+@partial(compile_kernel, static_argnames=("phase",))
 def _molar_density(fluid: HelmholtzFluid, t: Array, p: Array, phase: str) -> Array:
     rho, ok = density_root(fluid, t, p, phase == "liquid")
     if phase == "supercritical":
