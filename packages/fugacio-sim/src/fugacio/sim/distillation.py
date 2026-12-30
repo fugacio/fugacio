@@ -824,11 +824,17 @@ def _k_estimate(pkg: PropertyPackage, t: Array, p: Array, x: Array) -> Array:
     A phi-phi package evaluated with ``y == x`` returns ``K = 1`` wherever the
     EOS has a single density root, so the vapor composition is first estimated
     from the package's composition-light `k_seed` (Wilson for a cubic) and the
-    rigorous K-values are then evaluated against that vapor. Where even that leaves
-    the EOS with one root, the seed values stand.
+    rigorous K-values are then evaluated against that vapor. A liquid far below its
+    boiling point, such as the water in a scrubber, only coexists with a vapor of its
+    gases, however little of them it holds. Where even that leaves the EOS with one
+    root, the seed values stand.
     """
     seed = pkg.k_seed(t, p, x)
     y = seed * x
+    gases = jnp.where(seed > 1.0, y, 0.0)
+    held = jnp.sum(gases)
+    filled = jnp.where(seed > 1.0, y * (1.0 - jnp.sum(y - gases)) / jnp.where(held > 0, held, 1), y)
+    y = jnp.where((jnp.sum(y) < 0.5) & (held > 0.0), filled, y)
     k = pkg.k_values(t, p, x, y / jnp.sum(y))
     present = x > 1e-8
 
@@ -891,10 +897,10 @@ def _flash_temperature(pkg: PropertyPackage, p: Array, z: Array, vapor: ArrayLik
 
 
 def _mixed_temperature(pkg: PropertyPackage, p: Array, z: Array, h: Array) -> Array:
-    """Approximate temperature of a mixture of enthalpy ``h`` (J/mol), from the seed K-values."""
+    """Approximate temperature of a mixture of enthalpy ``h`` (J/mol), from estimated K-values."""
 
-    def enthalpy(t: Array) -> Array:
-        k = pkg.k_seed(t, p, z)
+    def split(k: Array) -> tuple[Array, Array]:
+        """Vapor fraction and liquid of the mixture for given K-values."""
 
         def halve(_: int, bounds: tuple[Array, Array]) -> tuple[Array, Array]:
             low, high = bounds
@@ -905,8 +911,14 @@ def _mixed_temperature(pkg: PropertyPackage, p: Array, z: Array, h: Array) -> Ar
         low, high = jax.lax.fori_loop(0, 40, halve, (jnp.asarray(0.0), jnp.asarray(1.0)))
         vapor = 0.5 * (low + high)
         x = z / (1.0 + vapor * (k - 1.0))
+        return vapor, x / jnp.sum(x)
+
+    def enthalpy(t: Array) -> Array:
+        # The seeds find a liquid without most of the gas, which the package can evaluate.
+        k = _k_estimate(pkg, t, p, split(pkg.k_seed(t, p, z))[1])
+        vapor, x = split(k)
         y = k * x
-        h_l = pkg.enthalpy(t, p, x / jnp.sum(x), phase="liquid")
+        h_l = pkg.enthalpy(t, p, x, phase="liquid")
         h_v = pkg.enthalpy(t, p, y / jnp.sum(y), phase="vapor")
         # A phase that's absent may have no enthalpy at this temperature.
         return jnp.where(vapor < 1.0 - 1e-9, (1.0 - vapor) * h_l, 0.0) + jnp.where(
@@ -1106,6 +1118,8 @@ def _seed(
         f_vap = f_vap.at[j].add(beta * fd.total)
         f_liq = f_liq.at[j].add((1.0 - beta) * fd.total)
 
+    # An absorber or a stripper starts at the temperature of its mixed feeds.
+    refine_t = st.has_condenser or st.has_reboiler
     d_guess = theta["traffic"]["distillate_rate"]
     r_guess = theta["traffic"]["reflux_ratio"]
     cum_liq = jnp.cumsum(f_liq)
@@ -1120,15 +1134,14 @@ def _seed(
         big_v = d_guess - (jnp.sum(f_vap) - vap_from_below)
         big_l = cum_liq.at[n - 1].set(f_total - d_guess)
     else:
-        big_v = jnp.maximum(vap_from_below, 0.05 * f_total)
-        big_l = jnp.maximum(cum_liq, 0.05 * f_total)
-    big_l = jnp.maximum(big_l, 0.02 * f_total)
-    big_v = jnp.maximum(big_v, 0.02 * f_total)
+        # The gas can be a small part of the feeds, as in a water scrubber.
+        big_v = jnp.maximum(vap_from_below, 1e-3 * f_total)
+        big_l = jnp.maximum(cum_liq, 1e-3 * f_total)
+    least = 0.02 * f_total if refine_t else 0.0
+    big_l, big_v = jnp.maximum(big_l, least), jnp.maximum(big_v, least)
 
     s_l, s_v = _draw_ratios(big_l, big_v, theta)
 
-    # An absorber or a stripper starts at the temperature of its mixed feeds.
-    refine_t = st.has_condenser or st.has_reboiler
     balanced = st.has_condenser and st.has_reboiler
     coldest, hottest = jnp.asarray(60.0), jnp.asarray(1500.0)
     if balanced:
@@ -1419,7 +1432,8 @@ def _solve(
        way. If Newton's method fails, the stride gets shorter. Where the path of a
        reactive column ends, relaxation a little beyond it finds another steady state.
 
-    A full warm start tries the specifications directly first.
+    A full warm start tries the specifications directly first, and so does an absorber or
+    a stripper, whose profile is close and which has no specifications.
 
     Everything that varies between calls (feeds, pressures, spec values, the
     package parameters) is a pytree argument, so a column of the same shape,
@@ -1474,6 +1488,9 @@ def _solve(
     else:
         u0, plain, ratio = cold()
     fixed["traffic"]["reflux_ratio"] = ratio
+    # An absorber or a stripper has no specifications to reach, and starts close to its
+    # solution, so it needs neither stage unless Newton's method fails.
+    direct = not (st.has_condenser or st.has_reboiler or st.reacting)
 
     flows = 2 * st.n * st.c
     is_flow = jnp.arange(u0.size) < flows
@@ -1674,7 +1691,7 @@ def _solve(
         _March(
             u=u0,
             accepted=u0,
-            relaxing=~warm,
+            relaxing=~(warm | direct),
             restarted=jnp.asarray(False),
             relaxed=jnp.asarray(False),
             rate=jnp.asarray(1e-6),
