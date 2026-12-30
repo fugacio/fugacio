@@ -101,7 +101,7 @@ def residual_properties(
     pc: Array,
     omega: Array,
     *,
-    phase: str = "vapor",
+    phase: str | Array = "vapor",
     kij: Array | None = None,
 ) -> ResidualProperties:
     """All residual molar properties (G, H, S) at fixed ``T, P, x`` in one pass.

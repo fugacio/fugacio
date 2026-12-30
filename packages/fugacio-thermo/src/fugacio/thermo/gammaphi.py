@@ -752,7 +752,7 @@ def flash_pt_gamma_with_info(
             phi_saturation,
         )  # fmt: skip
 
-    solved = solve_flash(phases, theta, z, k0, lambda beta: beta, tol=tol, max_iter=max_iter)
+    solved = solve_flash(phases, theta, z, k0, lambda beta, _: beta, tol=tol, max_iter=max_iter)
     report = _domain_report(solved.report, t, z, source)
     report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
     return FlashSolveResult(gate_tree(solved.value, report.converged, theta), report)
