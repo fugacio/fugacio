@@ -115,6 +115,8 @@ jax.tree_util.register_dataclass(
 _ACTIVITY_METHODS = ("ideal", "henry", "nrtl", "uniquac", "unifac", "dortmund")
 #: Methods that use the reference equation of one pure fluid.
 REFERENCE_METHODS = ("iapws", "reference")
+#: Options that are on unless you say otherwise if a gas dissolves in the liquid.
+_GAS_CORRECTIONS = {"vapor": "eos", "phi_saturation": True, "poynting": True}
 _GAMMA_PHI_OPTIONS = frozenset({"eos", "henry", "kij", "vapor", "poynting", "phi_saturation"})
 
 
@@ -261,6 +263,72 @@ def _require_parameters(evidence: PackageEvidence) -> None:
         )
 
 
+def _evidence(
+    names: tuple[str, ...], key: str, gases: tuple[str, ...], options: dict[str, Any], allow: bool
+) -> PackageEvidence:
+    """Where the parameters of a method come from, for canonical component names."""
+    from fugacio.thermo.provenance import database_evidence
+
+    evidence = database_evidence(
+        tuple(name for name in names if name not in gases),
+        "ideal" if key == "henry" else key,
+        allow_ideal=allow,
+        use_database_kij=options.get("use_database_kij"),
+        explicit_kij=options.get("kij") is not None,
+    )
+    if key in ("ideal", "henry"):
+        evidence = replace(
+            evidence,
+            method=key,
+            pairs=tuple(
+                replace(p, kind="assumed_zero", source="Ideal solution") for p in evidence.pairs
+            ),
+            assumptions=("Ideal solution: every activity coefficient is 1.",),
+        )
+    if gases:
+        evidence = _with_gases(evidence, names, gases)
+    if key in _ACTIVITY_METHODS:
+        evidence = replace(
+            evidence,
+            assumptions=(
+                *evidence.assumptions,
+                f"Vapor model: {options.get('vapor', 'ideal')}; "
+                f"vapor pressures: {_vapor_pressure_sources(evidence.components, gases)}.",
+                f"Poynting correction: {bool(options.get('poynting', False))}; "
+                f"saturation fugacity correction: {bool(options.get('phi_saturation', False))}.",
+            ),
+        )
+    return evidence
+
+
+def package_evidence(components: Sequence[str], method: str = "pr") -> PackageEvidence:
+    """Where a method's parameters for a mixture come from, and which ones are missing.
+
+    `package_for` raises an error if a parameter is missing. This describes the same package
+    without building it.
+
+    Args:
+        components: Component names.
+        method: One of `METHODS`, with its default options.
+
+    Returns:
+        The evidence. A pair without parameters has the kind ``"missing"``, and
+        ``missing_components`` has the components without group assignments.
+
+    Raises:
+        ValueError: For an unknown method, or ``"henry"`` without water or a gas.
+        KeyError: For an unknown component.
+    """
+    names, key = tuple(get(c).name for c in components), method.lower()
+    if key not in METHODS:
+        raise ValueError(f"unknown thermodynamic method {method!r}; choose one of {METHODS}")
+    options: dict[str, Any] = {}
+    gases = _dissolved_gases(names, key, None) if key in _ACTIVITY_METHODS else ()
+    if gases:
+        options = {**_GAS_CORRECTIONS, "henry": gases}
+    return _evidence(names, key, gases, options, allow=False)
+
+
 def package_for(
     components: Sequence[str],
     method: str = "pr",
@@ -323,7 +391,7 @@ def package_for(
             UNIFAC has no parameters for.
     """
     from fugacio.thermo.measured_regression import MeasuredFit
-    from fugacio.thermo.provenance import PackageEvidence, PairEvidence, database_evidence
+    from fugacio.thermo.provenance import PackageEvidence, PairEvidence
 
     if parameter_policy not in ("strict", "allow_ideal"):
         raise ValueError("parameter_policy must be strict or allow_ideal")
@@ -371,39 +439,10 @@ def package_for(
     if key in _ACTIVITY_METHODS:
         gases = _dissolved_gases(names, key, options.pop("henry", None))
     if gases:
-        corrections = {"vapor": "eos", "phi_saturation": True, "poynting": True}
-        options = {**corrections, **options, "henry": gases}
+        options = {**_GAS_CORRECTIONS, **options, "henry": gases}
+    evidence = _evidence(names, key, gases, options, allow)
     pkg = _build(names, key, options)
-    evidence = database_evidence(
-        tuple(name for name in names if name not in gases),
-        "ideal" if key == "henry" else key,
-        allow_ideal=allow,
-        use_database_kij=options.get("use_database_kij"),
-        explicit_kij=options.get("kij") is not None,
-    )
     _require_parameters(evidence)
-    if key in ("ideal", "henry"):
-        evidence = replace(
-            evidence,
-            method=key,
-            pairs=tuple(
-                replace(p, kind="assumed_zero", source="Ideal solution") for p in evidence.pairs
-            ),
-            assumptions=("Ideal solution: every activity coefficient is 1.",),
-        )
-    if gases:
-        evidence = _with_gases(evidence, names, gases)
-    if key in _ACTIVITY_METHODS:
-        evidence = replace(
-            evidence,
-            assumptions=(
-                *evidence.assumptions,
-                f"Vapor model: {options.get('vapor', 'ideal')}; "
-                f"vapor pressures: {_vapor_pressure_sources(evidence.components, gases)}.",
-                f"Poynting correction: {bool(options.get('poynting', False))}; "
-                f"saturation fugacity correction: {bool(options.get('phi_saturation', False))}.",
-            ),
-        )
     return replace(pkg, evidence=evidence)  # type: ignore[type-var]
 
 
@@ -411,6 +450,7 @@ __all__ = [
     "METHODS",
     "IdealSolution",
     "UnifacModel",
+    "package_evidence",
     "package_for",
     "resolve_package",
 ]
