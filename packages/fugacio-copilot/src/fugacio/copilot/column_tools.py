@@ -34,6 +34,7 @@ from fugacio.copilot.registry import (
 from fugacio.sim import (
     ColumnFeed,
     SideDraw,
+    Stream,
     absorber,
     column_diameter,
     column_height,
@@ -46,6 +47,7 @@ from fugacio.sim import (
     tray_quantity_factor,
 )
 from fugacio.sim.economics import cylinder_volume, vapor_molar_volume_ideal
+from fugacio.thermo import henry_gases
 
 
 def _recoveries(
@@ -283,7 +285,25 @@ def _absorber(
         ],
         "stage_temperatures_k": floats(res.t),
     }
+    note = _dissolved_gas_note(gas, solvent, method)
+    if note:
+        result["check_method"] = note
     return with_evidence(result, model)
+
+
+def _dissolved_gas_note(gas: Stream, solvent: Stream, method: str) -> str:
+    """Point out gases whose solubility in a watery solvent ``method`` doesn't describe."""
+    in_solvent = dict(zip(solvent.components, floats(solvent.z), strict=True))
+    if method == "henry" or in_solvent.get("water", 0.0) < 0.5:
+        return ""
+    fed = dict(zip(gas.components, floats(gas.n), strict=True))
+    gases = [name for name in henry_gases() if fed.get(name, 0.0) > 0.0]
+    if not gases:
+        return ""
+    return (
+        f"{method} isn't made for the solubility of {', '.join(gases)} in water, so the "
+        "fractions absorbed can be far off. Call the tool again with method henry."
+    )
 
 
 def _size_column(
@@ -416,7 +436,8 @@ def column_tool_specs() -> list[ToolSpec]:
                 "bottom stage and lean solvent the top one. Returns the treated gas, the rich "
                 "solvent, the fraction absorbed of each component in the gas (null if it "
                 "isn't in the gas, negative if the solvent gives some off), and the stage "
-                "temperatures from the top."
+                "temperatures from the top. For a water scrubber, which dissolves a gas such "
+                "as CO2 or H2S in water, set method to henry."
             ),
             parameters=parameters(
                 {

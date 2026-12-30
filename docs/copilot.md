@@ -111,7 +111,7 @@ call_tool("flash_drum", {
 # to 1; these add up to 1.1
 ```
 
-A number in the wrong unit can still describe a real state, so `call_tool` doesn't refuse it. If a pressure is below 1000 Pa, or a temperature is low enough to freeze every component, the result has a `check_units` entry that says so, such as when a model sends `1.013` for 1.013 bar.
+A number in the wrong unit can still describe a real state, so `call_tool` doesn't refuse it. If a pressure is below 1000 Pa, or a temperature is low enough to freeze every component, the result has a `check_units` entry that says so, such as when a model sends `1.013` for 1.013 bar. In the same way, `absorber` adds a `check_method` entry if a gas has to dissolve in water and the method isn't `henry`. For a CO2 scrubber, Peng-Robinson can report 3% absorbed when Henry's law gives 83%.
 
 ## Design a controller
 
