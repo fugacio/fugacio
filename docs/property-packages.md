@@ -247,7 +247,7 @@ A package's fugacities and enthalpies describe the same Gibbs energy, so one can
 
 Every built-in package satisfies both to about 1 part in 10¹⁰. An activity-coefficient package does so with any combination of its options, because the enthalpy and entropy of its liquid are derivatives of the same reference fugacity.
 
-Consistent isn't the same as accurate. With an ideal vapor, the heat of vaporization is 1.5% to 6% too high at 1 atm for water, methanol, ethanol, acetone, benzene, and toluene. It's about 60% too high for acetic acid, whose vapor forms dimers that no option here describes. For the others, three options add the vapor's nonideality and bring the error down to between 0.5% and 4%. They also help the liquid's heat capacity. This is the enthalpy that liquid ethanol and water gain from 300 K to 350 K, in kJ/mol:
+Consistent isn't the same as accurate. With an ideal vapor, the heat of vaporization is 1.5% to 6% too high at 1 atm for water, methanol, ethanol, acetone, benzene, and toluene. It's about 60% too high for acetic acid, whose vapor forms dimers that no option here describes, so the duties of a column with a carboxylic acid are much too high. The evidence of such a package says so. For the others, three options add the vapor's nonideality and bring the error down to between 0.5% and 4%. They also help the liquid's heat capacity. This is the enthalpy that liquid ethanol and water gain from 300 K to 350 K, in kJ/mol:
 
 | Liquid | Default | With the options | Reference equation |
 | --- | --- | --- | --- |
