@@ -128,6 +128,43 @@ def test_cubic_tv_flash_inverts_volume() -> None:
     assert float(p) == pytest.approx(p_true, rel=1e-7)
 
 
+@pytest.mark.parametrize("t", [345.0, 355.0, 380.0])
+def test_gamma_phi_volume_blends_its_phases_and_sets_the_pressure(t: float) -> None:
+    pkg, z, p = _ethanol_water(), jnp.array([0.4, 0.6]), 101_325.0
+    flash = pkg.flash_pt(t, p, z)
+    liquid = float(pkg.volume(t, p, flash.x, phase="liquid"))
+    vapor = float(pkg.volume(t, p, flash.y, phase="vapor"))
+    beta = float(flash.beta)
+    v = pkg.mixture_volume(t, p, z)
+    assert float(v) == pytest.approx((1.0 - beta) * liquid + beta * vapor, rel=1e-9)
+    found, _ = pkg.flash_tv(t, v, z)
+    if beta > 0.0:
+        assert float(found) == pytest.approx(p, rel=1e-7)
+    else:
+        # An incompressible liquid has this volume at any pressure.
+        assert jnp.isnan(found)
+
+
+@pytest.mark.parametrize("model", ["cubic", "gamma-phi", "saft", "helmholtz"])
+@pytest.mark.parametrize("phase", ["liquid", "vapor"])
+def test_a_phase_evaluated_at_once_matches_each_property(model: str, phase: str) -> None:
+    pkg, t = {
+        "cubic": lambda: (_cubic(["methane", "propane"]), 250.0),
+        "gamma-phi": lambda: (_ethanol_water(), 355.0),
+        "saft": lambda: (_saft(), 250.0),
+        "helmholtz": lambda: (helmholtz_package(reference_fluid("water")), 400.0),
+    }[model]()
+    x = jnp.ones(pkg.n_components) / pkg.n_components
+    t, p = jnp.asarray(t), jnp.asarray(1e5)
+    props = ("z", "enthalpy", "entropy", "volume")
+    ln_phi, values = pkg._state(t, p, x, phase, props)
+    assert jnp.allclose(ln_phi, pkg.ln_phi(t, p, x, phase=phase), rtol=1e-9, atol=1e-9)
+    for prop, value in zip(props[1:], values[1:], strict=True):
+        expected = float(getattr(pkg, prop)(t, p, x, phase=phase))
+        assert float(value) == pytest.approx(expected, rel=1e-9)
+    assert float(values[0]) == pytest.approx(float(p * values[3] / (R * t)), rel=1e-9)
+
+
 def test_heat_capacity_is_positive_and_matches_enthalpy_slope() -> None:
     pkg = _cubic()
     t, p = 350.0, 20e5

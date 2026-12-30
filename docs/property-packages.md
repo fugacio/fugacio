@@ -210,7 +210,7 @@ result.beta  # 0.484 vapor
 
 Every flash and saturation method except `flash_tv` also has a checked form that ends in `_with_info`, which returns a report with the value. If a solve fails, the plain form returns NaN. The [failure contract](reliability.md#the-failure-contract) covers both.
 
-`flash_ph` and `flash_ps` search between `t_min` and `t_max`, which are 50 K and 1,500 K by default. An activity model is defined only below its components' critical temperatures, so give it a narrower range, as above. `flash_tv` can't solve for a boiling pure fluid, because its volume jumps at the saturation pressure.
+`flash_ph` and `flash_ps` search between `t_min` and `t_max`, which are 50 K and 1,500 K by default. An activity model is defined only below its components' critical temperatures, so give it a narrower range, as above. `flash_tv` can't solve for a boiling pure fluid, because its volume jumps at the saturation pressure. It can't solve for the liquid of an activity model either, because that liquid has the same volume at any pressure.
 
 !!! note "Component order"
 

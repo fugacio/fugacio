@@ -1232,7 +1232,9 @@ class _PackageBase:
         Solves ``V(T, P, z) = v`` for ``ln P`` on ``[p_min, p_max]`` (the bulk
         molar volume decreases monotonically with pressure), the specification a
         fixed-volume vessel or a receiver imposes. Returns ``(P, flash)``, NaN
-        when no pressure in the bracket reproduces ``v``.
+        when no pressure in the bracket reproduces ``v``, or when every high one
+        does. The liquid of an activity model is incompressible, so its volume
+        doesn't say what its pressure is.
         """
         params = (self, jnp.asarray(t, dtype=float), jnp.asarray(v, dtype=float), jnp.asarray(z))
 
@@ -1248,7 +1250,12 @@ class _PackageBase:
             tol,
             max_iter,
         )
-        p_star = nan_unless_converged(jnp.exp(solved.value), solved.report)
+        found = with_status(
+            solved.report,
+            solved.value >= jnp.log(jnp.asarray(p_max)) - 1e-9,
+            SolveStatus.INFEASIBLE,
+        )
+        p_star = nan_unless_converged(jnp.exp(solved.value), found)
         return p_star, self.flash_pt(t, p_star, z)
 
 
@@ -1579,7 +1586,8 @@ class GammaPhiPackage(_PackageBase):
                 pure = entropy_ig(t, P_REF, *cp) - R * (ln_f - jnp.log(P_REF) + t * slope)
                 mixing = jnp.where(x > 0.0, x * jnp.log(jnp.where(x > 0.0, x, 1.0)), 0.0)
                 return x @ pure - R * jnp.sum(mixing)
-            return p * self.volume(t, p, x, phase="liquid") / (R * t)
+            volume = self.volume(t, p, x, phase="liquid")
+            return volume if prop == "volume" else p * volume / (R * t)
 
         return ln_f - jnp.log(p), tuple(value(prop) for prop in props)
 
