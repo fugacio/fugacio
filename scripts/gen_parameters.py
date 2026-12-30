@@ -49,7 +49,7 @@ REJECTED_NRTL = {
     ("sulfolane", "toluene"),
     ("triethylamine", "water"),
 }
-#: Fits of ``scripts/fit_nrtl.py`` that replace ChemSep rows, which split a liquid that was
+#: Fits of ``scripts/fit_pairs.py`` that replace ChemSep rows, which split a liquid that was
 #: measured to be a single one: ``(b_ij, b_ji, alpha_ij)`` and where they come from.
 FITTED_NRTL = {
     ("cyclohexane", "ethanol"): (
