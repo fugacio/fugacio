@@ -155,6 +155,49 @@ def _residual_linearization(
     return value, lambda v: push(v, zeros), direction
 
 
+#: Inputs of a system, counted by number, up to which its whole Jacobian is worked out.
+_FEW_INPUTS = 32
+
+
+def _small_jacobian(
+    residual: ResidualFn, root: Array, params: Any, params_dot: Any
+) -> tuple[Array, Array] | None:
+    """The Jacobian in the root, and the direction in the parameters, for a small system.
+
+    Both come from one forward pass over unit directions. The tangent is then a product
+    with a matrix, so a gradient has nothing of the system left to transpose, and JAX has
+    no linear program of it to trace and compile. ``None`` means that too many parameters
+    vary for this.
+    """
+    leaves, tree = jax.tree_util.tree_flatten(params)
+    dots = jax.tree_util.tree_leaves(params_dot)
+    active = [
+        i for i, dot in enumerate(dots) if not isinstance(dot, jax.custom_derivatives.SymbolicZero)
+    ]
+    varied = [leaves[i] for i in active]
+    if sum(jnp.size(leaf) for leaf in varied) > _FEW_INPUTS:
+        return None
+
+    def slopes(root: Array, leaves: list[Any]) -> Array:
+        flat, restore = ravel_pytree((root, [leaves[i] for i in active]))
+
+        def along(direction: Array) -> Array:
+            def moved(point: Array) -> Array:
+                x, values = restore(point)
+                inputs = list(leaves)
+                for i, value in zip(active, values, strict=True):
+                    inputs[i] = value
+                return jnp.ravel(residual(x, jax.tree_util.tree_unflatten(tree, inputs)))
+
+            return jax.jvp(moved, (flat,), (direction,))[1]
+
+        return jax.vmap(along, out_axes=1)(jnp.eye(flat.size, dtype=flat.dtype))
+
+    matrix = beneath(slopes, root, leaves)
+    change = jnp.concatenate([jnp.zeros(0), *(jnp.ravel(dots[i]) for i in active)])
+    return matrix[:, : root.size], matrix[:, root.size :] @ change
+
+
 def newton_root(
     residual: ResidualFn,
     params: Any,
@@ -260,7 +303,9 @@ def _implicit_rule(
     # The root system is square. Forward assembly avoids a reverse trace of
     # nested unit solvers; reverse callers still transpose the linear solve.
     matrix: Jacobian
-    if jacobian is None:
+    if jacobian is None and (small := _small_jacobian(residual, root, theta, theta_dot)):
+        matrix, rhs = DenseJacobian(small[0]), small[1]
+    elif jacobian is None:
         _, push, rhs = _residual_linearization(residual, root, theta, theta_dot)
         basis = jnp.eye(root.size, dtype=root.dtype).reshape((root.size, *root.shape))
         matrix = DenseJacobian(jax.vmap(push)(basis).reshape(root.size, root.size).T)
