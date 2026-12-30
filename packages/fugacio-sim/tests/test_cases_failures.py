@@ -156,12 +156,7 @@ def test_reports_and_comparisons_describe_a_failure():
 
 def test_a_failed_point_of_a_sweep_says_why():
     case = example_case().to_dict()
-    case["parameters"]["drop"] = {
-        "default": q(0, "bar"),
-        "lower": q(0, "bar"),
-        "upper": q(500, "bar"),
-        "description": "pressure drop",
-    }
+    case["parameters"]["drop"] = {"value": 0, "lower": 0, "upper": 500, "unit": "bar"}
     case["units"][0]["settings"]["dp"] = {"parameter": "drop"}
     runner = CaseRunner(ProcessCase.from_dict(case))
     grid = {"drop": [q(0, "bar"), q(400, "bar")]}
