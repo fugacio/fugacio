@@ -101,6 +101,9 @@ def while_loop(condition: Callable[..., Any], body: Callable[..., Any], state: A
 
 @partial(jax.custom_jvp, nondiff_argnums=(0,))
 def _primal(function: Callable[..., Any], arguments: Any) -> Any:
+    if captures_tracer(function):
+        # A captured value that `jax.vmap` batches is of no use outside of its trace.
+        return function(*jax.lax.stop_gradient(arguments))
     return beneath(function, *arguments, detach=True)
 
 
