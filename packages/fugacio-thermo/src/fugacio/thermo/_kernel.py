@@ -82,7 +82,7 @@ def _bond(leaves: list[Array]) -> Array:
     The selection never takes the other branch, so a NaN doesn't spread.
     """
     # The sum of an empty array is zero, but it still counts as a use of it.
-    anchor = sum((jnp.ravel(x)[0] if x.size else jnp.sum(x)).astype(float) for x in leaves)
+    anchor = sum((jnp.ravel(x)[0] if x.size else jnp.sum(x)).real.astype(float) for x in leaves)
     return jnp.where(jnp.zeros((), dtype=bool), anchor, 0.0)
 
 
