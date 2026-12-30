@@ -106,7 +106,7 @@ The products are `"distillate"`, `"bottoms"`, and `"draw:0"` for the first side 
 
 Some pairs can't work, such as a purity that the column can't reach at any reflux or two flows that don't add up. The solve then fails, and the error tells you what the closest column makes.
 
-A purity costs no more to solve than a reflux ratio, because both are simply equations in the same system. That also makes them differentiable. What does another point of purity cost in energy?
+A purity usually costs no more to solve than a reflux ratio, because both are simply equations in the same system. That also makes them differentiable. What does another point of purity cost in energy?
 
 ```python
 import jax
@@ -256,7 +256,7 @@ Newton's method needs a good starting point, and a column with tight purities is
 
 1. It estimates the product flows from your specifications, and a starting profile from a few bubble-point sweeps. A column without a condenser and a reboiler starts at the temperature that its feeds would reach if you mixed them, because a hot stripping gas hardly warms the liquid it meets.
 2. It starts up a column with those product flows and a set reflux ratio. A real column settles into its steady state from almost any starting point, and the solver follows it there with implicit time steps that quickly grow into Newton steps.
-3. It moves from that column to your specifications: at once if it can, or in stages if it can't. A reboiled stripper with a set boilup ratio or duty searches for the product rate that gives it instead. A reacting column starts with only as much volume as its first profile can bear, and the volume grows along the way.
+3. It moves from that column to your specifications: at once if it can, or in stages if it can't. A purity or a stage temperature doesn't always change steadily with the product rate, though. If the stages stop short of your specification, and the other one sets the reflux ratio or a product rate, the solver searches from column to column until two of them have the target between them. A reboiled stripper with a set boilup ratio or duty searches for the product rate that gives it instead. A reacting column starts with only as much volume as its first profile can bear, and the volume grows along the way.
 
 A reactive column can have several steady states at the same specifications, as real ones do. The solver returns the one that it reaches from a column with little reaction. If that branch of solutions ends before the full volume, the reaction takes off, as in a real column. The solver then starts from feeds that have already reacted, which make a hot column, and turns them into the real feeds. An exothermic reaction boils its liquid, so a small reflux ratio can leave more vapor than the condenser takes. No column meets such specifications, and the error gives the closest reflux ratio that works. To look for other steady states, start from the `warm_start()` of a different column, such as one with a larger volume.
 

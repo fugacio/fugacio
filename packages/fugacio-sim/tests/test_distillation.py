@@ -274,6 +274,47 @@ def test_a_nonideal_column_relaxes_to_its_steady_state() -> None:
     _check_balances(res, [feed], model)
 
 
+@pytest.mark.parametrize(
+    ("components", "z", "p", "t", "rate", "ratio"),
+    [
+        # Below this rate, the temperature hardly depends on it.
+        (
+            ("benzene", "toluene", "ethylbenzene"),
+            (0.561, 0.263, 0.176),
+            2.61e5,
+            424.6,
+            56.51,
+            6.847,
+        ),
+        # The temperature falls first as the rate grows, and then it rises.
+        (
+            ("propane", "isobutane", "n-butane", "n-pentane"),
+            (0.809, 0.033, 0.058, 0.100),
+            1.35e6,
+            332.8,
+            81.93,
+            9.84,
+        ),
+    ],
+)
+@pytest.mark.parametrize("sought", ["purity", "temperature"])
+def test_a_column_finds_a_target_past_a_plateau(
+    components, z, p, t, rate, ratio, sought: str
+) -> None:
+    feed = [ColumnFeed(Stream.from_fractions(components, jnp.array(z), 100.0, t, p), 7)]
+    solve = partial(rigorous_column, feed, 14, p=p)
+    known = solve(specs=[reflux_ratio(ratio), distillate_rate(rate)])
+    if sought == "purity":
+        target = purity(components[0], "distillate", known.x[0, 0])
+        # Two rates give this purity, one on each side of the best one.
+        found = solve(specs=[target, reflux_ratio(ratio)])
+        assert found.x[0, 0] == pytest.approx(float(known.x[0, 0]), abs=1e-7)
+    else:
+        found = solve(specs=[stage_temperature(4, known.t[3]), reflux_ratio(ratio)])
+        assert found.t[3] == pytest.approx(float(known.t[3]), abs=1e-5)
+        assert found.distillate.total == pytest.approx(rate, rel=1e-4)
+
+
 def test_an_unreachable_specification_reports_the_closest_column() -> None:
     # Four stages can't make 99.9% benzene at any reflux.
     feed = _bt_feed()

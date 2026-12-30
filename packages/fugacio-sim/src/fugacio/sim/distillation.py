@@ -92,6 +92,10 @@ _HELD, _DAMPED_STEPS = 10.0, 25
 _CONVERSION = 0.1
 #: What the reactions leave of the reactant that runs out first, in the feeds of a hot column.
 _UNREACTED = 0.01
+#: First distance between the columns of a search, in the units of `_Scan.place`.
+_FIRST_LEAP = 0.1
+#: How far from its first column a search goes.
+_SCAN_REACH = 7.0
 #: Ways to set a side draw.
 _DRAW_KINDS = ("rate", "ratio")
 #: Floor on any component flow used to seed the logarithmic unknowns (mol/s).
@@ -467,6 +471,22 @@ class _Structure:
         """Whether a stripper's one specification rises with the rate of its top product."""
         sought = self.spec_kinds in (("boilup_ratio",), ("reboiler_duty",))
         return sought and not self.has_condenser and not self.reacting
+
+    @property
+    def scans(self) -> int | None:
+        """Which specification a search over a product rate or a reflux ratio can meet.
+
+        The other specification has to set the reflux ratio, so that the search is over the
+        rate, or a product rate, so that it's over the ratio.
+        """
+        if self.reacting or not (self.has_condenser and self.has_reboiler):
+            return None
+        direct = [
+            kind in ("reflux_ratio", "distillate_rate", "bottoms_rate") for kind in self.spec_kinds
+        ]
+        if direct.count(True) != 1 or "reflux_rate" in self.spec_kinds:
+            return None
+        return direct.index(False)
 
     @property
     def n_unknowns(self) -> int:
@@ -1443,6 +1463,27 @@ def _structured_system(st: _Structure, theta: dict[str, Any]) -> tuple[Any, ...]
     return encode, decode, residual, jacobian, rows, columns, scales
 
 
+class _Scan(NamedTuple):
+    """A search along the columns that meet the first of two specifications.
+
+    The place of a column is the logarithm of its reflux ratio, or that of the ratio of its
+    distillate to the rest of its feed.
+    """
+
+    side: Array  # 0 before the search, 1 on its first side, and 2 on the other one
+    place: Array  # where the next column is
+    stride: Array  # signed distance between places
+    near: Array  # place of `accepted`, and what it makes of the other specification
+    far: Array  # the same for a column on the other side of the target, if there's one
+    first: Array  # the relaxed column
+    start: Array  # its place and what it makes
+    back: Array  # the stride that this side began with
+    closest: Array  # the column that comes closest to the target
+    miss: Array  # how far off that one is
+    calm: Array  # whether the next column is relaxed, after Newton's method alone failed
+    spent: Array  # iterations toward the next column
+
+
 class _March(NamedTuple):
     """Progress of a column from its starting profile to its specifications."""
 
@@ -1465,6 +1506,7 @@ class _March(NamedTuple):
     kept: Array  # distillate rate of `accepted`
     low: Array  # largest rate known to be too small for the specification, and its value
     high: Array  # smallest rate known to be too large for the specification, and its value
+    scan: _Scan
     done: Array
     failed: Array
 
@@ -1663,7 +1705,7 @@ def _solve(
         first = jnp.where(m.hot, jnp.minimum(2.0 * m.goal, 1.0), m.goal)
         ahead = jnp.where(m.hot, jnp.maximum(2.0 * m.goal - 1.0, 0.0), m.goal)
         goals = along(m.origin, targets, ahead)
-        rate = jnp.where(m.relaxing, m.rate, 0.0)
+        rate = jnp.where(m.relaxing & ((m.scan.side == 0) | m.scan.calm), m.rate, 0.0)
         share = jnp.where(m.relaxing, 0.0, ahead)
         draws = {
             name: along(easy, fixed["draws"][name], share) for name, easy in first_draws.items()
@@ -1672,6 +1714,18 @@ def _solve(
         changed: dict[str, Any] = {"draws": draws, "path": path}
         if st.seeks_rate:
             changed["traffic"] = {**fixed["traffic"], "distillate_rate": m.top}
+        if st.scans is not None:
+            ratio, top = fixed["traffic"]["reflux_ratio"], fixed["traffic"]["distillate_rate"]
+            if by_rate:
+                there = fixed["f_total"] * jax.nn.sigmoid(m.scan.place)
+                top = jnp.where(m.scan.side > 0, there, top)
+            else:
+                ratio = jnp.where(m.scan.side > 0, jnp.exp(m.scan.place), ratio)
+            changed["traffic"] = {
+                **fixed["traffic"],
+                "reflux_ratio": ratio,
+                "distillate_rate": top,
+            }
         if st.reacting:
             # A fast reaction reaches equilibrium long before the full volume, so equal
             # steps in the logarithm of the volume are about equally hard.
@@ -1701,7 +1755,7 @@ def _solve(
                 low=jnp.where(m.relaxing & (made < targets[0]), here, m.low),
                 high=jnp.where(m.relaxing & (made >= targets[0]), here, m.high),
             )
-        return m._replace(
+        after = m._replace(
             accepted=m.u,
             origin=jnp.where(m.relaxing, measures(m.u, th), m.origin),
             done=~m.relaxing & (m.goal >= 1.0),
@@ -1713,6 +1767,125 @@ def _solve(
             tries=jnp.asarray(0),
             floor=jnp.where(m.relaxing | (m.goal < 1.0), 0.0, m.floor),
         )
+        return after if st.scans is None else survey(m, after, measures(m.u, th)[sought])
+
+    by_rate = "reflux_ratio" in st.spec_kinds
+    sought = st.scans or 0
+    target = zero if st.scans is None else targets[sought]
+
+    def locate(u: Array) -> Array:
+        """The place of a column in a search."""
+        un = _unpack(u, st)
+        top = jnp.sum(jnp.exp(un.ln_v[0]))
+        if by_rate:
+            return jnp.log(top) - jnp.log(jnp.maximum(fixed["f_total"] - top, 1e-9 * top))
+        return jnp.log(jnp.sum(jnp.exp(un.ln_l[0]))) - jnp.log(top)
+
+    def begin(m: _March) -> _March:
+        """Search on one side, then on the other one, and then give up.
+
+        The path came closer to the target, so go on in its direction from its last column.
+        The target can also be on the other side of the relaxed column.
+        """
+        scan = m.scan
+        opens = scan.side == 0
+        last = jnp.stack([locate(m.accepted), measures(m.accepted, fixed)[sought]])
+        way = jnp.where(locate(m.u) < scan.start[0], -_FIRST_LEAP, _FIRST_LEAP)
+        way = jnp.where(opens, way, -scan.back)
+        near = jnp.where(opens, last, scan.start)
+        u = jnp.where(opens, m.accepted, scan.first)
+        return m._replace(
+            u=u,
+            accepted=u,
+            relaxing=jnp.asarray(True),
+            goal=one,
+            stride=one,
+            tries=jnp.asarray(0),
+            failed=scan.side >= 2,
+            scan=scan._replace(
+                side=scan.side + 1,
+                back=way,
+                near=near,
+                stride=way,
+                place=near[0] + way,
+                calm=jnp.asarray(False),
+                spent=jnp.asarray(0),
+            ),
+        )
+
+    def survey(m: _March, after: _March, made: Array) -> _March:
+        """Note a converged column, and move on if the target isn't next to it."""
+        scan = m.scan
+        here = jnp.stack([jnp.where(scan.side > 0, scan.place, locate(m.u)), made])
+        miss = jnp.abs(made - target)
+        nearer = miss < scan.miss
+        scan = scan._replace(
+            closest=jnp.where(nearer, m.u, scan.closest), miss=jnp.where(nearer, miss, scan.miss)
+        )
+        begun = m.relaxing & (scan.side == 0)
+        scan = scan._replace(
+            first=jnp.where(begun, m.u, scan.first), start=jnp.where(begun, here, scan.start)
+        )
+        crossed = (made >= target) != (scan.near[1] >= target)
+        far = jnp.where(crossed, scan.near, scan.far)
+        between = jnp.isfinite(far[0])
+        easy = ~scan.calm & (m.tries <= 4)
+        stride = jnp.where(easy, 2.0, 1.0) * scan.stride
+        stride = jnp.where(between, scan.stride, stride)
+        moved = scan._replace(
+            near=here,
+            far=far,
+            stride=stride,
+            place=jnp.clip(
+                here[0] + stride, scan.start[0] - _SCAN_REACH, scan.start[0] + _SCAN_REACH
+            ),
+            calm=jnp.asarray(False),
+            spent=jnp.asarray(0),
+        )
+        # With the target between two columns, go straight to the specifications.
+        onward = m._replace(accepted=m.u, tries=jnp.asarray(0), iterations=m.iterations + 1)
+        found = m.relaxing & (scan.side > 0)
+        after = after._replace(scan=jax.tree_util.tree_map(partial(jnp.where, found), moved, scan))
+        onward = onward._replace(scan=moved)
+        gone = jnp.abs(here[0] - scan.start[0]) >= _SCAN_REACH
+        gone |= (scan.side == 1) & (miss > 1.001 * jnp.abs(scan.near[1] - target))
+        onward = jax.tree_util.tree_map(partial(jnp.where, gone), begin(onward), onward)
+        return jax.tree_util.tree_map(partial(jnp.where, found & ~between), onward, after)
+
+    def look(m: _March) -> _March:
+        """Go on with a search, or begin one, after a step that failed."""
+        scan = m.scan
+        begins = scan.side == 0
+        between = jnp.isfinite(scan.far[0])
+        # A column that's too far from the last one isn't worth insisting on.
+        stride = 0.25 * jnp.where(between, scan.place - scan.near[0], scan.stride)
+        part = (target - scan.near[1]) / (scan.far[1] - scan.near[1])
+        halfway = (0.25 + 0.5 * jnp.clip(part, 0.0, 1.0)) * (scan.far[0] - scan.near[0])
+        stride = jnp.where(between & ~m.relaxing, halfway, stride)
+        closer = m._replace(
+            u=m.accepted,
+            relaxing=jnp.asarray(True),
+            goal=one,
+            stride=one,
+            tries=jnp.asarray(0),
+            failed=jnp.abs(stride) < 1e-7,
+            scan=scan._replace(
+                stride=stride,
+                place=scan.near[0] + stride,
+                calm=jnp.asarray(False),
+                spent=jnp.asarray(0),
+            ),
+        )
+        calm = m._replace(
+            u=m.accepted,
+            rate=jnp.asarray(1e-2),
+            tries=jnp.asarray(0),
+            scan=scan._replace(calm=jnp.asarray(True), spent=jnp.asarray(0)),
+        )
+        leaves = begins | (~between & (jnp.abs(stride) < 0.01))
+        after = jax.tree_util.tree_map(partial(jnp.where, leaves), begin(m), closer)
+        relax = ~begins & m.relaxing & ~scan.calm
+        return jax.tree_util.tree_map(partial(jnp.where, relax), calm, after)
 
     def step(m: _March, th: dict[str, Any], r: Array) -> _March:
         matrix = jacobian(encode(m.u), th)
@@ -1745,14 +1918,16 @@ def _solve(
             score = jnp.sum(values * values)
             return jnp.where(jnp.isfinite(score), score, jnp.inf)
 
+        # A search moves from one column to the next without relaxation.
+        starting = m.relaxing & ((m.scan.side == 0) | m.scan.calm)
         before = jnp.sum(r * r)
         if st.reacting:
             before = jnp.where(m.relaxing, before, jnp.sum(newton * newton))
 
         def unsatisfied(state: tuple[Array, Array, Array]) -> Array:
             trial, _, score = state
-            shortest = jnp.where(m.relaxing, 1, 16)
-            both = m.relaxing | (trial % 2 == 0)
+            shortest = jnp.where(starting, 1, 16)
+            both = starting | (trial % 2 == 0)
             return (trial < shortest) & ~(both & (trial > 0) & (score < 0.9 * before))
 
         def search(state: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
@@ -1811,11 +1986,14 @@ def _solve(
             )
             if st.seeks_rate:
                 after = jax.tree_util.tree_map(partial(jnp.where, far), back, after)
+            if st.scans is not None:
+                lost = m.scan.calm & ((rate > 1e3) | (m.scan.spent >= 25))
+                after = jax.tree_util.tree_map(partial(jnp.where, lost), look(m), after)
             return after
 
         def track(_: None) -> _March:
             tries = m.tries + 1
-            good = usable & (score < before) & (tries < 15)
+            good = usable & (score < before) & (tries < jnp.where(m.scan.side > 0, 6, 15))
             stride = 0.25 * m.stride
             retry = m._replace(
                 u=m.accepted,
@@ -1857,11 +2035,17 @@ def _solve(
                     tries=jnp.asarray(0),
                     failed=m.relaxed & (width < 1e-6 * fixed["f_total"]),
                 )
+            if st.scans is not None:
+                # The specified quantity can turn around on the way to its target, and there
+                # the path ends. A column with a set rate and ratio still converges, though.
+                search = (m.scan.side > 0) | (m.relaxed & (stride < 0.1))
+                retry = jax.tree_util.tree_map(partial(jnp.where, search), look(m), retry)
             return jax.tree_util.tree_map(
                 partial(jnp.where, good), m._replace(u=u, tries=tries), retry
             )
 
-        after = jax.lax.cond(m.relaxing, relax, track, None)
+        m = m._replace(scan=m.scan._replace(spent=m.scan.spent + 1))
+        after = jax.lax.cond(starting, relax, track, None)
         if st.reacting:
             # Newton's method can't improve a column that it would hardly change.
             worst = jnp.max(jnp.abs(r))
@@ -1911,11 +2095,26 @@ def _solve(
             kept=rate,
             low=jnp.stack([fixed["f_total"] - _liquid_fed(pkg, feeds), jnp.asarray(jnp.nan)]),
             high=jnp.stack([fixed["f_total"], jnp.asarray(jnp.nan)]),
+            scan=_Scan(
+                side=jnp.asarray(0),
+                place=zero,
+                stride=zero,
+                near=jnp.full(2, jnp.nan),
+                far=jnp.full(2, jnp.nan),
+                first=u0,
+                start=jnp.full(2, jnp.nan),
+                back=zero,
+                closest=u0,
+                miss=jnp.asarray(jnp.inf),
+                calm=jnp.asarray(False),
+                spent=jnp.asarray(0),
+            ),
             done=jnp.asarray(False),
             failed=jnp.asarray(False),
         ),
     )
-    best = encode(jnp.where(march.done | ~march.relaxed, march.u, march.accepted))
+    kept = jnp.where(march.scan.side > 0, march.scan.closest, march.accepted)
+    best = encode(jnp.where(march.done | ~march.relaxed, march.u, kept))
     failure = jnp.where(
         march.iterations >= max_iter, SolveStatus.MAX_ITERATIONS, SolveStatus.STALLED
     )
