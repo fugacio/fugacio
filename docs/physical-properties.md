@@ -29,13 +29,13 @@ vapor, liquid = flash_drum(feed, 320.0, 8e5)
 vapor_density(vapor)      # 17.24 kg/m^3
 liquid_density(liquid)    # 528.1 kg/m^3
 liquid_viscosity(liquid)  # 0.0001148 Pa*s
-surface_tension(liquid)   # 0.008358 N/m
+surface_tension(liquid)   # 0.008357 N/m
 ```
 
 `column_diameter_for` combines the flows and densities into a Souders-Brown diameter for a drum or a column. It assumes a capacity factor of 0.07 m/s and a design at 80% of flooding, which you can change with `k_drum` and `flooding`:
 
 ```python
-column_diameter_for(vapor, liquid)  # 0.620 m
+column_diameter_for(vapor, liquid)  # 0.619 m
 ```
 
 Like everything else, the diameter is differentiable with respect to the feed, through both the flash and the correlations.
@@ -53,7 +53,7 @@ gassy = Stream.from_fractions(
 )
 vapor, liquid = flash_drum(gassy, 320.0, 20e5)
 
-liquid.z                            # [0.0688, 0.3189, 0.6123]
+liquid.z                            # [0.0688, 0.3189, 0.6122]
 liquid_density(liquid)              # 547.5 kg/m^3
 column_diameter_for(vapor, liquid)  # 0.664 m
 ```

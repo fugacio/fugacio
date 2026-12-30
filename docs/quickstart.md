@@ -50,7 +50,7 @@ def propane_recovery(t):
     vapor, liquid = flash_drum(feed, t, 20e5)
     return liquid.n[1] / feed.n[1]
 
-propane_recovery(280.0)            # 0.6590
+propane_recovery(280.0)            # 0.6591
 jax.grad(propane_recovery)(280.0)  # -0.00946 per K
 ```
 

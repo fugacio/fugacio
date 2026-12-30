@@ -92,7 +92,7 @@ isothermal.duty / 1e3                           # -909.3 kW must be removed
 conversion(feed, isothermal.outlet, "nitrogen")  # 0.341
 
 adiabatic = equilibrium_reactor(feed, synthesis, duty=0.0)
-adiabatic.outlet.t                              # 820.3 K
+adiabatic.outlet.t                              # 820.2 K
 conversion(feed, adiabatic.outlet, "nitrogen")   # 0.133
 ```
 
@@ -189,7 +189,7 @@ slow = PowerLaw(
 )
 cold = cstr(feed, synthesis, 0.01, slow, duty=0.0)
 hot = cstr(feed, synthesis, 0.01, slow, duty=0.0, t_init=1200.0)
-cold.outlet.t  # 705.8 K, barely reacting
+cold.outlet.t  # 705.9 K, barely reacting
 hot.outlet.t   # 1579 K, ignited
 ```
 
