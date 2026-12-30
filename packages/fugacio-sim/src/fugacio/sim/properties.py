@@ -84,13 +84,20 @@ Model = PropertyPackage | str | None
 
 
 @cache
-def _resolve(components: tuple[str, ...]) -> tuple[Array, Array, Array, Array, CpCoeffs]:
-    """Resolve component names to ``(tc, pc, omega, mw, cp)`` array constants (cached)."""
+def _resolve(
+    components: tuple[str, ...],
+) -> tuple[Array, Array, Array, Array, CpCoeffs | None]:
+    """Resolve component names to ``(tc, pc, omega, mw, cp)`` array constants (cached).
+
+    ``cp`` is ``None`` if the database lacks the heat capacity of any of them.
+    """
     # The first lookup may happen while a flowsheet is being traced. Keep
     # cached constants concrete so no tracer escapes into later evaluations.
     with jax.ensure_compile_time_eval():
         arr = component_arrays(list(components))
-        cp = ideal_gas_coeffs([get(c) for c in components])
+        records = [get(c) for c in components]
+        known = all(record.cp_ig is not None for record in records)
+        cp = ideal_gas_coeffs(records) if known else None
         return arr["tc"], arr["pc"], arr["omega"], arr["mw"], cp
 
 

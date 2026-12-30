@@ -11,6 +11,7 @@ from fugacio.sim import (
     decanter_with_info,
     enthalpy_flow,
     flash_drum,
+    heater,
     package_for,
     three_phase_flash,
     three_phase_flash_with_info,
@@ -194,3 +195,18 @@ def test_decanter_differentiates_outside_jit() -> None:
 
     slope = (dissolved(310.01) - dissolved(309.99)) / 0.02
     assert float(jax.grad(dissolved)(310.0)) == pytest.approx(float(slope), rel=1e-5)
+
+
+def test_splits_work_without_an_ideal_gas_heat_capacity() -> None:
+    names = ("water", "acetone", "mibk")
+    package = package_for(names, "unifac")
+    assert "No ideal-gas heat capacity for mibk" in package.evidence.assumptions[0]
+    feed = Stream(jnp.array([0.5, 0.1, 0.4]), jnp.asarray(298.15), jnp.asarray(1e5), names)
+    aqueous, organic = decanter(feed, model=package)
+    assert float(aqueous.z[0]) > 0.95
+    assert float(organic.z[2]) > 0.6
+    vapor, liquid = flash_drum(feed, 365.0, 1e5)
+    assert float(vapor.total) > 0.0 and float(liquid.total) > 0.0
+    for model in (package, None):
+        with pytest.raises(ValueError, match=r"needs an enthalpy or entropy.*mibk"):
+            heater(feed, t_out=320.0, model=model)

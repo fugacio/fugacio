@@ -103,6 +103,8 @@ package_for(("acetone", "n-hexane"), "nrtl")
 
 UNIFAC covers most pairs, but the published tables lack some molecules and some interactions between groups. A mixture that needs one of them raises an error too.
 
+Some components have no ideal-gas heat capacity in the database, such as MIBK, glycerol, and styrene. Their packages still give phase equilibrium and volumes, so a decanter or a flash works. Anything that needs an enthalpy or entropy, such as a heater or a duty, raises an error that names the component.
+
 To leave out the missing NRTL or UNIQUAC interactions, pass `parameter_policy="allow_ideal"`. With NRTL, those pairs then behave ideally. UNIQUAC still counts the difference in size between the molecules, so for a truly ideal mixture choose `"ideal"`.
 
 To build a package from your own constants and parameters, use `cubic_package`, `gamma_phi_package`, `saft_package`, or `helmholtz_package` from `fugacio.thermo`.
