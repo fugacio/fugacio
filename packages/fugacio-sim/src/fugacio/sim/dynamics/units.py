@@ -189,7 +189,8 @@ class LevelTank(DynamicUnit):
     at a commanded molar flow (``outlet="pump"``, manipulated variable ``"flow"``)
     or through a valve whose discharge follows a Torricelli law
     (``outlet="valve"``, manipulated variable ``"opening"`` in ``[0, 1]``); the
-    outlet always carries the well-mixed holdup composition. The liquid level is
+    outlet always carries the well-mixed holdup composition, at the tank's own ``t`` (K),
+    whatever the temperature of the inlet. The liquid level is
     inferred from the holdup volume and the tank cross-sectional ``area`` using the
     real liquid density.
 
