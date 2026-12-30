@@ -285,7 +285,7 @@ def steam_turbine(
         jnp.asarray(t_in) > saturation_state(water, p=p_inlet).t
     )
     valid = superheated & (jnp.asarray(p_out) < p_inlet)
-    inputs = (p_in, t_in, p_out, isentropic_efficiency)
+    inputs = (p_in, t_in, p_out, efficiency)
     h_out = only_if(valid, h_out, *inputs)
     molar_flow = mass_flow / water.molar_mass
     return SteamTurbineResult(

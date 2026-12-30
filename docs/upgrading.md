@@ -34,6 +34,7 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | `conversion(feed, outlet, component_index=0)` | `conversion(feed, outlet, component)`, with a name or an index |
 | `decanter(feed, pkg, t=t)`, `three_phase_flash(feed, t, p, pkg)`, `reactive_flash(feed, reactions, t, p, pkg)` | Pass the package as `model=pkg`; without it, they use Peng-Robinson |
 | `solve_with_info` on a flowsheet raising `ConvergenceError` for a failed unit | It returns the report with that unit's name; `solve` still raises |
+| `steam_turbine(..., isentropic_efficiency=)` | `steam_turbine(..., efficiency=)`, as on the other machines, and the same in the copilot's tool |
 | `t_init=` on heaters, valves, mixers, exchangers, and other energy-balanced units | Remove it; the solver never needed it. `cstr` keeps its own, which picks a steady state |
 | `minimize(..., inner_iter=)`, and the same for `argmin` | Remove the argument |
 | `minimize(..., method="gradient-descent")` | `method="bfgs"`, the default, or `method="newton"` |
@@ -66,6 +67,7 @@ Some results change too:
 - `minimize`, `argmin`, and `least_squares` use new methods that scale the problem themselves. Remove any scaling that you added to help them. Their `tol` is now relative.
 - `argmin` raises when an optimization fails under `jax.grad` too, instead of returning NaN derivatives. Compiled code still gets NaN.
 - A failed solve in compiled code has NaN derivatives everywhere. Some, such as those of a flowsheet or a column, used to be zero.
+- Where two cases meet, such as a valve that's exactly shut, a component that's absent, or two equal temperatures, a derivative is that of one side. It used to be the average of both in many places, which is right for neither.
 - `nonlinear_mpc` computes exact curvature by default. Pass `method="bfgs"` if you can't differentiate the model twice.
 - A second feed with the same name raises `ValueError` in `EOFlowsheet` and `DynamicFlowsheet` too. The second one used to replace the first.
 - Peng-Robinson and SRK mixtures change slightly far above the critical temperature of a component, above 1390 K for nitrogen in Peng-Robinson, where their enthalpy used to jump.
