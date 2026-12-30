@@ -184,3 +184,13 @@ def test_decanter_compiles_once_for_its_numbers() -> None:
     size = _decanter_kernel._cache_size()
     decanter(Stream(2.0 * feed.n, feed.t, feed.p, COMPONENTS), model=PACKAGE, t=315)
     assert _decanter_kernel._cache_size() == size
+
+
+def test_decanter_differentiates_outside_jit() -> None:
+    feed = Stream(jnp.array([5.0, 5.0, 0.2]), jnp.asarray(300.0), jnp.asarray(5e5), COMPONENTS)
+
+    def dissolved(t: float | jax.Array) -> jax.Array:
+        return decanter(feed, model=PACKAGE, t=t)[0].n[1]
+
+    slope = (dissolved(310.01) - dissolved(309.99)) / 0.02
+    assert float(jax.grad(dissolved)(310.0)) == pytest.approx(float(slope), rel=1e-5)
