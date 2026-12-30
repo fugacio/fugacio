@@ -232,17 +232,4 @@ def pi(kc: ArrayLike, tau_i: ArrayLike, **kwargs: ArrayLike) -> PID:
     return PID(kc=kc, tau_i=tau_i, tau_d=0.0, **kwargs)  # type: ignore[arg-type]
 
 
-def p_only(kc: ArrayLike, **kwargs: ArrayLike) -> PID:
-    """Convenience constructor for a proportional-only controller.
-
-    Args:
-        kc: Proportional gain.
-        **kwargs: Other fields of `PID`.
-
-    Returns:
-        The controller.
-    """
-    return PID(kc=kc, tau_i=jnp.inf, tau_d=0.0, **kwargs)  # type: ignore[arg-type]
-
-
-__all__ = ["PID", "PIDState", "p_only", "pi"]
+__all__ = ["PID", "PIDState", "pi"]

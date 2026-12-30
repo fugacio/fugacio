@@ -138,6 +138,7 @@ Some results change too:
 | `LinearMPC.solve(..., settings=)` and `LinearMPC.step(..., settings=)` | Remove the argument |
 | `MPCResult.feasible` | `MPCResult.converged`, and `report` for the cause |
 | `solve_qp_canonical(...)` returning the solution alone | `solve_qp_canonical(...).x` |
+| `p_only(kc)` | `PID(kc)` |
 | `integrate(...).success` | `integrate(...).converged`, and `report` for the cause |
 | `dare`, `care`, `dlqr`, `lqr`, and `kalman_gain` with `iters=` | Remove the argument |
 | `fugacio.sim.dynamics.simulate` | `odeint` |
