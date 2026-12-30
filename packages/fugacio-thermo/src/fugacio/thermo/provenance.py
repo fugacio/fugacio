@@ -242,6 +242,15 @@ def database_evidence(
         assumptions.append(
             f"No ideal-gas heat capacity for {', '.join(unknown)}: no enthalpy or entropy."
         )
+    # The acids of the database are all carboxylic, and their vapor consists largely of dimers.
+    # Hydrogen fluoride forms chains and rings.
+    clusters = [name for name in names if name.endswith(" acid") or name == "hydrogen fluoride"]
+    if clusters and method not in ("pcsaft", "iapws", "reference"):
+        assumptions.append(
+            f"The molecules of {', '.join(clusters)} bond to each other in the vapor, which isn't "
+            "modeled: heats of vaporization, and so condenser and reboiler duties, can be far "
+            "too high (60% for acetic acid at 1 atm), and vapor volumes too large."
+        )
     table = {
         "nrtl": "_binary_params.py",
         "uniquac": "_binary_params.py",

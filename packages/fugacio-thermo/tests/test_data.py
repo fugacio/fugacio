@@ -257,3 +257,12 @@ def test_new_pairs_dont_split_a_liquid_that_mixes() -> None:
     # The vapor over 2% to 6% cyclohexane was measured to be the same as the liquid within the
     # error, so the archive doesn't settle whether there's an azeotrope.
     assert [pair for pair in new if pair_warning(*pair)] == [("cyclohexane", "tetrahydrofuran")]
+
+
+@pytest.mark.parametrize("method", ["nrtl", "pr", "unifac"])
+def test_evidence_says_that_vapor_dimers_are_missing(method):
+    def notes(*names):
+        return " ".join(database_evidence(names, method).assumptions)
+
+    assert "molecules of acetic acid bond" in notes("acetic acid", "water")
+    assert "in the vapor" not in notes("ethanol", "water")

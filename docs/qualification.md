@@ -241,7 +241,7 @@ Of 5,047 pairs of common liquids without parameters, 40 have enough measurements
 
 The pairs that failed have no NRTL parameters, so `package_for` raises an error for them, and UNIFAC is the alternative. Among them are 1-propanol/water and acetonitrile/water, whose vapor is off by 0.035, and glycerol/water, whose pressure is off by 13.5%. Six pairs, such as triethylene glycol/water, failed because Fugacio only has an estimated vapor pressure for one component.
 
-A pair is only as good as its measurements. Most of these were made near 1 atm, and none of the fits saw a pressure above 5 bar. The evidence of a package lists the papers.
+A pair is only as good as its measurements. Most of these were made near 1 atm, and none of the fits saw a pressure above 5 bar. The fit for acetic acid and water makes up for the dimers in the vapor, so it holds for compositions, but [not for heat duties](property-packages.md#check-a-packages-consistency). The evidence of a package lists the papers.
 
 `scripts/fit_new_pairs.py` repeats the search and all fits. It also says why each rejected pair failed, and it leaves out one paper, whose mole fractions are swapped in the archive.
 
