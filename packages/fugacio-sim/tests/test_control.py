@@ -237,6 +237,24 @@ def test_step_info_bundle() -> None:
     assert float(info.iae) > 0.0
 
 
+@pytest.mark.parametrize("start", [5.0, 5.0 + 1e-7])
+def test_step_info_of_a_disturbance_response(start: float) -> None:
+    # A pulse h x exp(1 - x), which peaks at h after one time constant.
+    t = jnp.linspace(0.0, 60.0, 1201)
+    for height in (3.0, -3.0):
+        y = 5.0 + height * (t / 5.0) * jnp.exp(1.0 - t / 5.0)
+        info = step_info(t, y.at[0].set(start), 5.0)
+        assert float(info.peak_deviation) == pytest.approx(3.0, rel=1e-6)
+        assert float(info.peak_time) == pytest.approx(5.0)
+        gap = 3.0 * (info.settling_time / 5.0) * jnp.exp(1.0 - info.settling_time / 5.0)
+        assert float(gap) == pytest.approx(0.02 * 3.0, rel=1e-3)
+        assert jnp.isnan(info.overshoot) and jnp.isnan(info.rise_time)
+        wider = settling_time(t, y, 5.0, size=6.0)
+        assert float(wider) < float(info.settling_time)
+    still = step_info(t, jnp.full_like(t, 5.0), 5.0)
+    assert float(still.settling_time) == 0.0 and float(still.peak_deviation) == 0.0
+
+
 # --------------------------------------------------------------------------- #
 # Linearization and state-space analysis
 # --------------------------------------------------------------------------- #
