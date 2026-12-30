@@ -44,14 +44,13 @@ REACTIONS = {
     }
 }
 COOLED = {"reaction_set": "isomers", "duty": q(-1e9, "W")}
-NO_CONVERGENCE = "unit u didn't converge"
 UNMET = "unit u can't meet its specification"
 
 
 @pytest.mark.parametrize(
     "kind,settings,feeds,reason",
     [
-        ("heater", {"duty": q(-1e9, "W")}, [feed(300)], NO_CONVERGENCE),
+        ("heater", {"duty": q(-1e9, "W")}, [feed(300)], UNMET),
         ("heater", {"t_out": q(320, "K"), "dp": q(2, "bar")}, [feed(300)], "leaves no pressure"),
         ("heater", {"vapor_fraction": 0.5}, [feed(300, p=100)], "found no separate phases"),
         ("valve", {"p_out": q(5, "bar")}, [feed(300)], "without shaft work can't raise pressure"),
@@ -59,7 +58,7 @@ UNMET = "unit u can't meet its specification"
         ("pump", {"p_out": q(0.5, "bar")}, [feed(200)], "at least the inlet pressure"),
         ("compressor", {"p_out": q(0.5, "bar")}, [feed(300)], "at least the inlet pressure"),
         ("turbine", {"p_out": q(5, "bar")}, [feed(300)], "at most the inlet pressure"),
-        ("flash", {"duty": q(-1e9, "W"), "p": q(1, "bar")}, [feed(300)], NO_CONVERGENCE),
+        ("flash", {"duty": q(-1e9, "W"), "p": q(1, "bar")}, [feed(300)], UNMET),
         ("mixer", {"p": q(5, "bar")}, [feed(300)], "without shaft work can't raise pressure"),
         (
             "component_separator",
@@ -99,7 +98,7 @@ def test_a_failed_unit_is_reported_with_its_reason(kind, settings, feeds, reason
     if not feeds:  # A reactor.
         feeds = [feed(400, z=PURE)]
         if kind == "stoichiometric_reactor":
-            settings, reason = {**settings, "duty": q(-1e9, "W")}, NO_CONVERGENCE
+            settings, reason = {**settings, "duty": q(-1e9, "W")}, UNMET
     two = kind in ("flash", "component_separator", "heat_exchanger", "column", "reactive_flash")
     names = [f"feed{i}" for i in range(len(feeds))]
     reactive = feeds[0]["z"] is PURE

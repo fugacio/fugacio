@@ -121,6 +121,21 @@ def test_three_phase_flash_of_wet_gas_is_differentiable() -> None:
     assert float(jax.grad(condensate)(258.0)) == pytest.approx(float(slope), rel=1e-6)
 
 
+@pytest.mark.parametrize(
+    "names, method, z, t, p, vapor",
+    [
+        ("water acetone toluene", "unifac", [0.4654, 0.0377, 0.4969], 327.3, 65840.0, 0.6234),
+        ("water ethyl-acetate ethanol", "unifac", [0.3456, 0.5634, 0.091], 317.9, 35591.0, 0.8676),
+        ("propane n-hexane water", "pr", [0.7286, 0.135, 0.1364], 332.25, 1038107.0, 0.8801),
+    ],
+)
+def test_a_flash_pairs_the_vapor_with_the_best_liquid(names, method, z, t, p, vapor) -> None:
+    """The other liquid also beats one phase. The amounts are the best of 13 starts."""
+    components = tuple(name.replace("ethyl-", "ethyl ") for name in names.split())
+    flash = package_for(components, method).flash_pt(t, p, jnp.array(z) / sum(z))
+    assert float(flash.beta) == pytest.approx(vapor, abs=1e-4)
+
+
 def test_flash_drum_points_a_wet_gas_to_the_drum_that_works() -> None:
     with pytest.warns(PhysicalAcceptanceWarning, match="three_phase_flash, or decanter if"):
         flash_drum(WET_GAS, 258.0, 69e5)
@@ -142,6 +157,29 @@ def test_decanter_drains_water_from_oil_with_an_equation_of_state() -> None:
         for s in (oil, water)
     ]
     assert float(ends[0]) == pytest.approx(float(ends[1]), abs=1e-9)
+
+
+def test_decanter_keeps_the_digits_of_a_trace() -> None:
+    """Hexane is one part in a trillion of the water, by this equation of state."""
+    pair = ("water", "n-hexane")
+    pkg = package_for(pair)
+    feed = Stream.from_fractions(pair, jnp.array([0.81, 0.19]), 10.0, 299.05, 5e5)
+    water, oil = decanter(feed, model=pkg)
+    fugacity = [
+        pkg.ln_phi(feed.t, feed.p, s.z, phase="liquid") + jnp.log(s.z) for s in (water, oil)
+    ]
+    np.testing.assert_allclose(fugacity[0], fugacity[1], atol=1e-9)
+    np.testing.assert_allclose(water.n + oil.n, feed.n, rtol=1e-15)
+
+
+def test_decanter_works_beside_the_plait_point() -> None:
+    names = ("water", "acetone", "toluene")
+    z = jnp.array([0.1737, 0.7259, 0.1004])
+    feed = Stream.from_fractions(names, z, 10.0, 321.66, 5e5)
+    solved = decanter_with_info(feed, model="unifac")
+    assert bool(solved.report.converged)
+    assert float(solved.report.iterations) < 100
+    assert float(jnp.abs(solved.liquid_i.z - solved.liquid_ii.z).max()) < 0.2
 
 
 def test_separators_reject_a_package_for_other_components() -> None:

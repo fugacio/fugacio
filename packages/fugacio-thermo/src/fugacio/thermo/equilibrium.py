@@ -294,6 +294,7 @@ class _Trial(NamedTuple):
     liquid: Array  # molar Gibbs energy over RT, without the pure ideal gases
     vapor: Array
     z_vapor: Array
+    potential: Array  # chemical potential of each component in the liquid, likewise
 
     @property
     def gibbs(self) -> Array:
@@ -316,9 +317,13 @@ def solve_flash(
     splits, above all where the liquid is very nonideal. So a single-phase end isn't
     accepted at once: the flash starts again from a liquid close to each pure
     component. A split is accepted if it has a lower Gibbs energy than the feed as one
-    phase, and the feed is one phase if no start finds such a split. An end with two
-    liquids isn't accepted from a restart, because this flash has no name for the
-    second one.
+    phase, and the feed is one phase if no start finds such a split.
+
+    A split can also have the wrong liquid, such as an organic one where an aqueous one
+    is more stable. So a liquid close to each pure component is held against it, and if
+    that one lowers the Gibbs energy, the flash starts from there too, and keeps the
+    better split. An end with two liquids isn't accepted from a restart, because this
+    flash has no name for the second one.
 
     Args:
         phases: Fugacity coefficients of the two trial phases (`PhaseFn`).
@@ -351,7 +356,8 @@ def solve_flash(
                 jnp.where(present, w * (jnp.log(jnp.where(present, w, 1.0)) + ln_phi), 0)
             )
 
-        trial = _Trial(beta, gibbs(x, ln_phi_l), gibbs(y, ln_phi_v), z_vapor)
+        potential = ln_phi_l + jnp.log(jnp.where(x > 0.0, x, 1.0))
+        trial = _Trial(beta, gibbs(x, ln_phi_l), gibbs(y, ln_phi_v), z_vapor, potential)
         return ln_phi_l - ln_phi_v, trial
 
     frozen = jax.lax.stop_gradient(theta)
@@ -377,6 +383,15 @@ def solve_flash(
         vapor = (index == 0) | (trial.z_vapor > _LIQUID_LIKE_Z)
         return converged & interior & lower & vapor
 
+    def unstable(start: Substitution, best: Substitution) -> Array:
+        """Whether the liquid of a start lowers the Gibbs energy of the best split."""
+        k = jnp.exp(start.x)
+        w = phase_compositions(feed, k, start.aux.beta)[0]
+        return start.aux.liquid - w @ best.aux.potential / jnp.sum(w) < -1e-7
+
+    def lower_energy(new: Substitution, best: Substitution) -> Array:
+        return new.aux.gibbs < best.aux.gibbs - 1e-10 * (1.0 + jnp.abs(best.aux.gibbs))
+
     end, split, feed_phases = iterate_fixed_point(
         lambda ln_k: g(ln_k, frozen),
         starts,
@@ -384,6 +399,8 @@ def solve_flash(
         tol=tol,
         max_iter=max_iter,
         probe=jnp.zeros_like(feed),
+        challenge=unstable,
+        better=lower_energy,
     )
     beta = end.aux.beta
     unresolved = jnp.max(jnp.abs(end.residual)) > tol

@@ -95,7 +95,7 @@ def flash_lle_with_info(
     z: Array,
     *,
     k_guess: Array | None = None,
-    tol: float = 1e-12,
+    tol: float = 1e-10,
     max_iter: int = 400,
 ) -> LLESolveResult:
     """Split feed ``z`` into two liquids at temperature ``t`` (isoactivity flash).
@@ -157,7 +157,7 @@ def flash_lle(
     z: Array,
     *,
     k_guess: Array | None = None,
-    tol: float = 1e-12,
+    tol: float = 1e-10,
     max_iter: int = 400,
 ) -> LLEResult:
     """Two-liquid flash value; NaN when `flash_lle_with_info` reports failure.
@@ -204,7 +204,7 @@ def binary_binodal(
     t: ArrayLike,
     *,
     feed: ArrayLike | None = None,
-    tol: float = 1e-12,
+    tol: float = 1e-10,
     max_iter: int = 400,
 ) -> tuple[Array, Array]:
     """Mutual-solubility (binodal) compositions of a binary at temperature ``t``.
@@ -237,7 +237,7 @@ def tie_line(
     t: ArrayLike,
     z: Array,
     *,
-    tol: float = 1e-12,
+    tol: float = 1e-10,
     max_iter: int = 400,
 ) -> tuple[Array, Array, Array]:
     """One ternary tie-line through feed ``z``: ``(x_raffinate, x_extract, psi)``.
@@ -264,7 +264,7 @@ def binodal_curve(
     t: ArrayLike,
     *,
     feed: ArrayLike | None = None,
-    tol: float = 1e-12,
+    tol: float = 1e-10,
     max_iter: int = 400,
 ) -> tuple[Array, Array]:
     """Binary binodal branches over a temperature range.

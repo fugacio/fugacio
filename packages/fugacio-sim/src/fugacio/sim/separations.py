@@ -176,8 +176,13 @@ def _decanter_impl(
     liquid = pkg.activity if isinstance(pkg, GammaPhiPackage) else _LiquidPhase(pkg, feed.p)
     solved = flash_lle_with_info(liquid, t, _composition(feed.n), tol=tol, max_iter=max_iter)
     split = solved.value
+    # Of each component, the difference from the feed gives the larger flow, so neither
+    # a trace nor the balance loses digits.
+    first = split.x_i * (1.0 - split.psi) * feed.total
     second = split.x_ii * split.psi * feed.total
-    products = _products(feed, (feed.n - second, second), t, feed.p, vapor=False)
+    less = first < second
+    flows = (jnp.where(less, first, feed.n - second), jnp.where(less, feed.n - first, second))
+    products = _products(feed, flows, t, feed.p, vapor=False)
     liquid_i, liquid_ii = products
     heat = _duty((), products, feed, pkg) if duty else jnp.asarray(0.0)
     report = _final_report(feed, products, solved.report)
@@ -272,7 +277,7 @@ def decanter_with_info(
     *,
     model: Model = None,
     t: ArrayLike | None = None,
-    tol: float = 1e-12,
+    tol: float = 1e-10,
     max_iter: int = 400,
 ) -> DecanterResult:
     """Split a feed into two conjugate liquids, with the duty and the report.
@@ -307,7 +312,7 @@ def decanter(
     *,
     model: Model = None,
     t: ArrayLike | None = None,
-    tol: float = 1e-12,
+    tol: float = 1e-10,
     max_iter: int = 400,
 ) -> tuple[Stream, Stream]:
     """Liquid-liquid settler: split ``feed`` into two conjugate liquid products.

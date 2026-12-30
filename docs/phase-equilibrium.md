@@ -232,7 +232,7 @@ The method matters more here than anywhere else. The parameters of NRTL and UNIQ
 
 ## Test phase stability
 
-A vapor-liquid flash looks for one vapor and one liquid, from several starting points, and returns a split only if it has a lower Gibbs energy than the feed as one phase. It can't return two liquids. If the mixture really forms them, the answer is the best that one vapor and one liquid can do, but it isn't the equilibrium. A tangent-plane stability test catches that. It asks whether a small amount of some other phase would lower the Gibbs energy:
+A vapor-liquid flash looks for one vapor and one liquid, from several starting points, and returns the split with the lowest Gibbs energy, or one phase if that's lower. It can't return two liquids. If the mixture really forms them, the answer is the best that one vapor and one liquid can do, but it isn't the equilibrium. A tangent-plane stability test catches that. It asks whether a small amount of some other phase would lower the Gibbs energy:
 
 ```python
 import jax.numpy as jnp

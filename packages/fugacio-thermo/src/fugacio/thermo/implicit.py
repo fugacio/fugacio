@@ -574,8 +574,13 @@ def iterate_fixed_point(
     tol: float,
     max_iter: int,
     probe: Array | None = None,
+    challenge: Callable[[Substitution, Substitution], Array] | None = None,
+    better: Callable[[Substitution, Substitution], Array] | None = None,
 ) -> tuple[Substitution, Array, Any]:
     """Iterate a map from one start after another, until a result is accepted.
+
+    With ``challenge`` and ``better``, the later starts can still replace an accepted
+    result. Each is evaluated once, and goes on only if it might lead to a better one.
 
     Everything happens in one loop, so ``g`` is compiled once however many starts there
     are. The inputs must be detached: no derivative passes through here.
@@ -588,9 +593,12 @@ def iterate_fixed_point(
         tol: Largest residual of a converged iterate.
         max_iter: Largest number of substitutions per start.
         probe: A point at which ``g`` is evaluated once, before the first start.
+        challenge: Judges from the first evaluation of a start, and the accepted end so
+            far, whether to go on. ``None`` stops at the first accepted end.
+        better: Whether an accepted end, the first argument, is better than the one so far.
 
     Returns:
-        The first accepted end; or, if none is accepted, the first converged one, or
+        The best accepted end; or, if none is accepted, the first converged one, or
         that of the first start; whether one was accepted; and the results of ``g`` at the probe.
     """
     count, n = starts.shape
@@ -611,7 +619,7 @@ def iterate_fixed_point(
         return jnp.concatenate([x, jnp.zeros(n), flat, jnp.asarray([-1.0, 0.0])])
 
     def body(carry: tuple) -> tuple:
-        run, before, first, index, fallback, known, _, _ = carry
+        run, before, first, index, fallback, known, best, has_best, _ = carry
         x, r, i = run[:n], run[n : 2 * n], run[-2]
         leap, usable = _remaining_steps(r, before, first)
         due = jnp.mod(i, _EXTRAPOLATION_PERIOD) == _EXTRAPOLATION_PERIOD - 1
@@ -631,9 +639,18 @@ def iterate_fixed_point(
         known = jnp.where(probing, end, known)
         finished = probing | (size <= tol) | ~jnp.isfinite(size) | (i + 1.0 >= max_iter)
         accepted = finished & ~probing & accept(unpack(end), index, unpack(known).aux)
-        better = (size <= tol) & (jnp.max(jnp.abs(fallback[n : 2 * n])) > tol)
-        fallback = jnp.where((index == 0) | better, end, fallback)
-        restart = finished & ~accepted & (index < count - 1)
+        if challenge is None or better is None:
+            improved, done = accepted, accepted
+        else:
+            hopeless = has_best & (i < 0) & ~challenge(unpack(end), unpack(best))
+            finished = finished | hopeless
+            accepted = accepted & ~hopeless
+            improved = accepted & (~has_best | better(unpack(end), unpack(best)))
+            done = jnp.asarray(False)
+        best, has_best = jnp.where(improved, end, best), has_best | accepted
+        sounder = (size <= tol) & (jnp.max(jnp.abs(fallback[n : 2 * n])) > tol)
+        fallback = jnp.where((index == 0) | sounder, end, fallback)
+        restart = finished & ~done & (index < count - 1)
         following = begin(starts[jnp.minimum(index + 1, count - 1)])
         return (
             jnp.where(restart, following, end),
@@ -642,7 +659,8 @@ def iterate_fixed_point(
             jnp.where(restart, index + 1, index),
             fallback,
             known,
-            accepted,
+            best,
+            has_best,
             finished & ~restart,
         )
 
@@ -651,12 +669,12 @@ def iterate_fixed_point(
         jnp.zeros(n),
         jnp.asarray(False),
     )
-    run, _, _, _, fallback, known, accepted, _ = jax.lax.while_loop(
+    _, _, _, _, fallback, known, best, accepted, _ = jax.lax.while_loop(
         lambda carry: ~carry[-1],
         body,
-        (run, nothing, nothing, jnp.asarray(origin), run, run, no, no),
+        (run, nothing, nothing, jnp.asarray(origin), run, run, run, no, no),
     )
-    return unpack(jnp.where(accepted, run, fallback)), accepted, unpack(known).aux
+    return unpack(jnp.where(accepted, best, fallback)), accepted, unpack(known).aux
 
 
 def fixed_point_with_info(
