@@ -73,6 +73,7 @@ from fugacio.thermo import (
 )
 from fugacio.thermo.data import kij_from_database
 from fugacio.thermo.ideal import CpCoeffs
+from fugacio.thermo.package import phase_average
 
 ArrayLike = Array | float
 
@@ -211,19 +212,8 @@ def _split_property(stream: Stream, vapor_n: Array, pkg: PropertyPackage, prop: 
     """Evaluate a molar property of a stream whose vapor holds ``vapor_n`` (mol/s)."""
     nl = stream.n - vapor_n
     beta = _share(vapor_n, stream.total)
-    fn = getattr(pkg, prop)
-
-    def liquid(_: None) -> Array:
-        return fn(stream.t, stream.p, _composition(nl), phase="liquid")
-
-    def vapor(_: None) -> Array:
-        return fn(stream.t, stream.p, _composition(vapor_n), phase="vapor")
-
-    def both(_: None) -> Array:
-        return (1.0 - beta) * liquid(None) + beta * vapor(None)
-
-    index = jnp.where(beta <= 0.0, 0, jnp.where(beta >= 1.0, 2, 1)).astype(jnp.int32)
-    return jax.lax.switch(index, [liquid, both, vapor], None)
+    x, y = _composition(nl), _composition(vapor_n)
+    return phase_average(getattr(pkg, prop), stream.t, stream.p, x, y, beta)
 
 
 @partial(jax.jit, static_argnames=("prop",))

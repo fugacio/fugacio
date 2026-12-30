@@ -30,7 +30,7 @@ from fugacio.thermo._gating import gate_derivative
 from fugacio.thermo.helmholtz.fluids import HelmholtzFluid
 from fugacio.thermo.helmholtz.props import pressure
 from fugacio.thermo.helmholtz.saturation import rho_liquid_ancillary
-from fugacio.thermo.implicit import newton_root
+from fugacio.thermo.implicit import implicit_solution
 
 ArrayLike = Array | float
 
@@ -77,8 +77,7 @@ def density_root(
     x, found = follow_branch(evaluate, start, ~liquid, densest)
     same_side = jnp.where(liquid, x > critical, x < critical)
     ok = found & (same_side | ~subcritical)
-    # Starting at the root, this only attaches the implicit derivative.
-    x = newton_root(_log_delta_residual, (fluid, t, p), x, 1e-12, 1)
+    x = implicit_solution(_log_delta_residual, x, (fluid, t, p), jnp.asarray(True))
     return jnp.exp(x) * fluid.rho_reducing, ok
 
 
