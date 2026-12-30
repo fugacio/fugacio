@@ -32,8 +32,8 @@ column = rigorous_column(
 
 column.distillate.z          # [0.8793, 0.1207] benzene, toluene
 column.bottoms.z             # [0.0114, 0.9886]
-column.reboiler_duty / 1e6   # 6.182 MW
-column.condenser_duty / 1e6  # -6.122 MW
+column.reboiler_duty / 1e6   # 6.183 MW
+column.condenser_duty / 1e6  # -6.123 MW
 ```
 
 Stages count from the top. Stage 1 is the condenser, and the last stage is the reboiler.
@@ -177,7 +177,7 @@ oil = Stream.from_fractions(
 )
 result = absorber(gas, oil, n_stages=6, p=20e5)
 
-result.distillate.n  # [83.59, 0.760, 0.0238] mol/s of treated gas
+result.distillate.n  # [83.59, 0.759, 0.0237] mol/s of treated gas
 result.bottoms.n     # [6.41, 9.24, 59.98] mol/s of rich oil
 ```
 
