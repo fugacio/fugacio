@@ -8,8 +8,9 @@ import pytest
 from fugacio.thermo import components as comp
 from fugacio.thermo.activity.models import margules, nrtl
 from fugacio.thermo.data import kij_from_database, nrtl_from_database
+from fugacio.thermo.diagnostics import SolveStatus
 from fugacio.thermo.ideal import ideal_gas_coeffs
-from fugacio.thermo.package import cubic_package
+from fugacio.thermo.package import CubicPackage, cubic_package
 from fugacio.thermo.vapor_pressure import vapor_pressures_for
 from fugacio.thermo.vlle import (
     _two_phase_rr,
@@ -142,3 +143,25 @@ def test_wet_oil_and_gas_form_three_phases(t, p, z, fractions) -> None:
         )
     for phase in (value.y, value.x_i, value.x_ii):
         assert float(pkg.stability(t, p, phase).tpd) > -1e-8
+
+
+@pytest.mark.parametrize(
+    ("converged", "status"),
+    [(True, SolveStatus.INFEASIBLE), (False, SolveStatus.MAX_ITERATIONS)],
+)
+def test_only_a_converged_search_rules_out_a_third_phase(
+    monkeypatch: pytest.MonkeyPatch, converged: bool, status: SolveStatus
+) -> None:
+    """A search that stalled without finding another phase proves nothing."""
+    names = ["methane", "propane"]
+    a = comp.component_arrays(names)
+    search = CubicPackage.stability
+
+    def stability(self, t, p, z):
+        found = search(self, t, p, z)
+        return found._replace(converged=found.converged & converged)
+
+    monkeypatch.setattr(CubicPackage, "stability", stability)
+    pkg = cubic_package(a["tc"], a["pc"], a["omega"], None)
+    solved = flash_vlle_package_with_info(pkg, 250.0, 2e6, jnp.array([0.5, 0.5]))
+    assert int(solved.report.status) == status

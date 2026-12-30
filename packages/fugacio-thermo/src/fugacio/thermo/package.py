@@ -144,6 +144,11 @@ _SINGLE_PHASE_EPS = 1.0e-9
 #: Largest scaled error of an energy flash that's accepted.
 _ENERGY_TOLERANCE = 1.0e-7
 
+#: The scaled error at which the vapor fraction of a boiling fluid is exact enough, and the
+#: most steps to get there. A nearly pure fluid needs about five.
+_BOILING_TOLERANCE = 1.0e-10
+_BOILING_STEPS = 40
+
 #: Solve methods that run through a compiled kernel (see `_compiled`). The
 #: value-only wrappers (``flash_pt``, ``bubble_pressure``, ...) aren't listed:
 #: they call these kernels and mask a failure, and compiling them separately
@@ -430,6 +435,11 @@ class _BulkState(NamedTuple):
     solved: Array
 
 
+def _energy_scale(target: ArrayLike, prop: str) -> Array:
+    """The size that an error of a molar enthalpy or entropy is compared with."""
+    return jnp.maximum(jnp.abs(target), 1e4 if prop == "enthalpy" else 10.0)
+
+
 def _detached(tree: Any) -> Any:
     """``tree`` with every array leaf cut off from differentiation.
 
@@ -491,6 +501,70 @@ def _heat_capacity(pkg: Any) -> CpCoeffs:
             f"{whose} is unknown; phase equilibrium and volumes still work"
         )
     return pkg.cp
+
+
+def _boil(
+    pkg: Any,
+    p: Array,
+    z: Array,
+    start: tuple[Array, Array, Array],
+    specify: Callable[[Array, FlashResult], tuple[Array, Array, Any]],
+    kept: Any,
+    missed: Array,
+) -> tuple[Array, FlashResult, Any, Array, Array]:
+    """Solve for a boiling state with the vapor fraction as an unknown of its own.
+
+    A nearly pure fluid, or an azeotrope, boils over a range too narrow for the temperature
+    to say how much of it is vapor. A step takes the vapor fraction from the specification
+    and ``ln K`` from the fugacities, and corrects the temperature by Newton's method on the
+    material balance, with the slope of the package's estimated K-values. A pure fluid is
+    the limit ``K = 1``.
+
+    Args:
+        pkg: Property package, detached from differentiation.
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        start: Temperature close to the boiling range (K), vapor fraction, and ``ln K``.
+        specify: Maps a temperature and a split to the vapor fraction to use next, the
+            error of the specification, and results to keep.
+        kept: Those results at the start.
+        missed: Error of the state to start from. If it's small, nothing runs.
+
+    Returns:
+        The temperature, the split, the results of ``specify`` there, the largest error,
+        which is infinite if nothing ran or the two phases are the same, and the number of
+        steps.
+    """
+
+    def step(t: Array, beta: Array, ln_k: Array) -> tuple[Any, Any]:
+        k = jnp.exp(ln_k)
+        x, y = phase_compositions(z, k, beta)
+        unbalanced = jnp.abs(jnp.sum(y) - jnp.sum(x))
+        split = FlashResult(beta, x / jnp.sum(x), y / jnp.sum(y), k)
+        ln_phi_l, z_l = pkg.fugacity_and_z(t, p, split.x, phase="liquid")
+        ln_phi_v, z_v = pkg.fugacity_and_z(t, p, split.y, phase="vapor")
+        gap = ln_phi_l - ln_phi_v
+        beta, off, kept = specify(t, split)
+        error = jnp.max(jnp.append(jnp.abs(gap - ln_k), jnp.maximum(unbalanced, off)))
+        _, slope = jax.jvp(lambda t_: jnp.log(pkg.k_seed(t_, p, split.x)), (t,), (jnp.ones(()),))
+        k = jnp.exp(gap)
+        share = 1.0 + beta * (k - 1.0)
+        change = -jnp.sum(z * (k - 1.0) / share) / jnp.sum(slope * z * k / share**2)
+        error = jnp.where(jnp.isfinite(error) & (z_v > (1.0 + 1e-6) * z_l), error, jnp.inf)
+        return (t + change, beta, gap + slope * change), (t, split, kept, error)
+
+    def unfinished(carry: tuple) -> Array:
+        _, (*_, error), i = carry
+        return (error > _BOILING_TOLERANCE) & (i < _BOILING_STEPS)
+
+    def body(carry: tuple) -> tuple:
+        following, _, i = carry
+        return *step(*following), i + 1
+
+    begin = jnp.where(missed <= _BOILING_TOLERANCE, _BOILING_STEPS, 0)
+    nothing = (start[0], FlashResult(start[1], z, z, z), kept, jnp.asarray(jnp.inf))
+    _, found, end = lax.while_loop(unfinished, body, (start, nothing, begin))
+    return *found, end - begin
 
 
 class _PackageBase:
@@ -963,10 +1037,9 @@ class _PackageBase:
         t, state, _, count = locate_temperature(
             evaluate, t_init, t_min, t_max, tol=tol, max_iter=max_iter
         )
-        if self.n_components == 1:
-            t, state = pkg._saturated_state(t, p_, target_, z_, state, prop)
+        t, state, steps = pkg._boiling_state(t, p_, target_, z_, state, prop)
         flash, regime, two_phase = state.flash, state.regime, state.regime == 1
-        scale = jnp.maximum(jnp.abs(target_), 1e4 if prop == "enthalpy" else 10.0)
+        scale = _energy_scale(target_, prop)
         beta = flash.beta
         closure = (1.0 - beta) * flash.x + beta * flash.y - z_
         checks = [
@@ -976,7 +1049,9 @@ class _PackageBase:
             jnp.maximum(-beta, 0.0) + jnp.maximum(beta - 1.0, 0.0),
         ]
         report = residual_report(
-            jnp.concatenate([closure, jnp.stack(checks)]), _ENERGY_TOLERANCE, iterations=count
+            jnp.concatenate([closure, jnp.stack(checks)]),
+            _ENERGY_TOLERANCE,
+            iterations=count + steps,
         )
         valid = pkg.in_domain(t, p_, z_)
         report = with_status(report, ~valid, SolveStatus.OUT_OF_DOMAIN)
@@ -1008,44 +1083,41 @@ class _PackageBase:
         )
         return EnergySolveResult(gate_tree(result, report.converged, theta), report)
 
-    def _saturated_state(
+    def _boiling_state(
         self, t: Array, p: Array, target: Array, z: Array, state: _BulkState, prop: str
-    ) -> tuple[Array, _BulkState]:
-        """Give a pure fluid at the jump of its bulk property a quality.
+    ) -> tuple[Array, _BulkState, Array]:
+        """Finish an energy flash that stopped inside or beside a narrow boiling range.
 
-        The search only locates the jump. If the target lies between the two phases
-        there, the fluid is boiling. Newton's method on the gap between the fugacities,
-        whose slope is ``dH_vap / (R T**2)``, then gives the exact temperature, and
-        the lever rule the quality.
+        The lever rule between the phases gives the vapor fraction. The better of the two
+        states is returned, because a single phase can meet the target too. The last result
+        is the number of steps.
         """
+        fn, scale = getattr(self, prop), _energy_scale(target, prop)
 
-        def lever(liquid: Array, vapor: Array) -> tuple[Array, Array]:
-            latent = vapor - liquid
-            return latent, (target - liquid) / jnp.where(jnp.abs(latent) > 1e-12, latent, 1.0)
+        def lever(t: Array, split: FlashResult) -> tuple[Array, Array, Any]:
+            liquid = fn(t, p, split.x, phase="liquid")
+            vapor = fn(t, p, split.y, phase="vapor")
+            value = (1.0 - split.beta) * liquid + split.beta * vapor
+            beta = jnp.clip((target - liquid) / (vapor - liquid), 0.0, 1.0)
+            return beta, jnp.abs(value - target) / scale, (liquid, vapor, value)
 
-        def step(carry: Any, _: None) -> tuple[Any, None]:
-            t = carry[0]
-            fn = getattr(self, prop)
-            liquid, vapor = (fn(t, p, z, phase=phase) for phase in ("liquid", "vapor"))
-            gap = self.ln_phi(t, p, z, phase="liquid")[0] - self.ln_phi(t, p, z, phase="vapor")[0]
-            per_kelvin = (vapor - liquid) / (R * t) * (1.0 / t if prop == "enthalpy" else 1.0)
-            return (t - gap / per_kelvin, t, gap, liquid, vapor), None
-
-        latent, beta = lever(state.liquid, state.vapor)
-        boiling = (latent > 1e-6) & (beta > 1e-8) & (beta < 1.0 - 1e-8)
-        (_, t_boil, gap, liquid, vapor), _ = lax.scan(step, (t, t, t, t, t), None, length=4)
-        _, beta = lever(liquid, vapor)
-        saturated = _BulkState(
-            FlashResult(beta, z, z, jnp.ones_like(z)),
-            jnp.ones_like(state.regime),
-            liquid,
-            vapor,
-            target,
-            jnp.abs(gap),
-            state.solved,
+        two_phase = state.regime == 1
+        missed = jnp.abs(state.value - target) / scale
+        missed = jnp.where(two_phase, jnp.maximum(missed, state.imbalance), missed)
+        start = (
+            t,
+            jnp.where(two_phase, state.flash.beta, 0.5),
+            jnp.where(two_phase, jnp.log(state.flash.k), 0.0),
         )
-        chosen = jax.tree_util.tree_map(lambda a, b: jnp.where(boiling, a, b), saturated, state)
-        return jnp.where(boiling, t_boil, t), chosen
+        t_boil, split, (liquid, vapor, value), error, steps = _boil(
+            self, p, z, start, lever, state[2:5], missed
+        )
+        boiling = _BulkState(
+            split, jnp.ones_like(state.regime), liquid, vapor, value, error, state.solved
+        )
+        better = error < jnp.where(jnp.isfinite(missed), missed, jnp.inf)
+        chosen = jax.tree_util.tree_map(lambda a, b: jnp.where(better, a, b), boiling, state)
+        return jnp.where(better, t_boil, t), chosen, steps
 
     def flash_ph_with_info(
         self,
@@ -2126,15 +2198,30 @@ def vapor_fraction_flash(
             return jnp.where(solved.report.converged, excess, jnp.nan), solved
 
         guess = (1.0 - fraction_) * seeds[0] + fraction_ * seeds[1]
-        t, solved, excess, count = locate_temperature(
-            evaluate, guess, lower, upper, tol=1e-9, max_iter=200
+        # Substitution at a fixed fraction finds the states between close boiling points,
+        # and most others. The search is for the rest.
+        zero, ln_k = jnp.zeros(()), jnp.log(package.k_seed(guess, p_, z_))
+        t, split, _, error, steps = _boil(
+            package,
+            p_,
+            z_,
+            (guess, fraction_, ln_k),
+            lambda *_: (fraction_, zero, ()),
+            (),
+            jnp.asarray(jnp.inf),
+        )
+        found = error <= _BOILING_TOLERANCE
+        t_search, solved, excess, count = locate_temperature(
+            evaluate, guess, lower, upper, tol=1e-9, max_iter=jnp.where(found, 0, 200)
         )
         errors = jnp.stack([excess, solved.report.residual_norm])
-        report = residual_report(errors, 1e-6, iterations=count)
+        report = residual_report(jnp.where(found, error, errors), 1e-6, iterations=steps + count)
         # Above the critical point, a liquid turns into a vapor without a split between.
         single = (solved.value.beta <= 0.0) | (solved.value.beta >= 1.0)
         missing = ~report.converged & solved.report.converged & single
-        return t, jnp.log(solved.value.k), with_status(report, missing, SolveStatus.TRIVIAL)
+        k = jnp.where(found, split.k, solved.value.k)
+        report = with_status(report, missing, SolveStatus.TRIVIAL)
+        return jnp.where(found, t, t_search), jnp.log(k), report
 
     solves: dict[str, Callable[[None], tuple[Array, Array, SolveReport]]]
     solves = {"bubble": end(True), "between": between, "dew": end(False)}
@@ -2218,7 +2305,7 @@ def energy_flash_report(
     pkg, result, p, target, z = _detached((pkg, result, p, target, z))
     beta = result.beta
     value = phase_average(getattr(pkg, prop), result.t, p, result.x, result.y, beta)
-    scale = jnp.maximum(jnp.abs(target), 1e4 if prop == "enthalpy" else 10.0)
+    scale = _energy_scale(target, prop)
     from fugacio.thermo.acceptance import equilibrium_residual
 
     equilibrium = equilibrium_residual(

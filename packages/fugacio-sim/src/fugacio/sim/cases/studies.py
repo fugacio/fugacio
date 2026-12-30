@@ -26,6 +26,7 @@ from fugacio.sim.cases.quantities import (
     quantity,
     unit_for,
 )
+from fugacio.sim.cases.reports import failure_reason
 from fugacio.sim.cases.results import CaseRun, compare_runs, sealed
 from fugacio.sim.cases.runtime import CaseRunner
 from fugacio.sim.cases.schema import sequence
@@ -189,6 +190,7 @@ def sweep(
                     "accepted": run.accepted,
                     "run_id": run.run_id,
                     "metrics": run.to_dict()["metrics"],
+                    **({} if run.accepted else {"error": failure_reason(run)}),
                 }
             )
         except (ValueError, RuntimeError, ArithmeticError) as exc:
@@ -252,7 +254,7 @@ def _failed_baseline(
                 "case_id": runner.case.case_id,
                 "baseline_id": baseline.run_id,
                 "accepted": False,
-                "reason": "The baseline failed its independent acceptance checks.",
+                "reason": f"The baseline failed its acceptance checks. {failure_reason(baseline)}",
                 "request": request,
                 "scope": "No derivative or optimization claim follows from this failed baseline.",
             },

@@ -18,9 +18,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from fugacio.sim import Stream, heat_exchanger, package_for
+from fugacio.sim import Stream, heat_exchanger, heater, package_for
 from fugacio.sim.heat_exchanger import _curves
-from fugacio.sim.properties import enthalpy_flow
+from fugacio.sim.properties import enthalpy_flow, molar_enthalpy, vapor_fraction
 from fugacio.thermo.diagnostics import ConvergenceError, SolveStatus
 
 C = ("methane", "ethane", "propane")
@@ -37,14 +37,18 @@ def test_energy_audit_never_differentiates_its_property_calls(monkeypatch, compi
     def solve(pkg_h, pkg_c, hot, cold, q, dp_h, dp_c, **kwargs):
         return (
             q,
-            jnp.array([hot.t, hot.t - q]),
-            jnp.array([cold.t + q, cold.t]),
+            (
+                jnp.array([hot.t, hot.t - q]),
+                jnp.array([cold.t + q, cold.t]),
+                jnp.zeros(1),
+                jnp.zeros(1),
+            ),
             hot.p - dp_h,
             cold.p - dp_c,
             jnp.zeros(()),
         )
 
-    def outlet(pkg, stream, temperature, pressure, duty):
+    def outlet(pkg, stream, temperature, pressure, vapor):
         return Stream(stream.n, temperature, pressure, stream.components, jnp.zeros_like(stream.n))
 
     @jax.custom_jvp
@@ -75,8 +79,10 @@ def test_energy_audit_never_differentiates_its_property_calls(monkeypatch, compi
 def test_compatible_curve_models_share_a_flash_body_and_keep_both_parameter_derivatives(flow):
     calls = []
 
-    class Temperature(NamedTuple):
+    class State(NamedTuple):
         t: jax.Array
+        beta: float
+        y: jax.Array
 
     @dataclass
     class Package:
@@ -84,7 +90,8 @@ def test_compatible_curve_models_share_a_flash_body_and_keep_both_parameter_deri
 
         def flash_ph(self, pressure, enthalpy, composition, **kwargs):
             calls.append(True)
-            return Temperature(enthalpy / self.cp + pressure * 0.01 + jnp.sum(composition**2))
+            t = enthalpy / self.cp + pressure * 0.01 + jnp.sum(composition**2)
+            return State(t, 0.5, composition)
 
     jax.tree_util.register_dataclass(Package, data_fields=["cp"], meta_fields=[])
     hot = Stream(jnp.array([2.0, 8.0]), jnp.array(80.0), jnp.array(3.0), ("a", "b"))
@@ -92,7 +99,7 @@ def test_compatible_curve_models_share_a_flash_body_and_keep_both_parameter_deri
     point = jnp.array([2.0, 4.0, 120.0, 90.0, 12.0, 2.0, 5.0])
 
     def curves(x):
-        h, c = _curves(
+        h, c, *_ = _curves(
             x[4], 3, flow, hot, cold, Package(x[0]), Package(x[1]), x[2], x[3], x[5], x[6]
         )
         return jnp.concatenate((h, c))
@@ -307,3 +314,36 @@ def test_an_empty_side_exchanges_nothing(spec) -> None:
         assert not jnp.any(result.hot_out.n)
     with pytest.raises(ConvergenceError):
         heat_exchanger(empty, feed, t_cold_out=350.0)
+
+
+@pytest.mark.parametrize(
+    ("names", "method", "p"),
+    [(("propane", "n-butane"), "pr", 8e5), (("ethanol", "water"), "nrtl", 101_325.0)],
+)
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("impurity", [0.0, 1e-8, 1e-4])
+def test_a_nearly_pure_stream_condenses_partly(names, method, p, index, impurity):
+    pkg = package_for(names, method)
+    z = jnp.array([1.0 - impurity, impurity])
+    z = z if index == 0 else z[::-1]
+    vapor = Stream.from_fractions(names, z, 2.0, 400.0, p)
+    cold = Stream.from_fractions(names, jnp.array([0.5, 0.5]), 20.0, 250.0, 2e6)
+    boiling = pkg.bubble_temperature(p, jnp.clip(z, 1e-9, 1.0)).value
+    phases = [pkg.enthalpy(boiling, p, z, phase=phase) for phase in ("liquid", "vapor")]
+    duty = 2.0 * (molar_enthalpy(vapor, model=pkg) - (0.7 * phases[0] + 0.3 * phases[1]))
+
+    exchanger = heat_exchanger(vapor, cold, duty=duty, zones=3, model=pkg)
+    cooled = heater(vapor, duty=-duty, model=pkg)[0]
+    for outlet in (exchanger.hot_out, cooled):
+        assert float(vapor_fraction(outlet, model=pkg)) == pytest.approx(0.3, abs=1e-3)
+        assert float(outlet.t) == pytest.approx(float(boiling), abs=0.1)
+    heated = heater(cooled, duty=duty, model=pkg)[0]
+    assert float(heated.t) == pytest.approx(400.0, abs=1e-5)
+
+    def liquid(q):
+        result = heat_exchanger(vapor, cold, duty=q, zones=3, model=pkg)
+        return 2.0 - jnp.sum(result.hot_out.vapor_n)
+
+    # A pure fluid condenses at the rate of the duty over its latent heat.
+    latent = float(phases[1] - phases[0])
+    assert float(jax.grad(liquid)(duty)) == pytest.approx(1.0 / latent, rel=20 * impurity + 1e-6)

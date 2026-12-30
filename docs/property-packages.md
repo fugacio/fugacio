@@ -109,14 +109,14 @@ Some components have no ideal-gas heat capacity in the database, such as MIBK, g
 
 To build a package from your own constants and parameters, use `cubic_package`, `gamma_phi_package`, `saft_package`, or `helmholtz_package` from `fugacio.thermo`.
 
-### Check an NRTL pair before a separation
+### Check a pair before a separation
 
-The 299 curated NRTL pairs were fitted to boiling data, so their boiling points and vapor compositions are usually good. Two things can be qualitatively wrong: where the liquid splits, and an azeotrope close to a pure component. `curated_nrtl_pairs` lists every pair with what it predicts, and it says whether measurements in the [NIST ThermoML Archive](qualification.md#the-measured-data) agree:
+The 299 curated NRTL pairs and 234 UNIQUAC pairs were fitted to boiling data, so their boiling points and vapor compositions are usually good. Two things can be qualitatively wrong: where the liquid splits, and an azeotrope close to a pure component. `curated_pairs` lists every pair with what it predicts, and it says whether measurements in the [NIST ThermoML Archive](qualification.md#the-measured-data) agree:
 
 ```python
-from fugacio.thermo import curated_nrtl_pairs
+from fugacio.thermo import curated_pairs
 
-pairs = {p.components: p for p in curated_nrtl_pairs("water")}
+pairs = {p.components: p for p in curated_pairs("water", method="nrtl")}
 pair = pairs["tert-butanol", "water"]
 pair.gap           # (0.0229, 0.2875)
 pair.gap_evidence  # 'contradicted'
@@ -124,21 +124,35 @@ pair.gap_evidence  # 'contradicted'
 
 Tert-butanol and water mix in any proportion, but the parameters say that they split. This is the verdict on all pairs:
 
-| At 298 K, the parameters give | Pairs |
-| --- | --- |
-| Two liquids, and the measured compositions are close | 4 |
-| Two liquids, but a measured composition is off by more than 0.1, or by a factor of 3 | 18 |
-| Two liquids where a single one was measured | 13 |
-| Two liquids, and the archive has no measurement | 16 |
-| One liquid, and the archive has no two-liquid measurement | 248 |
+| At 298 K, the parameters give | NRTL | UNIQUAC |
+| --- | --- | --- |
+| Two liquids, and the measured compositions are close | 4 | 9 |
+| Two liquids, but a measured composition is off by more than 0.1, or by a factor of 3 | 18 | 14 |
+| Two liquids where a single one was measured | 11 | 17 |
+| Two liquids, and no measurement in the archive tests that | 16 | 23 |
+| One liquid, as measured where the other model or older parameters split it | 9 | 3 |
+| One liquid where two were measured | 0 | 1 |
+| One liquid, and the archive has no two-liquid measurement | 241 | 165 |
 
-| At 1 atm, the parameters give | Pairs |
-| --- | --- |
-| What was measured: an azeotrope, or none | 45 |
-| No azeotrope, but one was measured at a lower pressure | 1 |
-| An azeotrope or none, and the archive has too few measurements to tell | 253 |
+| At 1 atm, the parameters give | NRTL | UNIQUAC |
+| --- | --- | --- |
+| What was measured: an azeotrope, or none | 45 | 46 |
+| No azeotrope, but one was measured, possibly at another pressure | 1 | 2 |
+| An azeotrope, but measurements show none | 0 | 1 |
+| An azeotrope or none, and the archive has too few measurements to tell | 253 | 183 |
 
-A package with a doubtful pair says so in `evidence.assumptions`, and so does the report of a run that uses it. If a decanter or a split column depends on one of them, compare with UNIFAC and fit parameters to measured solubilities.
+The two models often disagree about the same pair. For example, UNIQUAC splits 1-propanol/water and acetonitrile/water, which mix in any proportion at 298 K, and the NRTL table has neither pair. Two more UNIQUAC pairs, formamide/methanol and n-methylformamide/water, can't be used, because a component has no \(r\) and \(q\).
+
+A package with a doubtful pair says so in `evidence.assumptions`, and so does the report of a run that uses it. If a decanter or a split column depends on one of them, compare with the other model and with UNIFAC, and fit parameters to measured solubilities.
+
+Almost all of the parameters come from ChemSep. NRTL for cyclohexane/ethanol and ethanol/isooctane is Fugacio's own fit to boiling points in the archive, because ChemSep's parameters split liquids that were measured to be single ones. The new parameters predict the papers that were left out of the fit within 1.5% and 1.6% in pressure. For ChemSep's, it's 2.4% and 1.7%. The package's evidence names the papers:
+
+```python
+from fugacio.sim import package_for
+
+package_for(("ethanol", "isooctane"), "nrtl").evidence.pairs[0].source
+# 'Fitted by Fugacio to 87 boiling points in the NIST ThermoML Archive, from 344 to ...'
+```
 
 ## One interface
 

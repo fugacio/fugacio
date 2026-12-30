@@ -42,6 +42,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo._gating import gate_tree
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.diagnostics import nan_unless_converged
 from fugacio.thermo.helmholtz import props
 from fugacio.thermo.helmholtz.density import density_root
@@ -152,7 +153,7 @@ def _checked(state: FluidState, ok: Array, inputs: Any) -> FluidState:
     return gate_tree(jax.tree_util.tree_map(mask, state), ok, inputs)
 
 
-@partial(jax.jit, static_argnames=("phase",))
+@partial(compile_kernel, static_argnames=("phase",))
 def density_tp(fluid: HelmholtzFluid, t: Array, p: Array, phase: str) -> tuple[Array, Array]:
     """The density behind `state_tp`, for a caller that needs few of the properties.
 
@@ -181,7 +182,7 @@ def density_tp(fluid: HelmholtzFluid, t: Array, p: Array, phase: str) -> tuple[A
     return rho, ok & found
 
 
-@partial(jax.jit, static_argnames=("phase",))
+@partial(compile_kernel, static_argnames=("phase",))
 def _state_tp(fluid: HelmholtzFluid, t: Array, p: Array, phase: str) -> FluidState:
     rho, ok = density_tp(fluid, t, p, phase)
     state = _bulk_state(fluid, t, p, jnp.stack([rho, rho]), jnp.asarray(0.0), False)
@@ -220,7 +221,7 @@ def state_tp(
     return _state_tp(fluid, jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float), phase)
 
 
-@jax.jit
+@compile_kernel
 def _state_tq(fluid: HelmholtzFluid, t: Array, q: Array) -> FluidState:
     solved = saturation_densities_with_info(fluid, t)
     pressures = both_phases(fluid, solved.value, t).p
@@ -247,7 +248,7 @@ def state_tq(fluid: HelmholtzFluid, t: ArrayLike, q: ArrayLike) -> FluidState:
     return _state_tq(fluid, jnp.asarray(t, dtype=float), jnp.asarray(q, dtype=float))
 
 
-@jax.jit
+@compile_kernel
 def _state_pq(fluid: HelmholtzFluid, p: Array, q: Array) -> FluidState:
     solved = boiling_state_with_info(fluid, p)
     ok = solved.report.converged & (q >= 0.0) & (q <= 1.0)
@@ -359,7 +360,7 @@ def _inverse_equations(x: Array, params: Any, *, prop: str) -> Array:
     return jnp.where(two_phase, coexisting, single)
 
 
-@partial(jax.jit, static_argnames=("prop",))
+@partial(compile_kernel, static_argnames=("prop",))
 def _attach_inverse(
     fluid: HelmholtzFluid, p: Array, target: Array, found: InverseState, prop: str
 ) -> InverseState:
@@ -394,7 +395,7 @@ def inverse_state(fluid: HelmholtzFluid, p: Array, target: Array, prop: str) -> 
     return _attach_inverse(fluid, p, target, found, prop)
 
 
-@jax.jit
+@compile_kernel
 def _inverse_properties(
     fluid: HelmholtzFluid, p: Array, target: Array, found: InverseState
 ) -> FluidState:
