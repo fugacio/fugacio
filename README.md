@@ -98,9 +98,9 @@ Fugacio is pre-alpha software, and interfaces still change between minor release
   error for a pair without parameters.
 - **Not included:** electrolytes, solids such as ice and hydrates, petroleum assays, and
   multistream exchangers.
-- **Compilation is slow.** The first gradient through a plant with a recycle can take
-  minutes and several gigabytes. [Performance](https://fugacio.com/performance/) explains
-  how to keep it down.
+- **Compilation is slow.** The first gradient through a plant with a column takes more than
+  a minute and a few gigabytes. [Performance](https://fugacio.com/performance/) explains how
+  to keep it down.
 - **Costs are screening estimates**, easily 30% off.
 
 What backs the numbers: tests of balances, thermodynamic identities, and gradients, along
