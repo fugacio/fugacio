@@ -30,6 +30,7 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from fugacio.thermo._kernel import compile_kernel
@@ -304,7 +305,7 @@ def solve_flash(
     theta: Any,
     z: Array,
     k0: Array,
-    single_phase: Callable[[Array], Array],
+    single_phase: Callable[[Array, Array], Array],
     *,
     tol: float,
     max_iter: int,
@@ -325,7 +326,7 @@ def solve_flash(
         z: Overall mole fractions, which must also be the last entry of ``theta``.
         k0: First estimate of the K-values.
         single_phase: Gives the vapor fraction of a feed whose two trial phases became
-            identical, from the one that the K-values gave.
+            identical, from the one that the K-values gave and the ``Z`` of the trial vapor.
         tol: Largest residual in ``ln K``.
         max_iter: Largest number of substitutions per start.
 
@@ -406,11 +407,29 @@ def solve_flash(
     report = residual_report(residual, tol, iterations=end.iterations, step_norm=end.step_norm)
 
     k = jnp.exp(implicit_solution(lambda u, th: g(u, th)[0] - u, ln_k, theta, report.converged))
-    collapsed = jnp.where(single, beta, single_phase(beta))
+    collapsed = jnp.where(single, beta, single_phase(beta, end.aux.z_vapor))
     beta = jnp.where(trivial(ln_k), collapsed, rachford_rice(z, k))
     x, y = phase_compositions(z, k, beta)
     value = gate_tree(FlashResult(beta=beta, x=x, y=y, k=k), report.converged, theta)
     return FlashSolveResult(value, report)
+
+
+_LIQUID_VAPOR = np.array([False, True])
+
+
+def _cubic_fugacities(
+    eos: CubicEOS, state: tuple[Any, ...], w: Array, vapor: np.ndarray
+) -> tuple[Array, Array]:
+    """``ln phi`` and ``Z`` of several phases, one per row, from one compiled copy.
+
+    ``state`` is ``(T, P, Tc, Pc, omega, kij)``.
+    """
+    t, p, tc, pc, omega, kij = state
+
+    def one(x: Array, gas: Array) -> tuple[Array, Array]:
+        return ln_phi_mixture(eos, t, p, x, tc, pc, omega, phase=gas, kij=kij)
+
+    return jax.vmap(one)(w, jnp.asarray(vapor))
 
 
 def flash_pt(
@@ -498,14 +517,11 @@ def flash_pt_with_info(
     theta = (jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float), tc, pc, omega, kij_arr, z)
 
     def phases(theta: Any, x: Array, y: Array) -> tuple[Array, Array, Array]:
-        t_, p_, tc_, pc_, omega_, kij_, _ = theta
-        ln_phi_l, _ = ln_phi_mixture(eos, t_, p_, x, tc_, pc_, omega_, phase="liquid", kij=kij_)
-        ln_phi_v, z_v = ln_phi_mixture(eos, t_, p_, y, tc_, pc_, omega_, phase="vapor", kij=kij_)
-        return ln_phi_l, ln_phi_v, z_v
+        ln_phi, z_ = _cubic_fugacities(eos, theta[:-1], jnp.stack([x, y]), _LIQUID_VAPOR)
+        return ln_phi[0], ln_phi[1], z_[1]
 
-    def single_phase(_: Array) -> Array:
-        z_single = ln_phi_mixture(eos, t, p, z, tc, pc, omega, phase="vapor", kij=kij_arr)[1]
-        return classify_single_phase(z, k0, z_single)
+    def single_phase(_: Array, z_vapor: Array) -> Array:
+        return classify_single_phase(z, k0, z_vapor)
 
     solved = solve_flash(phases, theta, z, k0, single_phase, tol=tol, max_iter=max_iter)
     report = with_status(solved.report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
@@ -745,9 +761,10 @@ def _eos_saturation_pressure(
     t = jnp.asarray(t, dtype=float)
     feed, tc, pc, omega = (jnp.asarray(v, dtype=float) for v in (feed, tc, pc, omega))
 
-    def fugacity(params: Any, t_: Array, p_: Array, w: Array, phase: str) -> tuple[Array, Array]:
-        tc_, pc_, omega_, kij_ = params
-        return ln_phi_mixture(eos, t_, p_, w, tc_, pc_, omega_, phase=phase, kij=kij_)
+    def fugacity(
+        params: Any, t_: Array, p_: Array, w: Array, vapor: np.ndarray
+    ) -> tuple[Array, Array]:
+        return _cubic_fugacities(eos, (t_, p_, *params), w, vapor)
 
     seed = saturation_seed(t, feed, tc, pc, omega, bubble=bubble, pressure=True)
     params = (tc, pc, omega, kij)
