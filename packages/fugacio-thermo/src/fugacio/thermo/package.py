@@ -790,17 +790,23 @@ class _PackageBase:
             vapor = jnp.stack([regime == 2, regime >= 1])
             return jax.vmap(lambda x, v: self._state(t, p, x, v, props))(w, vapor)
 
-        def twice(phase: str) -> Callable[[None], Any]:
+        def unless(absent: Array, x: Array, phase: str) -> Any:
+            """The state of a phase, or zeros in its place."""
+
             def state(_: None) -> Any:
-                found = self._state(t, p, w[0], phase, props)
-                return jax.tree_util.tree_map(lambda v: jnp.stack([v, v]), found)
+                return self._state(t, p, x, phase, props)
 
-            return state
+            blank = jnp.zeros_like(x), tuple(jnp.zeros(()) for _ in props)
+            return lax.cond(absent, lambda _: blank, state, None)
 
-        def both(_: None) -> Any:
-            return self._phases(t, p, w, _BOTH, props)
-
-        return lax.switch(regime, [twice("liquid"), both, twice("vapor")], None)
+        # One conditional per phase compiles each phase once.
+        liquid = unless(regime == 2, w[0], "liquid")
+        vapor = unless(regime == 0, w[1], "vapor")
+        return jax.tree_util.tree_map(
+            lambda a, b: jnp.stack([jnp.where(regime == 2, b, a), jnp.where(regime == 0, a, b)]),
+            liquid,
+            vapor,
+        )
 
     def _saturation_seed(
         self,
@@ -958,7 +964,9 @@ class _PackageBase:
         flash = flash._replace(
             x=jnp.where(regime == 0, z, flash.x), y=jnp.where(regime == 2, z, flash.y)
         )
-        both = jnp.where(regime == 1, jnp.stack([flash.x, flash.y]), z)
+        # Normalized, as in the equations that differentiate this.
+        phases = jnp.stack([flash.x / jnp.sum(flash.x), flash.y / jnp.sum(flash.y)])
+        both = jnp.where(regime == 1, phases, z)
         liquid, vapor = self._phases(t, p, both, _BOTH, (prop,))[1][0]
         blend = (1.0 - beta) * liquid + beta * vapor
         value = jnp.where(regime == 0, liquid, jnp.where(regime == 2, vapor, blend))
