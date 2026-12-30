@@ -1,0 +1,503 @@
+{
+  "accepted": {
+    "1-butanol|n-butyl acetate": {
+      "points": 63,
+      "papers": [
+        "10.1021/acs.jced.8b00182",
+        "10.1021/je5000296",
+        "10.1021/je700411p"
+      ],
+      "b": [
+        7.8582,
+        182.3416
+      ],
+      "alpha": 0.2986,
+      "temperatures": [
+        389.54,
+        412.69
+      ],
+      "rms_pressure": 0.0103,
+      "rms_vapor": 0.0061,
+      "held_out_pressure": 0.0158,
+      "held_out_vapor": 0.0067
+    },
+    "1-pentanol|isooctane": {
+      "points": 59,
+      "papers": [
+        "10.1016/j.fluid.2012.11.005",
+        "10.1016/j.fluid.2015.07.049",
+        "10.1021/acs.jced.8b00614"
+      ],
+      "b": [
+        59.5149,
+        615.4521
+      ],
+      "alpha": 0.268,
+      "temperatures": [
+        313.15,
+        370.2
+      ],
+      "rms_pressure": 0.0201,
+      "rms_vapor": 0.0065,
+      "held_out_pressure": 0.0361,
+      "held_out_vapor": 0.0076
+    },
+    "1-propanol|acetonitrile": {
+      "points": 58,
+      "papers": [
+        "10.1016/j.jct.2013.08.011",
+        "10.1021/acs.jced.9b00015",
+        "10.1021/je100033s"
+      ],
+      "b": [
+        276.4953,
+        172.434
+      ],
+      "alpha": 0.3685,
+      "temperatures": [
+        352.91,
+        366.05
+      ],
+      "rms_pressure": 0.0137,
+      "rms_vapor": 0.0231,
+      "held_out_pressure": 0.0167,
+      "held_out_vapor": 0.017
+    },
+    "2-butanol|dimethyl carbonate": {
+      "points": 111,
+      "papers": [
+        "10.1016/j.jct.2004.09.009",
+        "10.1016/j.jct.2011.08.006",
+        "10.1021/je030131q"
+      ],
+      "b": [
+        151.6148,
+        148.5453
+      ],
+      "alpha": 0.2646,
+      "temperatures": [
+        335.83,
+        371.33
+      ],
+      "rms_pressure": 0.0158,
+      "rms_vapor": 0.0047,
+      "held_out_pressure": 0.0235,
+      "held_out_vapor": 0.0078
+    },
+    "2-butanol|n-hexane": {
+      "points": 180,
+      "papers": [
+        "10.1021/acs.jced.7b00892",
+        "10.1021/acs.jced.9b00102",
+        "10.1021/je900530f"
+      ],
+      "b": [
+        204.5441,
+        510.7547
+      ],
+      "alpha": 0.4219,
+      "temperatures": [
+        303.15,
+        343.15
+      ],
+      "rms_pressure": 0.0208,
+      "rms_vapor": 0.0098,
+      "held_out_pressure": 0.0201,
+      "held_out_vapor": 0.0127
+    },
+    "2-propanol|dimethyl carbonate": {
+      "points": 116,
+      "papers": [
+        "10.1016/j.jct.2004.09.009",
+        "10.1016/j.jct.2011.08.006",
+        "10.1021/je030131q"
+      ],
+      "b": [
+        309.8776,
+        65.6592
+      ],
+      "alpha": 0.2397,
+      "temperatures": [
+        328.46,
+        361.68
+      ],
+      "rms_pressure": 0.0164,
+      "rms_vapor": 0.0051,
+      "held_out_pressure": 0.0234,
+      "held_out_vapor": 0.0053
+    },
+    "2-propanol|isooctane": {
+      "points": 119,
+      "papers": [
+        "10.1016/j.fluid.2007.10.016",
+        "10.1016/j.jct.2011.09.007",
+        "10.1016/j.jct.2011.10.025",
+        "10.1021/je900327x"
+      ],
+      "b": [
+        361.8554,
+        477.1918
+      ],
+      "alpha": 0.4512,
+      "temperatures": [
+        330.0,
+        361.23
+      ],
+      "rms_pressure": 0.025,
+      "rms_vapor": 0.0199,
+      "held_out_pressure": 0.0357,
+      "held_out_vapor": 0.0222
+    },
+    "2-propanol|methanol": {
+      "points": 111,
+      "papers": [
+        "10.1016/j.fluid.2015.07.023",
+        "10.1021/je060476j",
+        "10.1021/je201349k"
+      ],
+      "b": [
+        -237.01,
+        347.7577
+      ],
+      "alpha": 0.3384,
+      "temperatures": [
+        322.45,
+        354.69
+      ],
+      "rms_pressure": 0.0313,
+      "rms_vapor": 0.0181,
+      "held_out_pressure": 0.0433,
+      "held_out_vapor": 0.0222
+    },
+    "2-propanol|water": {
+      "points": 229,
+      "papers": [
+        "10.1016/j.fluid.2006.03.021",
+        "10.1016/j.fluid.2014.02.006",
+        "10.1016/j.fluid.2015.09.052",
+        "10.1016/j.fluid.2015.11.034",
+        "10.1016/j.fluid.2017.09.010",
+        "10.1016/j.jct.2006.04.006",
+        "10.1016/j.jct.2016.10.001",
+        "10.1016/j.jct.2017.02.005",
+        "10.1016/j.jct.2018.04.017",
+        "10.1016/j.tca.2017.12.010",
+        "10.1021/acs.jced.7b00523",
+        "10.1021/acs.jced.8b00228",
+        "10.1021/acs.jced.8b00895",
+        "10.1021/acs.jced.8b01116",
+        "10.1021/je7003808"
+      ],
+      "b": [
+        83.9513,
+        741.5926
+      ],
+      "alpha": 0.4027,
+      "temperatures": [
+        352.4,
+        415.51
+      ],
+      "rms_pressure": 0.0459,
+      "rms_vapor": 0.0227,
+      "held_out_pressure": 0.0365,
+      "held_out_vapor": 0.0205
+    },
+    "acetic acid|water": {
+      "points": 110,
+      "papers": [
+        "10.1016/j.fluid.2005.07.010",
+        "10.1016/j.fluid.2009.03.008",
+        "10.1016/j.fluid.2009.10.002",
+        "10.1016/j.fluid.2013.11.036",
+        "10.1016/j.fluid.2018.06.011",
+        "10.1021/acs.jced.5b01104",
+        "10.1021/je049711t"
+      ],
+      "b": [
+        396.9207,
+        -188.7343
+      ],
+      "alpha": 0.2572,
+      "temperatures": [
+        333.24,
+        443.2
+      ],
+      "rms_pressure": 0.0163,
+      "rms_vapor": 0.0311,
+      "held_out_pressure": 0.0167,
+      "held_out_vapor": 0.0254
+    },
+    "benzene|cyclohexane": {
+      "points": 128,
+      "papers": [
+        "10.1016/j.fluid.2007.01.042",
+        "10.1016/j.jct.2005.12.003",
+        "10.1021/je101304x"
+      ],
+      "b": [
+        99.6615,
+        40.7523
+      ],
+      "alpha": 0.2935,
+      "temperatures": [
+        322.87,
+        403.15
+      ],
+      "rms_pressure": 0.009,
+      "rms_vapor": 0.0112,
+      "held_out_pressure": 0.024,
+      "held_out_vapor": 0.0117
+    },
+    "benzene|diisopropyl ether": {
+      "points": 35,
+      "papers": [
+        "10.1016/j.fluid.2005.11.014",
+        "10.1016/j.fluid.2005.11.017",
+        "10.1016/j.jct.2005.07.004",
+        "10.1021/je0502896",
+        "10.1021/je900977e"
+      ],
+      "b": [
+        96.9127,
+        -31.538
+      ],
+      "alpha": 0.3001,
+      "temperatures": [
+        313.15,
+        313.15
+      ],
+      "rms_pressure": 0.0026,
+      "rms_vapor": null,
+      "held_out_pressure": 0.0007,
+      "held_out_vapor": null
+    },
+    "cyclohexane|cyclohexanone": {
+      "points": 36,
+      "papers": [
+        "10.1016/j.fluid.2005.06.022",
+        "10.1021/je100028s",
+        "10.1021/je100474b"
+      ],
+      "b": [
+        316.186,
+        -13.6492
+      ],
+      "alpha": 0.3157,
+      "temperatures": [
+        354.55,
+        483.67
+      ],
+      "rms_pressure": 0.0238,
+      "rms_vapor": 0.0235,
+      "held_out_pressure": 0.0327,
+      "held_out_vapor": 0.0245
+    },
+    "cyclohexane|n-heptane": {
+      "points": 42,
+      "papers": [
+        "10.1016/j.fluid.2018.04.009",
+        "10.1016/j.jct.2019.02.006",
+        "10.1021/acs.jced.8b00125",
+        "10.1021/acs.jced.8b00929",
+        "10.1021/je7007523"
+      ],
+      "b": [
+        149.1809,
+        -115.8753
+      ],
+      "alpha": 0.2992,
+      "temperatures": [
+        298.15,
+        369.87
+      ],
+      "rms_pressure": 0.0072,
+      "rms_vapor": 0.0105,
+      "held_out_pressure": 0.0094,
+      "held_out_vapor": 0.01
+    },
+    "cyclohexane|tetrahydrofuran": {
+      "points": 44,
+      "papers": [
+        "10.1016/j.fluid.2018.04.009",
+        "10.1021/je030141r",
+        "10.1021/je4004993"
+      ],
+      "b": [
+        27.3008,
+        151.3277
+      ],
+      "alpha": 0.2964,
+      "temperatures": [
+        303.1,
+        351.31
+      ],
+      "rms_pressure": 0.0094,
+      "rms_vapor": 0.0078,
+      "held_out_pressure": 0.0136,
+      "held_out_vapor": 0.008
+    },
+    "cyclohexane|toluene": {
+      "points": 36,
+      "papers": [
+        "10.1016/j.fluid.2005.11.026",
+        "10.1016/j.tca.2017.12.010",
+        "10.1021/acs.jced.6b00116",
+        "10.1021/acs.jced.8b00125"
+      ],
+      "b": [
+        -42.7643,
+        166.4979
+      ],
+      "alpha": 0.331,
+      "temperatures": [
+        303.15,
+        382.12
+      ],
+      "rms_pressure": 0.0204,
+      "rms_vapor": 0.0085,
+      "held_out_pressure": 0.022,
+      "held_out_vapor": 0.0107
+    },
+    "dimethyl carbonate|ethanol": {
+      "points": 143,
+      "papers": [
+        "10.1016/j.fluid.2018.05.024",
+        "10.1021/acs.jced.9b00414",
+        "10.1021/je030131q",
+        "10.1021/je0601309"
+      ],
+      "b": [
+        53.145,
+        389.2838
+      ],
+      "alpha": 0.2272,
+      "temperatures": [
+        324.96,
+        362.31
+      ],
+      "rms_pressure": 0.0218,
+      "rms_vapor": 0.0178,
+      "held_out_pressure": 0.0364,
+      "held_out_vapor": 0.0193
+    },
+    "dimethyl carbonate|methanol": {
+      "points": 342,
+      "papers": [
+        "10.1016/j.fluid.2005.05.002",
+        "10.1016/j.fluid.2011.08.007",
+        "10.1016/j.fluid.2016.11.026",
+        "10.1016/j.fluid.2018.09.005",
+        "10.1016/j.fluid.2019.03.019",
+        "10.1016/j.jct.2012.05.002",
+        "10.1021/acs.jced.7b00185",
+        "10.1021/acs.jced.9b00068",
+        "10.1021/je0601309",
+        "10.1021/je2005402",
+        "10.1021/je200697m",
+        "10.1021/je301290c",
+        "10.1021/je500443v"
+      ],
+      "b": [
+        7.3093,
+        468.4921
+      ],
+      "alpha": 0.2576,
+      "temperatures": [
+        310.97,
+        411.15
+      ],
+      "rms_pressure": 0.0304,
+      "rms_vapor": 0.0127,
+      "held_out_pressure": 0.0187,
+      "held_out_vapor": 0.0098
+    },
+    "ethylene glycol|water": {
+      "points": 137,
+      "papers": [
+        "10.1021/acs.jced.6b00264",
+        "10.1021/acs.jced.7b00945",
+        "10.1021/je0342522",
+        "10.1021/je2008704"
+      ],
+      "b": [
+        -118.8979,
+        74.775
+      ],
+      "alpha": 0.3239,
+      "temperatures": [
+        333.15,
+        462.57
+      ],
+      "rms_pressure": 0.0264,
+      "rms_vapor": 0.0042,
+      "held_out_pressure": 0.0294,
+      "held_out_vapor": 0.0046
+    },
+    "monoethanolamine|water": {
+      "points": 124,
+      "papers": [
+        "10.1016/j.jct.2017.06.019",
+        "10.1021/je800290k",
+        "10.1021/je800530u"
+      ],
+      "b": [
+        -245.6236,
+        -105.7265
+      ],
+      "alpha": 0.3343,
+      "temperatures": [
+        313.03,
+        373.18
+      ],
+      "rms_pressure": 0.0217,
+      "rms_vapor": 0.0014,
+      "held_out_pressure": 0.0226,
+      "held_out_vapor": 0.0012
+    },
+    "n-heptane|toluene": {
+      "points": 40,
+      "papers": [
+        "10.1016/j.fluid.2014.12.025",
+        "10.1021/acs.jced.7b00145",
+        "10.1021/je0602115"
+      ],
+      "b": [
+        -138.5635,
+        319.8733
+      ],
+      "alpha": 0.264,
+      "temperatures": [
+        313.15,
+        423.15
+      ],
+      "rms_pressure": 0.0288,
+      "rms_vapor": 0.0066,
+      "held_out_pressure": 0.0271,
+      "held_out_vapor": 0.011
+    }
+  },
+  "rejected": {
+    "1-butanol|isooctane": "held-out papers are off by 7.3%; the held-out vapor is off by 0.043",
+    "1-pentanol|n-heptane": "held-out papers are off by 5.6%",
+    "1-propanol|water": "the held-out vapor is off by 0.035",
+    "2-methoxyethanol|water": "a vapor pressure is only an estimate",
+    "2-propanol|diisopropyl ether": "held-out papers are off by 5.4%; the held-out vapor is off by 0.035",
+    "2-propanol|glycerol": "held-out papers are off by 53.3%; over a third of the papers are off by more than 10%",
+    "2-propanol|isopropyl acetate": "a vapor pressure is only an estimate",
+    "acetic acid|ethyl acetate": "the held-out vapor is off by 0.032",
+    "acetonitrile|water": "the held-out vapor is off by 0.035",
+    "cyclohexane|cyclohexanol": "held-out papers are off by 9.0%",
+    "dimethyl sulfoxide|ethylbenzene": "held-out papers are off by 21.2%; over a third of the papers are off by more than 10%; the held-out vapor is off by 0.107",
+    "ethanol|glycerol": "held-out papers are off by 14.4%; over a third of the papers are off by more than 10%",
+    "ethanol|tame": "a vapor pressure is only an estimate",
+    "ethyl lactate|methanol": "a vapor pressure is only an estimate",
+    "glycerol|water": "held-out papers are off by 13.5%; over a third of the papers are off by more than 10%",
+    "isooctane|mtbe": "held-out papers are off by 6.8%; the held-out vapor is off by 0.041",
+    "mdea|water": "a vapor pressure is only an estimate",
+    "n-decane|p-xylene": "held-out papers are off by 5.8%; the held-out vapor is off by 0.044",
+    "triethylene glycol|water": "a vapor pressure is only an estimate"
+  },
+  "excluded papers": {
+    "10.1016/j.fluid.2011.08.009": "The archive has the mole fractions of its mixtures swapped: nearly pure 2-butanol has the vapor pressure of hexane there."
+  }
+}

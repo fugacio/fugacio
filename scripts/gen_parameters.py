@@ -20,6 +20,7 @@ group-derived ``r``/``q``. Run with ``uv run python scripts/gen_parameters.py``
 
 from __future__ import annotations
 
+import json
 import textwrap
 from pathlib import Path
 from xml.etree import ElementTree
@@ -69,6 +70,19 @@ FITTED_NRTL = {
         "10.1016/j.fluid.2007.06.005, 10.1016/j.jct.2005.04.006, 10.1021/acs.jced.8b00680",
     ),
 }
+#: The results of ``scripts/fit_new_pairs.py``, for pairs that ChemSep lacks.
+NEW_NRTL = json.loads(Path("scripts/new_nrtl_pairs.json").read_text())["accepted"]
+for _pair, _fit in NEW_NRTL.items():
+    _vapor = _fit["held_out_vapor"]
+    FITTED_NRTL[tuple(_pair.split("|"))] = (
+        (*_fit["b"], _fit["alpha"]),
+        f"Fitted by Fugacio to {_fit['points']} boiling points in the NIST ThermoML Archive, "
+        f"from {_fit['temperatures'][0]:.0f} to {_fit['temperatures'][1]:.0f} K, with an RMS "
+        f"error in the pressure of {_fit['rms_pressure']:.1%}. Fits without a paper predicted "
+        f"its pressures with an error of {_fit['held_out_pressure']:.1%}"
+        + ("" if _vapor is None else f" and its vapor mole fractions with one of {_vapor:.3f}")
+        + f" (medians). Papers: {', '.join(_fit['papers'])}",
+    )
 REJECTED_UNIQUAC = {
     ("acetaldehyde", "water"),
     ("cumene", "water"),

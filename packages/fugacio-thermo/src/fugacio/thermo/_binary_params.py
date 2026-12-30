@@ -442,6 +442,7 @@ NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {
     ("1,4-dioxane", "methanol"): (38.6313, 305.6581, 0.2985),
     ("1,4-dioxane", "water"): (276.2154, 360.2847, 0.292),
     ("1-butanol", "methanol"): (-244.7307, 399.4644, 0.2483),
+    ("1-butanol", "n-butyl acetate"): (7.8582, 182.3416, 0.2986),
     ("1-butanol", "water"): (253.6418, 1325.3268, 0.4447),
     ("1-chlorobutane", "1-propanol"): (604.8678, 255.0811, 0.5468),
     ("1-decanol", "1-propanol"): (-296.0604, 537.4734, 0.2958),
@@ -452,6 +453,7 @@ NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {
     ("1-methylnaphthalene", "2-methylnaphthalene"): (408.279, -309.8187, 0.3353),
     ("1-nitropropane", "benzene"): (299.7485, -79.1599, 0.3012),
     ("1-octene", "methanol"): (577.602, 732.8679, 0.4396),
+    ("1-pentanol", "isooctane"): (59.5149, 615.4521, 0.268),
     ("1-propanol", "2-butanone"): (107.3784, 74.9128, 0.3016),
     ("1-propanol", "2-methoxyethanol"): (-204.4967, 418.1199, 0.3013),
     ("1-propanol", "2-picoline"): (266.5274, -306.1166, 0.3054),
@@ -459,6 +461,7 @@ NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {
     ("1-propanol", "3-picoline"): (241.4165, -271.975, 0.3045),
     ("1-propanol", "4-picoline"): (263.601, -303.4879, 0.3084),
     ("1-propanol", "acetic acid"): (129.277, -164.8131, 0.3044),
+    ("1-propanol", "acetonitrile"): (276.4953, 172.434, 0.3685),
     ("1-propanol", "benzene"): (143.8088, 439.9356, 0.2899),
     ("1-propanol", "carbon tetrachloride"): (270.3516, 773.7697, 0.631),
     ("1-propanol", "chlorobenzene"): (229.6124, 270.9895, 0.2946),
@@ -487,8 +490,10 @@ NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {
     ("1-propanol", "toluene"): (12.8935, 463.9689, 0.0175),
     ("1-propanol", "trichloroethylene"): (98.6661, 466.2902, 0.3007),
     ("1-propanol", "triethylamine"): (-219.002, 499.0004, 0.3067),
+    ("2-butanol", "dimethyl carbonate"): (151.6148, 148.5453, 0.2646),
     ("2-butanol", "ethanol"): (403.8544, -281.7126, 0.2721),
     ("2-butanol", "methanol"): (143.64, -155.2739, 0.3036),
+    ("2-butanol", "n-hexane"): (204.5441, 510.7547, 0.4219),
     ("2-butanone", "benzene"): (-324.5048, 452.0924, 0.1563),
     ("2-butanone", "cyclohexane"): (304.8192, 118.4827, 0.2963),
     ("2-butanone", "ethanol"): (16.9264, 220.0037, 0.3022),
@@ -503,7 +508,11 @@ NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {
     ("2-picoline", "methanol"): (-194.0829, 113.7689, 0.3095),
     ("2-picoline", "toluene"): (-48.8739, 199.5513, 0.3028),
     ("2-picoline", "water"): (99.1347, 996.1478, 0.6371),
+    ("2-propanol", "dimethyl carbonate"): (309.8776, 65.6592, 0.2397),
     ("2-propanol", "ethanol"): (-266.3779, 347.2915, 0.3125),
+    ("2-propanol", "isooctane"): (361.8554, 477.1918, 0.4512),
+    ("2-propanol", "methanol"): (-237.01, 347.7577, 0.3384),
+    ("2-propanol", "water"): (83.9513, 741.5926, 0.4027),
     ("3-picoline", "ethanol"): (-170.6329, 158.82, 0.3056),
     ("3-picoline", "methanol"): (-43.3515, -82.2515, 0.3075),
     ("3-picoline", "toluene"): (521.8164, -247.0157, 0.2963),
@@ -512,6 +521,7 @@ NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {
     ("4-picoline", "water"): (81.674, 1170.4454, 0.5622),
     ("acetic acid", "ethanol"): (-96.0024, -17.2086, 0.305),
     ("acetic acid", "methanol"): (-109.2621, 8.3768, 0.3051),
+    ("acetic acid", "water"): (396.9207, -188.7343, 0.2572),
     ("acetone", "benzene"): (-199.5233, 446.1395, 0.2971),
     ("acetone", "chloroform"): (-327.692, 151.8912, 0.3054),
     ("acetone", "cyclohexane"): (216.3192, 366.1672, 0.2925),
@@ -543,8 +553,10 @@ NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {
     ("benzene", "chlorobenzene"): (352.4598, -226.7645, 0.3251),
     ("benzene", "chloroform"): (-145.0347, 89.009, 0.3061),
     ("benzene", "cumene"): (964.0266, -407.861, 0.3693),
+    ("benzene", "cyclohexane"): (99.6615, 40.7523, 0.2935),
     ("benzene", "cyclohexylamine"): (361.0212, -344.5199, 0.2908),
     ("benzene", "diethylamine"): (-21.2373, 26.3441, 0.2813),
+    ("benzene", "diisopropyl ether"): (96.9127, -31.538, 0.3001),
     ("benzene", "dimethyl sulfoxide"): (407.8816, 205.5977, 0.6691),
     ("benzene", "dimethylformamide"): (370.7655, -126.5117, 0.3074),
     ("benzene", "ethanol"): (526.9694, 128.5017, 0.297),
@@ -593,8 +605,12 @@ NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {
     ("chloroform", "methanol"): (671.97, -53.0724, 0.2873),
     ("chloroform", "toluene"): (316.6365, -293.6874, 0.2974),
     ("cumene", "ethylbenzene"): (-13.9069, 13.2125, 0.3043),
+    ("cyclohexane", "cyclohexanone"): (316.186, -13.6492, 0.3157),
     ("cyclohexane", "ethanol"): (666.4334, 474.8512, 0.4623),
     ("cyclohexane", "methanol"): (937.2282, 661.196, 0.441),
+    ("cyclohexane", "n-heptane"): (149.1809, -115.8753, 0.2992),
+    ("cyclohexane", "tetrahydrofuran"): (27.3008, 151.3277, 0.2964),
+    ("cyclohexane", "toluene"): (-42.7643, 166.4979, 0.331),
     ("cyclohexanol", "ethanol"): (-419.604, 865.4694, 0.292),
     ("cyclohexanol", "water"): (322.74, 1123.6755, 0.4399),
     ("cyclohexanone", "water"): (-86.3857, 1501.5563, 0.2673),
@@ -610,6 +626,8 @@ NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {
     ("diethylamine", "water"): (-85.1272, 690.5743, 0.2932),
     ("diethylene glycol", "water"): (-50.2716, 597.1859, 0.2974),
     ("diisopropyl ether", "water"): (1341.1541, 2114.566, 0.5409),
+    ("dimethyl carbonate", "ethanol"): (53.145, 389.2838, 0.2272),
+    ("dimethyl carbonate", "methanol"): (7.3093, 468.4921, 0.2576),
     ("dimethyl sulfoxide", "methanol"): (-250.31, -84.701, 0.3079),
     ("dimethyl sulfoxide", "toluene"): (96.6202, 535.0652, 0.2898),
     ("dimethylacetamide", "water"): (165.5077, 38.0416, 0.3009),
@@ -659,6 +677,7 @@ NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {
     ("ethylbenzene", "nitrobenzene"): (261.38, -32.2171, 0.3003),
     ("ethylbenzene", "styrene"): (-271.6338, 409.6186, 0.3466),
     ("ethylbenzene", "toluene"): (-242.8089, 333.6767, 0.3005),
+    ("ethylene glycol", "water"): (-118.8979, 74.775, 0.3239),
     ("ethylenediamine", "o-xylene"): (683.2347, -55.4914, 0.1967),
     ("ethylenediamine", "toluene"): (298.1603, 217.7888, 0.2969),
     ("fluorobenzene", "toluene"): (194.4764, -153.2863, 0.3083),
@@ -705,10 +724,12 @@ NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {
     ("methanol", "water"): (-95.1321, 398.9535, 0.2999),
     ("methylal", "water"): (809.2122, 915.0014, 0.4898),
     ("methylcyclohexane", "phenol"): (1302.2682, -221.1383, 0.2836),
+    ("monoethanolamine", "water"): (-245.6236, -105.7265, 0.3343),
     ("morpholine", "water"): (871.942, -404.1685, 0.2954),
     ("n-butyl acetate", "water"): (462.0773, 1914.7522, 0.2951),
     ("n-butylamine", "water"): (80.6877, 1058.9753, 0.6379),
     ("n-butylbenzene", "nitrobenzene"): (186.5198, 70.4918, 0.3003),
+    ("n-heptane", "toluene"): (-138.5635, 319.8733, 0.264),
     ("n-propylamine", "water"): (-229.4254, 655.0105, 0.2981),
     ("n-propylbenzene", "nitrobenzene"): (165.9221, 72.1588, 0.3007),
     ("n-propylbenzene", "styrene"): (-228.1936, 327.0266, 0.3067),
@@ -741,6 +762,165 @@ NRTL_FITTED: dict[tuple[str, str], str] = {
         "predicted those with 1.6% (ChemSep's parameters: 1.7%). Papers: "
         "10.1021/je300847v (held out), 10.1016/j.fluid.2005.01.007, "
         "10.1016/j.fluid.2007.06.005, 10.1016/j.jct.2005.04.006, 10.1021/acs.jced.8b00680"
+    ),
+    ("1-butanol", "n-butyl acetate"): (
+        "Fitted by Fugacio to 63 boiling points in the NIST ThermoML Archive, from 390 to"
+        " 413 K, with an RMS error in the pressure of 1.0%. Fits without a paper "
+        "predicted its pressures with an error of 1.6% and its vapor mole fractions with "
+        "one of 0.007 (medians). Papers: 10.1021/acs.jced.8b00182, 10.1021/je5000296, "
+        "10.1021/je700411p"
+    ),
+    ("1-pentanol", "isooctane"): (
+        "Fitted by Fugacio to 59 boiling points in the NIST ThermoML Archive, from 313 to"
+        " 370 K, with an RMS error in the pressure of 2.0%. Fits without a paper "
+        "predicted its pressures with an error of 3.6% and its vapor mole fractions with "
+        "one of 0.008 (medians). Papers: 10.1016/j.fluid.2012.11.005, "
+        "10.1016/j.fluid.2015.07.049, 10.1021/acs.jced.8b00614"
+    ),
+    ("1-propanol", "acetonitrile"): (
+        "Fitted by Fugacio to 58 boiling points in the NIST ThermoML Archive, from 353 to"
+        " 366 K, with an RMS error in the pressure of 1.4%. Fits without a paper "
+        "predicted its pressures with an error of 1.7% and its vapor mole fractions with "
+        "one of 0.017 (medians). Papers: 10.1016/j.jct.2013.08.011, "
+        "10.1021/acs.jced.9b00015, 10.1021/je100033s"
+    ),
+    ("2-butanol", "dimethyl carbonate"): (
+        "Fitted by Fugacio to 111 boiling points in the NIST ThermoML Archive, from 336 "
+        "to 371 K, with an RMS error in the pressure of 1.6%. Fits without a paper "
+        "predicted its pressures with an error of 2.4% and its vapor mole fractions with "
+        "one of 0.008 (medians). Papers: 10.1016/j.jct.2004.09.009, "
+        "10.1016/j.jct.2011.08.006, 10.1021/je030131q"
+    ),
+    ("2-butanol", "n-hexane"): (
+        "Fitted by Fugacio to 180 boiling points in the NIST ThermoML Archive, from 303 "
+        "to 343 K, with an RMS error in the pressure of 2.1%. Fits without a paper "
+        "predicted its pressures with an error of 2.0% and its vapor mole fractions with "
+        "one of 0.013 (medians). Papers: 10.1021/acs.jced.7b00892, "
+        "10.1021/acs.jced.9b00102, 10.1021/je900530f"
+    ),
+    ("2-propanol", "dimethyl carbonate"): (
+        "Fitted by Fugacio to 116 boiling points in the NIST ThermoML Archive, from 328 "
+        "to 362 K, with an RMS error in the pressure of 1.6%. Fits without a paper "
+        "predicted its pressures with an error of 2.3% and its vapor mole fractions with "
+        "one of 0.005 (medians). Papers: 10.1016/j.jct.2004.09.009, "
+        "10.1016/j.jct.2011.08.006, 10.1021/je030131q"
+    ),
+    ("2-propanol", "isooctane"): (
+        "Fitted by Fugacio to 119 boiling points in the NIST ThermoML Archive, from 330 "
+        "to 361 K, with an RMS error in the pressure of 2.5%. Fits without a paper "
+        "predicted its pressures with an error of 3.6% and its vapor mole fractions with "
+        "one of 0.022 (medians). Papers: 10.1016/j.fluid.2007.10.016, "
+        "10.1016/j.jct.2011.09.007, 10.1016/j.jct.2011.10.025, 10.1021/je900327x"
+    ),
+    ("2-propanol", "methanol"): (
+        "Fitted by Fugacio to 111 boiling points in the NIST ThermoML Archive, from 322 "
+        "to 355 K, with an RMS error in the pressure of 3.1%. Fits without a paper "
+        "predicted its pressures with an error of 4.3% and its vapor mole fractions with "
+        "one of 0.022 (medians). Papers: 10.1016/j.fluid.2015.07.023, 10.1021/je060476j, "
+        "10.1021/je201349k"
+    ),
+    ("2-propanol", "water"): (
+        "Fitted by Fugacio to 229 boiling points in the NIST ThermoML Archive, from 352 "
+        "to 416 K, with an RMS error in the pressure of 4.6%. Fits without a paper "
+        "predicted its pressures with an error of 3.6% and its vapor mole fractions with "
+        "one of 0.021 (medians). Papers: 10.1016/j.fluid.2006.03.021, "
+        "10.1016/j.fluid.2014.02.006, 10.1016/j.fluid.2015.09.052, "
+        "10.1016/j.fluid.2015.11.034, 10.1016/j.fluid.2017.09.010, "
+        "10.1016/j.jct.2006.04.006, 10.1016/j.jct.2016.10.001, 10.1016/j.jct.2017.02.005,"
+        " 10.1016/j.jct.2018.04.017, 10.1016/j.tca.2017.12.010, 10.1021/acs.jced.7b00523,"
+        " 10.1021/acs.jced.8b00228, 10.1021/acs.jced.8b00895, 10.1021/acs.jced.8b01116, "
+        "10.1021/je7003808"
+    ),
+    ("acetic acid", "water"): (
+        "Fitted by Fugacio to 110 boiling points in the NIST ThermoML Archive, from 333 "
+        "to 443 K, with an RMS error in the pressure of 1.6%. Fits without a paper "
+        "predicted its pressures with an error of 1.7% and its vapor mole fractions with "
+        "one of 0.025 (medians). Papers: 10.1016/j.fluid.2005.07.010, "
+        "10.1016/j.fluid.2009.03.008, 10.1016/j.fluid.2009.10.002, "
+        "10.1016/j.fluid.2013.11.036, 10.1016/j.fluid.2018.06.011, "
+        "10.1021/acs.jced.5b01104, 10.1021/je049711t"
+    ),
+    ("benzene", "cyclohexane"): (
+        "Fitted by Fugacio to 128 boiling points in the NIST ThermoML Archive, from 323 "
+        "to 403 K, with an RMS error in the pressure of 0.9%. Fits without a paper "
+        "predicted its pressures with an error of 2.4% and its vapor mole fractions with "
+        "one of 0.012 (medians). Papers: 10.1016/j.fluid.2007.01.042, "
+        "10.1016/j.jct.2005.12.003, 10.1021/je101304x"
+    ),
+    ("benzene", "diisopropyl ether"): (
+        "Fitted by Fugacio to 35 boiling points in the NIST ThermoML Archive, from 313 to"
+        " 313 K, with an RMS error in the pressure of 0.3%. Fits without a paper "
+        "predicted its pressures with an error of 0.1% (medians). Papers: "
+        "10.1016/j.fluid.2005.11.014, 10.1016/j.fluid.2005.11.017, "
+        "10.1016/j.jct.2005.07.004, 10.1021/je0502896, 10.1021/je900977e"
+    ),
+    ("cyclohexane", "cyclohexanone"): (
+        "Fitted by Fugacio to 36 boiling points in the NIST ThermoML Archive, from 355 to"
+        " 484 K, with an RMS error in the pressure of 2.4%. Fits without a paper "
+        "predicted its pressures with an error of 3.3% and its vapor mole fractions with "
+        "one of 0.025 (medians). Papers: 10.1016/j.fluid.2005.06.022, 10.1021/je100028s, "
+        "10.1021/je100474b"
+    ),
+    ("cyclohexane", "n-heptane"): (
+        "Fitted by Fugacio to 42 boiling points in the NIST ThermoML Archive, from 298 to"
+        " 370 K, with an RMS error in the pressure of 0.7%. Fits without a paper "
+        "predicted its pressures with an error of 0.9% and its vapor mole fractions with "
+        "one of 0.010 (medians). Papers: 10.1016/j.fluid.2018.04.009, "
+        "10.1016/j.jct.2019.02.006, 10.1021/acs.jced.8b00125, 10.1021/acs.jced.8b00929, "
+        "10.1021/je7007523"
+    ),
+    ("cyclohexane", "tetrahydrofuran"): (
+        "Fitted by Fugacio to 44 boiling points in the NIST ThermoML Archive, from 303 to"
+        " 351 K, with an RMS error in the pressure of 0.9%. Fits without a paper "
+        "predicted its pressures with an error of 1.4% and its vapor mole fractions with "
+        "one of 0.008 (medians). Papers: 10.1016/j.fluid.2018.04.009, 10.1021/je030141r, "
+        "10.1021/je4004993"
+    ),
+    ("cyclohexane", "toluene"): (
+        "Fitted by Fugacio to 36 boiling points in the NIST ThermoML Archive, from 303 to"
+        " 382 K, with an RMS error in the pressure of 2.0%. Fits without a paper "
+        "predicted its pressures with an error of 2.2% and its vapor mole fractions with "
+        "one of 0.011 (medians). Papers: 10.1016/j.fluid.2005.11.026, "
+        "10.1016/j.tca.2017.12.010, 10.1021/acs.jced.6b00116, 10.1021/acs.jced.8b00125"
+    ),
+    ("dimethyl carbonate", "ethanol"): (
+        "Fitted by Fugacio to 143 boiling points in the NIST ThermoML Archive, from 325 "
+        "to 362 K, with an RMS error in the pressure of 2.2%. Fits without a paper "
+        "predicted its pressures with an error of 3.6% and its vapor mole fractions with "
+        "one of 0.019 (medians). Papers: 10.1016/j.fluid.2018.05.024, "
+        "10.1021/acs.jced.9b00414, 10.1021/je030131q, 10.1021/je0601309"
+    ),
+    ("dimethyl carbonate", "methanol"): (
+        "Fitted by Fugacio to 342 boiling points in the NIST ThermoML Archive, from 311 "
+        "to 411 K, with an RMS error in the pressure of 3.0%. Fits without a paper "
+        "predicted its pressures with an error of 1.9% and its vapor mole fractions with "
+        "one of 0.010 (medians). Papers: 10.1016/j.fluid.2005.05.002, "
+        "10.1016/j.fluid.2011.08.007, 10.1016/j.fluid.2016.11.026, "
+        "10.1016/j.fluid.2018.09.005, 10.1016/j.fluid.2019.03.019, "
+        "10.1016/j.jct.2012.05.002, 10.1021/acs.jced.7b00185, 10.1021/acs.jced.9b00068, "
+        "10.1021/je0601309, 10.1021/je2005402, 10.1021/je200697m, 10.1021/je301290c, "
+        "10.1021/je500443v"
+    ),
+    ("ethylene glycol", "water"): (
+        "Fitted by Fugacio to 137 boiling points in the NIST ThermoML Archive, from 333 "
+        "to 463 K, with an RMS error in the pressure of 2.6%. Fits without a paper "
+        "predicted its pressures with an error of 2.9% and its vapor mole fractions with "
+        "one of 0.005 (medians). Papers: 10.1021/acs.jced.6b00264, "
+        "10.1021/acs.jced.7b00945, 10.1021/je0342522, 10.1021/je2008704"
+    ),
+    ("monoethanolamine", "water"): (
+        "Fitted by Fugacio to 124 boiling points in the NIST ThermoML Archive, from 313 "
+        "to 373 K, with an RMS error in the pressure of 2.2%. Fits without a paper "
+        "predicted its pressures with an error of 2.3% and its vapor mole fractions with "
+        "one of 0.001 (medians). Papers: 10.1016/j.jct.2017.06.019, 10.1021/je800290k, "
+        "10.1021/je800530u"
+    ),
+    ("n-heptane", "toluene"): (
+        "Fitted by Fugacio to 40 boiling points in the NIST ThermoML Archive, from 313 to"
+        " 423 K, with an RMS error in the pressure of 2.9%. Fits without a paper "
+        "predicted its pressures with an error of 2.7% and its vapor mole fractions with "
+        "one of 0.011 (medians). Papers: 10.1016/j.fluid.2014.12.025, "
+        "10.1021/acs.jced.7b00145, 10.1021/je0602115"
     ),
 }
 
