@@ -483,7 +483,7 @@ def test_a_stripper_takes_gas_of_any_temperature(liquid_t: float, gas_t: float) 
     # The gas carries little heat, so the liquid's temperature hardly changes.
     liquid = _stream(HYDROCARBONS, [1.0, 9.0, 60.0], liquid_t, 5e5)
     gas = _stream(HYDROCARBONS, [20.0, 1.0, 0.5], gas_t, 5e5)
-    column = stripper(liquid, gas, 5, p=5e5)
+    column = stripper(liquid=liquid, gas=gas, n_stages=5, p=5e5)
     assert int(column.report.iterations) <= 10
     assert float(jnp.max(jnp.abs(column.t - liquid_t))) < 15.0
     fed = enthalpy_flow(liquid) + enthalpy_flow(gas)
@@ -495,7 +495,7 @@ def test_an_absorber_takes_a_very_hot_gas() -> None:
     components = ("methane", "ethane", "propane", "n-butane", "n-octane")
     gas = _stream(components, [70.0, 15.0, 10.0, 5.0, 0.0], 500.0, 20e5)
     oil = _stream(components, [0.0, 0.0, 0.0, 0.0, 60.0], 290.0, 20e5)
-    column = absorber(gas, oil, 8, p=20e5)
+    column = absorber(gas=gas, liquid=oil, n_stages=8, p=20e5)
     assert float(column.t[0]) < float(column.t[-1]) < 400.0
 
 
