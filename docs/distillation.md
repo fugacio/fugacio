@@ -104,7 +104,7 @@ To set a purity that leaves out a solvent, fix the flow of the impurity instead.
 
 The products are `"distillate"`, `"bottoms"`, and `"draw:0"` for the first side draw. Give a component by its name, or by its position in the stream, counting from 0.
 
-Some pairs can't work, such as a purity that the column can't reach at any reflux or two flows that don't add up. The solve then fails, and the error tells you what the closest column makes.
+Some pairs can't work, such as a purity that the column can't reach at any reflux or two flows that don't add up. The solve then fails, and the error tells you what the closest column makes. Avoid setting both duties. The energy balance nearly fixes one from the other, so a small error in either one leaves no solution. Set one duty with a reflux ratio or a product rate instead.
 
 A purity usually costs no more to solve than a reflux ratio, because both are simply equations in the same system. That also makes them differentiable. What does another point of purity cost in energy?
 

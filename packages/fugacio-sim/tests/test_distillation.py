@@ -25,6 +25,7 @@ from fugacio.sim import (
     absorber,
     boilup_ratio,
     bottoms_rate,
+    condenser_duty,
     distillate_rate,
     enthalpy_flow,
     fenske_min_stages,
@@ -324,6 +325,12 @@ def test_an_unreachable_specification_reports_the_closest_column() -> None:
     best = rigorous_column([ColumnFeed(feed, 2)], 4, p=ATM, specs=specs, check=False)
     assert not bool(best.converged)
     _check_balances(best, [feed])
+
+
+def test_two_duties_that_miss_the_energy_balance_say_what_to_set_instead() -> None:
+    specs = [reboiler_duty(3e6), condenser_duty(-1e6)]
+    with pytest.raises(ConvergenceError, match="set only one of them"):
+        rigorous_column([ColumnFeed(_bt_feed(), 6)], 12, p=ATM, specs=specs)
 
 
 def test_specifications_name_their_component() -> None:

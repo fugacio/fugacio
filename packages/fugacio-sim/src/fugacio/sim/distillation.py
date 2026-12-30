@@ -1657,6 +1657,14 @@ def _solve(
         )
     else:
         u0, plain, ratio = cold()
+    if st.scans is not None and "reflux_ratio" in st.spec_kinds:
+        # A feed with a lot of vapor needs more reflux than an estimated product rate gives.
+        # The specified ratio returns as much of it from a larger product.
+        given = fixed["specs"][st.spec_kinds.index("reflux_ratio")]
+        larger = rate * (ratio + 1.0) / (given + 1.0)
+        enough = (ratio > given) & (larger < 0.95 * fixed["f_total"])
+        fixed["traffic"]["distillate_rate"] = jnp.where(enough, larger, rate)
+        ratio = jnp.where(enough, given, ratio)
     fixed["traffic"]["reflux_ratio"] = ratio
     hot_starts = hot_seed[:2] if st.reacting else (u0, plain)
     # An absorber or a stripper has no specifications to reach, and starts close to its
@@ -1813,6 +1821,15 @@ def _solve(
             ),
         )
 
+    def attempt(m: _March) -> _March:
+        """Leave a side from its closest column, in case the search stepped over the target."""
+        return m._replace(
+            u=m.scan.closest,
+            accepted=m.scan.closest,
+            relaxing=jnp.asarray(False),
+            tries=jnp.asarray(0),
+        )
+
     def survey(m: _March, after: _March, made: Array) -> _March:
         """Note a converged column, and move on if the target isn't next to it."""
         scan = m.scan
@@ -1849,7 +1866,7 @@ def _solve(
         onward = onward._replace(scan=moved)
         gone = jnp.abs(here[0] - scan.start[0]) >= _SCAN_REACH
         gone |= (scan.side == 1) & (miss > 1.001 * jnp.abs(scan.near[1] - target))
-        onward = jax.tree_util.tree_map(partial(jnp.where, gone), begin(onward), onward)
+        onward = jax.tree_util.tree_map(partial(jnp.where, gone), attempt(onward), onward)
         return jax.tree_util.tree_map(partial(jnp.where, found & ~between), onward, after)
 
     def look(m: _March) -> _March:
@@ -1882,8 +1899,10 @@ def _solve(
             tries=jnp.asarray(0),
             scan=scan._replace(calm=jnp.asarray(True), spent=jnp.asarray(0)),
         )
-        leaves = begins | (~between & (jnp.abs(stride) < 0.01))
-        after = jax.tree_util.tree_map(partial(jnp.where, leaves), begin(m), closer)
+        ends = ~between & (jnp.abs(stride) < 0.01)
+        after = jax.tree_util.tree_map(partial(jnp.where, ends), attempt(m), closer)
+        leaves = begins | (~between & ~m.relaxing)
+        after = jax.tree_util.tree_map(partial(jnp.where, leaves), begin(m), after)
         relax = ~begins & m.relaxing & ~scan.calm
         return jax.tree_util.tree_map(partial(jnp.where, relax), calm, after)
 
@@ -2527,7 +2546,13 @@ def _closest_column(u: Array, theta: dict[str, Any], st: _Structure) -> str:
         made.append(f"{kind} {float(measure):.6g} instead of {float(target):.6g}")
     ratio = float(jnp.sum(liq[0]) / jnp.sum(v[0]))
     reflux = f", at a reflux ratio of {ratio:.3g}" if st.has_condenser else ""
-    return f"The closest column makes {' and '.join(made)}{reflux}."
+    closest = f"The closest column makes {' and '.join(made)}{reflux}."
+    if set(st.spec_kinds) == {"condenser_duty", "reboiler_duty"}:
+        closest += (
+            " The energy balance nearly fixes one duty from the other, so set only one of them, "
+            "with a reflux ratio or a product rate."
+        )
+    return closest
 
 
 def _boiled_by_reaction(u: Array, theta: dict[str, Any], st: _Structure) -> str:
