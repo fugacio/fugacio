@@ -1,7 +1,10 @@
 import json
 
+import pytest
+
 from fugacio.copilot.agent import _safe_call
 from fugacio.copilot.tools import call_tool, default_registry
+from fugacio.sim import package_for
 
 
 def test_missing_pair_is_reported_and_activity_tool_cannot_silently_idealize():
@@ -65,3 +68,20 @@ def test_predictive_method_reports_missing_group_assignments():
     )
     assert not result["applicability"]["parameters_available"]
     assert result["parameter_evidence"]["missing_components"] == ("hydrogen",)
+
+
+@pytest.mark.parametrize("method", ["henry", "ideal", "pcsaft", "pr"])
+def test_evidence_describes_the_package_that_the_method_builds(method: str) -> None:
+    components = ["carbon dioxide", "water"]
+    shown = call_tool(
+        "inspect_thermodynamic_evidence", {"components": components, "method": method}
+    )
+    built = package_for(components, method).evidence.to_dict()
+    assert shown["parameter_evidence"] == built
+
+
+def test_evidence_points_from_a_cubic_equation_to_henrys_law() -> None:
+    shown = call_tool(
+        "inspect_thermodynamic_evidence", {"components": ["CO2", "water"], "method": "pr"}
+    )
+    assert any("'henry'" in line for line in shown["parameter_evidence"]["assumptions"])
