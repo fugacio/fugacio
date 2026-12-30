@@ -471,7 +471,8 @@ def optimal_dt_min(
 
     Returns:
         An `OptimalDtMin` with the optimal approach temperature and the
-        full target breakdown there. If the optimum sits at one of ``bounds``, a wider
+        full target breakdown there. If a range of approaches is equally cheap, it's the
+        largest of them. If the optimum sits at one of ``bounds``, a wider
         search may find a cheaper one.
 
     Raises:
@@ -500,7 +501,10 @@ def optimal_dt_min(
     xs = jnp.linspace(lo, hi, grid)
     fs = _tac_curve(streams, xs, settings).total_annual_cost
     fs = jnp.where(jnp.isnan(fs), jnp.inf, fs)
-    i = int(jnp.argmin(fs))
+    # Streams that need only one utility cost the same up to a threshold approach. The
+    # largest of equally cheap approaches is that threshold, and the easiest one to build.
+    equal = 1.0 + 1e-9
+    i = int(jnp.max(jnp.where(fs <= jnp.min(fs) * equal, jnp.arange(grid), 0)))
     if not bool(jnp.isfinite(fs[i])):
         raise ValueError(
             f"no approach between {lo:g} and {hi:g} K has a finite cost; check the "
@@ -523,7 +527,8 @@ def optimal_dt_min(
             fd = tac(d)
     # The bracket can hold a jump in the unit count, so keep the best point seen.
     candidates = [(float(fs[i]), float(xs[i])), (tac(0.5 * (a + b)), 0.5 * (a + b))]
-    dt_star = jnp.asarray(min(candidates)[1])
+    cheapest = min(candidates)[0]
+    dt_star = jnp.asarray(max(dt for cost, dt in candidates if cost <= cheapest * equal))
     target = _tac_kernel(streams, _f(dt_star), settings)
     return OptimalDtMin(
         dt_min=dt_star,
