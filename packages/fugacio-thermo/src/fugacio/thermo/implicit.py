@@ -451,8 +451,8 @@ def _declared_jacobian(jacobian: JacobianFn, x: Array, joint: tuple[Any, Any]) -
 
 def newton_system_with_info(
     residual: ResidualFn,
+    params: Any,
     x0: Array,
-    theta: Any,
     tol: float = 1e-10,
     max_iter: int = 50,
     *,
@@ -467,17 +467,17 @@ def newton_system_with_info(
     """Solve a square residual system and report convergence independently.
 
     Args:
-        residual: Vector residual ``F(x, theta)`` with the same shape as ``x``.
-        x0: Starting vector; may be a previously converged solution.
-        theta: Differentiable parameters. Values that ``residual`` closes over are
+        residual: Vector residual ``F(x, params)`` with the same shape as ``x``.
+        params: Differentiable parameters. Values that ``residual`` closes over are
             differentiated as well.
+        x0: Starting vector; may be a previously converged solution.
         tol: Maximum scaled residual accepted as converged.
         max_iter: Maximum number of Newton steps.
         scale: Positive characteristic variable magnitudes; defaults to one.
         residual_scale: Positive equation scales; defaults to one.
         lower: Optional lower bounds used only during initialization and search.
         upper: Optional upper bounds used only during initialization and search.
-        jacobian: Optional exact structured Jacobian factory ``(x, theta)``.
+        jacobian: Optional exact structured Jacobian factory ``(x, params)``.
             It must describe the original residual, before the supplied scales.
         stall_tol: Residual accepted when no Newton step can reduce it further,
             i.e., at the floating-point floor of a canceling residual. Zero (the
@@ -496,17 +496,17 @@ def newton_system_with_info(
     if tol <= 0 or max_iter < 0 or stall_tol < 0:
         raise ValueError("tolerances must be positive and max_iter must be nonnegative")
     x0 = jnp.asarray(x0, dtype=float)
-    lifted, joint = lift_captures(residual, x0, theta)
+    lifted, joint = lift_captures(residual, x0, params)
     if lifted is not residual:
         if jacobian is not None:
             jacobian = partial(_declared_jacobian, jacobian)
-        residual, theta = lifted, joint
+        residual, params = lifted, joint
     ones = jnp.ones_like(x0)
     sc = ones if scale is None else jnp.broadcast_to(jnp.asarray(scale), x0.shape)
     rs = ones if residual_scale is None else jnp.broadcast_to(jnp.asarray(residual_scale), x0.shape)
     lo = -jnp.full_like(x0, jnp.inf) if lower is None else jnp.broadcast_to(lower, x0.shape)
     hi = jnp.full_like(x0, jnp.inf) if upper is None else jnp.broadcast_to(upper, x0.shape)
-    args = jax.lax.stop_gradient((x0, theta, sc, rs, lo, hi))
+    args = jax.lax.stop_gradient((x0, params, sc, rs, lo, hi))
     raw = _newton_iterations(residual, args[0], args[1], tol, max_iter, *args[2:], jacobian)
     valid_input = jnp.all((sc > 0) & (rs > 0) & jnp.isfinite(sc) & jnp.isfinite(rs) & (lo <= hi))
     status = raw.report.status
@@ -517,7 +517,7 @@ def newton_system_with_info(
     value = implicit_solution(
         residual,
         jax.lax.stop_gradient(raw.value),
-        theta,
+        params,
         report.converged if gate else jnp.asarray(True),
         jacobian,
     )
@@ -661,8 +661,8 @@ def iterate_fixed_point(
 
 def fixed_point_with_info(
     g: Callable[[Array, Any], Array],
+    params: Any,
     x0: Array,
-    theta: Any,
     tol: float = 1e-12,
     max_iter: int = 200,
 ) -> SolveResult:
@@ -678,9 +678,9 @@ def fixed_point_with_info(
     slowly converging adjoint cannot silently exhaust a separate iteration cap.
 
     Args:
-        g: The map ``g(x, theta)``.
+        g: The map ``g(x, params)``.
+        params: Differentiable parameters.
         x0: First estimate; it carries no derivative.
-        theta: Differentiable parameters.
         tol: Largest residual ``g(x) - x`` of a fixed point.
         max_iter: Largest number of iterations.
 
@@ -689,11 +689,11 @@ def fixed_point_with_info(
     """
     if tol <= 0 or max_iter < 0:
         raise ValueError("tol must be positive and max_iter must be nonnegative")
-    g, theta = lift_captures(g, jnp.asarray(x0, dtype=float), theta)
-    params = jax.lax.stop_gradient(theta)
+    g, params = lift_captures(g, jnp.asarray(x0, dtype=float), params)
+    held = jax.lax.stop_gradient(params)
     start = jax.lax.stop_gradient(jnp.asarray(x0, dtype=float))
     end, _, _ = iterate_fixed_point(
-        lambda x: (jnp.ravel(g(x.reshape(start.shape), params)), None),
+        lambda x: (jnp.ravel(g(x.reshape(start.shape), held)), None),
         start.reshape(1, -1),
         lambda *_: jnp.asarray(True),
         tol=tol,
@@ -702,7 +702,7 @@ def fixed_point_with_info(
     x = end.x.reshape(start.shape)
     report = residual_report(end.residual, tol, iterations=end.iterations, step_norm=end.step_norm)
     value = implicit_solution(
-        lambda x, th: g(x, th) - x, jax.lax.stop_gradient(x), theta, report.converged
+        lambda x, th: g(x, th) - x, jax.lax.stop_gradient(x), params, report.converged
     )
     return SolveResult(value, report)
 
@@ -1015,8 +1015,8 @@ def newton_root_with_info(
     """
     result = newton_system_with_info(
         lambda x, th: jnp.atleast_1d(residual(x[0], th)),
-        jnp.atleast_1d(x0),
         params,
+        jnp.atleast_1d(x0),
         tol,
         max_iter,
         lower=lower,

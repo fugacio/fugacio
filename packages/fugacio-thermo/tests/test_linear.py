@@ -204,8 +204,8 @@ def test_structured_newton_forward_reverse_hessian_batch_and_scaling():
     def solve(theta, structured=True):
         result = newton_system_with_info(
             residual,
-            jnp.ones(layout.size),
             theta,
+            jnp.ones(layout.size),
             jacobian=(lambda x, th: layout.linearize(residual, x, th)) if structured else None,
             scale=jnp.linspace(0.5, 2.0, layout.size),
             residual_scale=jnp.linspace(1.0, 3.0, layout.size),

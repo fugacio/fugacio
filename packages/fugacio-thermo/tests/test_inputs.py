@@ -18,6 +18,7 @@ from fugacio.thermo import (
 from fugacio.thermo import components as comp
 from fugacio.thermo.diagnostics import SolveStatus
 from fugacio.thermo.helmholtz import reference_fluid
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 
 def _constants(names: list[str]) -> tuple:
@@ -31,7 +32,9 @@ def _cubic() -> CubicPackage:
 
 def _gamma_phi() -> GammaPhiPackage:
     names = ["ethanol", "water"]
-    return gamma_phi_package(nrtl_from_database(names), *_constants(names))
+    return gamma_phi_package(
+        nrtl_from_database(names), *_constants(names), vapor_pressure=vapor_pressures_for(names)
+    )
 
 
 def _water() -> HelmholtzPackage:

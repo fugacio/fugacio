@@ -138,7 +138,7 @@ def flash_lle_with_info(
         return LLESolveResult(value, canonical_report(residual_report(jnp.zeros(1))))
 
     def two_liquids(_: None) -> LLESolveResult:
-        solved = fixed_point_with_info(g, jnp.log(k0), theta, tol, max_iter)
+        solved = fixed_point_with_info(g, theta, jnp.log(k0), tol, max_iter)
         k = jnp.exp(solved.value)
         trivial = jnp.max(jnp.where(support, jnp.abs(solved.value), 0.0)) < 1e-6
         report = with_status(solved.report, trivial, SolveStatus.TRIVIAL)
@@ -261,7 +261,7 @@ def tie_line(
 
 def binodal_curve(
     model: ActivityModel,
-    temperatures: Array,
+    t: ArrayLike,
     *,
     feed: ArrayLike | None = None,
     tol: float = 1e-12,
@@ -269,14 +269,14 @@ def binodal_curve(
 ) -> tuple[Array, Array]:
     """Binary binodal branches over a temperature range.
 
-    Maps `binary_binodal` across ``temperatures`` and returns
+    Maps `binary_binodal` across ``t`` and returns
     ``(x1_phase_I, x1_phase_II)`` arrays aligned with the input, the two branches
     of the solubility envelope that meet at the upper (or lower) critical solution
     temperature (NaN beyond it).
 
     Args:
         model: Liquid activity model.
-        temperatures: Temperatures (K), shape ``(m,)``.
+        t: Temperatures (K), shape ``(m,)``.
         feed: Mole fraction of component 1 in a feed inside the gap. ``None`` finds one.
         tol: Largest residual in ``ln K``.
         max_iter: Largest number of iterations.
@@ -284,9 +284,8 @@ def binodal_curve(
     Returns:
         The two mole fractions of component 1 at each temperature.
     """
-    temperatures = jnp.asarray(temperatures)
 
-    def one(t: Array) -> tuple[Array, Array]:
-        return binary_binodal(model, t, feed=feed, tol=tol, max_iter=max_iter)
+    def one(t_i: Array) -> tuple[Array, Array]:
+        return binary_binodal(model, t_i, feed=feed, tol=tol, max_iter=max_iter)
 
-    return jax.vmap(one)(temperatures)
+    return jax.vmap(one)(jnp.asarray(t))

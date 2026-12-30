@@ -293,7 +293,7 @@ def fit_measured_nrtl(
         raise ValueError("invalid optimizer configuration")
     arrays = _arrays(observations, weights)
     if arrays["t"].size:
-        warn_of_estimates(components, vapor_pressures_for(components), arrays["t"], stacklevel=3)
+        warn_of_estimates(components, vapor_pressures_for(components), arrays["t"])
     tref = float(np.mean([o.temperature for o in observations]))
 
     # Without a constant term, tau at the reference temperature is b/Tref.

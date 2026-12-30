@@ -50,9 +50,11 @@ Fugacio has no electrolytes, solids, petroleum assays, or multistream exchangers
 | IDEAL | `"ideal"` |
 | NRTL, UNIQUAC | `"nrtl"`, `"uniquac"` |
 | NRTL-RK | `"nrtl"` with `vapor="eos"` and `eos=RK`, from `fugacio.thermo` |
+| Henry components, in water | `"henry"`, or `henry=[...]` with an activity method |
 | UNIFAC, UNIF-DMD | `"unifac"`, `"dortmund"` |
 | PC-SAFT | `"pcsaft"` |
 | IAPWS-95 | `"iapws"` |
+| REFPROP, for one pure fluid | `"reference"` |
 
 The equations match in kind, not in every parameter, so expect small differences. [Property packages](property-packages.md) helps you choose.
 

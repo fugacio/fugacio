@@ -255,7 +255,6 @@ from fugacio.sim.models import (
     METHODS,
     IdealSolution,
     UnifacModel,
-    helmholtz_package_for,
     package_for,
 )
 
@@ -559,7 +558,6 @@ __all__ = [
     "heat_exchanger_area",
     "heat_stream",
     "heater",
-    "helmholtz_package_for",
     "iae",
     "imc_tuning",
     "installed_capital",

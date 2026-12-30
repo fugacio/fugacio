@@ -32,6 +32,7 @@ from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import SolveReport
 from fugacio.thermo.ideal import enthalpy_ig_mixture, entropy_ig_mixture
 from fugacio.thermo.package import PropertyPackage, _PackageBase
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 
 @dataclass(frozen=True)
@@ -100,7 +101,12 @@ def _arrays(names):
 
 def _gamma_phi(**options):
     names = ("ethanol", "water")
-    return gamma_phi_package(nrtl_from_database(list(names)), *_arrays(names), **options)
+    return gamma_phi_package(
+        nrtl_from_database(list(names)),
+        *_arrays(names),
+        vapor_pressure=vapor_pressures_for(names),
+        **options,
+    )
 
 
 # Each case: a builder, a two-phase state (T, P, z) for mixtures, and single-phase
