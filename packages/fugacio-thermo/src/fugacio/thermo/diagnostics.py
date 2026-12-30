@@ -217,7 +217,7 @@ def require_converged(
 
 def residual_report(
     residual: Array,
-    tol: float = 1e-8,
+    tol: Array | float = 1e-8,
     *,
     iterations: Array | int = 0,
     step_norm: Array | float = 0.0,

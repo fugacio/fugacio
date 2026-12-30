@@ -90,8 +90,8 @@ _RELAX_X, _RELAX_T = 0.15, 20.0
 _HELD, _DAMPED_STEPS = 10.0, 25
 #: What a stage of the first column may generate and consume, as a share of the feed.
 _CONVERSION = 0.1
-#: How far past the end of a path a reactive column drifts, as a share of the whole path.
-_BEYOND = 0.1
+#: What the reactions leave of the reactant that runs out first, in the feeds of a hot column.
+_UNREACTED = 0.01
 #: Ways to set a side draw.
 _DRAW_KINDS = ("rate", "ratio")
 #: Floor on any component flow used to seed the logarithmic unknowns (mol/s).
@@ -1111,6 +1111,33 @@ def _calm_volume(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
     return jnp.where((most > 0.0) & jnp.isfinite(most), jnp.clip(calm, 1e-12, 1.0), 1.0)
 
 
+def _converted_feeds(theta: dict[str, Any]) -> dict[str, Any]:
+    """The feeds after their reactions, with the heat that those set free.
+
+    Each reaction uses nearly all of the reactant that runs out first. What's made enters
+    with that reactant, which hardly gets away from its feed stage in a hot column.
+    """
+    system = theta["reactions"]
+    fed = jnp.sum(theta["f"], axis=0)
+    left = fed
+    for nu in system.nu:
+
+        def possible(change: Array, left: Array = left) -> Array:
+            used = change < 0.0
+            return jnp.min(jnp.where(used, left / jnp.where(used, -change, 1.0), jnp.inf))
+
+        ahead = possible(nu)
+        extent = jnp.where(ahead > 0.0, ahead, -possible(-nu))
+        left = left + (1.0 - _UNREACTED) * extent * nu
+    lost = jnp.maximum(fed - left, 0.0)
+    part = lost / jnp.where(fed > 0.0, fed, 1.0)
+    used = jnp.sum(jnp.where(part >= jnp.max(part), theta["f"], 0.0), axis=1)
+    where = used / jnp.where(jnp.sum(used) > 0.0, jnp.sum(used), 1.0)
+    f = theta["f"] * (1.0 - part) + where[:, None] * jnp.maximum(left - fed, 0.0)
+    heat = -(left - fed) @ system.formation_enthalpy
+    return {"f": f, "hf": theta["hf"] + where * heat, "f_total": jnp.sum(f)}
+
+
 class _Traffic(NamedTuple):
     """Flows on every stage of the starting profile, and the reflux ratio."""
 
@@ -1432,6 +1459,8 @@ class _March(NamedTuple):
     tries: Array  # Newton steps taken toward the goal
     iterations: Array
     volume: Array  # share of the reacting volume that the relaxed column has
+    hot: Array  # whether the path starts from converted feeds
+    floor: Array  # largest residual at `u` if rounding keeps it above the tolerance
     top: Array  # distillate rate of the relaxed column
     kept: Array  # distillate rate of `accepted`
     low: Array  # largest rate known to be too small for the specification, and its value
@@ -1499,8 +1528,11 @@ def _solve(
     2. *Continuation.* The specified quantities move from their values in that column to
        their targets, and so do side draws that are too large for that column, and
        reacting volumes that would convert it at once. The first attempt goes all the
-       way. If Newton's method fails, the stride gets shorter. Where the path of a
-       reactive column ends, relaxation a little beyond it finds another steady state.
+       way. If Newton's method fails, the stride gets shorter.
+
+    The path of a cold reactive column can end where its reaction takes off. The solver
+    then starts again from feeds that have reacted already, which make a hot column, and
+    turns them into the real ones before it moves the specifications.
 
     A full warm start tries the specifications directly first, and so does an absorber or
     a stripper, whose profile is close and which has no specifications.
@@ -1535,8 +1567,34 @@ def _solve(
         "reflux_ratio": ratio,
     }
 
+    start = {**fixed, "draws": _sustainable_draws(fixed, ratio, st)}
+    converted: dict[str, Any] = {}
+    heats = jnp.asarray(False)
+    if st.reacting:
+        converted = _converted_feeds(fixed)
+        heats = jnp.sum(converted["hf"]) > jnp.sum(fixed["hf"])
+        burnt = {**start, **converted}
+        top = _distillate_estimate(pkg, burnt, known, st)
+        rate = jnp.clip(jnp.sum(top) if known is None else known, 0.0, 0.95 * burnt["f_total"])
+        burnt["traffic"] = {
+            "distillate": top * rate / jnp.sum(top),
+            "distillate_rate": rate,
+            "reflux_ratio": ratio,
+        }
+
+        def seed(varying: dict[str, Any]) -> tuple[Array, Array, Array]:
+            return _seed(pkg, st, {**start, **varying}, feeds, {})
+
+        # One loop over both columns compiles only once.
+        varying = ("f", "hf", "f_total", "traffic")
+        pair = [{name: th[name] for name in varying} for th in (start, burnt)]
+        seeds = jax.lax.map(seed, jax.tree_util.tree_map(lambda *a: jnp.stack(a), *pair))
+        cold_seed, hot_seed = (tuple(part[i] for part in seeds) for i in (0, 1))
+        converted["traffic"] = {**burnt["traffic"], "reflux_ratio": hot_seed[2]}
+
     def cold(_: Any = None) -> tuple[Array, Array, Array]:
-        start = {**fixed, "draws": _sustainable_draws(fixed, ratio, st)}
+        if st.reacting and "t" not in hints:
+            return cold_seed
         return _seed(pkg, st, start, feeds, hints)
 
     warm = jnp.asarray(False)
@@ -1558,6 +1616,7 @@ def _solve(
     else:
         u0, plain, ratio = cold()
     fixed["traffic"]["reflux_ratio"] = ratio
+    hot_starts = hot_seed[:2] if st.reacting else (u0, plain)
     # An absorber or a stripper has no specifications to reach, and starts close to its
     # solution, so it needs neither stage unless Newton's method fails.
     direct = not (st.has_condenser or st.has_reboiler or st.reacting)
@@ -1599,25 +1658,40 @@ def _solve(
         def along(origin: Array, target: Array, share: Array) -> Array:
             return jnp.where(share < 1.0, origin + share * (target - origin), target)
 
-        goals = along(m.origin, targets, m.goal)
+        # A hot column gets its volume and the real feeds on the first half of the way, and
+        # its specifications on the second half.
+        first = jnp.where(m.hot, jnp.minimum(2.0 * m.goal, 1.0), m.goal)
+        ahead = jnp.where(m.hot, jnp.maximum(2.0 * m.goal - 1.0, 0.0), m.goal)
+        goals = along(m.origin, targets, ahead)
         rate = jnp.where(m.relaxing, m.rate, 0.0)
-        share = jnp.where(m.relaxing, 0.0, m.goal)
+        share = jnp.where(m.relaxing, 0.0, ahead)
         draws = {
-            name: along(first, fixed["draws"][name], share) for name, first in first_draws.items()
+            name: along(easy, fixed["draws"][name], share) for name, easy in first_draws.items()
         }
         path = {"relaxing": m.relaxing, "goals": goals, "rate": rate}
-        changed = {"draws": draws, "path": path}
+        changed: dict[str, Any] = {"draws": draws, "path": path}
         if st.seeks_rate:
             changed["traffic"] = {**fixed["traffic"], "distillate_rate": m.top}
         if st.reacting:
             # A fast reaction reaches equilibrium long before the full volume, so equal
             # steps in the logarithm of the volume are about equally hard.
-            changed["reaction_volumes"] = fixed["reaction_volumes"] * m.volume ** (1.0 - share)
+            first = jnp.where(m.relaxing, 0.0, first)
+            changed["reaction_volumes"] = fixed["reaction_volumes"] * m.volume ** (1.0 - first)
+            # Where the reaction is fast, the reactants are traces that grow with their feeds,
+            # so the steps are equal in the logarithm of the unreacted share, too.
+            real = (_UNREACTED ** (1.0 - first) - _UNREACTED) / (1.0 - _UNREACTED)
+            real = jnp.where(m.hot & (first < 1.0), real, 1.0)
+            for name in ("f", "hf", "f_total"):
+                changed[name] = along(converted[name], fixed[name], real)
+            changed["traffic"] = jax.tree_util.tree_map(
+                partial(jnp.where, m.hot), converted["traffic"], fixed["traffic"]
+            )
         return {**fixed, **changed}
 
     def arrive(m: _March, th: dict[str, Any]) -> _March:
         """Go on from a converged column: to the specifications, or closer to them."""
-        stride = jnp.where(m.relaxing, 1.0, jnp.where(m.tries <= 5, 3.0, 1.5) * m.stride)
+        whole = jnp.where(m.hot, 0.5, 1.0)
+        stride = jnp.where(m.relaxing, whole, jnp.where(m.tries <= 5, 3.0, 1.5) * m.stride)
         reached = jnp.where(m.relaxing, 0.0, m.goal)
         if st.seeks_rate:
             made = measures(m.u, th)[0]
@@ -1637,10 +1711,12 @@ def _solve(
             stride=stride,
             goal=jnp.minimum(reached + stride, 1.0),
             tries=jnp.asarray(0),
+            floor=jnp.where(m.relaxing | (m.goal < 1.0), 0.0, m.floor),
         )
 
     def step(m: _March, th: dict[str, Any], r: Array) -> _March:
-        newton = decode(jacobian(encode(m.u), th).solve(-r))
+        matrix = jacobian(encode(m.u), th)
+        newton = decode(matrix.solve(-r))
         usable = jnp.all(jnp.isfinite(newton))
         newton = jnp.where(usable, newton, 0.0)
 
@@ -1661,10 +1737,17 @@ def _solve(
 
         def merit(u: Array) -> Array:
             values = residual(encode(u), th)
+            if st.reacting:
+                # The rate of a fast reaction is a small difference between two large terms,
+                # so a good step can add to the balances' residuals. Compare the corrections
+                # that the residuals call for instead.
+                values = jax.lax.cond(m.relaxing, lambda r: r, matrix.solve, values)
             score = jnp.sum(values * values)
             return jnp.where(jnp.isfinite(score), score, jnp.inf)
 
         before = jnp.sum(r * r)
+        if st.reacting:
+            before = jnp.where(m.relaxing, before, jnp.sum(newton * newton))
 
         def unsatisfied(state: tuple[Array, Array, Array]) -> Array:
             trial, _, score = state
@@ -1705,7 +1788,12 @@ def _solve(
             part = move(1.0 / jnp.maximum(jnp.maximum(change, flow_change), 1.0), jnp.asarray(True))
             tries = jnp.where(good, 0, jnp.where(damped, m.tries + 1, m.tries))
             stuck = rate > 1e9
-            again = stuck & ~m.restarted
+            # A reaction can also run away while the column starts up, or light and go out
+            # again and again.
+            cycles = ~m.relaxed & (m.iterations >= max_iter // 3)
+            ignite = st.reacting & ~m.hot & ((stuck & m.restarted) | (cycles & heats))
+            again = stuck & ~m.restarted & ~ignite
+            second = jnp.where(m.hot, hot_starts[1], plain)
             u_next = jnp.where(good, settled, jnp.where(damped, part, m.u))
             if st.seeks_rate:
                 # A new rate that's too far from the last column's isn't worth insisting on.
@@ -1714,11 +1802,12 @@ def _solve(
                 tiny = jnp.abs(nearer - m.kept) < 1e-6 * fixed["f_total"]
                 back = m._replace(u=m.accepted, top=nearer, rate=jnp.asarray(1e-6), failed=tiny)
             after = m._replace(
-                u=jnp.where(again, plain, u_next),
-                rate=jnp.where(again, 1e-6, jnp.where(damped, m.rate, rate)),
-                tries=jnp.where(again, 0, tries),
-                restarted=m.restarted | again,
-                failed=stuck & m.restarted,
+                u=jnp.where(ignite, hot_starts[0], jnp.where(again, second, u_next)),
+                rate=jnp.where(again | ignite, 1e-6, jnp.where(damped, m.rate, rate)),
+                tries=jnp.where(again | ignite, 0, tries),
+                hot=m.hot | ignite,
+                restarted=(m.restarted | again) & ~ignite,
+                failed=stuck & m.restarted & ~ignite,
             )
             if st.seeks_rate:
                 after = jax.tree_util.tree_map(partial(jnp.where, far), back, after)
@@ -1737,18 +1826,19 @@ def _solve(
                 tries=jnp.asarray(0),
                 failed=m.relaxed & (stride < 1e-3),
             )
-            # A reactive column can have several steady states, and the path to the full
-            # volume ends where two of them meet. With a little more volume, the column
-            # drifts to another one, and the path goes on from there.
-            drift = retry.failed & (m.volume < 1.0)
-            beyond = jnp.minimum(m.reached + _BEYOND, 1.0)
+            # The path of a cold reactive column ends where its reaction takes off. The hot
+            # column beyond has converted its feeds, so go there first and come back.
+            ignite = st.reacting & ~m.hot & retry.relaxed & (stride < 0.03)
             retry = retry._replace(
-                relaxing=retry.relaxing | drift,
-                rate=jnp.where(drift, 1.0, m.rate),
-                volume=jnp.where(drift, m.volume ** (1.0 - beyond), m.volume),
-                stride=jnp.where(drift, 1.0, stride),
-                goal=jnp.where(drift, 1.0, retry.goal),
-                failed=retry.failed & ~drift,
+                u=jnp.where(ignite, hot_starts[0], retry.u),
+                hot=m.hot | ignite,
+                relaxing=retry.relaxing | ignite,
+                relaxed=retry.relaxed & ~ignite,
+                restarted=m.restarted & ~ignite,
+                rate=jnp.where(ignite, 1e-6, m.rate),
+                stride=jnp.where(ignite, 1.0, stride),
+                goal=jnp.where(ignite, 1.0, retry.goal),
+                failed=retry.failed & ~ignite,
             )
             if st.seeks_rate:
                 # Where a little boilup changes the product a lot, steps in the boilup fail,
@@ -1772,6 +1862,13 @@ def _solve(
             )
 
         after = jax.lax.cond(m.relaxing, relax, track, None)
+        if st.reacting:
+            # Newton's method can't improve a column that it would hardly change.
+            worst = jnp.max(jnp.abs(r))
+            exact = ~m.relaxing & usable & (jnp.max(jnp.abs(newton)) <= tol) & (worst <= 1e3 * tol)
+            after = jax.tree_util.tree_map(
+                partial(jnp.where, exact), m._replace(floor=worst), after
+            )
         return after._replace(iterations=m.iterations + 1)
 
     def cond(m: _March) -> Array:
@@ -1780,7 +1877,7 @@ def _solve(
     def body(m: _March) -> _March:
         th = equations(m)
         r = residual(encode(m.u), th)
-        close = jnp.max(jnp.abs(r)) <= tol
+        close = jnp.max(jnp.abs(r)) <= jnp.maximum(tol, m.floor)
         spent = m._replace(failed=jnp.asarray(True))
         return jax.lax.cond(
             close,
@@ -1808,6 +1905,8 @@ def _solve(
             tries=jnp.asarray(0),
             iterations=jnp.asarray(0),
             volume=first_volume,
+            hot=jnp.asarray(False),
+            floor=zero,
             top=rate,
             kept=rate,
             low=jnp.stack([fixed["f_total"] - _liquid_fed(pkg, feeds), jnp.asarray(jnp.nan)]),
@@ -1820,7 +1919,9 @@ def _solve(
     failure = jnp.where(
         march.iterations >= max_iter, SolveStatus.MAX_ITERATIONS, SolveStatus.STALLED
     )
-    report = residual_report(residual(best, fixed), tol, iterations=march.iterations)
+    # A little more, because the profile goes back and forth between two coordinates.
+    allowed = jnp.maximum(tol, jnp.where(march.done, 2.0 * march.floor, 0.0))
+    report = residual_report(residual(best, fixed), allowed, iterations=march.iterations)
     report = report._replace(
         status=jnp.where(report.status == SolveStatus.MAX_ITERATIONS, failure, report.status),
         worst_equation=rows[report.worst_equation],
@@ -2132,6 +2233,7 @@ def rigorous_column(
             attempt = jax.lax.stop_gradient((u_star, theta))
             hint = (
                 _closest_column(*attempt, st)
+                or _boiled_by_reaction(*attempt, st)
                 or _uncondensed(*attempt, st)
                 or _one_phase(attempt[1], st)
             )
@@ -2229,9 +2331,24 @@ def _closest_column(u: Array, theta: dict[str, Any], st: _Structure) -> str:
     return f"The closest column makes {' and '.join(made)}{reflux}."
 
 
+def _boiled_by_reaction(u: Array, theta: dict[str, Any], st: _Structure) -> str:
+    """Say so if a reaction makes most of the vapor that the condenser takes."""
+    if not (st.reacting and st.has_condenser and st.has_reboiler):
+        return ""
+    vapor = jnp.sum(jnp.exp(_unpack(u, st).ln_v), axis=1)
+    heats = float(jnp.sum(_converted_feeds(theta)["hf"])) > float(jnp.sum(theta["hf"]))
+    if not heats or not float(vapor[-1]) < 0.5 * float(vapor[1]):
+        return ""
+    return (
+        "The heat of reaction makes most of the vapor, which can be more than the condenser "
+        "takes. Try more reflux or distillate, or cool the stages with stage_duties."
+    )
+
+
 def _uncondensed(u: Array, theta: dict[str, Any], st: _Structure) -> str:
     """Name the gases that keep a total condenser from making a liquid."""
-    if st.condenser != "total":
+    # A gas that's fed can react before it gets to the condenser.
+    if st.condenser != "total" or st.reacting:
         return ""
     top = float(_unpack(u, st).t[0])
     fed = jnp.sum(theta["f"], axis=0) / theta["f_total"]

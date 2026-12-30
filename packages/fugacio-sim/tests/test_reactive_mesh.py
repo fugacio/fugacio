@@ -13,7 +13,7 @@ from fugacio.sim.cases.examples import example_case
 from fugacio.sim.cases.reactions import build_reaction_set
 from fugacio.sim.distillation import ColumnFeed, ColumnSpec, rigorous_column
 from fugacio.sim.properties import enthalpy_flow
-from fugacio.thermo import Reaction, ReactionSet, ReferenceRate
+from fugacio.thermo import ConvergenceError, Reaction, ReactionSet, ReferenceRate
 
 
 @pytest.fixture(scope="module")
@@ -193,20 +193,49 @@ def test_a_fast_reaction_reaches_equilibrium_on_every_stage():
     assert volume_rate < 1e-3
 
 
-def test_a_column_passes_the_end_of_a_branch_of_steady_states():
-    # A little cumene keeps the propylene cold and unreacted, until the reaction takes over.
+def _alkylation(specs, activation_energy=8e4, volume=2.0, benzene=20.0):
     components = ("propylene", "benzene", "cumene")
     streams = [
         Stream(jnp.array(n), jnp.asarray(350.0), jnp.asarray(15e5), components)
-        for n in ([10.0, 0.0, 0.0], [0.0, 20.0, 0.0])
+        for n in ([10.0, 0.0, 0.0], [0.0, benzene, 0.0])
     ]
-    column = reactive_column(
+    return reactive_column(
         [ColumnFeed(streams[0], 6), ColumnFeed(streams[1], 3)],
         12,
-        _liquid_reaction(components, "propylene + benzene = cumene", 3e4),
-        1.0,
+        _liquid_reaction(components, "propylene + benzene = cumene", activation_energy),
+        volume,
         p=15e5,
-        specs=[reflux_ratio(5.0), distillate_rate(9.0)],
+        specs=specs,
     )
+
+
+@pytest.mark.parametrize(
+    ("activation_energy", "volume", "reflux", "distillate"),
+    [
+        (3e4, 1.0, 5.0, 9.0),
+        (8e4, 0.1, 2.0, 8.0),
+        # The start-up of this one lights and goes out again and again.
+        (8e4, 0.05, 3.0, 6.0),
+        # The rate is a difference of terms that are 10,000 times the feed.
+        (8e4, 100.0, 8.0, 10.0),
+    ],
+)
+def test_a_column_ignites_past_the_end_of_its_cold_steady_states(
+    activation_energy, volume, reflux, distillate
+):
+    # A little cumene keeps the propylene cold and unreacted, until the reaction takes over.
+    specs = [reflux_ratio(reflux), distillate_rate(distillate)]
+    column = _alkylation(specs, activation_energy, volume)
     assert float(jnp.sum(column.generation[:, 2])) == pytest.approx(10.0, abs=0.05)
-    assert float(column.bottoms.n[2]) > 9.9
+    assert float(column.report.residual_norm) < 1e-7
+    assert float(column.reboiler_duty) > 0.0
+    fed = jnp.array([10.0, 20.0, 0.0]) + jnp.sum(column.generation, axis=0)
+    np.testing.assert_allclose(column.distillate.n + column.bottoms.n, fed, atol=1e-5)
+
+
+def test_a_hot_column_says_how_close_it_gets():
+    # The heat of reaction leaves the reboiler nothing to do at a reflux ratio of 1.18.
+    with pytest.raises(ConvergenceError, match=r"closest column makes reflux_ratio 1\.1\d+"):
+        _alkylation([reflux_ratio(1.0), distillate_rate(6.0)])
+    with pytest.raises(ConvergenceError, match="heat of reaction makes most of the vapor"):
+        _alkylation([reflux_ratio(3.0), distillate_rate(1.0)], benzene=10.0)
