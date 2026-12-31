@@ -142,7 +142,7 @@ solution = train.solve({"reflux": 2.5})
 solution["distillate"].z  # benzene, toluene
 ```
 
-A `Column` holds a complete [rigorous column](distillation.md). Its stages are solved inside the block, so they don't add unknowns to the plant. Each specification is a pair of a kind and a value. The kinds are `reflux_ratio`, `reflux_rate`, `boilup_ratio`, `distillate_rate`, `bottoms_rate`, `condenser_duty`, and `reboiler_duty`. To reach a purity, free one of those values with a [design specification](#design-specifications). The block has no side draws.
+A `Column` holds a complete [rigorous column](distillation.md). Its stages are solved inside the block, so they don't add unknowns to the plant. Each specification is a pair of a kind and a value. The kinds are `reflux_ratio`, `reflux_rate`, `boilup_ratio`, `distillate_rate`, `bottoms_rate`, `condenser_duty`, and `reboiler_duty`. To reach a purity, free one of those values with a [design specification](#design-specifications). A pressure profile takes `p_top` and `p_bottom` instead of `p`. The block has no side draws.
 
 ## Design specifications
 

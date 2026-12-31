@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from typing import Any, ClassVar
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
@@ -925,6 +926,18 @@ class ReactiveFlash(_Reactor):
         return dict(zip(self.outlets, result.outlets, strict=True))
 
 
+_COLUMN_SPECS = (
+    "reflux_ratio",
+    "distillate_rate",
+    "bottoms_rate",
+    "boilup_ratio",
+    "reflux_rate",
+    "condenser_duty",
+    "reboiler_duty",
+)
+_COLUMN_VALUES = ("p_top", "p_bottom", "reflux_temperature")
+
+
 @dataclass(frozen=True)
 class Column(Block):
     """Rigorous MESH column embedded as a procedural block.
@@ -941,15 +954,20 @@ class Column(Block):
     Attributes:
         feed_stages: Feed stage (1 = top) of every inlet.
         n_stages: Number of equilibrium stages including condenser and reboiler.
-        p: Column pressure spec (Pa), unless ``options`` has ``p_top`` and ``p_bottom``.
+        p: Column pressure spec (Pa), unless ``p_top`` and ``p_bottom`` give a profile.
         specs: Column specifications as ``(kind, value)`` pairs, where ``kind``
             is one of ``"reflux_ratio"``, ``"distillate_rate"``,
             ``"bottoms_rate"``, ``"boilup_ratio"``, ``"reflux_rate"``,
             ``"condenser_duty"``, ``"reboiler_duty"`` and ``value`` is a `Spec`.
+            To reach a purity, free one of the values with a design specification.
         condenser: ``"total"``, ``"partial"``, or ``None``.
         reboiler: ``"kettle"`` or ``None``.
         efficiency: Murphree vapor efficiency.
-        options: Extra keyword arguments forwarded to `rigorous_column`.
+        options: Extra keyword arguments forwarded to `rigorous_column`, such as
+            ``stage_duties``. They're fixed numbers, and the block has no side draws.
+        p_top: Pressure spec of the top stage (Pa).
+        p_bottom: Pressure spec of the bottom stage (Pa).
+        reflux_temperature: Temperature spec of a subcooled reflux (K).
     """
 
     outlet_ports = ("distillate", "bottoms")
@@ -962,12 +980,26 @@ class Column(Block):
     reboiler: str | None = "kettle"
     efficiency: Spec = 1.0
     options: Mapping[str, Any] = field(default_factory=dict)
+    p_top: Spec | None = None
+    p_bottom: Spec | None = None
+    reflux_temperature: Spec | None = None
 
     def __post_init__(self) -> None:
         """Validate the topology."""
         super().__post_init__()
         if len(self.feed_stages) != len(self.inlets):
             raise ValueError("one feed stage is needed per inlet")
+        for name, _ in self.specs:
+            if name not in _COLUMN_SPECS:
+                known = ", ".join(_COLUMN_SPECS)
+                raise ValueError(f"a Column block can't specify {name!r}; choose from {known}")
+        if self.options.get("side_draws"):
+            raise ValueError("a Column block has no side draws; use a Flowsheet instead")
+        own = [name for name in ("p", *_COLUMN_VALUES) if name in self.options]
+        if own:
+            raise ValueError(f"give {own[0]} to the Column block itself, not in its options")
+        if any(isinstance(v, jax.core.Tracer) for v in jax.tree_util.tree_leaves(self.options)):
+            raise ValueError("the options of a Column block are fixed and have no derivatives")
 
     def name_literals(self, prefix: str) -> tuple[Block, dict[str, Any]]:
         """Name the values of ``specs`` too."""
@@ -994,7 +1026,7 @@ class Column(Block):
         return dist.rigorous_column(
             feeds,
             self.n_stages,
-            **_given(params, p=self.p),
+            **_given(params, p=self.p, **{name: getattr(self, name) for name in _COLUMN_VALUES}),
             condenser=self.condenser,
             reboiler=self.reboiler,
             specs=specs,

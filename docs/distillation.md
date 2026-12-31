@@ -159,6 +159,8 @@ column.side_draws[0].z[1]    # 0.5772 n-butane
 - A stage duty is in watts, and positive means heat added.
 - The efficiency is a Murphree vapor efficiency.
 
+Each stage holds one vapor and one liquid. If a liquid would split in two, as with water and butanol, the column gives a warning that names the stages.
+
 With `condenser="partial"`, the distillate leaves as vapor in equilibrium with the reflux. With `condenser=None` or `reboiler=None`, that end becomes an ordinary stage.
 
 ## Absorbers and strippers

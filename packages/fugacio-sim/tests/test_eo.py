@@ -20,6 +20,7 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.sim import (
+    SideDraw,
     Stream,
     component_separator,
     compressor,
@@ -32,6 +33,7 @@ from fugacio.sim import (
     valve,
 )
 from fugacio.sim.eo import (
+    Column,
     ComponentSeparator,
     Compressor,
     EOFlowsheet,
@@ -324,3 +326,67 @@ def test_eo_heat_exchanger_matches_sequential_modular() -> None:
     sol2 = fs2.solve({})
     assert float(sol2.residual_norm) < 1e-8
     assert float(sol2.streams["h_out"].t) == pytest.approx(330.0, abs=1e-4)
+
+
+def test_a_compiled_plant_keeps_its_accuracy_at_any_size() -> None:
+    """Traced feeds had a scale of 1 mol/s: loose for a tiny plant, too tight for a huge one."""
+
+    @jax.jit
+    def product(flow):
+        fs = EOFlowsheet()
+        fs.feed("feed", Stream(flow * jnp.array([0.5, 0.3, 0.2]), 320.0, 20e5, C))
+        fs.add(Mixer(("feed", "recycle"), "mixed"))
+        fs.add(Flash("mixed", ("gas", "liquid"), t=300.0, p=20e5))
+        fs.add(Splitter("liquid", ("recycle", "product"), fractions=[0.9, 0.1]))
+        solution = fs.solve()
+        return solution["product"].total / flow, (solution["product"].n + solution["gas"].n) / flow
+
+    share, _ = product(1.0)
+    for flow in (1e-12, 1e7):
+        other, out = product(flow)
+        assert float(other) == pytest.approx(float(share), rel=1e-9)
+        assert out == pytest.approx(jnp.array([0.5, 0.3, 0.2]), rel=1e-9)
+
+
+def test_a_plant_that_shrinks_keeps_its_accuracy() -> None:
+    """The scales were those of the first solve."""
+    fs = EOFlowsheet()
+    fs.feed("feed", Stream(jnp.array([500.0, 300.0, 200.0]), 320.0, 20e5, C))
+    fs.add(Mixer(("feed", "recycle"), "mixed"))
+    fs.add(Flash("mixed", ("gas", "liquid"), t="t", p=20e5))
+    fs.add(Splitter("liquid", ("recycle", "product"), fractions=[0.9, 0.1]))
+    large = fs.solve({"t": 300.0})["product"]
+    fs.feeds["feed"] = Stream(jnp.array([5e-9, 3e-9, 2e-9]), 320.0, 20e5, C)
+    small = fs.solve({"t": 300.0})["product"]
+    assert small.n / 1e-8 == pytest.approx(large.n / 1e3, rel=1e-8)
+
+
+def _column(**changes) -> EOFlowsheet:
+    fs = EOFlowsheet()
+    fs.feed("feed", Stream(jnp.array([0.5, 0.5]), 365.0, 1.1e5, ("benzene", "toluene")))
+    specs = changes.pop("specs", (("reflux_ratio", 4.0), ("distillate_rate", 0.3)))
+    block = Column("feed", ("top", "bottom"), feed_stages=(2,), n_stages=4, specs=specs, **changes)
+    return fs.add(block)
+
+
+def test_a_column_block_differentiates_its_pressure_profile() -> None:
+    def fraction(p_top):
+        return _column(p_top=p_top, p_bottom=1.05e5).solve()["top"].z[0]
+
+    step = 100.0
+    slope = (fraction(1.01e5 + step) - fraction(1.01e5 - step)) / (2.0 * step)
+    assert float(jax.grad(fraction)(1.01e5)) == pytest.approx(float(slope), rel=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"options": {"side_draws": (SideDraw(2, rate=0.1),)}}, "no side draws"),
+        ({"options": {"p_top": 1e5}}, "give p_top to the Column block itself"),
+        ({"specs": (("mole_fraction", 0.9),)}, "can't specify 'mole_fraction'"),
+    ],
+)
+def test_a_column_block_refuses_what_it_would_lose(changes, message) -> None:
+    """A side draw used to vanish from the plant's material balance."""
+    with pytest.raises(ValueError, match=message):
+        _column(p=1e5, **changes)

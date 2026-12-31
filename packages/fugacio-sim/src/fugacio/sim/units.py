@@ -340,6 +340,41 @@ def warn_if_unstable(pkg: Any, vapor: Stream, liquid: Stream) -> None:
         warn_caller(PhysicalAcceptanceWarning(_UNSTABLE_OUTLET))
 
 
+def _stage_stability_impl(t: Array, p: Array, x: Array, pkg: Any) -> Array:
+    return pkg.stability(t, p, x).tpd
+
+
+_stage_stability_kernel = compile_kernel(_stage_stability_impl)
+
+
+def warn_of_two_liquids(pkg: Any, t: Array, p: Array, x: Array) -> None:
+    """Warn, for a concrete column, when the liquid of a stage isn't stable.
+
+    Args:
+        pkg: Property package.
+        t: Temperature of each stage (K).
+        p: Pressure of each stage (Pa).
+        x: Liquid mole fractions of each stage.
+    """
+    if any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree_util.tree_leaves((pkg, t, x))):
+        return
+    if pkg.n_components == 1:
+        return
+    split = [
+        str(j + 1)
+        for j, state in enumerate(zip(t, p, x, strict=True))
+        if float(_stage_stability_kernel(*state, pkg)) < -_STABILITY_TOLERANCE
+    ]
+    if split:
+        where = f"stage {split[0]}" if len(split) == 1 else f"stages {', '.join(split)}"
+        warn_caller(
+            PhysicalAcceptanceWarning(
+                f"the liquid on {where} is unstable: it would split into two liquids, but a "
+                "column has only one on each stage. Its result is unreliable there."
+            )
+        )
+
+
 def flash_drum_with_info(
     feed: Stream, t: ArrayLike, p: ArrayLike, *, model: Model = None
 ) -> FlashDrumResult:

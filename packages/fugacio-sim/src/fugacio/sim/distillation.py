@@ -56,10 +56,11 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim.compilation import make_room, share_kernels
-from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
+from fugacio.sim.properties import Model, _composition, molar_enthalpy, resolve_package
 from fugacio.sim.reaction_units import reaction_parameter_validity
 from fugacio.sim.stream import Stream, component_index
 from fugacio.sim.unit_limits import COLUMN_PRESSURE_FALLS
+from fugacio.sim.units import warn_of_two_liquids
 from fugacio.thermo import PropertyPackage
 from fugacio.thermo._iteration import primal_call
 from fugacio.thermo._kernel import compile_kernel
@@ -69,6 +70,7 @@ from fugacio.thermo.diagnostics import (
     SolveStatus,
     require_converged,
     residual_report,
+    with_status,
 )
 from fugacio.thermo.implicit import fixed_point_with_info, gate_derivative, implicit_solution
 from fugacio.thermo.linear import BlockLayout, DenseJacobian
@@ -96,6 +98,20 @@ _UNREACTED = 0.01
 _FIRST_LEAP = 0.1
 #: How far from its first column a search goes.
 _SCAN_REACH = 7.0
+#: Every kind of column specification.
+COLUMN_SPECS = (
+    "reflux_ratio",
+    "reflux_rate",
+    "distillate_rate",
+    "bottoms_rate",
+    "boilup_ratio",
+    "condenser_duty",
+    "reboiler_duty",
+    "mole_fraction",
+    "recovery",
+    "component_flow",
+    "stage_temperature",
+)
 #: Ways to set a side draw.
 _DRAW_KINDS = ("rate", "ratio")
 #: Floor on any component flow used to seed the logarithmic unknowns (mol/s).
@@ -541,6 +557,17 @@ def _draw_ratios(liquid: Array, vapor: Array, theta: dict[str, Any]) -> tuple[Ar
     )
 
 
+def _draw_share(k: int, liq: Array, v: Array, theta: dict[str, Any], st: _Structure) -> ArrayLike:
+    """What the draw ``k`` takes of everything drawn from its phase on its stage."""
+    places = list(zip(st.draw_stages, st.draw_phases, strict=True))
+    if places.count(places[k]) == 1:
+        return 1.0
+    onward = jnp.sum((liq if st.draw_phases[k] == "liquid" else v)[st.draw_stages[k]])
+    taken = theta["each_draw"]["ratio"] * onward + theta["each_draw"]["rate"]
+    together = jnp.sum(jnp.stack([taken[i] for i, at in enumerate(places) if at == places[k]]))
+    return taken[k] / jnp.where(together > 0.0, together, 1.0)
+
+
 def _product_flows(name: str, liq: Array, v: Array, theta: dict[str, Any], st: _Structure) -> Array:
     """Component flows of a product by name."""
     if name == "distillate":
@@ -551,7 +578,8 @@ def _product_flows(name: str, liq: Array, v: Array, theta: dict[str, Any], st: _
         k = int(name.split(":", 1)[1])
         j = st.draw_stages[k]
         s_l, s_v = _draw_ratios(jnp.sum(liq, axis=1), jnp.sum(v, axis=1), theta)
-        return s_l[j] * liq[j] if st.draw_phases[k] == "liquid" else s_v[j] * v[j]
+        share = _draw_share(k, liq, v, theta, st)
+        return share * (s_l[j] * liq[j] if st.draw_phases[k] == "liquid" else s_v[j] * v[j])
     raise ValueError(f"unknown product {name!r}; use 'distillate', 'bottoms', or 'draw:<k>'")
 
 
@@ -1065,7 +1093,7 @@ def _sustainable_draws(theta: dict[str, Any], ratio: Array, st: _Structure) -> d
 
 def _liquid_fed(pkg: PropertyPackage, feeds: Sequence[Stream]) -> Array:
     """Total liquid in the feeds, at their own conditions (mol/s)."""
-    shares = [(1.0 - pkg.flash_pt(fd.t, fd.p, fd.z).beta) * fd.total for fd in feeds]
+    shares = [(1.0 - pkg.flash_pt(fd.t, fd.p, _composition(fd.n)).beta) * fd.total for fd in feeds]
     return jnp.sum(jnp.stack(shares))
 
 
@@ -1222,7 +1250,7 @@ def _seed(
     f_vap = jnp.zeros(n)
     f_liq = jnp.zeros(n)
     for fd, j in zip(feeds, st.feed_stages, strict=True):
-        beta = pkg.flash_pt(fd.t, fd.p, fd.z).beta
+        beta = pkg.flash_pt(fd.t, fd.p, _composition(fd.n)).beta
         f_vap = f_vap.at[j].add(beta * fd.total)
         f_liq = f_liq.at[j].add((1.0 - beta) * fd.total)
 
@@ -2152,6 +2180,25 @@ def _solve(
 # --------------------------------------------------------------------------- #
 
 
+#: The specifications of a component in a product.
+_PRODUCT_SPECS = ("mole_fraction", "recovery", "component_flow")
+
+
+def _check_spec(spec: ColumnSpec, n_draws: int) -> None:
+    """Reject a specification that names nothing in the column."""
+    if spec.kind not in COLUMN_SPECS:
+        known = ", ".join(COLUMN_SPECS)
+        raise ValueError(f"unknown column spec kind {spec.kind!r}; choose from {known}")
+    if spec.kind == "stage_temperature" and spec.stage is None:
+        raise ValueError("a stage_temperature specification needs its stage")
+    if spec.kind in _PRODUCT_SPECS:
+        if spec.component is None:
+            raise ValueError(f"a {spec.kind} specification needs its component")
+        products = ["distillate", "bottoms", *(f"draw:{k}" for k in range(n_draws))]
+        if spec.product not in products:
+            raise ValueError(f"there's no product {spec.product!r} among {', '.join(products)}")
+
+
 def _check_request(theta: dict[str, Any], st: _Structure) -> None:
     """Reject values that no column can have. Traced values pass."""
 
@@ -2279,17 +2326,22 @@ def rigorous_column(
             number of specs, unknown condenser/reboiler type, mismatched
             components) or a value that no column can have, such as a purity above 1.
         ConvergenceError: if a concrete solve fails and ``check`` is true.
+
+    Warns:
+        PhysicalAcceptanceWarning: If the liquid on a stage would split into two liquids,
+            for a concrete column. The equations have only one liquid.
     """
     if not feeds:
         raise ValueError("a column needs at least one feed")
     if linear_solver not in ("block", "dense"):
         raise ValueError("linear_solver must be 'block' or 'dense'")
-    if n_stages < 1:
-        raise ValueError("n_stages must be at least 1")
     if condenser not in (None, "total", "partial"):
         raise ValueError(f"unknown condenser type {condenser!r}; use 'total', 'partial', or None")
     if reboiler not in (None, "kettle"):
         raise ValueError(f"unknown reboiler type {reboiler!r}; use 'kettle' or None")
+    if n_stages < (least := 2 if condenser and reboiler else 1):
+        reason = " for a condenser and a reboiler" if least == 2 else ""
+        raise ValueError(f"n_stages must be at least {least}{reason}")
     components = feeds[0].stream.components
     for fd in feeds:
         if fd.stream.components != components:
@@ -2302,6 +2354,10 @@ def rigorous_column(
         )
     if reflux_temperature is not None and condenser != "total":
         raise ValueError("reflux_temperature applies to a total condenser only")
+    if condenser == "total" and any(sd.stage == 1 and sd.phase == "vapor" for sd in side_draws):
+        raise ValueError("a total condenser has no vapor to draw; use condenser='partial'")
+    for sp in specs:
+        _check_spec(sp, len(side_draws))
 
     pkg = resolve_package(components, model)
     if reactions is not None:
@@ -2366,6 +2422,10 @@ def rigorous_column(
             if value is not None:
                 name = f"{sd.phase}_{kind}"
                 draw_flows[name] = draw_flows[name].at[j].add(jnp.asarray(value, dtype=float))
+    each_draw = {
+        kind: jnp.asarray([0.0 if (d := getattr(sd, kind)) is None else d for sd in side_draws])
+        for kind in _DRAW_KINDS
+    }
     q = jnp.zeros(n)
     for sq, j in zip(stage_duties, st.duty_stages, strict=True):
         q = q.at[j].add(jnp.asarray(sq.duty, dtype=float))
@@ -2377,6 +2437,7 @@ def rigorous_column(
         "hf": hf,
         "f_total": jnp.sum(f),
         "draws": draw_flows,
+        "each_draw": each_draw,
         "q": q,
         "eta": eta,
         "specs": [jnp.asarray(sp.value, dtype=float) for sp in specs],
@@ -2435,6 +2496,11 @@ def rigorous_column(
     solve_report = solve_report._replace(
         status=jnp.where(valid, solve_report.status, SolveStatus.INVALID_INPUT)
     )
+    if st.subcooled:
+        boils = ~_reflux_is_liquid(u_star, theta, st)
+        solve_report = with_status(
+            solve_report, solve_report.converged & boils, SolveStatus.INFEASIBLE
+        )
     if check:
         labels = tuple(
             [f"stage {stage + 1}: material {comp}" for stage in range(n) for comp in components]
@@ -2450,7 +2516,8 @@ def rigorous_column(
         if not isinstance(solve_report.status, jax.core.Tracer) and not solve_report.converged:
             attempt = jax.lax.stop_gradient((u_star, theta))
             hint = (
-                _closest_column(*attempt, st)
+                _boiling_reflux(*attempt, st)
+                or _closest_column(*attempt, st)
                 or _boiled_by_reaction(*attempt, st)
                 or _uncondensed(*attempt, st)
                 or _one_phase(attempt[1], st)
@@ -2499,6 +2566,8 @@ def rigorous_column(
             )
         )
     generation, rates, reaction_heat = _reaction_sources(theta, un.t, p_prof, x, y, st)
+    if not isinstance(solve_report.status, jax.core.Tracer) and solve_report.converged:
+        warn_of_two_liquids(pkg, un.t, p_prof, x)
     return RigorousColumnResult(
         distillate=distillate,
         bottoms=bottoms,
@@ -2525,6 +2594,28 @@ def rigorous_column(
         reaction_heat=reaction_heat,
         reaction_volumes=volumes,
         stage_duties=q,
+    )
+
+
+def _reflux_is_liquid(u: Array, theta: dict[str, Any], st: _Structure) -> Array:
+    """Whether the set temperature of the reflux is at most its bubble point."""
+    un = _unpack(u, st)
+    x = jax.nn.softmax(un.ln_l[0])
+    return _bubble_sum(theta["pkg"], un.t[0], theta["p"][0], x) <= 1.0 + 1e-6
+
+
+def _boiling_reflux(u: Array, theta: dict[str, Any], st: _Structure) -> str:
+    """Say so if the reflux would boil at its set temperature."""
+    if not st.subcooled or bool(_reflux_is_liquid(u, theta, st)):
+        return ""
+    x = jax.nn.softmax(_unpack(u, st).ln_l[0])
+    boiling, _ = theta["pkg"].bubble_temperature(theta["p"][0], x)
+    if not float(theta["t_reflux"]) > float(boiling):
+        return ""
+    return (
+        f"The reflux temperature, {float(theta['t_reflux']):.5g} K, is above the bubble point "
+        f"of the distillate, {float(boiling):.5g} K. Leave out reflux_temperature for a "
+        "saturated reflux."
     )
 
 
@@ -2579,7 +2670,7 @@ def _uncondensed(u: Array, theta: dict[str, Any], st: _Structure) -> str:
     gases = [
         name
         for name, share in zip(st.components, fed, strict=True)
-        if float(share) > 1e-6 and get(name).tc < top
+        if float(share) > 1e-6 and get(name).tc < 0.95 * top
     ]
     if not gases:
         return ""

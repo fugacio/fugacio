@@ -67,6 +67,9 @@ Some results change too:
 - The efficiency of an `eo.Turbine` is 0.85 by default, as in `turbine`. It was 0.75.
 - `gilliland_stages` uses Molokanov's correlation, so stage counts shift by a few percent. Below the minimum reflux ratio it returns NaN, and at the minimum, infinity.
 - `rigorous_column` raises `ValueError` if the pressure falls from one stage to the next below, or if you give `p` together with `p_top` or `p_bottom`, which it used to ignore. A saved case whose column pressure falls doesn't pass its operating limits.
+- Two side draws of the same phase from one stage each have their own flow. Both used to have the flow of the two together, so the column made mass.
+- `rigorous_column` fails if `reflux_temperature` is above the bubble point of the distillate, and refuses a vapor draw from a total condenser. It warns if the liquid on a stage would split into two liquids.
+- An `eo.Column` takes `p_top`, `p_bottom`, and `reflux_temperature` itself, not in its `options`, so they have derivatives. It refuses side draws, which it used to lose.
 - `fugacio example` doesn't replace a file that has a different case.
 - `EOFlowsheet` raises `TypeError` for a block whose specification is a function. Pass a number, or the name of a parameter.
 - `shortcut_column` raises `ValueError` if the light key isn't the more volatile one, or if the products don't add up to the feed.

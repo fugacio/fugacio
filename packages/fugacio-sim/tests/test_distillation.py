@@ -9,6 +9,7 @@ gas almost completely; and the distillate purity must be differentiable in the
 reflux ratio with the implicit gradient matching a finite difference.
 """
 
+import warnings
 from dataclasses import replace
 from functools import partial
 
@@ -19,12 +20,14 @@ import pytest
 
 from fugacio.sim import (
     ColumnFeed,
+    ColumnSpec,
     RigorousColumnResult,
     SideDraw,
     Stream,
     absorber,
     boilup_ratio,
     bottoms_rate,
+    component_flow,
     condenser_duty,
     distillate_rate,
     enthalpy_flow,
@@ -40,6 +43,7 @@ from fugacio.sim import (
     stripper,
 )
 from fugacio.sim.properties import default_package
+from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 from fugacio.thermo.diagnostics import ConvergenceError
 from fugacio.thermo.eos import PR
 
@@ -676,3 +680,79 @@ def test_absorber_that_has_no_second_phase_says_so(gas_flow, oil_flow, p, messag
     oil = Stream.from_fractions(names, jnp.array([0.0, 0.0, 1.0]), flow=oil_flow, t=295.0, p=p)
     with pytest.raises(ConvergenceError, match=message):
         absorber(gas=gas, liquid=oil, n_stages=6, p=p)
+
+
+def _short_column(**changes):
+    """Four stages for half a mole each of benzene and toluene."""
+    feed = Stream(jnp.array([0.5, 0.5]), 365.0, ATM, BT)
+    settings = {"p": ATM, "specs": [reflux_ratio(4.0), distillate_rate(0.3)], **changes}
+    n_stages = settings.pop("n_stages", 4)
+    others = settings.pop("others", [])
+    return rigorous_column([ColumnFeed(feed, min(2, n_stages)), *others], n_stages, **settings)
+
+
+def test_two_draws_from_one_stage_each_get_their_own_share() -> None:
+    """Both used to be reported with the flow of the two together, which made mass."""
+    draws = [SideDraw(2, rate=0.1), SideDraw(2, ratio=0.05)]
+    column = _short_column(side_draws=draws)
+    first, second = column.side_draws
+    assert float(first.total) == pytest.approx(0.1, rel=1e-8)
+    onward = float(jnp.sum(column.stage_liquid[1]))
+    assert float(second.total) == pytest.approx(0.05 * onward, rel=1e-8)
+    made = sum(s.n for s in column.outlets)
+    assert made == pytest.approx(jnp.array([0.5, 0.5]), rel=1e-8)
+    # A specification of one draw doesn't see the other.
+    flow = float(first.n[0])
+    specs = [reflux_ratio(4.0), component_flow("benzene", "draw:0", 0.95 * flow)]
+    other = _short_column(side_draws=draws, specs=specs)
+    assert float(other.side_draws[0].n[0]) == pytest.approx(0.95 * flow, rel=1e-7)
+
+
+def test_an_idle_feed_changes_nothing() -> None:
+    """Its composition of 0/0 used to fail the whole column."""
+
+    def purity_at_the_top(idle):
+        extra = Stream(idle, 330.0, ATM, BT)
+        return _short_column(others=[ColumnFeed(extra, 3)]).x[0, 0]
+
+    none = jnp.zeros(2)
+    assert float(purity_at_the_top(none)) == pytest.approx(float(_short_column().x[0, 0]))
+    slope = jax.grad(purity_at_the_top)(none)
+    # At zero flow, the slope depends on what starts to flow. Autodiff takes an even mixture.
+    step = purity_at_the_top(jnp.full(2, 1e-5)) - purity_at_the_top(none)
+    assert float(jnp.sum(slope)) == pytest.approx(float(step) / 1e-5, rel=1e-3)
+
+
+def test_a_reflux_above_its_bubble_point_fails() -> None:
+    """It gave a condenser at 380 K and a "liquid" that was all vapor."""
+    with pytest.raises(ConvergenceError, match=r"380 K, is above the bubble point.* 35\d"):
+        _short_column(reflux_temperature=380.0)
+    assert jnp.isnan(jax.jit(lambda t: _short_column(reflux_temperature=t).t[0])(380.0))
+    assert float(_short_column(reflux_temperature=340.0).t[0]) == pytest.approx(340.0)
+
+
+def test_a_column_with_two_liquids_gives_a_warning() -> None:
+    names = ("water", "1-butanol")
+    feed = Stream(jnp.array([0.7, 0.3]), 365.0, ATM, names)
+    specs = [reflux_ratio(2.0), distillate_rate(0.6)]
+    with pytest.warns(PhysicalAcceptanceWarning, match="stages 1, 2, 3, 4, 5, 6 is unstable"):
+        rigorous_column([ColumnFeed(feed, 3)], 6, p=ATM, specs=specs, model="unifac")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _short_column()
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"n_stages": 1}, "at least 2 for a condenser and a reboiler"),
+        ({"side_draws": [SideDraw(1, "vapor", rate=0.1)]}, "no vapor to draw"),
+        ({"specs": [reflux_ratio(4.0), purity(0, "draw:0", 0.9)]}, "no product 'draw:0'"),
+        ({"specs": [reflux_ratio(4.0), ColumnSpec("mole_fraction", 0.9)]}, "its component"),
+        ({"specs": [reflux_ratio(4.0), ColumnSpec("stage_temperature", 360.0)]}, "its stage"),
+        ({"specs": [reflux_ratio(4.0), ColumnSpec("purity", 0.9)]}, "unknown column spec kind"),
+    ],
+)
+def test_a_column_says_what_a_request_lacks(changes, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        _short_column(**changes)
