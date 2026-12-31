@@ -13,6 +13,7 @@ a gradient-based heat-integration model.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 
 import jax
 import jax.numpy as jnp
@@ -323,12 +324,21 @@ def assert_network_is_physical(net: HeatExchangerNetwork, streams: list[HeatStre
         hot = bool(s.is_hot)
         units = [e for e in net.exchangers if s.name in (e.hot, e.cold)]
         path = sorted(
-            ((e.t_hot_in, e.t_hot_out) if hot else (e.t_cold_in, e.t_cold_out) for e in units),
+            (
+                (e.t_hot_in, e.t_hot_out, e.hot_fraction)
+                if hot
+                else (e.t_cold_in, e.t_cold_out, e.cold_fraction)
+                for e in units
+            ),
             reverse=hot,
         )
-        ends = [float(s.t_supply), *(t_out for _, t_out in path)]
-        assert [t_in for t_in, _ in path] == pytest.approx(ends[:-1], abs=1e-6)
-        assert ends[-1] == pytest.approx(float(s.t_target), abs=1e-6)
+        at = float(s.t_supply)
+        for t_in, branches in itertools.groupby(path, key=lambda visit: round(visit[0], 5)):
+            assert t_in == pytest.approx(at, abs=1e-5)
+            outlets, shares = zip(*((t_out, share) for _, t_out, share in branches), strict=True)
+            assert sum(shares) == pytest.approx(1.0, abs=1e-9)
+            at = sum(t_out * share for t_out, share in zip(outlets, shares, strict=True))
+        assert at == pytest.approx(float(s.t_target), abs=1e-6)
         assert sum(e.duty for e in units) == pytest.approx(float(s.duty), rel=1e-9)
     for e in net.exchangers:
         assert e.duty > 0.0
@@ -354,9 +364,16 @@ def test_random_problems_agree_across_table_curves_and_network(seed: int) -> Non
     net = synthesize_network(streams, 10.0)
     assert net.feasible, net.problems
     assert_network_is_physical(net, streams)
-    assert net.hot_utility >= q_h - 1e-3
-    assert net.hot_utility - net.cold_utility == pytest.approx(cold_duty - hot_duty, abs=1e-3)
-    assert net.achieves_mer == (net.hot_utility <= q_h + 1e-3)
+    assert net.achieves_mer
+    assert net.hot_utility == pytest.approx(q_h, abs=1e-3)
+    assert net.cold_utility == pytest.approx(q_c, abs=1e-3)
+
+    whole = synthesize_network(streams, 10.0, split=False)
+    assert whole.feasible, whole.problems
+    assert_network_is_physical(whole, streams)
+    assert all(e.hot_fraction == e.cold_fraction == 1.0 for e in whole.exchangers)
+    assert whole.hot_utility >= q_h - 1e-3
+    assert whole.achieves_mer == (whole.hot_utility <= q_h + 1e-3)
 
 
 def test_network_respects_streams_on_one_side_of_the_pinch() -> None:
@@ -383,16 +400,69 @@ def test_smith_four_stream_problem() -> None:
     assert net.feasible and net.achieves_mer
 
 
-def test_network_reports_when_the_target_needs_a_split() -> None:
-    # Above the pinch, one hot stream faces two cold streams with smaller CPs.
+#: Above the pinch, one hot stream faces two cold streams with smaller CPs.
+NEEDS_A_SPLIT = [
+    make_heat_stream(400.0, 300.0, 10.0, name="H"),
+    make_heat_stream(290.0, 420.0, 6.0, name="C1"),
+    make_heat_stream(290.0, 420.0, 6.0, name="C2"),
+]
+
+
+def test_a_stream_splits_when_the_target_needs_it() -> None:
+    whole = synthesize_network(NEEDS_A_SPLIT, 10.0, split=False)
+    assert_network_is_physical(whole, NEEDS_A_SPLIT)
+    assert whole.feasible and not whole.achieves_mer
+
+    net = synthesize_network(NEEDS_A_SPLIT, 10.0)
+    assert_network_is_physical(net, NEEDS_A_SPLIT)
+    assert net.achieves_mer
+    # All of the hot stream's 1000 W goes to the cold streams, which need 1560 W.
+    assert net.hot_utility == pytest.approx(560.0)
+    process = [e for e in net.exchangers if e.kind == "process"]
+    assert [(e.hot, e.cold) for e in process] == [("H", "C1"), ("H", "C2")]
+    assert sum(e.hot_fraction for e in process) == pytest.approx(1.0)
+    assert net.n_units == 4
+
+
+def test_a_large_problem_reaches_the_target() -> None:
+    rng = np.random.default_rng(1)
     streams = [
-        make_heat_stream(400.0, 300.0, 10.0, name="H"),
-        make_heat_stream(290.0, 420.0, 6.0, name="C1"),
-        make_heat_stream(290.0, 420.0, 6.0, name="C2"),
+        make_heat_stream(a, a - drop, cp, name=f"H{i}")
+        for i, (a, drop, cp) in enumerate(rng.uniform((340, 20, 100), (600, 250, 1e4), (7, 3)))
+    ] + [
+        make_heat_stream(a, a + rise, cp, name=f"C{i}")
+        for i, (a, rise, cp) in enumerate(rng.uniform((290, 20, 100), (500, 250, 1e4), (7, 3)))
     ]
     net = synthesize_network(streams, 10.0)
     assert_network_is_physical(net, streams)
-    assert net.feasible and not net.achieves_mer
+    assert net.achieves_mer
+
+
+def test_verification_follows_the_branches_of_a_split_stream() -> None:
+    net = synthesize_network(NEEDS_A_SPLIT, 10.0)
+    first, second, *heaters = net.exchangers
+
+    def problems(*exchangers: Exchanger) -> str:
+        checked = verify_network(HeatExchangerNetwork([*exchangers], 10.0), NEEDS_A_SPLIT)
+        return "; ".join(checked.problems)
+
+    assert problems(first, second, *heaters) == ""
+    # The rest of the hot stream bypasses the one branch that's left.
+    assert "H ends at 360 instead of its target of 300" in problems(first, *heaters)
+    assert "times its flow" in problems(first, second, second, *heaters)
+    wrong = dataclasses.replace(first, hot_fraction=0.5)
+    assert "but the duty is" in problems(wrong, second, *heaters)
+    assert "takes 0 times" in problems(
+        dataclasses.replace(first, hot_fraction=0.0), second, *heaters
+    )
+
+
+def test_verification_finds_a_repeated_exchanger() -> None:
+    net = synthesize_network(FOUR_STREAM, 10.0)
+    twice = verify_network(
+        HeatExchangerNetwork([*net.exchangers, net.exchangers[0]], 10.0), FOUR_STREAM
+    )
+    assert not twice.feasible
 
 
 def test_unnamed_streams_get_a_name_by_position() -> None:

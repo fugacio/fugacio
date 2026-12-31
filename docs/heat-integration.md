@@ -142,11 +142,34 @@ This network needs six units, one fewer than the target of seven. Above the pinc
 
 The method starts at the pinch, where temperatures are tightest, and works outward on each side. Each match runs until it finishes a stream or closes the approach to `dt_min`. Fugacio tries different orders of matches, keeps the one that needs the least extra utility, and then adds heaters and coolers for whatever is left.
 
-The result always respects the streams and the minimum approach, but it doesn't always reach the targets. The method doesn't split streams, and some problems need a split. In that case, `achieves_mer` is false and the network uses more utility than the target. Compare `network.hot_utility` with `targets.hot_utility` to see how much.
+### Split a stream
+
+Some problems can't reach the targets unless a stream splits into parallel branches. Here, neither cold stream can take the heat of H on its own without closing the approach:
+
+```python
+from fugacio.sim import make_heat_stream
+
+tight = [
+    make_heat_stream(400.0, 300.0, 10.0, name="H"),
+    make_heat_stream(290.0, 420.0, 6.0, name="C1"),
+    make_heat_stream(290.0, 420.0, 6.0, name="C2"),
+]
+whole = synthesize_network(tight, dt_min=10.0, split=False)
+whole.achieves_mer    # False
+whole.hot_utility     # 1560.0 W
+
+branched = synthesize_network(tight, dt_min=10.0)
+branched.achieves_mer  # True
+branched.hot_utility   # 560.0 W
+[e.hot_fraction for e in branched.exchangers if e.hot == "H"]
+# [0.4, 0.6]: the share of H in each branch
+```
+
+Fugacio splits streams only if the search without splits misses the target. It then looks for the network with the fewest units, with branches that leave at the same temperature. The result always respects the streams and the minimum approach. If you turn splits off, or if a very large problem has no answer within the search's limits, `achieves_mer` is false, and `hot_utility` shows how far the network is from the target.
 
 ### Check a network of your own
 
-`verify_network` judges any network without split streams, whoever designed it. It follows each stream from its supply to its target, and checks the balance and the approach of every exchanger. `problems` says what's wrong. This one cools H1 with C1 and forgets everything else:
+`verify_network` judges any network, whoever designed it. It follows each stream from its supply to its target, and checks the balance and the approach of every exchanger. For a split stream, give each branch its `hot_fraction` or `cold_fraction`. `problems` says what's wrong. This one cools H1 with C1 and forgets everything else:
 
 ```python
 from fugacio.sim import Exchanger, HeatExchangerNetwork, verify_network

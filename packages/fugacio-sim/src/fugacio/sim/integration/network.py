@@ -18,11 +18,14 @@ A threshold problem has no pinch at ``dt_min``. It's designed from the end that 
 utility and, if that misses the target, at the largest approach that needs no more utility.
 A pinch appears there, and a network that keeps the larger approach keeps ``dt_min`` too.
 
-The method doesn't split streams, and some problems can't reach the minimum utilities
-without a split. The network then uses more utility than the target, and
-``achieves_mer`` is false. `verify_network` checks every result from the outside: the
-temperature path of each stream, the balance and approach of each exchanger, and the
-utilities against the target.
+Some problems can't reach the minimum utilities unless streams split. If the search
+misses the target, each side of the pinch is designed again as a few stages, after Yee and
+Grossmann. In a stage, a stream can split into parallel branches that all leave at the same
+temperature. With the utilities fixed at the target, that makes every equation linear, and
+an integer program finds the network with the fewest units.
+
+`verify_network` checks every result from the outside: the temperature path of each
+stream, the balance and approach of each exchanger, and the utilities against the target.
 
 Unlike the targeting layer this is a discrete design step, so it works in plain
 Python floats rather than as a differentiable computation.
@@ -30,7 +33,11 @@ Python floats rather than as a differentiable computation.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+
+import numpy as np
+from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 
 from fugacio.sim.economics import lmtd
 from fugacio.sim.integration.streams import (
@@ -42,10 +49,18 @@ from fugacio.sim.integration.targeting import heat_cascade, pinch_analysis
 
 #: Search steps allowed on each side of the pinch.
 _SEARCH_BUDGET = 3000
+#: Stages tried first on each side of the pinch if streams have to split, and at the most.
+_STAGES = (3, 8)
+#: Nodes of the search tree, and time (s), that each number of stages may take.
+_NODES, _SECONDS = 500, 60.0
+#: Worth of avoiding a split, in units.
+_SPLIT_COST = 0.01
 #: Temperature mismatch (K) that `verify_network` tolerates along a stream.
 _T_TOL = 1e-2
 #: Relative duty mismatch that `verify_network` tolerates.
 _DUTY_TOL = 1e-3
+#: Utility above the minimum, relative to all duties, that still counts as the minimum.
+_MER_TOL = 1e-4
 
 
 @dataclass
@@ -62,6 +77,9 @@ class Exchanger:
         t_cold_in, t_cold_out: Cold-side inlet/outlet temperatures (K).
         area: Heat-transfer area from ``Q / (U * LMTD)`` with series film
             resistances (m^2). It's infinite where the approach isn't positive.
+        hot_fraction: Share of the hot stream's flow that goes through the unit. Below 1,
+            the stream splits, and the branches enter at the same temperature.
+        cold_fraction: Share of the cold stream's flow.
     """
 
     kind: str
@@ -73,6 +91,8 @@ class Exchanger:
     t_cold_in: float
     t_cold_out: float
     area: float
+    hot_fraction: float = 1.0
+    cold_fraction: float = 1.0
 
     @property
     def dt_hot_end(self) -> float:
@@ -182,7 +202,12 @@ def _threshold_approach(streams: list[HeatStream], dt: float, duty_tol: float) -
 
 
 def _regions(
-    streams: list[HeatStream], labels: list[str], dt: float, duty_tol: float, *, pinched: bool
+    streams: list[HeatStream],
+    labels: list[str],
+    dt: float,
+    duty_tol: float,
+    *,
+    pinched: bool,
 ) -> list[_Region]:
     """Split the streams at the pinch, or return the whole problem if it isn't ``pinched``.
 
@@ -216,10 +241,26 @@ _Match = tuple[_Side, _Side, float]
 _Ends = tuple[float, float, float, float]
 
 
+@dataclass(frozen=True)
+class _Unit:
+    """A process exchanger between two sides, with the share of each flow that it takes."""
+
+    hot: _Side
+    cold: _Side
+    duty: float
+    ends: _Ends
+    hot_fraction: float = 1.0
+    cold_fraction: float = 1.0
+
+
 def _advance(s: _Side, duty: float, *, above: bool) -> _Side:
     """``s`` after a match with ``duty`` (W) at its pinch-side end."""
     step = duty / s.cp if above else -duty / s.cp
     return replace(s, duty=s.duty - duty, cursor=s.cursor + step)
+
+
+#: Finds the units of a region, for an approach and the smallest duty that counts.
+_Matcher = Callable[[_Region, float, float], tuple[list[_Unit], _Region]]
 
 
 def _possible_matches(region: _Region, dt: float, duty_tol: float) -> list[tuple[int, int, float]]:
@@ -246,8 +287,8 @@ def _possible_matches(region: _Region, dt: float, duty_tol: float) -> list[tuple
     return [(i, j, -negative) for _, _, negative, i, j in sorted(options)]
 
 
-def _best_matches(region: _Region, dt: float, duty_tol: float) -> tuple[list[_Match], _Region]:
-    """Matches for one region, and the parts of its streams that they leave.
+def _whole_streams(region: _Region, dt: float, duty_tol: float) -> tuple[list[_Unit], _Region]:
+    """Units for one region without a split, and the parts of its streams that they leave.
 
     A depth-first search over the order of matches, bounded by `_SEARCH_BUDGET`. Heat
     left on the side that has no utility of its own (hot streams above the pinch, cold
@@ -288,13 +329,164 @@ def _best_matches(region: _Region, dt: float, duty_tol: float) -> tuple[list[_Ma
 
     search(region, [])
     assert best is not None
-    return best[1], best[2]
+    units = []
+    for h, c, duty in best[1]:
+        hot = sorted((h.cursor, _advance(h, duty, above=region.above).cursor))
+        cold = sorted((c.cursor, _advance(c, duty, above=region.above).cursor))
+        units.append(_Unit(h, c, duty, (hot[1], hot[0], cold[0], cold[1])))
+    return units, best[2]
+
+
+def _split_streams(region: _Region, dt: float, duty_tol: float) -> tuple[list[_Unit], _Region]:
+    """Units for one region that leave nothing for extra utilities, with split streams.
+
+    It tries more and more stages, and falls back on `_whole_streams`.
+    """
+    if region.hots and region.colds:
+        for stages in range(_STAGES[0], _STAGES[1] + 1):
+            duties = _stage_duties(region, dt, stages)
+            if duties is not None:
+                return _stage_units(region, duties, duty_tol)
+    return _whole_streams(region, dt, duty_tol)
+
+
+def _stage_duties(region: _Region, dt: float, stages: int) -> np.ndarray | None:
+    """Duties (W) between each hot and cold stream in each stage, counted from the pinch.
+
+    The unknowns are the duties, the temperature change of every stream up to the end of
+    each stage, whether a match exists, whether a stream needs a utility, and how often each
+    stream splits. Returns None if no network with this many stages reaches the target.
+    """
+    hots, colds, above = region.hots, region.colds, region.above
+    shape = (len(hots), len(colds), stages)
+    sides = [*hots, *colds]
+    captive = range(len(hots)) if above else range(len(hots), len(sides))
+    unit = sum(s.cp for s in sides) / len(sides)  # scales duties to temperatures
+    size = 0
+
+    def block(*dimensions: int) -> np.ndarray:
+        nonlocal size
+        size += int(np.prod(dimensions))
+        return np.arange(size - int(np.prod(dimensions)), size).reshape(dimensions)
+
+    q, match = block(*shape), block(*shape)
+    change = block(len(sides), stages + 1)
+    utility, splits = block(len(sides)), block(len(sides), stages)
+    # The duties, and the matches, of each stream in each stage.
+    of_stream = [[block_[i] for i in range(shape[0])] for block_ in (q, match)]
+    for lines, block_ in zip(of_stream, (q, match), strict=True):
+        lines += [block_[:, j] for j in range(shape[1])]
+
+    rows: list[np.ndarray] = []
+    limits: list[tuple[float, float]] = []
+
+    def require(terms: list[tuple[np.ndarray | int, float]], low: float, high: float) -> None:
+        row = np.zeros(size)
+        for index, factor in terms:
+            row[index] = factor
+        rows.append(row)
+        limits.append((low, high))
+
+    lower, upper = np.zeros(size), np.full(size, np.inf)
+    upper[match], upper[utility] = 1.0, 1.0
+    for i, side in enumerate(sides):
+        span = side.duty / side.cp
+        upper[change[i]] = span
+        upper[change[i, 0]] = 0.0
+        if i in captive:
+            lower[change[i, -1]] = span
+        else:
+            require([(change[i, -1], 1.0), (utility[i], span)], span, np.inf)
+        for k in range(stages):
+            ends = [(change[i, k + 1], side.cp / unit), (change[i, k], -side.cp / unit)]
+            require([*ends, (of_stream[0][i][:, k], -1.0)], 0.0, 0.0)
+            require([(of_stream[1][i][:, k], 1.0), (splits[i, k], -1.0)], -np.inf, 1.0)
+
+    sign = 1.0 if above else -1.0
+    approaches = []  # row, match, and its slack if the match doesn't exist
+    for i, j, k in np.ndindex(shape):
+        h, c, exists = hots[i], colds[j], match[i, j, k]
+        require([(q[i, j, k], 1.0), (exists, -min(h.duty, c.duty) / unit)], -np.inf, 0.0)
+        spare = h.cursor - c.cursor - dt
+        least = spare - (c.duty / c.cp if above else h.duty / h.cp)
+        slack = max(0.0, -least)
+        for end in (k, k + 1):
+            hot, cold = change[i, end], change[len(hots) + j, end]
+            approaches.append((len(rows), exists, slack))
+            require([(hot, sign), (cold, -sign), (exists, -slack)], -spare - slack, np.inf)
+
+    cost = np.zeros(size)
+    cost[match], cost[utility], cost[splits] = 1.0, 1.0, _SPLIT_COST
+    whole = np.zeros(size)
+    whole[match], whole[utility] = 1, 1
+    matrix = np.array(rows)
+    low, high = np.array(limits).T
+    found = milp(
+        cost,
+        integrality=whole,
+        bounds=Bounds(lower, upper),
+        constraints=LinearConstraint(matrix, low, high),
+        options={"node_limit": _NODES, "time_limit": _SECONDS},
+    )
+    if found.x is None:
+        return None
+    # Solve again for the network that was found, to its own tight tolerance. Of the
+    # possible duties, take those with the largest approaches, for a small area.
+    chosen = np.round(found.x)
+    lower[match] = upper[match] = chosen[match]
+    lower[utility] = upper[utility] = 1.0
+    upper[splits] = np.inf
+    widest = -sum(matrix[r] for r, exists, _ in approaches if chosen[exists] > 0)
+    widest[match] = 0.0
+    bounded = np.isfinite(high)
+    polished = linprog(
+        widest,
+        A_ub=np.concatenate([matrix[bounded], -matrix[np.isfinite(low)]]),
+        b_ub=np.concatenate([high[bounded], -low[np.isfinite(low)]]),
+        bounds=np.stack([lower, upper], axis=1),
+        options={"primal_feasibility_tolerance": 1e-10},
+    )
+    return None if polished.x is None else unit * polished.x[q]
+
+
+def _stage_units(
+    region: _Region, duties: np.ndarray, duty_tol: float
+) -> tuple[list[_Unit], _Region]:
+    """The units of a network in stages, and the parts of the streams that they leave."""
+    units = []
+    hots, colds = list(region.hots), list(region.colds)
+    for stage in np.moveaxis(np.where(duties > duty_tol, duties, 0.0), 2, 0):
+        totals = stage.sum(axis=1), stage.sum(axis=0)
+        ahead = [
+            [_advance(s, float(q), above=region.above) for s, q in zip(side, total, strict=True)]
+            for side, total in zip((hots, colds), totals, strict=True)
+        ]
+        for i, j in zip(*np.nonzero(stage), strict=True):
+            hot = sorted((hots[i].cursor, ahead[0][i].cursor))
+            cold = sorted((colds[j].cursor, ahead[1][j].cursor))
+            duty = float(stage[i, j])
+            units.append(
+                _Unit(
+                    hots[i],
+                    colds[j],
+                    duty,
+                    (hot[1], hot[0], cold[0], cold[1]),
+                    duty / float(totals[0][i]),
+                    duty / float(totals[1][j]),
+                )
+            )
+        hots, colds = ahead
+    # What's left of a stream that needs no utility is rounding, far below the duties.
+    least = 100.0 * duty_tol
+    rest = [[s for s in side if s.duty > least] for side in (hots, colds)]
+    return units, _Region(rest[0], rest[1], region.above)
 
 
 def synthesize_network(
     streams: list[HeatStream],
     dt_min: float,
     *,
+    split: bool = True,
     hot_utility_t: float | tuple[float, float] | None = None,
     cold_utility_t: float | tuple[float, float] | None = None,
     hot_utility_h: float = DEFAULT_UTILITY_FILM_COEFFICIENT,
@@ -306,6 +498,7 @@ def synthesize_network(
         streams: Hot and cold process streams. A stream without a name is called ``S1``,
             ``S2``, and so on, by its position in the list.
         dt_min: Minimum approach temperature (K), above zero.
+        split: Split streams into parallel branches if the minimum utilities need it.
         hot_utility_t: Hot-utility temperature (K), or a pair of its inlet and outlet
             temperatures, which every heater shares. It defaults to ``dt_min`` above the
             hottest process temperature.
@@ -318,7 +511,7 @@ def synthesize_network(
         A verified `HeatExchangerNetwork`. The process exchangers always keep ``dt_min``,
         so ``feasible`` can only be false because of a utility temperature you gave.
         ``achieves_mer`` is false if the search found no network with the minimum
-        utilities, usually because it takes a stream split.
+        utilities, usually because it takes a split and ``split`` is false.
 
     Raises:
         ValueError: If two streams share a name, ``dt_min`` isn't positive, or a utility's
@@ -338,24 +531,36 @@ def synthesize_network(
     steam = _Side("HU", float("inf"), hot_utility_h, 0.0, t_hu)
     water = _Side("CU", float("inf"), cold_utility_h, 0.0, t_cu)
 
-    def design(approach: float, *, pinched: bool) -> HeatExchangerNetwork:
+    def design(
+        approach: float, *, pinched: bool, matcher: _Matcher = _whole_streams
+    ) -> HeatExchangerNetwork:
         exchangers = _design(
             _regions(streams, labels, approach, duty_tol, pinched=pinched),
             approach,
             duty_tol,
             (steam, t_hu_out),
             (water, t_cu_out),
+            matcher,
         )
         return verify_network(HeatExchangerNetwork(exchangers, dt), streams)
 
     pinched = bool(heat_cascade(streams, dt).has_pinch)
     network = design(dt, pinched=pinched)
-    if pinched or network.achieves_mer:
-        return network
-    threshold = _threshold_approach(streams, dt, duty_tol)
-    if threshold is None:
-        return network
-    return min(network, design(threshold, pinched=True), key=lambda net: net.hot_utility)
+    if not pinched and not network.achieves_mer:
+        threshold = _threshold_approach(streams, dt, duty_tol)
+        if threshold is not None:
+            other = design(threshold, pinched=True)
+            network = min(network, other, key=lambda net: net.hot_utility)
+    if split and _misses(network, streams):
+        branched = design(dt, pinched=pinched, matcher=_split_streams)
+        network = min(network, branched, key=lambda net: net.hot_utility)
+    return network
+
+
+def _misses(network: HeatExchangerNetwork, streams: list[HeatStream]) -> bool:
+    """Whether a network uses more than the minimum hot utility."""
+    slack = _MER_TOL * sum(float(s.duty) for s in streams)
+    return network.hot_utility > float(heat_cascade(streams, network.dt_min).hot_utility) + slack
 
 
 def _design(
@@ -364,6 +569,7 @@ def _design(
     duty_tol: float,
     hot_utility: tuple[_Side, float],
     cold_utility: tuple[_Side, float],
+    matcher: _Matcher,
 ) -> list[Exchanger]:
     """The process exchangers of each region, and the heaters and coolers for the rest.
 
@@ -373,45 +579,58 @@ def _design(
     t_hu, t_cu = steam.cursor, water.cursor
     exchangers: list[Exchanger] = []
 
-    def add(kind: str, hot: _Side, cold: _Side, duty: float, temperatures: _Ends) -> None:
-        t_hot_in, t_hot_out, t_cold_in, t_cold_out = temperatures
+    def add(kind: str, unit: _Unit) -> None:
+        hot, cold, duty = unit.hot, unit.cold, unit.duty
+        t_hot_in, t_hot_out, t_cold_in, t_cold_out = unit.ends
         area = _exchanger_area(duty, hot.h, cold.h, t_hot_in - t_cold_out, t_hot_out - t_cold_in)
-        exchangers.append(Exchanger(kind, hot.name, cold.name, duty, *temperatures, area))
+        shares = (unit.hot_fraction, unit.cold_fraction)
+        exchangers.append(Exchanger(kind, hot.name, cold.name, duty, *unit.ends, area, *shares))
 
     leftovers: list[tuple[bool, _Side, float, float]] = []
     for region in regions:
-        matches, rest = _best_matches(region, dt, duty_tol)
-        for h, c, duty in matches:
-            hot = sorted((h.cursor, _advance(h, duty, above=region.above).cursor))
-            cold = sorted((c.cursor, _advance(c, duty, above=region.above).cursor))
-            add("process", h, c, duty, (hot[1], hot[0], cold[0], cold[1]))
+        units, rest = matcher(region, dt, duty_tol)
+        for unit in units:
+            add("process", unit)
         for s in (*rest.hots, *rest.colds):
             ends = sorted((s.cursor, _advance(s, s.duty, above=region.above).cursor))
             leftovers.append((s in rest.hots, s, ends[0], ends[1]))
     for is_hot, s, low, high in leftovers:
         if is_hot:
-            add("cooler", s, water, s.duty, (high, low, t_cu, t_cu_out))
+            add("cooler", _Unit(s, water, s.duty, (high, low, t_cu, t_cu_out)))
         else:
-            add("heater", steam, s, s.duty, (t_hu, t_hu_out, low, high))
+            add("heater", _Unit(steam, s, s.duty, (t_hu, t_hu_out, low, high)))
     return exchangers
 
 
-def _path_problems(label: str, stream: HeatStream, visits: list[tuple[float, float]]) -> list[str]:
+def _path_problems(
+    label: str, stream: HeatStream, visits: list[tuple[float, float, float]]
+) -> list[str]:
     """Faults in the temperature path of one stream through its exchangers.
 
     Args:
         label: Name of the stream.
         stream: The stream.
-        visits: Inlet and outlet temperature of each exchanger on the stream (K).
+        visits: Inlet and outlet temperature of each exchanger on the stream (K), and its
+            share of the flow. Visits that begin at the same temperature are parallel.
     """
     supply, target = float(stream.t_supply), float(stream.t_target)
     direction = -1.0 if bool(stream.is_hot) else 1.0
     problems = []
     at = supply
-    for t_in, t_out in sorted(visits, key=lambda visit: direction * visit[0]):
+    ordered = sorted(visits, key=lambda visit: direction * visit[0])
+    while ordered:
+        t_in, _, share = ordered[0]
+        group, ordered = ordered[:1], ordered[1:]
+        if share < 1.0:
+            group += [v for v in ordered if v[2] < 1.0 and abs(v[0] - t_in) <= _T_TOL]
+            ordered = [v for v in ordered if v[2] == 1.0 or abs(v[0] - t_in) > _T_TOL]
         if abs(t_in - at) > _T_TOL:
             problems.append(f"{label} is at {at:g} but enters its next exchanger at {t_in:g}")
-        at = t_out
+        used = sum(share for _, _, share in group)
+        if used > 1.0 + _DUTY_TOL:
+            problems.append(f"{label} splits into branches with {used:.4g} times its flow")
+        # What bypasses the exchangers mixes in again unchanged.
+        at = t_in + sum(share * (t_out - t_in) for _, t_out, share in group)
     if abs(at - target) > _T_TOL:
         problems.append(f"{label} ends at {at:g} instead of its target of {target:g}")
     return problems
@@ -421,8 +640,9 @@ def verify_network(net: HeatExchangerNetwork, streams: list[HeatStream]) -> Heat
     """Check a network, from any source, against the streams it serves.
 
     The check follows each stream from its supply to its target through the exchangers
-    that name it, so it takes a network without split streams. It also checks that each
-    duty is positive and matches the temperatures and ``CP`` on both sides, and that
+    that name it. Exchangers that take a fraction of a stream at the same inlet temperature
+    are parallel, and their outlets mix before the next one. The check also makes sure that
+    each duty is positive and matches the temperatures and ``CP`` on both sides, and that
     both ends of each exchanger keep ``net.dt_min``.
 
     Args:
@@ -438,7 +658,7 @@ def verify_network(net: HeatExchangerNetwork, streams: list[HeatStream]) -> Heat
         ValueError: If two streams share a name.
     """
     by_name = dict(zip(_labels(streams), streams, strict=True))
-    visits: dict[str, list[tuple[float, float]]] = {name: [] for name in by_name}
+    visits: dict[str, list[tuple[float, float, float]]] = {name: [] for name in by_name}
     problems: list[str] = []
 
     for number, e in enumerate(net.exchangers, start=1):
@@ -448,9 +668,9 @@ def verify_network(net: HeatExchangerNetwork, streams: list[HeatStream]) -> Heat
             continue
         if not e.duty > 0.0:
             problems.append(f"{unit} has a duty of {e.duty:g} W")
-        for name, t_in, t_out, is_hot in (
-            (e.hot, e.t_hot_in, e.t_hot_out, True),
-            (e.cold, e.t_cold_in, e.t_cold_out, False),
+        for name, t_in, t_out, share, is_hot in (
+            (e.hot, e.t_hot_in, e.t_hot_out, e.hot_fraction, True),
+            (e.cold, e.t_cold_in, e.t_cold_out, e.cold_fraction, False),
         ):
             if e.kind == ("heater" if is_hot else "cooler"):
                 continue  # the utility side
@@ -458,8 +678,10 @@ def verify_network(net: HeatExchangerNetwork, streams: list[HeatStream]) -> Heat
             if stream is None or bool(stream.is_hot) != is_hot:
                 problems.append(f"{unit}: {name!r} isn't a {'hot' if is_hot else 'cold'} stream")
                 continue
-            visits[name].append((t_in, t_out))
-            change = float(stream.cp) * (t_in - t_out if is_hot else t_out - t_in)
+            if not 0.0 < share <= 1.0:
+                problems.append(f"{unit} takes {share:g} times the flow of {name}")
+            visits[name].append((t_in, t_out, share))
+            change = share * float(stream.cp) * (t_in - t_out if is_hot else t_out - t_in)
             if not abs(change - e.duty) <= _DUTY_TOL * abs(e.duty):
                 problems.append(
                     f"{unit}: {name} exchanges {change:g} W between its temperatures, "
@@ -483,7 +705,7 @@ def verify_network(net: HeatExchangerNetwork, streams: list[HeatStream]) -> Heat
     net.problems = problems
     net.feasible = not problems
     targets = pinch_analysis(streams, net.dt_min)
-    slack = 1e-4 * sum(float(s.duty) for s in streams)
+    slack = _MER_TOL * sum(float(s.duty) for s in streams)
     net.achieves_mer = net.feasible and (
         abs(net.hot_utility - float(targets.hot_utility)) <= slack
         and abs(net.cold_utility - float(targets.cold_utility)) <= slack

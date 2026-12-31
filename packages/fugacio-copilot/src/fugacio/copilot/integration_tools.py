@@ -182,6 +182,8 @@ def _heat_exchanger_network(
                 "hot_outlet_k": e.t_hot_out,
                 "cold_inlet_k": e.t_cold_in,
                 "cold_outlet_k": e.t_cold_out,
+                "hot_fraction": float(e.hot_fraction),
+                "cold_fraction": float(e.cold_fraction),
             }
             for e in net.exchangers
         ],
@@ -267,9 +269,9 @@ def integration_tool_specs() -> list[ToolSpec]:
             description=(
                 "Design a heat-exchanger network by the pinch design method and check it. "
                 "Returns the exchangers, heaters (hot side HU), and coolers (cold side CU) with "
-                "their duties, temperatures, and areas. achieves_minimum_utilities is false if "
-                "the design needs more utility than the target, which happens when only a split "
-                "stream could reach it."
+                "their duties, temperatures, and areas. A hot_fraction or cold_fraction below 1 "
+                "means that the stream splits, and only that share of it goes through the unit. "
+                "achieves_minimum_utilities says whether the design reaches the target."
             ),
             parameters=parameters({"streams": streams, "dt_min": dt_min}, film),
             run=_heat_exchanger_network,
