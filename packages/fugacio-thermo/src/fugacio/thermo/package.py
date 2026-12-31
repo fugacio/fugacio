@@ -47,7 +47,7 @@ references across one energy balance.
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, NamedTuple, Protocol, runtime_checkable
 
@@ -58,7 +58,7 @@ from jax import Array, lax
 
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo._saturation import SaturationSeed, solve_saturation
-from fugacio.thermo._shapes import require_fractions
+from fugacio.thermo._shapes import require_fractions, require_scalar
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.departure import residual_properties
@@ -177,11 +177,21 @@ def _strip_weak_type(value: Any) -> Any:
     return jnp.asarray(value, dtype=jnp.asarray(value).dtype)
 
 
-def _check_composition(pkg: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+def _check_state(values: Sequence[Any], named: Mapping[str, Any]) -> None:
+    """Check that a temperature, a pressure, and the like are single numbers."""
+    for value in values:
+        require_scalar("a temperature, pressure, enthalpy, or entropy", value)
+    for name in ("t", "p", "h", "s"):
+        if name in named:
+            require_scalar(name, named[name])
+
+
+def _check_composition(pkg: Any, args: Sequence[Any], kwargs: dict[str, Any]) -> None:
     """Explain a composition of the wrong length before the calculation trips over it."""
     composition = next((kwargs[name] for name in ("z", "x", "y") if name in kwargs), None)
     if composition is None and args:
-        composition = args[-1]  # every compiled method takes it last
+        *args, composition = args  # every compiled method takes it last
+    _check_state(args, kwargs)
     if composition is not None:
         require_fractions("the composition", composition, pkg.n_components, pkg.component_names)
 
@@ -202,10 +212,11 @@ _PHASE_METHODS = (
 
 
 def _sized(method: Callable[..., Any]) -> Callable[..., Any]:
-    """Check the shape of the compositions, which could broadcast to a wrong answer."""
+    """Check the shape of the state, which could broadcast to a wrong answer."""
 
     @functools.wraps(method)
     def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+        _check_state(args[:2], kwargs)
         for value in (*args[2:], *(kwargs[name] for name in ("x", "y", "z") if name in kwargs)):
             require_fractions("the composition", value, self.n_components, self.component_names)
         return method(self, *args, **kwargs)

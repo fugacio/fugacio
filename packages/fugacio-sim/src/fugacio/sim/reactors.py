@@ -429,7 +429,7 @@ def stoichiometric_reactor(
         if key is not None:
             raise ValueError("key applies to conversion, not to extent")
         keys = jnp.zeros(system.nu.shape, dtype=bool)
-        amount = jnp.atleast_1d(_f(extent))
+        amount = jnp.atleast_1d(jnp.asarray(extent, dtype=float))
         if amount.shape != (count,):
             raise ValueError(f"extent needs one entry per reaction ({count}), got {amount.shape}")
     result = _run(

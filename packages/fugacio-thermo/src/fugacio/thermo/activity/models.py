@@ -27,6 +27,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._shapes import checks_scalars
 from fugacio.thermo.activity.margules import margules_ln_gamma
 from fugacio.thermo.activity.nrtl import nrtl_ln_gamma
 from fugacio.thermo.activity.regular_solution import (
@@ -113,6 +114,7 @@ class NRTL:
         t = jnp.asarray(t)
         return self.a + self.b / t + self.e * jnp.log(t)
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)``."""
         return nrtl_ln_gamma(x, self.tau(t), self.alpha)
@@ -139,6 +141,7 @@ class UNIQUAC:
         t = jnp.asarray(t)
         return jnp.exp(self.a + self.b / t)
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)``."""
         return uniquac_ln_gamma(x, self.r, self.q, self.tau(t))
@@ -160,6 +163,7 @@ class Wilson:
         """Temperature-dependent Wilson ``Lambda`` matrix."""
         return wilson_lambda(t, self.volume, self.energy)
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)`` (cannot predict an LLE split)."""
         return wilson_ln_gamma(x, self.lam(t))
@@ -190,6 +194,7 @@ class Margules:
     a21: Array
     b21: Array
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``[ln(gamma_1), ln(gamma_2)]`` for the binary.
 
@@ -218,6 +223,7 @@ class VanLaar:
     a21: Array
     b21: Array
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``[ln(gamma_1), ln(gamma_2)]`` for the binary.
 
@@ -247,6 +253,7 @@ class RegularSolution:
     volume: Array
     delta: Array
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)`` (all non-negative)."""
         return regular_solution_ln_gamma(x, self.volume, self.delta, t)
@@ -262,6 +269,7 @@ class FloryHuggins:
 
     volume: Array
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)`` (the combinatorial part)."""
         return flory_huggins_ln_gamma(x, self.volume)
@@ -279,6 +287,7 @@ class Hildebrand:
     volume: Array
     delta: Array
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)``."""
         return hildebrand_ln_gamma(x, self.volume, self.delta, t)

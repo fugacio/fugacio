@@ -29,6 +29,7 @@ from jax import Array
 
 from fugacio.thermo._gating import gate_derivative
 from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo._shapes import checks_scalars
 from fugacio.thermo.diagnostics import SolveResult, SolveStatus, nan_unless_converged, with_status
 from fugacio.thermo.helmholtz.fluids import Ancillary, HelmholtzFluid, in_published_range
 from fugacio.thermo.helmholtz.props import PhaseProperties, phase_properties, pressure
@@ -128,6 +129,7 @@ def _coexistence_residual(x: Array, params: tuple[HelmholtzFluid, Array]) -> Arr
     return jnp.stack([r_mech, r_chem])
 
 
+@checks_scalars
 @compile_kernel
 def saturation_densities_with_info(fluid: HelmholtzFluid, t: ArrayLike) -> SolveResult:
     """Coexisting molar densities ``[rho_liquid, rho_vapor]`` at ``t`` (K), with a report.
@@ -160,6 +162,7 @@ def saturation_densities_with_info(fluid: HelmholtzFluid, t: ArrayLike) -> Solve
     return SolveResult(gate_derivative(value, report.converged, (fluid, t)), report)
 
 
+@checks_scalars
 def saturation_densities(fluid: HelmholtzFluid, t: ArrayLike) -> tuple[Array, Array]:
     """Coexisting molar densities ``(rho_liquid, rho_vapor)`` at ``t`` (K).
 
@@ -177,6 +180,7 @@ def saturation_densities(fluid: HelmholtzFluid, t: ArrayLike) -> tuple[Array, Ar
     return rho[0], rho[1]
 
 
+@checks_scalars
 @compile_kernel
 def saturation_pressure_with_info(fluid: HelmholtzFluid, t: ArrayLike) -> SolveResult:
     """Saturation pressure (Pa) from the Maxwell construction at ``t`` (K), with a report.
@@ -194,6 +198,7 @@ def saturation_pressure_with_info(fluid: HelmholtzFluid, t: ArrayLike) -> SolveR
     return SolveResult(0.5 * (p[0] + p[1]), solved.report)
 
 
+@checks_scalars
 def saturation_pressure(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
     """Saturation pressure (Pa) at ``t`` (K); NaN outside the saturation line's range.
 
@@ -231,6 +236,7 @@ def _boiling_residual(x: Array, params: tuple[HelmholtzFluid, Array]) -> Array:
     return jnp.stack([r_liquid, r_vapor, r_chem])
 
 
+@checks_scalars
 @compile_kernel
 def boiling_state_with_info(fluid: HelmholtzFluid, p: ArrayLike) -> SolveResult:
     """The coexisting densities and the temperature at pressure ``p`` (Pa), with a report.
@@ -262,6 +268,7 @@ def boiling_state_with_info(fluid: HelmholtzFluid, p: ArrayLike) -> SolveResult:
     return SolveResult(gate_derivative(value, report.converged, (fluid, p)), report)
 
 
+@checks_scalars
 def saturation_temperature_with_info(fluid: HelmholtzFluid, p: ArrayLike) -> SolveResult:
     """Saturation (boiling) temperature (K) at pressure ``p`` (Pa), with a report.
 
@@ -279,6 +286,7 @@ def saturation_temperature_with_info(fluid: HelmholtzFluid, p: ArrayLike) -> Sol
     return SolveResult(solved.value[2], solved.report)
 
 
+@checks_scalars
 def saturation_temperature(fluid: HelmholtzFluid, p: ArrayLike) -> Array:
     """Saturation temperature (K) at ``p`` (Pa); NaN outside the saturation line's range.
 
@@ -337,6 +345,7 @@ jax.tree_util.register_dataclass(
 )
 
 
+@checks_scalars
 def saturation_state(
     fluid: HelmholtzFluid, *, t: ArrayLike | None = None, p: ArrayLike | None = None
 ) -> SaturationState:

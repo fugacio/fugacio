@@ -13,6 +13,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._shapes import require_scalar
 from fugacio.thermo.diagnostics import (
     ConvergenceError,
     SolveStatus,
@@ -160,10 +161,12 @@ def require_state(unit: str, *, t: ArrayLike | None = None, p: ArrayLike | None 
     Raises:
         ConvergenceError: If either one is concretely zero, negative, infinite, or NaN. A
             flowsheet reports it as a failure of the unit.
+        ValueError: If either one is an array of several values.
     """
     for name, value, of in (("temperature", t, "kelvins"), ("pressure", p, "pascals")):
         if value is None or isinstance(value, jax.core.Tracer):
             continue
+        require_scalar(name, value)
         number = float(value)
         if not 0.0 < number < float("inf"):
             report = residual_report(jnp.asarray([jnp.inf]))

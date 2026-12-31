@@ -56,6 +56,7 @@ from fugacio.sim.properties import (
 )
 from fugacio.sim.stream import Stream
 from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo._shapes import require_scalar
 from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -179,6 +180,7 @@ class WorkResult(NamedTuple):
 
 def _f(value: ArrayLike) -> Array:
     """A strongly typed float array, so Python and JAX scalars share one compilation."""
+    require_scalar("a specification", value)
     return jnp.asarray(value, dtype=float)
 
 

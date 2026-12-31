@@ -1,4 +1,4 @@
-"""A composition of the wrong length raises an error instead of broadcasting."""
+"""A state of the wrong shape raises an error instead of broadcasting."""
 
 from __future__ import annotations
 
@@ -21,9 +21,11 @@ from fugacio.thermo import (
     liquid_mixture_viscosity,
     margules,
     rachford_rice,
+    reference_fluid,
     saft_package,
     saft_parameters_for,
     saft_residual_properties,
+    state_tp,
     vapor_pressures_for,
 )
 
@@ -83,3 +85,27 @@ def test_many_compositions_go_through_vmap() -> None:
     many = jnp.array([[0.4, 0.6], [0.5, 0.5]])
     volumes = jax.vmap(lambda x: package.volume(350.0, 1e5, x, phase="vapor"))(many)
     assert volumes.shape == (2,)
+
+
+@pytest.mark.parametrize("kind", list(PACKAGES))
+def test_a_package_calculates_one_state(kind) -> None:
+    """Two temperatures and two components would otherwise pass for one of each."""
+    package, x = PACKAGES[kind], jnp.array([0.4, 0.6])
+    two = jnp.array([350.0, 360.0])
+    for method in ("volume", "enthalpy", "ln_phi"):
+        with pytest.raises(ValueError, match="one number, not an array"):
+            getattr(package, method)(two, 1e5, x, phase="liquid")
+    with pytest.raises(ValueError, match="one number, not an array"):
+        package.flash_pt(350.0, 1e5 * two, x)
+    with pytest.raises(ValueError, match="one number, not an array"):
+        package.stability(t=two, p=1e5, z=x)
+
+
+def test_a_function_calculates_one_state() -> None:
+    x, two = jnp.array([0.4, 0.6]), jnp.array([350.0, 360.0])
+    with pytest.raises(ValueError, match="t must be one number"):
+        flash_pt(PR, two, 1e5, x, *CONSTANTS)
+    with pytest.raises(ValueError, match="t must be one number"):
+        margules(0.5, 0.5).ln_gamma(x, two)
+    with pytest.raises(ValueError, match="t must be one number"):
+        state_tp(reference_fluid("water"), two, 1e5)

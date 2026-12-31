@@ -43,6 +43,7 @@ from jax import Array
 
 from fugacio.thermo._gating import gate_tree
 from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo._shapes import checks_scalars
 from fugacio.thermo.diagnostics import nan_unless_converged
 from fugacio.thermo.helmholtz import props
 from fugacio.thermo.helmholtz.density import density_root
@@ -189,6 +190,7 @@ def _state_tp(fluid: HelmholtzFluid, t: Array, p: Array, phase: str) -> FluidSta
     return _checked(_with_calorics(fluid, state, rho), ok, (fluid, t, p))
 
 
+@checks_scalars
 def state_tp(
     fluid: HelmholtzFluid, t: ArrayLike, p: ArrayLike, *, phase: str = "auto"
 ) -> FluidState:
@@ -230,6 +232,7 @@ def _state_tq(fluid: HelmholtzFluid, t: Array, q: Array) -> FluidState:
     return _checked(state, ok, (fluid, t, q))
 
 
+@checks_scalars
 def state_tq(fluid: HelmholtzFluid, t: ArrayLike, q: ArrayLike) -> FluidState:
     """The two-phase state at saturation temperature ``t`` (K) and quality ``q``.
 
@@ -256,6 +259,7 @@ def _state_pq(fluid: HelmholtzFluid, p: Array, q: Array) -> FluidState:
     return _checked(state, ok, (fluid, p, q))
 
 
+@checks_scalars
 def state_pq(fluid: HelmholtzFluid, p: ArrayLike, q: ArrayLike) -> FluidState:
     """The two-phase state at saturation pressure ``p`` (Pa) and quality ``q``.
 
@@ -408,6 +412,7 @@ def _state_inverse(fluid: HelmholtzFluid, p: ArrayLike, target: ArrayLike, prop:
     return _inverse_properties(fluid, p, target, inverse_state(fluid, p, target, prop))
 
 
+@checks_scalars
 def state_ph(fluid: HelmholtzFluid, p: ArrayLike, h: ArrayLike) -> FluidState:
     """The state at pressure ``p`` (Pa) and molar enthalpy ``h`` (J/mol).
 
@@ -429,6 +434,7 @@ def state_ph(fluid: HelmholtzFluid, p: ArrayLike, h: ArrayLike) -> FluidState:
     return _state_inverse(fluid, p, h, "h")
 
 
+@checks_scalars
 def state_ps(fluid: HelmholtzFluid, p: ArrayLike, s: ArrayLike) -> FluidState:
     """The state at pressure ``p`` (Pa) and molar entropy ``s`` (J/mol/K).
 
