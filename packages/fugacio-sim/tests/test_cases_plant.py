@@ -20,7 +20,7 @@ def test_saved_depropanizer_meets_specs_balances_and_stability(tmp_path):
     example_case("depropanizer").save(path)
     case = ProcessCase.load(path)
     workspace = CaseWorkspace(tmp_path / "workspace")
-    runner = CaseRunner(case, options=SolverOptions(recycle_method="broyden", tolerance=1e-8))
+    runner = CaseRunner(case, options=SolverOptions(recycle_method="anderson", tolerance=1e-8))
     run = runner.run(check=True)
     workspace.save_run(run)
     d = workspace.load_run(run.run_id).to_dict()
@@ -37,7 +37,7 @@ def test_saved_depropanizer_meets_specs_balances_and_stability(tmp_path):
 def test_depropanizer_study_gradient(tmp_path):
     runner = CaseRunner(
         example_case("depropanizer"),
-        options=SolverOptions(recycle_method="broyden", tolerance=1e-8),
+        options=SolverOptions(recycle_method="anderson", tolerance=1e-8),
     )
     study = sensitivities(
         runner,
@@ -54,7 +54,7 @@ def test_depropanizer_study_gradient(tmp_path):
 def test_depropanizer_bounded_optimization(tmp_path):
     runner = CaseRunner(
         example_case("depropanizer"),
-        options=SolverOptions(recycle_method="broyden", tolerance=1e-8),
+        options=SolverOptions(recycle_method="anderson", tolerance=1e-8),
     )
     study = optimize(
         runner,

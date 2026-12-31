@@ -15,8 +15,9 @@ their small fixed-point derivative uses a dense reference system.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any, NamedTuple
 
@@ -41,6 +42,7 @@ from fugacio.sim.numerics import is_traced, newton_iterations, while_loop
 from fugacio.sim.stream import Stream, flow_floor
 from fugacio.thermo._iteration import captures_tracer, primal_call, ravel_floats
 from fugacio.thermo.diagnostics import (
+    FugacioWarning,
     SolveReport,
     SolveResult,
     SolveStatus,
@@ -57,7 +59,7 @@ _CAPTURE_ERRORS = (
     getattr(ad, "CustomJVPException", jax.errors.UnexpectedTracerError),
 )
 
-TEAR_METHODS: tuple[str, ...] = ("wegstein", "broyden", "newton")
+TEAR_METHODS: tuple[str, ...] = ("anderson", "wegstein", "newton")
 """Recycle convergence methods accepted by `tear_solve` and `Flowsheet.solve`."""
 
 
@@ -74,10 +76,12 @@ _FLOW_FACTOR, _STATE_FACTOR = 10.0, 2.0
 _LARGEST_RECYCLE = 1e6
 #: Flow, next to all feeds, that a failed solve reports as a sign of accumulation.
 _LARGE_FLOW = 20.0
-#: Shortest part of a Broyden step to try.
+#: Shortest part of a step to try before a plain pass replaces it.
 _SHORTEST = 1 / 16
-#: How much the shortest step may increase the error before a plain pass replaces it.
-_WORSE = 1.02
+#: Change in the gain of a flow, next to the change in the flow, that counts as none.
+_UNRESPONSIVE = 1e-9
+#: Passes that an Anderson step combines, and how much their weights are damped.
+_MEMORY, _DAMPING = 5, 1e-12
 
 
 def _step_factors(tear: Any) -> Array:
@@ -166,15 +170,28 @@ def _tear_iterations(
         return jnp.where(limited & (x >= 0.0), near, following)
 
     gx0 = g(x0, theta) if mapped0 is None else mapped0
-    n = x0.size
 
     def cond(carry: tuple) -> Array:
         x, gx, _, _, _, i, _, _ = carry
         going = (error(x, gx - x) > tol) & jnp.all(jnp.isfinite(gx)) & (i < max_iter)
         return going & ~grown(x)
 
+    def accelerated(x: Array, gx: Array, responses: Array, changes: Array) -> Array:
+        """Combine the last passes so that their errors cancel as well as they can.
+
+        Each row of ``responses`` says how the error changed from one pass to the next, and
+        the same row of ``changes`` how the result did. The best weights solve a least-squares
+        problem, whose rows are normalized because they shrink from pass to pass.
+        """
+        size = jnp.linalg.norm(responses, axis=1)
+        size = jnp.where(size > 0.0, size, 1.0)
+        unit = responses / size[:, None]
+        gram = unit @ unit.T + _DAMPING * jnp.eye(_MEMORY)
+        weights = jnp.linalg.solve(gram, unit @ ((gx - x) / scale)) / size
+        return gx - weights @ changes
+
     def body(carry: tuple) -> tuple:
-        x, gx, prev_x, prev_g, inverse, i, _, _ = carry
+        x, gx, prev_x, prev_g, memory, i, _, _ = carry
         if method == "wegstein":
             dx = x - prev_x
             slope = (gx - prev_g) / jnp.where(jnp.abs(dx) > 1e-13, dx, 1.0)
@@ -184,13 +201,17 @@ def _tear_iterations(
             q = jnp.where(jnp.abs(denominator) > 1e-13, q, 0.0)
             q = jnp.clip(q, q_min, q_max)
             x_new = within_reach(q * x + (1.0 - q) * gx, x, gx)
+            g_new = g(x_new, theta)
         else:
-            r = (gx - x) / scale
-            ds = -inverse @ r
-            x_new = within_reach(x + ds * scale, x, gx)
-        if method == "broyden":
-            direction = x_new - x
-            old_error = error(x, gx - x)
+            # The first row is zero, because the first two passes are the same one.
+            latest = jnp.stack([((gx - x) - (prev_g - prev_x)) / scale, gx - prev_g])
+            memory = memory.at[:, i % _MEMORY].set(latest)
+            following = accelerated(x, gx, *memory)
+            # A flow that gains the same amount whatever its size has no steady state in sight.
+            moved, response = x - prev_x, (gx - x) - (prev_g - prev_x)
+            gains = (limit == _FLOW_FACTOR) & (gx - x > tol * scale) & (jnp.abs(moved) > 0.0)
+            endless = gains & (jnp.abs(response) <= _UNRESPONSIVE * jnp.abs(moved))
+            following = within_reach(jnp.where(endless, jnp.inf, following), x, gx)
 
             def search_cond(state: tuple) -> Array:
                 return ~state[3]
@@ -198,40 +219,23 @@ def _tear_iterations(
             def search_body(state: tuple) -> tuple:
                 alpha, point, _, _ = state
                 mapped = g(point, theta)
-                score = error(point, mapped - point)
-                worst = jnp.where(alpha > _SHORTEST, old_error, _WORSE * old_error)
-                retry = (alpha > 0.0) & (~jnp.isfinite(score) | (score > worst))
+                retry = (alpha > 0.0) & ~jnp.all(jnp.isfinite(mapped))
                 # The last resort is a plain pass, which can always be repeated.
                 alpha = jnp.where(retry, jnp.where(alpha > _SHORTEST, alpha / 2, 0.0), alpha)
-                shorter = jnp.where(alpha > 0.0, x + alpha * direction, gx)
+                shorter = jnp.where(alpha > 0.0, x + alpha * (following - x), gx)
                 return alpha, jnp.where(retry, shorter, point), mapped, ~retry
 
             # One call site for every trial, including alpha=1. Embedding g
             # before AND inside the search duplicates a full column/exchanger
             # graph in XLA. The map in the final state always belongs to x_new.
             _, x_new, g_new, _ = while_loop(
-                search_cond, search_body, (jnp.asarray(1.0), x_new, gx, jnp.asarray(False))
+                search_cond, search_body, (jnp.asarray(1.0), following, gx, jnp.asarray(False))
             )
-            ds = (x_new - x) / scale
-            df = ((g_new - x_new) - (gx - x)) / scale
-            bdf = inverse @ df
-            denominator = ds @ bdf
-            update = jnp.outer(ds - bdf, ds @ inverse) / jnp.where(
-                denominator != 0.0, denominator, 1.0
-            )
-            # Relative to the step, which is tiny close to the solution.
-            smallest = 1e-10 * jnp.linalg.norm(ds) * jnp.linalg.norm(bdf)
-            inverse = jnp.where(
-                (jnp.abs(denominator) > smallest) & jnp.all(jnp.isfinite(update)),
-                inverse + update,
-                -jnp.eye(n),
-            )
-        else:
-            g_new = g(x_new, theta)
         step = error(x_new, x_new - x)
-        return x_new, g_new, x, gx, inverse, i + 1, step, error(x_new, g_new - x_new)
+        return x_new, g_new, x, gx, memory, i + 1, step, error(x_new, g_new - x_new)
 
-    initial = (x0, gx0, x0, gx0, -jnp.eye(n), jnp.asarray(0), jnp.asarray(0.0), error(x0, gx0 - x0))
+    memory = jnp.zeros((2, _MEMORY, x0.size))
+    initial = (x0, gx0, x0, gx0, memory, jnp.asarray(0), jnp.asarray(0.0), error(x0, gx0 - x0))
     x, gx, _, _, _, iterations, step, _ = while_loop(cond, body, initial)
     r = (gx - x) / (atol + jnp.maximum(jnp.abs(x), floor))
     report = residual_report(r, tol, iterations=iterations, step_norm=step)
@@ -253,7 +257,7 @@ def tear_solve_with_info(
     tear0: Any,
     theta: Any = None,
     *,
-    method: str = "broyden",
+    method: str = "anderson",
     q_min: float = -5.0,
     q_max: float = 0.0,
     tol: float = 1e-10,
@@ -271,7 +275,7 @@ def tear_solve_with_info(
         g: One flowsheet pass.
         tear0: Starting recycle state, as any floating-point pytree.
         theta: Differentiable operating parameters and upstream streams.
-        method: Broyden (default), Wegstein, or Newton.
+        method: ``"anderson"``, ``"wegstein"``, or ``"newton"``.
         q_min: Minimum Wegstein acceleration factor.
         q_max: Maximum Wegstein acceleration factor.
         tol: Scaled fixed-point residual tolerance.
@@ -310,6 +314,7 @@ def _solve_tear(
     tol: float,
     atol: float = 1e-12,
     max_iter: int,
+    mapped0: Any = None,
 ) -> TearResult:
     """Solve a recycle, and stop once a component's flow exceeds ``ceiling``.
 
@@ -339,7 +344,12 @@ def _solve_tear(
     # A modular host solve can reuse compiled unit kernels for this initial
     # pass. Keep it out of the iteration executable, where it would duplicate
     # the complete recycle body. Under an enclosing JIT it remains traceable.
-    mapped = None if method == "newton" else g_flat(start, params)
+    if method == "newton":
+        mapped = None
+    elif mapped0 is None:
+        mapped = g_flat(start, params)
+    else:
+        mapped = jax.lax.stop_gradient(ravel_pytree(mapped0)[0])
     raw = _tear_iterations(
         g_flat,
         start,
@@ -369,6 +379,11 @@ def _solve_tear(
     return TearResult(unravel(value), report)
 
 
+def _finite(tree: Any) -> bool:
+    """Whether every number of a concrete pytree is finite."""
+    return all(bool(jnp.all(jnp.isfinite(x))) for x in jax.tree_util.tree_leaves(tree))
+
+
 def _nan_unless(ok: Array, value: Any, inputs: Any) -> Any:
     """Mask a rejected result, and give it NaN derivatives in every input."""
     masked = jax.tree_util.tree_map(lambda x: jnp.where(ok, x, jnp.nan), value)
@@ -380,7 +395,7 @@ def tear_solve(
     tear0: Any,
     theta: Any = None,
     *,
-    method: str = "broyden",
+    method: str = "anderson",
     q_min: float = -5.0,
     q_max: float = 0.0,
     tol: float = 1e-10,
@@ -398,7 +413,7 @@ def tear_solve(
         g: One pass around the loop, ``g(tear, theta)``, which returns the new tear.
         tear0: First guess of the tear, as any pytree.
         theta: Parameters to differentiate with respect to.
-        method: ``"broyden"``, ``"wegstein"``, or ``"newton"``.
+        method: ``"anderson"``, ``"wegstein"``, or ``"newton"``.
         q_min: Lower limit on Wegstein's acceleration factor.
         q_max: Upper limit on Wegstein's acceleration factor.
         tol: Relative tolerance on the tear.
@@ -749,28 +764,58 @@ class Flowsheet:
         return empty
 
     def _seed_tears(
-        self, block: Partition, streams: dict[str, Stream], theta: Any
+        self,
+        block: Partition,
+        streams: dict[str, Stream],
+        theta: Any,
+        given: Mapping[str, Stream],
     ) -> tuple[Stream, ...]:
-        """Starting guesses for a block's tears: hand-given, else one empty-recycle pass."""
-        guesses: dict[str, Stream] = {}
-        missing = [t for t in block.tears if t not in self.tears]
+        """Starting guesses for a block's tears: the ``given`` ones, else one empty pass."""
+        guesses = dict(given)
+        missing = [t for t in block.tears if t not in given]
         if missing:
             if not streams:
                 raise ValueError(
                     f"recycle block {', '.join(block.units)} has no upstream stream to seed "
                     f"its tear(s) {', '.join(missing)}; supply a guess with Flowsheet.tear"
                 )
-            trial = {**streams, **{t: self.tears[t] for t in block.tears if t in self.tears}}
-            empty = self._run_from_feeds(block, trial, missing, theta)
+            trial = {**streams, **given}
+            with warnings.catch_warnings():
+                # What a unit says about the empty recycle isn't about the answer.
+                warnings.simplefilter("ignore", FugacioWarning)
+                empty = self._run_from_feeds(block, trial, missing, theta)
             for t in missing:
                 # If a unit fails on the empty recycle, start there anyway: the solve then
                 # stops at the point that shows which unit it was.
                 failed = not is_traced(trial[t]) and not bool(trial[t].report.converged)
                 guesses[t] = empty if failed else trial[t]
-        for t in block.tears:
-            if t in self.tears:
-                guesses[t] = self.tears[t]
         return tuple(jax.lax.stop_gradient(guesses[t]) for t in block.tears)
+
+    def _starting_tears(
+        self,
+        block: Partition,
+        streams: dict[str, Stream],
+        theta: Any,
+        guess: Mapping[str, Stream] | None,
+    ) -> tuple[tuple[Stream, ...], tuple[Stream, ...] | None]:
+        """The first tears of a block, and what one pass makes of them if that's known.
+
+        A guess often comes from a plant at other pressures. A unit that would have to raise
+        a pressure refuses that state, though nothing is wrong with the new plant. So where
+        a given guess doesn't run, its pressures come from a pass at the new conditions.
+        """
+        known = {**self.tears, **(guess or {})}
+        given = {name: known[name] for name in block.tears if name in known}
+        tears = self._seed_tears(block, streams, theta, given)
+        if not given or not streams or is_traced((tears, streams, theta)):
+            return tears, None
+        following = self._block_map(block)(tears, (theta, dict(streams)))
+        if _finite(following):
+            return tears, following
+        fresh = self._seed_tears(block, streams, theta, {})
+        restated = tuple(replace(g, p=s.p) for g, s in zip(tears, fresh, strict=True))
+        again = self._block_map(block)(restated, (theta, dict(streams)))
+        return (restated, again) if _finite(again) else (tears, following)
 
     def _solve_primal(
         self,
@@ -791,15 +836,7 @@ class Flowsheet:
             if not block.cyclic:
                 self._run_units(block.units, streams, raw_theta, records)
             else:
-                if guess is not None and all(name in guess for name in block.tears):
-                    guesses = tuple(jax.lax.stop_gradient(guess[name]) for name in block.tears)
-                else:
-                    guesses = self._seed_tears(block, streams, raw_theta)
-                if guess is not None:
-                    guesses = tuple(
-                        jax.lax.stop_gradient(guess.get(name, seed))
-                        for name, seed in zip(block.tears, guesses, strict=True)
-                    )
+                guesses, following = self._starting_tears(block, streams, raw_theta, guess)
                 if strategy == "simultaneous":
                     streams.update(zip(block.tears, guesses, strict=True))
                     self._run_units(block.units, streams, raw_theta, records)
@@ -821,6 +858,7 @@ class Flowsheet:
                     method=method,
                     tol=tol,
                     max_iter=max_iter,
+                    mapped0=following,
                 )
                 reports["recycle:" + ",".join(block.units)] = converged.report
                 streams.update(zip(block.tears, converged.value, strict=True))
@@ -829,8 +867,6 @@ class Flowsheet:
             graph = self.compile(streams, linear_solver=linear_solver)
             value = jax.lax.stop_gradient(graph.pack(streams))
             if strategy == "simultaneous":
-                if guess is not None:
-                    value = jax.lax.stop_gradient(graph.pack({**streams, **guess}))
                 floor = flow_floor(sum(s.total for s in raw_feeds.values()))
                 solved = newton_iterations(
                     graph.residual,
@@ -854,7 +890,7 @@ class Flowsheet:
         audit: bool = True,
         strategy: str = "sequential",
         linear_solver: str = "sparse",
-        method: str = "broyden",
+        method: str = "anderson",
         tol: float = 1e-10,
         max_iter: int = 200,
         retain_results: bool = False,
@@ -869,7 +905,9 @@ class Flowsheet:
 
         Args:
             theta: Differentiable parameters, passed to every unit.
-            guess: Starting streams by name.
+            guess: Starting streams by name. Only those that a recycle is torn at matter.
+                If a unit refuses their pressures, because they come from other operating
+                conditions, a call outside JIT takes the pressures from a fresh pass.
             audit: With a flowsheet ``model``, audit every stream for physical
                 acceptance. ``model`` isn't passed to the units.
             strategy: ``"sequential"`` runs the units in order and converges each
@@ -878,7 +916,7 @@ class Flowsheet:
             linear_solver: ``"sparse"``, or ``"dense"`` for a small reference solve.
                 The sparse solver never falls back to a dense plant matrix.
             method: How the sequential strategy converges a recycle:
-                ``"broyden"``, ``"wegstein"``, or ``"newton"``.
+                ``"anderson"``, ``"wegstein"``, or ``"newton"``.
             tol: Scaled residual tolerance of a recycle, or of the simultaneous solve.
             max_iter: Iteration cap of a recycle, or of the simultaneous solve.
             retain_results: Keep each unit's complete result in ``unit_results``.

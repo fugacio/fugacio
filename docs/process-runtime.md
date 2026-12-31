@@ -51,7 +51,7 @@ fs.solve({"t": 250.0}, strategy="sequential")["liquid"].total    # 36.97 mol/s
 fs.solve({"t": 250.0}, strategy="simultaneous")["liquid"].total  # 36.97 mol/s
 ```
 
-**Sequential**, the default, runs the units in order and iterates on each group that contains a recycle. It uses Broyden's method unless you choose [another](flowsheeting.md#tear-methods).
+**Sequential**, the default, runs the units in order and iterates on each group that contains a recycle. It uses Anderson acceleration unless you choose [another](flowsheeting.md#tear-methods).
 
 **Simultaneous** starts from one pass through the units. It then applies Newton's method to all the connections at once, and shortens any step that doesn't reduce the error.
 

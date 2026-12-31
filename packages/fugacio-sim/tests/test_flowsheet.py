@@ -192,7 +192,7 @@ def test_tear_methods_agree_on_a_process_recycle() -> None:
     theta = {"T": jnp.asarray(320.0), "P": jnp.asarray(20e5), "r": jnp.asarray(0.5)}
     guess = Stream.from_fractions(COMPONENTS, jnp.array([0.1, 0.3, 0.6]), 30.0, 320.0, 20e5)
     ref = tear_solve(_recycle_pass, guess, theta, method="wegstein")
-    for method in ("broyden", "newton"):
+    for method in ("anderson", "newton"):
         alt = tear_solve(_recycle_pass, guess, theta, method=method)
         assert jnp.allclose(alt.n, ref.n, rtol=1e-7, atol=1e-8), method
         assert float(alt.t) == pytest.approx(float(ref.t), abs=1e-6)
@@ -209,7 +209,7 @@ def test_newton_tear_gradient_matches_wegstein() -> None:
 
     g_w = float(jax.grad(recycle_flow)(0.5, "wegstein"))
     g_n = float(jax.grad(recycle_flow)(0.5, "newton"))
-    g_b = float(jax.grad(recycle_flow)(0.5, "broyden"))
+    g_b = float(jax.grad(recycle_flow)(0.5, "anderson"))
     assert g_n == pytest.approx(g_w, rel=1e-6)
     assert g_b == pytest.approx(g_w, rel=1e-6)
 
@@ -241,7 +241,7 @@ def test_auto_partitioned_flowsheet_matches_manual_tear() -> None:
     )
     (block,) = fs.partition()
     assert block.cyclic and len(block.tears) == 1
-    streams = fs.solve(theta, method="broyden")
+    streams = fs.solve(theta, method="anderson")
 
     recycle = tear_solve(_recycle_pass, guess, theta)
     assert jnp.allclose(streams["recycle"].n, recycle.n, atol=1e-6)

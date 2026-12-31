@@ -72,7 +72,7 @@ from fugacio.sim.cases.examples import example_case
 runner = CaseRunner(
     example_case("depropanizer"),
     options=SolverOptions(
-        recycle_method="broyden",
+        recycle_method="anderson",
         column_solver="block",
         plant_solver="sparse",
     ),
@@ -84,7 +84,7 @@ structure = runner.diagnose_structure()
 | --- | --- | --- | --- |
 | `column_solver` (`linear_solver` in `rigorous_column`) | `"block"` | `"dense"` | Cross-check a column |
 | `plant_solver` (`linear_solver` in `EOFlowsheet`) | `"sparse"` | `"dense"` | Cross-check a small process |
-| `recycle_method` | `"broyden"` | `"wegstein"`, `"newton"` | Handle an [unusual recycle](flowsheeting.md#tear-methods) |
+| `recycle_method` | `"anderson"` | `"wegstein"`, `"newton"` | Handle an [unusual recycle](flowsheeting.md#tear-methods) |
 
 `fugacio diagnose CASE` reports the size and sparsity of the systems that a case will solve, without solving them.
 

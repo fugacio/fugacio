@@ -232,7 +232,7 @@ def _case(args, recorder):
         case,
         options=SolverOptions(
             backend=args.backend,
-            recycle_method="broyden",
+            recycle_method="anderson",
             tolerance=1e-8,
             column_solver=args.column_solver,
             plant_solver=args.plant_solver,

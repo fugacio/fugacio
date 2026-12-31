@@ -114,7 +114,7 @@ def test_comparison_rejects_redefined_metric(heater_run):
 
 
 def test_recycle_conserves_external_material_and_retains_cooling():
-    run = CaseRunner(example_case("recycle"), options=SolverOptions(recycle_method="broyden")).run(
+    run = CaseRunner(example_case("recycle"), options=SolverOptions(recycle_method="anderson")).run(
         check=True
     )
     d = run.to_dict()
@@ -130,7 +130,7 @@ def test_recycle_reuses_maps_with_dynamic_feeds_and_operating_points():
     document["parameters"]["flow"] = {"value": 1, "unit": "mol/s", "lower": 0.5, "upper": 3}
     document["feeds"]["feed"]["flow"] = {"parameter": "flow"}
     runner = CaseRunner(
-        ProcessCase.from_dict(document), options=SolverOptions(recycle_method="broyden")
+        ProcessCase.from_dict(document), options=SolverOptions(recycle_method="anderson")
     )
     baseline = runner.run(check=True)
     changed = runner.run(

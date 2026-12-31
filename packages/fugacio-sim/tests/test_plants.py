@@ -14,7 +14,7 @@ would combine them:
    duty is consistent on both sides.
 3. **Ethanol/water train (NRTL)**: an economiser exchanger between the feed and
    the column bottoms closes a heat-integration loop *around* a rigorous column
-   on a gamma-phi package; the loop is converged by Broyden and the distillate
+   on a gamma-phi package; the loop is converged by Anderson acceleration and the distillate
    must stay below the azeotrope while the bottoms is nearly pure water.
 
 These are the slowest tests in the suite (each plant compiles several nested
@@ -240,8 +240,8 @@ def test_depropanizer_with_economiser_loop() -> None:
     assert block.cyclic and block.tears in (("bottoms",), ("preheated",))
 
     # The tear is seeded automatically by one pass with an empty recycle (an
-    # empty hot side exchanges nothing), then converged by Broyden.
-    s = fs.solve({"dt": 15.0}, method="broyden", tol=1e-8)
+    # empty hot side exchanges nothing), then converged by Anderson steps.
+    s = fs.solve({"dt": 15.0}, method="anderson", tol=1e-8)
     col = rigorous_column([ColumnFeed(s["preheated"], 8)], 16, p=16e5, specs=_C3_SPECS)
     assert float(col.residual_norm) < 1e-8
 
@@ -281,7 +281,7 @@ def test_depropanizer_economiser_sensitivity() -> None:
     # CI runs this in a fresh process so the plant and column verification
     # executables aren't retained while compiling the full plant derivative.
     fs, cold_feed = _c3_flowsheet()
-    s = fs.solve({"dt": 15.0}, method="broyden", tol=1e-8)
+    s = fs.solve({"dt": 15.0}, method="anderson", tol=1e-8)
     jax.block_until_ready(s)
     # The seed solve, adjoint, and finite-difference evaluations compile
     # different graphs. Retaining all three sets exhausts CI runner memory.
@@ -292,7 +292,7 @@ def test_depropanizer_economiser_sensitivity() -> None:
     # A sensitivity of the converged, heat-integrated train agrees with an
     # independent operating-condition perturbation through both units.
     def recovered_heat(approach):
-        result = fs.solve({"dt": approach}, method="broyden", tol=1e-9, guess=s)
+        result = fs.solve({"dt": approach}, method="anderson", tol=1e-9, guess=s)
         return enthalpy_flow(result["preheated"]) - enthalpy_flow(cold_feed)
 
     derivative = float(jax.grad(recovered_heat)(jnp.asarray(15.0)))
@@ -372,7 +372,7 @@ def test_ethanol_water_train_recovers_bottoms_heat() -> None:
         return result.distillate, result.bottoms
 
     fs.unit("column", column_products, inputs=("preheated",), outputs=("distillate", "bottoms"))
-    solved = fs.solve_with_info({"dt": 10.0}, method="broyden", guess={"bottoms": col.bottoms})
+    solved = fs.solve_with_info({"dt": 10.0}, method="anderson", guess={"bottoms": col.bottoms})
     solved.check()
     final = column(solved["preheated"])
     assert jnp.allclose(solved["distillate"].n + solved["cooled"].n, feed.n, atol=1e-6)

@@ -153,7 +153,7 @@ def test_a_unit_refuses_an_impossible_temperature_or_pressure(value: float) -> N
             call()
 
 
-@pytest.mark.parametrize("method", ["broyden", "wegstein", "newton"])
+@pytest.mark.parametrize("method", ["anderson", "wegstein", "newton"])
 def test_a_recycle_without_a_steady_state_fails(method: str) -> None:
     """The flow of what can't leave grows until the feed is lost in its roundoff."""
     fs = Flowsheet()
@@ -169,7 +169,7 @@ def test_a_recycle_without_a_steady_state_fails(method: str) -> None:
     assert not bool(result.converged)
     with pytest.raises(ConvergenceError) as caught:
         result.check()
-    if method == "broyden":
+    if method == "anderson":
         assert "The recycle grows without limit. Something that enters may be unable to leave" in (
             str(caught.value)
         )
@@ -195,3 +195,32 @@ def test_a_simultaneous_solve_that_stalls_points_to_the_other_strategy() -> None
     result = fs.solve_with_info(strategy="simultaneous")
     with pytest.raises(ConvergenceError, match='strategy="sequential" converges from farther'):
         result.check()
+
+
+@pytest.mark.parametrize("strategy", ["sequential", "simultaneous"])
+def test_a_guess_from_another_pressure_starts_a_recycle(strategy: str) -> None:
+    fs = Flowsheet()
+    fs.feed("fresh", Stream(FEED.n, FEED.t, jnp.asarray(50e5), COMPONENTS))
+    fs.unit("mixer", lambda a, b, th: mix([a, b]), inputs=("fresh", "recycle"), outputs="mixed")
+    fs.unit(
+        "drum",
+        lambda s, th: flash_drum(s, 250.0, th["drum"]),
+        inputs="mixed",
+        outputs=("gas", "liq"),
+    )
+    fs.unit("split", lambda s, th: splitter(s, [0.7, 0.3]), inputs="gas", outputs=("back", "purge"))
+    fs.unit(
+        "booster", lambda s, th: compressor(s, th["loop"]).outlet, inputs="back", outputs="recycle"
+    )
+    low = {"loop": 12e5, "drum": 10e5}
+    high = {"loop": 30e5, "drum": 28e5}
+    guess = fs.solve(low)
+    cold = fs.solve_with_info(high, strategy=strategy)
+    # The guess would have the drum raise the pressure of the recycle from 12 to 28 bar.
+    warm = fs.solve_with_info(high, guess=guess, strategy=strategy)
+    warm.check()
+    assert jnp.allclose(warm["purge"].n, cold["purge"].n, rtol=1e-6)
+    # So would a first guess that's set by hand.
+    fs.tear("recycle", guess["recycle"])
+    by_hand = fs.solve_with_info(high, strategy=strategy)
+    assert jnp.allclose(by_hand["purge"].n, cold["purge"].n, rtol=1e-6)

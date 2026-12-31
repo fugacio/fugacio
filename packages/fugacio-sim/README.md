@@ -62,7 +62,7 @@ processes.
 ## Flowsheets with recycle
 
 `tear_solve` closes a recycle by solving the tear fixed point
-`tear = g(tear, theta)` by Broyden (the default), Wegstein acceleration, or full
+`tear = g(tear, theta)` by Anderson (the default), Wegstein acceleration, or full
 Newton (`method=`), and differentiates the *converged* flowsheet by the implicit
 function theorem: a gradient through the recycle costs one adjoint solve
 regardless of iteration count. `Flowsheet` is the declarative builder on top of

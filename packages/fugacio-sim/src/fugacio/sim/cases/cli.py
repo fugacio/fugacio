@@ -150,8 +150,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         cmd.add_argument(
             "--recycle-method",
-            choices=("wegstein", "broyden", "newton"),
-            default="broyden",
+            choices=("wegstein", "anderson", "newton"),
+            default="anderson",
             help="the method that converges recycle loops",
         )
         cmd.add_argument("--workspace", default=".fugacio-cases", help=_WORKSPACE_HELP)

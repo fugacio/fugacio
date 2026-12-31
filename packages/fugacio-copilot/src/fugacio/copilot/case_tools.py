@@ -91,7 +91,7 @@ def _solve(
             ProcessCase.from_dict(case),
             options=SolverOptions(
                 backend=backend,
-                recycle_method="broyden",
+                recycle_method="anderson",
                 column_solver=column_solver,
                 plant_solver=plant_solver,
             ),
@@ -193,7 +193,7 @@ class DesignSession:
     def create_case(self, case: dict[str, Any]) -> dict[str, Any]:
         """Validate and select a new immutable case revision."""
         parsed = ProcessCase.from_dict(case)
-        runner = CaseRunner(parsed, options=SolverOptions(recycle_method="broyden"))
+        runner = CaseRunner(parsed, options=SolverOptions(recycle_method="anderson"))
         identity = self.workspace.save_case(parsed)
         self._runners[(identity, "sequential", "block", "sparse")] = runner
         self.current_case_id, self.pending = identity, None
@@ -229,7 +229,7 @@ class DesignSession:
                 self.workspace.load_case(case_id),
                 options=SolverOptions(
                     backend=backend,
-                    recycle_method="broyden",
+                    recycle_method="anderson",
                     column_solver=column_solver,
                     plant_solver=plant_solver,
                 ),

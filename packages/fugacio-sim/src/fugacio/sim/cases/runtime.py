@@ -36,7 +36,7 @@ from fugacio.sim.cases.schema import (
     resolve_value,
     validate_feed_values,
 )
-from fugacio.sim.flowsheet import Flowsheet, magnitudes
+from fugacio.sim.flowsheet import TEAR_METHODS, Flowsheet, magnitudes
 from fugacio.sim.graph import SpecifiedGraph
 from fugacio.sim.models import REFERENCE_METHODS
 from fugacio.sim.numerics import newton_iterations
@@ -189,7 +189,7 @@ class SolverOptions:
 
     Attributes:
         backend: ``"sequential"`` or ``"eo"``.
-        recycle_method: ``"broyden"``, ``"wegstein"``, or ``"newton"``.
+        recycle_method: ``"anderson"``, ``"wegstein"``, or ``"newton"``.
         tolerance: Scaled convergence tolerance.
         max_iterations: Iteration cap for the flowsheet solve.
         specification_iterations: Iteration cap for a case with design specifications.
@@ -198,7 +198,7 @@ class SolverOptions:
     """
 
     backend: str = "sequential"
-    recycle_method: str = "broyden"
+    recycle_method: str = "anderson"
     tolerance: float = 1e-9
     max_iterations: int = 100
     specification_iterations: int = 40
@@ -208,7 +208,7 @@ class SolverOptions:
     def __post_init__(self) -> None:
         if self.backend not in ("sequential", "eo"):
             raise ValueError("backend must be sequential or eo")
-        if self.recycle_method not in ("wegstein", "broyden", "newton"):
+        if self.recycle_method not in TEAR_METHODS:
             raise ValueError("unknown recycle method")
         if self.column_solver not in ("block", "dense"):
             raise ValueError("column_solver must be block or dense")
