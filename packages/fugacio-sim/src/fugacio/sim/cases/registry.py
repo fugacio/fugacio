@@ -8,7 +8,6 @@ energy transfers, equipment quantities, stage profiles, and reaction sources.
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
@@ -715,18 +714,13 @@ def validate_topology(feeds: tuple[FeedDefinition, ...], units: tuple[UnitDefini
         )
     except ValueError as exc:
         raise CaseValidationError("connections", str(exc)) from exc
-    consumers = Counter(name for unit in units for name in unit.inlets)
-    for name, count in consumers.items():
-        if count > 1:
-            raise CaseValidationError(
-                "connections", f"stream {name!r} is consumed more than once; add a splitter"
-            )
-    unused = sorted(feed_names - consumers.keys())
+    consumed = {name for unit in units for name in unit.inlets}
+    unused = sorted(feed_names - consumed)
     if unused:
         raise CaseValidationError(
             "feeds", f"every feed must enter a unit, but {', '.join(unused)} doesn't"
         )
-    if not producers - consumers.keys():
+    if not producers - consumed:
         raise CaseValidationError(
             "connections", "every stream enters a unit, so the case has no product"
         )

@@ -115,7 +115,7 @@ def test_duplicate_producers_fanout_and_disconnected_loops():
     unit["name"] = "second"
     unit["outlets"] = ["another"]
     data["units"].append(unit)
-    with pytest.raises(CaseValidationError, match="consumed more than once"):
+    with pytest.raises(CaseValidationError, match="use its material twice"):
         ProcessCase.from_dict(data)
     unit["inlets"] = ["product"]
     unit["outlets"] = ["feed"]
