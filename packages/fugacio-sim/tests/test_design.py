@@ -186,6 +186,18 @@ def test_solve_design_leaves_a_flat_start(start: float) -> None:
     assert float(slope) == pytest.approx(2.0 * step / (vapor[1] - vapor[0]), rel=1e-5)
 
 
+def test_a_compiled_design_search_matches_an_ordinary_one() -> None:
+    spec = DesignSpec("T", _vapor_fraction, 0.4, 290.0, 420.0)
+
+    def solved(start: jax.Array | float) -> SpecResult:
+        return solve_design(_drum, {"T": start, "P": 8e5}, [spec])
+
+    eager, compiled = solved(300.0), jax.jit(solved)(300.0)
+    assert compiled.converged and eager.converged
+    assert float(compiled.theta["T"]) == pytest.approx(float(eager.theta["T"]), rel=1e-10)
+    assert int(compiled.report.iterations) == int(eager.report.iterations)
+
+
 def test_a_design_search_starts_from_the_trial_that_almost_hit() -> None:
     # A step from 0 to 1 within 3.0 to 3.4, and flat elsewhere. The trial at 9 * 11 / 31 misses
     # by less than 1%, so the search stops there, and the middle of its bracket is flat.

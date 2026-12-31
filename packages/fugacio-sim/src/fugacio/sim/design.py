@@ -34,7 +34,7 @@ from jax import Array
 
 from fugacio.sim.optimize import minimize
 from fugacio.sim.stream import Stream
-from fugacio.thermo._iteration import lift_captures
+from fugacio.thermo._iteration import is_traced, lift_captures
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveStatus,
@@ -317,11 +317,8 @@ def _solve_within(
 
     State = tuple[Array, SolveResult, Array, tuple[Array, Array, Array]]
 
-    def body(state: State) -> State:
-        i, best, spent, searched = state
-        searched = jax.lax.cond(i == 1, search, lambda _: searched, None)
-        start = jnp.where(i == 0, x0, searched[0][jnp.maximum(i - 1, 0)])
-        solved = newton_system_with_info(
+    def newton(start: Array) -> SolveResult:
+        return newton_system_with_info(
             searched_residual,
             given,
             start,
@@ -333,18 +330,29 @@ def _solve_within(
             stall_tol=max(tol, _STALL),
             gate=False,
         )
+
+    def body(state: State) -> State:
+        i, best, spent, searched = state
+        searched = jax.lax.cond(i == 1, search, lambda _: searched, None)
+        solved = newton(jnp.where(i == 0, x0, searched[0][jnp.maximum(i - 1, 0)]))
         # A miss that isn't a number never beats another one.
         closer = solved.report.residual_norm < best.report.residual_norm
         better = (i == 0) | closer | ~jnp.isfinite(best.report.residual_norm)
         best = jax.tree_util.tree_map(lambda a, b: jnp.where(better, a, b), solved, best)
         return i + 1, best, spent + solved.report.iterations, searched
 
-    blank = SolveResult(x0, residual_report(jnp.full_like(x0, jnp.inf)))
     nothing = (jnp.broadcast_to(x0, (attempts - 1, x0.size)), unknown, unknown)
-    start = (jnp.asarray(0), blank, jnp.asarray(0), nothing)
-    _, best, spent, (_, least, most) = jax.lax.while_loop(
-        lambda state: (state[0] < attempts) & ~state[1].report.converged, body, start
-    )
+    zero = jnp.asarray(0)
+    state = zero, SolveResult(x0, residual_report(jnp.full_like(x0, jnp.inf))), zero, nothing
+    if not is_traced((given, x0, lower, upper, scale)):
+        # An ordinary call needn't compile the search until it turns out to be needed.
+        first = newton(x0)
+        state = jnp.asarray(1), first, first.report.iterations, nothing
+    if is_traced(state) or not bool(state[1].report.converged):
+        state = jax.lax.while_loop(
+            lambda state: (state[0] < attempts) & ~state[1].report.converged, body, state
+        )
+    _, best, spent, (_, least, most) = state
     report = best.report._replace(iterations=spent)
     root = jnp.clip(to_value(best.value), *bounds)
     value = implicit_solution(residual, root, params, report.converged)
