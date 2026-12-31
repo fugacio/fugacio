@@ -81,7 +81,7 @@ _SHORTEST = 1 / 16
 #: Change in the gain of a flow, next to the change in the flow, that counts as none.
 _UNRESPONSIVE = 1e-9
 #: Passes that an Anderson step combines, and how much their weights are damped.
-_MEMORY, _DAMPING = 5, 1e-12
+_MEMORY, _DAMPING = 8, 1e-12
 
 
 def _step_factors(tear: Any) -> Array:

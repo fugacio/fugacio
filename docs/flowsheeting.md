@@ -106,7 +106,7 @@ The first guess comes from one pass that starts where the feeds enter, with an e
 
 | Method | How it works | When to use it |
 | --- | --- | --- |
-| `"anderson"` (default) | Combines the last five passes so that their errors cancel (Anderson acceleration) | Most loops, including strongly coupled ones |
+| `"anderson"` (default) | Combines the last few passes so that their errors cancel (Anderson acceleration) | Most loops, including strongly coupled ones |
 | `"wegstein"` | Extrapolates each component by itself | Loops that already converge by plain substitution |
 | `"newton"` | Computes the loop's exact Jacobian at every step | A small tear in a difficult loop |
 

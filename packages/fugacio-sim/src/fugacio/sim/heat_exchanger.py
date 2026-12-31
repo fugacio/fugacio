@@ -119,8 +119,9 @@ ZONES = 4
 #: Temperature difference by which two curves cross rather than touch (K).
 _CROSSING = 0.01
 
-#: Positions along the exchanger, at least, where a finished result is checked.
-_CHECKED = 40
+#: Positions along the exchanger, at least, where a finished result is checked. A single
+#: zone needs more, because it has no boundary at the bubble and dew points.
+_CHECKED, _CHECKED_SINGLE = 16, 40
 
 _FLOW_FLOOR = 1.0e-12
 """Molar flow below which a side is treated as empty (mol/s)."""
@@ -415,8 +416,9 @@ def closest_approach(
         return float("inf")
     enthalpies = molar_enthalpy(hot, model=model_hot), molar_enthalpy(cold, model=model_cold)
     # The same number of positions at a time as in the solve reuses its compiled curves.
+    positions = _CHECKED if zones > 1 else _CHECKED_SINGLE
     zones += 4 if zones > 1 else 0
-    grids = -(-_CHECKED // zones)
+    grids = -(-positions // zones)
     closest = float("inf")
     for shift in range(1, grids + 1):
         frac = jnp.minimum((jnp.arange(zones + 1) + shift / grids) / zones, 1.0)
