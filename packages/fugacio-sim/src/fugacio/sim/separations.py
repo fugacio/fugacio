@@ -247,6 +247,8 @@ def _split_liquids(
     duty: bool,
     check: bool,
 ) -> DecanterResult:
+    if check:
+        limits.require_state("decanter", t=t)
     pkg = resolve_package(feed.components, model)
     temperature = feed.t if t is None else _f(t)
     result: DecanterResult = _run(
@@ -348,6 +350,8 @@ def _split_three_phases(
     check: bool,
 ) -> ThreePhaseFlashResult:
     pkg = resolve_package(feed.components, model)
+    if check:
+        limits.require_state("three-phase flash", t=t, p=p)
     limits.require(
         limits.pressure_not_raised(feed.p, p), "three-phase flash: " + limits.NO_PRESSURE_RISE
     )

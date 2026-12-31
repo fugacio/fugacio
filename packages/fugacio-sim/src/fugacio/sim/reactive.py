@@ -230,6 +230,8 @@ def reactive_flash(
     system = as_reaction_set(reactions, feed.components)
     pkg = resolve_package(feed.components, model)
     system.check_package(pkg)
+    if check:
+        limits.require_state("reactive flash", t=t, p=p)
     limits.require(
         limits.pressure_not_raised(feed.p, p), "reactive flash: " + limits.NO_PRESSURE_RISE
     )

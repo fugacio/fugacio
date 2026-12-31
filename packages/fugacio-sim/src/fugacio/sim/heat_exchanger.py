@@ -36,6 +36,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array, lax
 
+from fugacio.sim import unit_limits as limits
 from fugacio.sim.economics import lmtd
 from fugacio.sim.numerics import clamp, smallest
 from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
@@ -533,6 +534,9 @@ def heat_exchanger(
         )
     if area is not None and u is None:
         raise ValueError("an area specification needs the coefficient u as well")
+    if check:
+        limits.require_state("heat exchanger", t=t_hot_out)
+        limits.require_state("heat exchanger", t=t_cold_out)
 
     pkg_h = resolve_package(hot.components, model_hot if model_hot is not None else model)
     pkg_c = resolve_package(cold.components, model_cold if model_cold is not None else model)

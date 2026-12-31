@@ -391,6 +391,7 @@ def flash_drum(
             (the feed forms more phases than a vapor-liquid flash represents).
     """
     pkg = resolve_package(feed.components, model)
+    limits.require_state("flash drum", t=t, p=p)
     limits.require(limits.pressure_not_raised(feed.p, p), "flash drum: " + limits.NO_PRESSURE_RISE)
     result = _run(_flash_drum_kernel, _flash_drum_impl, pkg, feed, _f(t), _f(p), duty=False)
     _raise(result.report, "flash drum", ("PT flash",))
@@ -457,6 +458,7 @@ def adiabatic_flash(
         ValueError: If ``p`` exceeds the feed pressure.
     """
     pkg = resolve_package(feed.components, model)
+    limits.require_state("flash drum", p=p)
     limits.require(limits.pressure_not_raised(feed.p, p), "flash drum: " + limits.NO_PRESSURE_RISE)
     result = _run(
         _adiabatic_flash_kernel,
@@ -592,6 +594,7 @@ def heater(
     given = [k for k, v in specs.items() if v is not None]
     if len(given) != 1:
         raise ValueError("heater requires exactly one of t_out, duty, or vapor_fraction")
+    limits.require_state("heater", t=t_out)
     limits.require(jnp.asarray(dp) >= 0.0, "heater: the pressure drop can't be negative")
     where = None
     if vapor_fraction is not None:
@@ -677,6 +680,7 @@ def valve(
         ValueError: If ``p_out`` exceeds the inlet pressure.
         ConvergenceError: If an eager solve fails.
     """
+    limits.require_state("valve", p=p_out)
     limits.require(limits.pressure_not_raised(feed.p, p_out), "valve: " + limits.NO_PRESSURE_RISE)
     pkg = resolve_package(feed.components, model)
     outlet, report = _run(
@@ -750,6 +754,7 @@ def pump(
         ConvergenceError: If an eager solve fails.
     """
     limits.require(_efficiency_ok(jnp.asarray(efficiency)), "pump: efficiency must be in (0, 1]")
+    limits.require_state("pump", p=p_out)
     limits.require(limits.pressure_not_lowered(feed.p, p_out), "pump: " + limits.NO_PRESSURE_DROP)
     pkg = resolve_package(feed.components, model)
     result = _run(_pump_kernel, _pump_impl, pkg, feed, _f(p_out), _f(efficiency))
@@ -810,6 +815,7 @@ def _machine(
 ) -> WorkResult:
     name = "turbine" if is_turbine else "compressor"
     limits.require(_efficiency_ok(jnp.asarray(efficiency)), f"{name}: efficiency must be in (0, 1]")
+    limits.require_state(name, p=p_out)
     if is_turbine:
         limits.require(
             limits.pressure_not_raised(feed.p, p_out), f"{name}: {limits.EXPANSION_ONLY}"
@@ -1050,6 +1056,7 @@ def mix(
             raise ValueError("all streams must share the same component list to mix")
     lowest = smallest(jnp.stack([jnp.asarray(s.p, dtype=float) for s in streams]))
     p_out = lowest if p is None else jnp.asarray(p, dtype=float)
+    limits.require_state("mixer", t=t, p=p)
     ok = limits.require(
         limits.pressure_not_raised(lowest, p_out), "mixer: " + limits.NO_PRESSURE_RISE
     )

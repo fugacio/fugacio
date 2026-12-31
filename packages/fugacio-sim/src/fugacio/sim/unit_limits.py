@@ -13,6 +13,13 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo.diagnostics import (
+    ConvergenceError,
+    SolveStatus,
+    residual_report,
+    with_status,
+)
+
 ArrayLike = Array | float
 
 #: Pressure tolerance (Pa) for "no pressure rise" and "no pressure drop" rules.
@@ -142,6 +149,29 @@ def require(ok: Array, message: str) -> Array:
     return ok
 
 
+def require_state(unit: str, *, t: ArrayLike | None = None, p: ArrayLike | None = None) -> None:
+    """Raise for a concrete temperature or pressure that no fluid can have.
+
+    Args:
+        unit: Name of the unit operation, for the message.
+        t: Temperature (K), if one was given.
+        p: Pressure (Pa), if one was given.
+
+    Raises:
+        ConvergenceError: If either one is concretely zero, negative, infinite, or NaN. A
+            flowsheet reports it as a failure of the unit.
+    """
+    for name, value, of in (("temperature", t, "kelvins"), ("pressure", p, "pascals")):
+        if value is None or isinstance(value, jax.core.Tracer):
+            continue
+        number = float(value)
+        if not 0.0 < number < float("inf"):
+            report = residual_report(jnp.asarray([jnp.inf]))
+            report = with_status(report, jnp.asarray(True), SolveStatus.INVALID_INPUT)
+            hint = f"The {name} must be a positive number of {of}, not {number:g}"
+            raise ConvergenceError(report, unit, (name,), hint)
+
+
 __all__ = [
     "EXPANSION_ONLY",
     "FEED_BELOW_STAGE",
@@ -160,6 +190,7 @@ __all__ = [
     "pressure_not_raised",
     "recoveries_valid",
     "require",
+    "require_state",
     "split_fractions_valid",
     "work_matches_pressure",
 ]

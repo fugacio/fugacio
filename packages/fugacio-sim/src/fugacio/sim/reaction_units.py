@@ -665,6 +665,8 @@ def reaction_reactor(
         raise ValueError("kind must be equilibrium, cstr, or pfr")
     if t_out is not None and duty is not None:
         raise ValueError("specify t_out or duty, not both")
+    if check:
+        limits.require_state("reactor", t=t_out)
     if t_init is not None and (kind != "cstr" or duty is None):
         raise ValueError("t_init is the starting temperature of a cstr with a specified duty")
     system = as_reaction_set(system, feed.components)
@@ -900,6 +902,8 @@ def batch_reaction(
     """
     if t_out is not None and duty is not None:
         raise ValueError("specify t_out or duty, not both")
+    if check:
+        limits.require_state("reactor", t=t_out)
     system = as_reaction_set(system, charge.components)
     if not system.rate_laws:
         raise ValueError("kinetic reactors require rate laws")

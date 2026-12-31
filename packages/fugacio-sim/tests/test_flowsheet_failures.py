@@ -7,7 +7,20 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from fugacio.sim import Flowsheet, Stream, flash_drum, mix, package_for, pump, splitter
+from fugacio.sim import (
+    Flowsheet,
+    Stream,
+    compressor,
+    flash_drum,
+    heat_exchanger,
+    heater,
+    mix,
+    package_for,
+    pump,
+    splitter,
+    turbine,
+    valve,
+)
 from fugacio.sim.acceptance import _audit_kernel
 from fugacio.thermo.diagnostics import ConvergenceError, SolveStatus, residual_report
 
@@ -113,3 +126,27 @@ def test_an_audited_solve_differentiates_and_compiles_its_audit_once() -> None:
     ends = [float(fs.solve({"T": t})["gas"].total) for t in (249.9, 250.1)]
     assert slope == pytest.approx((ends[1] - ends[0]) / 0.2, rel=1e-4)
     assert _audit_kernel._cache_size() == size
+
+
+@pytest.mark.parametrize("value", [-5.0, 0.0, float("nan"), float("inf")])
+def test_a_unit_refuses_an_impossible_temperature_or_pressure(value: float) -> None:
+    vapor = Stream(FEED.n, jnp.asarray(400.0), jnp.asarray(20e5), COMPONENTS)
+    for call in (
+        lambda: flash_drum(FEED, value, 10e5),
+        lambda: heater(FEED, t_out=value),
+        lambda: heat_exchanger(vapor, FEED, t_hot_out=value),
+    ):
+        with pytest.raises(
+            ConvergenceError, match="temperature must be a positive number of kelvins"
+        ):
+            call()
+    for call in (
+        lambda: flash_drum(FEED, 250.0, value),
+        lambda: valve(FEED, value),
+        lambda: pump(FEED, value),
+        lambda: compressor(vapor, value),
+        lambda: turbine(vapor, value),
+        lambda: mix([FEED, FEED], p=value),
+    ):
+        with pytest.raises(ConvergenceError, match="pressure must be a positive number of pascals"):
+            call()
