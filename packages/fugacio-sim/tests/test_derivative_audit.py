@@ -407,3 +407,19 @@ def test_second_derivatives() -> None:
         )[0]
 
     assert_sound(jax.grad(best), jnp.array([1.0, 0.3]), rtol=1e-3, atol=1e-5)
+
+
+def test_a_stream_that_starts_to_flow_brings_its_enthalpy() -> None:
+    names = ("n-hexane", "n-heptane")
+    package = package_for(names)
+    feed = Stream(jnp.array([3.0, 3.0]), jnp.asarray(300.0), jnp.asarray(5e5), names)
+
+    def mixed(share: Any) -> Any:
+        side, rest = splitter(feed, jnp.stack([share, 1.0 - share]))
+        cooled = Stream(side.n, jnp.asarray(280.0), side.p, names)
+        return mix([cooled, rest], model=package).t
+
+    slope = float(mixed(1e-5) - mixed(0.0)) / 1e-5
+    assert slope < 0.0
+    assert float(jax.grad(mixed)(0.0)) == pytest.approx(slope, rel=1e-3)
+    assert float(jax.jacfwd(mixed)(0.0)) == pytest.approx(slope, rel=1e-3)

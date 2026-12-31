@@ -32,6 +32,7 @@ from jax import Array
 
 from fugacio.sim import unit_limits as limits
 from fugacio.sim.dynamics.integrate import odeint
+from fugacio.sim.numerics import only_if
 from fugacio.sim.units import _f, _run
 from fugacio.thermo import PropertyPackage
 from fugacio.thermo._iteration import primal_call
@@ -125,7 +126,7 @@ def _liquid(model: PropertyPackage, t: Array, x: Array) -> tuple[Array, Array]:
         solved = flash_lle_with_info(model.activity, t, x, k_guess=guess)
         # At the edge of the gap, the two liquids can be too alike to tell apart.
         one = solved.report.status == int(SolveStatus.TRIVIAL)
-        liquid = jnp.where(solved.report.converged, solved.value.x_i, jnp.nan)
+        liquid = only_if(solved.report.converged, solved.value.x_i, model, t, x)
         return jnp.where(one, x, liquid), ~one
 
     return jax.lax.cond(verdict.stable, lambda _: (x, jnp.asarray(False)), split, None)
@@ -137,7 +138,7 @@ def _checked(model: PropertyPackage, t: Array, p: Array, x: Array, y: Array) -> 
         return t, p, y
     found = model.stability(t, p, x)
     ok = ~(found.tpd < _UNSTABLE)
-    return tuple(jnp.where(ok, v, jnp.nan) for v in (t, p, y))
+    return tuple(only_if(ok, v, model, t, p, x) for v in (t, p, y))
 
 
 class _Search(NamedTuple):

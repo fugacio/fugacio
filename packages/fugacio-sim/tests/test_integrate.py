@@ -393,3 +393,31 @@ def test_euler_steps_beyond_the_stable_limit_give_a_warning() -> None:
         warnings.simplefilter("error")
         end = odeint(lambda t, y, _: -50.0 * y, 1.0, ts, method="euler", substeps=5)[-1]
     assert float(end) == pytest.approx(0.5**100, abs=1e-12)
+
+
+@pytest.mark.parametrize("method", ["implicit_euler", "trapezoidal", "tr_bdf2"])
+def test_a_failed_implicit_step_has_no_derivative(method: str) -> None:
+    def final(a):
+        def growth(t, y, a):
+            return a * y**2
+
+        return odeint_final(growth, jnp.array([1.0]), 0.0, 3.0, a, method=method, steps=1)[0]
+
+    assert bool(jnp.isnan(final(1.0)))
+    assert bool(jnp.isnan(jax.jacfwd(final)(1.0)))
+    assert bool(jnp.isnan(jax.grad(final)(1.0)))
+
+
+@pytest.mark.parametrize("method", ["rk4", "tr_bdf2"])
+def test_a_single_precision_state_is_promoted(method: str) -> None:
+    ts = jnp.linspace(0.0, 1.0, 3)
+
+    def decay(t, y, a):
+        return -a * y
+
+    single, double = (
+        odeint(decay, jnp.array([1.0], dtype), ts, 2.0, method=method)
+        for dtype in (jnp.float32, jnp.float64)
+    )
+    assert single.dtype == jnp.float64
+    assert jnp.array_equal(single, double)

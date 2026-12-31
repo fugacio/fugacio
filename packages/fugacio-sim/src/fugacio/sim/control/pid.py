@@ -60,7 +60,9 @@ class PID:
     Attributes:
         kc: Proportional gain (output units per measurement unit).
         tau_i: Integral (reset) time, s. ``inf`` (or 0) disables integral action.
-        tau_d: Derivative (rate) time, s. ``0`` disables derivative action.
+        tau_d: Derivative (rate) time, s. ``0`` disables derivative action, and the
+            derivative with respect to ``tau_d`` is zero there. To tune it, start above
+            zero.
         beta: Setpoint weight on the proportional term (``0..1``; ``1`` is classic).
         gamma: Setpoint weight on the derivative term (usually ``0``, derivative
             on measurement only, to avoid derivative kick).

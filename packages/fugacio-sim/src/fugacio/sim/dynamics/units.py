@@ -38,7 +38,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim import unit_limits as limits
-from fugacio.sim.numerics import clamp
+from fugacio.sim.numerics import clamp, only_if
 from fugacio.sim.properties import (
     Model,
     _composition,
@@ -119,7 +119,7 @@ def _initial(value: ArrayLike | None, components: tuple[str, ...], default: Arra
     if v.shape != (size,):
         raise ValueError(f"the initial state must have shape ({size},), got shape {v.shape}")
     ok = limits.require(jnp.all(v >= 0.0), "an initial amount can't be negative")
-    return jnp.where(ok, v, jnp.nan)
+    return only_if(ok, v, v)
 
 
 def _sizes(unit: Any, positive: tuple[str, ...], not_negative: tuple[str, ...] = ()) -> None:
@@ -361,7 +361,7 @@ class MixingTank(DynamicUnit):
             jnp.abs(jnp.sum(x) - 1.0) <= 1e-6,
             f"x0 of unit {self.name!r} must be mole fractions that sum to one",
         )
-        return jnp.where(ok, x, jnp.nan)
+        return only_if(ok, x, x)
 
     def measured(self, state: Array) -> dict[str, Array]:
         """Return the measurements that controllers can read."""
@@ -748,10 +748,14 @@ class DynamicFlash(DynamicUnit):
         l_draw = clamp(_control(controls, "liquid_draw", self.liquid_draw), 0.0)
         # Nothing leaves an empty drum, and both draws fall off together as it empties.
         drawn = v_draw + l_draw
-        share = _pumped(drawn, total) / jnp.where(drawn > 0.0, drawn, 1.0)
+        open_ = drawn > 0.0
+        # With both shut, the share is that of a draw that just opens.
+        shut = jnp.where(total > 0.0, 1.0, 0.0)
+        share = jnp.where(open_, _pumped(drawn, total) / jnp.where(open_, drawn, 1.0), shut)
         v_draw, l_draw = share * v_draw, share * l_draw
         # A vapor that isn't drawn can't affect the balance, even if it doesn't exist.
-        boiled = jnp.where(v_draw > 0.0, v_draw * y, 0.0)
+        exists = jnp.all(jnp.isfinite(y))
+        boiled = v_draw * jnp.where(exists | (v_draw > 0.0), y, 0.0)
         dm = _sum_inlets(inlets, self.components) - boiled - l_draw * x
         t, p = jnp.asarray(self.t), jnp.asarray(self.p)
         vapor = Stream(boiled, t, p, self.components, vapor_n=boiled)

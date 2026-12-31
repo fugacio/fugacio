@@ -136,3 +136,24 @@ def test_a_failed_compiled_call_has_a_nan_gradient(name: str) -> None:
     assert jnp.isnan(jax.jit(function)(at))
     assert jnp.isnan(jax.jit(jax.grad(function))(at))
     assert jnp.isnan(jax.jit(jax.jacfwd(function))(at))
+
+
+def test_a_failed_scenario_spares_the_gradient_of_the_others() -> None:
+    names, z = ("n-hexane", "n-heptane"), jnp.array([0.4, 0.6])
+    package = package_for(names)
+
+    def total(scale: jax.Array, kept: jax.Array) -> jax.Array:
+        # The last one is far above the critical temperature.
+        temperatures = scale * jnp.array([350.0, 360.0, 900.0])
+        solved = jax.vmap(lambda t: package.bubble_pressure_with_info(t, z))(temperatures)
+        return jnp.sum(jnp.where(kept, solved.value.value, 0.0))
+
+    solved = jnp.array([True, True, False])
+    slope = jax.grad(total)(1.0, solved)
+    assert float(slope) == pytest.approx(float(jax.jacfwd(total)(1.0, solved)))
+    alone = sum(
+        t * jax.grad(lambda t: package.bubble_pressure(t, z).value)(t) for t in (350.0, 360.0)
+    )
+    assert float(slope) == pytest.approx(float(alone))
+    # Nothing hides a failure that's used.
+    assert bool(jnp.isnan(jax.grad(total)(1.0, jnp.ones(3, bool))))

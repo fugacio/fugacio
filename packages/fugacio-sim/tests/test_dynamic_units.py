@@ -399,3 +399,22 @@ def test_units_reject_what_they_do_not_understand() -> None:
         pumped.evaluate(jnp.ones(2), (_stream([1.0, 1.0], 300.0, comps[::-1]),))
     with pytest.raises(ValueError, match=r"shape \(2,\)"):
         LevelTank(name="T", components=comps, n0=jnp.ones(3)).initial_state()
+
+
+@pytest.mark.parametrize("draws", [(0.0, 0.2), (0.3, 0.0), (0.0, 0.0)])
+def test_a_shut_draw_responds_to_opening(draws: tuple[float, float]) -> None:
+    comps = ("benzene", "toluene")
+    feed = Stream(jnp.array([1.0, 1.0]), jnp.asarray(365.0), jnp.asarray(101325.0), comps)
+    drum = DynamicFlash("drum", comps, t=367.0, model="ideal")
+
+    def products(draws: jax.Array) -> jax.Array:
+        controls = {"vapor_draw": draws[0], "liquid_draw": draws[1]}
+        step = drum.evaluate(jnp.array([40.0, 20.0]), (feed,), controls)
+        return jnp.stack([stream.n for stream in step.outlets])
+
+    at, step = jnp.asarray(draws), 1e-5
+    slopes = jnp.stack(
+        [(products(at.at[i].add(step)) - products(at)) / step for i in range(2)], axis=-1
+    )
+    assert jnp.allclose(jax.jacfwd(products)(at), slopes, atol=1e-8)
+    assert jnp.allclose(jax.jacrev(products)(at), slopes, atol=1e-8)

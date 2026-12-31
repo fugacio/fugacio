@@ -49,6 +49,7 @@ from jax import Array
 from jax.flatten_util import ravel_pytree
 from jax.scipy.linalg import lu_factor, lu_solve
 
+from fugacio.sim.numerics import only_if
 from fugacio.thermo._iteration import is_traced
 from fugacio.thermo.diagnostics import FugacioWarning, SolveReport, SolveStatus, warn_caller
 from fugacio.thermo.implicit import implicit_solution
@@ -69,7 +70,7 @@ def _flatten(func: RHS, y0: Any, theta: Any) -> tuple[_FlatRHS, Array, Callable[
 
     def inexact(leaf: Any) -> Array:
         leaf = jnp.asarray(leaf)
-        return leaf if jnp.issubdtype(leaf.dtype, jnp.inexact) else leaf.astype(float)
+        return leaf.astype(jnp.promote_types(leaf.dtype, jnp.asarray(0.0).dtype))
 
     y0 = jax.tree_util.tree_map(inexact, y0)
     flat0, unravel = ravel_pytree(y0)
@@ -239,7 +240,7 @@ def _implicit_step(f: _FlatRHS, t: Array, y: Array, dt: Array, *, weight: float)
     fixed = jax.lax.stop_gradient(theta)
     root, converged = _damped_newton(lambda y1: residual(y1, fixed), fixed[1])
     y1 = implicit_solution(residual, jax.lax.stop_gradient(root), theta, converged)
-    return jnp.where(converged, y1, jnp.nan)
+    return only_if(converged, y1, theta)
 
 
 def _implicit_euler_step(f: _FlatRHS, t: Array, y: Array, dt: Array) -> Array:

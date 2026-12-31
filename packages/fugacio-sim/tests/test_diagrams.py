@@ -247,3 +247,15 @@ def test_diagrams_reject_what_they_cannot_draw() -> None:
         residue_curve(ALKANES, jnp.array([0.5, 0.5]), ATM)
     with pytest.raises(ValueError, match="at least one step"):
         residue_curve(ALKANES, jnp.array([0.5, 0.2, 0.3]), ATM, steps=0)
+
+
+def test_a_point_without_a_stable_liquid_has_no_derivative() -> None:
+    package = package_for(("water", "n-hexane"))
+
+    def pressures(t: jax.Array) -> jax.Array:
+        return pxy_diagram(package, t, n=5).p
+
+    split = jnp.isnan(pressures(400.0))
+    assert bool(split[2]) and not bool(split[0])
+    assert jnp.array_equal(jnp.isnan(jax.jacfwd(pressures)(400.0)), split)
+    assert jnp.array_equal(jnp.isnan(jax.jacrev(pressures)(400.0)), split)
