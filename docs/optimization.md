@@ -37,6 +37,8 @@ result.theta["T"]  # 329.57 K
 
 --8<-- "figures/design-spec.html"
 
+The search starts from the value in `theta`. If that leads nowhere, because the drum has no vapor there for example, it looks for a better start between `lo` and `hi`. When no value works, the error gives the range that the measurement covered.
+
 The function you pass can run a whole flowsheet, recycles included. Give `solve_design` several specifications, and it solves them together, even when each one affects the others.
 
 The answer is differentiable with respect to the parameters you hold fixed. If the pressure drifts, how far does the temperature have to move?

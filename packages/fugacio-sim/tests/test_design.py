@@ -7,6 +7,8 @@ variable's gradient checked against a finite difference, and (3) two coupled
 specs solved simultaneously.
 """
 
+import dataclasses
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -153,6 +155,77 @@ def test_solve_design_follows_the_failure_contract() -> None:
     for value in (compiled.theta["a"], compiled.manipulated, compiled.streams["out"].n):
         assert bool(jnp.all(jnp.isnan(value)))
     assert jnp.isnan(jax.grad(jax.jit(lambda g: out_of_reach(g).manipulated[0]))(1.0))
+
+
+def _drum_from_above(theta: dict) -> dict:
+    feed = dataclasses.replace(_feed(), p=jnp.asarray(7e6))
+    vap, liq = flash_drum(feed, theta["T"], theta["P"])
+    return {"vapor": vap, "liquid": liq}
+
+
+def _drum(theta: dict) -> dict:
+    vap, liq = flash_drum(_feed(), theta["T"], theta["P"])
+    return {"vapor": vap, "liquid": liq}
+
+
+def _vapor_fraction(streams: dict) -> jax.Array:
+    return streams["vapor"].total / 100.0
+
+
+@pytest.mark.parametrize("start", [300.0, 400.0])
+def test_solve_design_leaves_a_flat_start(start: float) -> None:
+    # The drum is all liquid at 300 K and all vapor at 400 K, so the vapor doesn't respond.
+    spec = DesignSpec("T", _vapor_fraction, 0.4, 290.0, 420.0)
+    solved = lambda goal: solve_design(  # noqa: E731
+        _drum, {"T": start, "P": 8e5}, [dataclasses.replace(spec, target=goal)]
+    ).theta["T"]
+    t, slope = jax.value_and_grad(solved)(0.4)
+    assert float(t) == pytest.approx(329.57, abs=0.01)
+    step = 1e-4
+    vapor = [float(_vapor_fraction(_drum({"T": t + d, "P": 8e5}))) for d in (-step, step)]
+    assert float(slope) == pytest.approx(2.0 * step / (vapor[1] - vapor[0]), rel=1e-5)
+
+
+def test_a_design_search_starts_from_the_trial_that_almost_hit() -> None:
+    # A step from 0 to 1 within 3.0 to 3.4, and flat elsewhere. The trial at 9 * 11 / 31 misses
+    # by less than 1%, so the search stops there, and the middle of its bracket is flat.
+    def simulate(theta: dict) -> dict:
+        n = jnp.array([jnp.clip((theta["a"] - 3.0) / 0.4, 0.0, 1.0), 1.0])
+        return {"out": Stream(n, jnp.asarray(300.0), jnp.asarray(1e5), ("x", "y"))}
+
+    hit = 9.0 * 11 / 31
+    goal = (hit - 3.0) / 0.4 + 0.001
+    spec = DesignSpec("a", lambda s: s["out"].n[0], goal, 0.0, 9.0)
+    result = solve_design(simulate, {"a": 1.0}, [spec])
+    assert float(result.theta["a"]) == pytest.approx(3.0 + 0.4 * goal, rel=1e-8)
+
+
+def test_solve_design_finds_two_coupled_targets_from_a_flat_start() -> None:
+    truth = _drum_from_above({"T": 340.0, "P": 9e5})
+    propane = lambda s: s["vapor"].n[0] / jnp.maximum(s["vapor"].total, 1e-9)  # noqa: E731
+    specs = [
+        DesignSpec("T", _vapor_fraction, float(_vapor_fraction(truth)), 290.0, 420.0),
+        DesignSpec("P", propane, float(propane(truth)), 1e5, 7e6),
+    ]
+    result = solve_design(_drum_from_above, {"T": 300.0, "P": 2e6}, specs)
+    assert jnp.allclose(result.manipulated, jnp.array([340.0, 9e5]), rtol=1e-5)
+
+
+def test_solve_design_says_which_targets_are_out_of_reach() -> None:
+    spec = DesignSpec("T", _vapor_fraction, 1.4, 290.0, 420.0, name="vapor fraction")
+    with pytest.raises(ConvergenceError, match=r"vapor fraction ran from 0 to 1, which doesn't"):
+        solve_design(_drum, {"T": 330.0, "P": 8e5}, [spec])
+
+
+@pytest.mark.parametrize("size", [1e-6, 1.0, 1e7])
+def test_solve_design_measures_a_miss_relative_to_its_target(size: float) -> None:
+    def simulate(theta: dict) -> dict:
+        n = size * jnp.array([theta["a"] ** 3, 1.0])
+        return {"out": Stream(n, jnp.asarray(300.0), jnp.asarray(1e5), ("x", "y"))}
+
+    spec = DesignSpec("a", lambda s: s["out"].n[0], 2.0 * size, 0.1, 9.0)
+    result = solve_design(simulate, {"a": 1.0}, [spec])
+    assert float(result.theta["a"]) == pytest.approx(2.0 ** (1 / 3), rel=1e-8)
 
 
 def test_solve_design_rejects_ambiguous_specs() -> None:
