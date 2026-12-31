@@ -92,6 +92,7 @@ def test_lead_lag_initial_and_final_values() -> None:
     y = lead_lag(t, gain=1.0, tau_lead=5.0, tau_lag=2.0)
     assert float(y[0]) == pytest.approx(5.0 / 2.0, rel=1e-6)  # instantaneous lead/lag ratio
     assert float(y[-1]) == pytest.approx(1.0, rel=1e-3)  # steady gain
+    assert float(lead_lag(-1.0, gain=1.0, tau_lead=5.0, tau_lag=2.0)) == 0.0
 
 
 def test_static_nonlinearities() -> None:
@@ -437,3 +438,11 @@ def test_linearize_checks_its_shapes() -> None:
         linearize(lambda y, u, th: -y, jnp.asarray(1.0), 0.0)
     with pytest.raises(ValueError, match="derivative of shape"):
         linearize(lambda y, u, th: y[:1], jnp.ones(2), 0.0)
+
+
+def test_a_failed_response_has_no_settling_or_peak_time() -> None:
+    t = jnp.arange(5.0)
+    for y in ([1.0, jnp.nan, jnp.nan, jnp.nan, jnp.nan], [0.0, 1.0, 1.0, jnp.nan, jnp.nan]):
+        info = step_info(t, jnp.array(y), 1.0)
+        assert all(jnp.isnan(value) for value in info[:-1])
+        assert jnp.isnan(settling_time(t, jnp.array(y), 1.0, size=1.0))

@@ -383,3 +383,13 @@ def test_odeint_accepts_an_integer_state_and_traced_times() -> None:
     assert float(odeint(lambda t, y, _: -y, 1, jnp.array([0.0, 1.0]), substeps=20)[-1]) < 0.37
     slope = jax.grad(lambda t1: odeint_final(lambda t, y, _: -y, 1.0, 0.0, t1))(1.0)
     assert float(slope) == pytest.approx(-float(jnp.exp(-1.0)), rel=1e-6)
+
+
+def test_euler_steps_beyond_the_stable_limit_give_a_warning() -> None:
+    ts = jnp.linspace(0.0, 1.0, 21)
+    with pytest.warns(StepSizeWarning, match="step of euler is too long"):
+        odeint(lambda t, y, _: -50.0 * y, 1.0, ts, method="euler")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        end = odeint(lambda t, y, _: -50.0 * y, 1.0, ts, method="euler", substeps=5)[-1]
+    assert float(end) == pytest.approx(0.5**100, abs=1e-12)

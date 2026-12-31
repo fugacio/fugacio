@@ -103,3 +103,11 @@ def test_a_fit_that_runs_out_of_iterations_warns() -> None:
         levenberg_marquardt(resid, jnp.array([-1.2, 1.0]), max_iter=2)
     theta, _ = levenberg_marquardt(resid, jnp.array([-1.2, 1.0]))
     assert theta.tolist() == pytest.approx([1.0, 1.0])
+
+
+def test_an_integer_in_the_first_estimate_can_change() -> None:
+    def residual(theta):
+        return jnp.stack([theta["a"] - 1.5, theta["b"] - 2.5])
+
+    theta, _ = levenberg_marquardt(residual, {"a": 1, "b": 2.0})
+    assert float(theta["a"]) == pytest.approx(1.5)

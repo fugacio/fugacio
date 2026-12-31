@@ -29,8 +29,8 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.flatten_util import ravel_pytree
 
+from fugacio.thermo._iteration import ravel_floats
 from fugacio.thermo.activity.models import NRTL, UNIQUAC, ActivityModel
 from fugacio.thermo.components import Component, component_arrays, resolve
 from fugacio.thermo.data import uniquac_rq
@@ -83,7 +83,7 @@ def levenberg_marquardt(
         ValueError: If the residuals or their Jacobian aren't finite at the start or
             at an accepted step, so no search direction exists.
     """
-    flat0, unravel = ravel_pytree(theta0)
+    flat0, unravel = ravel_floats(theta0)
 
     # Compile the residual and its Jacobian *once*: both are called repeatedly on
     # identically-shaped inputs, so jitting here turns ``max_iter`` recompilations

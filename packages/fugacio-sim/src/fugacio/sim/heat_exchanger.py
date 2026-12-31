@@ -508,7 +508,7 @@ def heat_exchanger(
 
     Raises:
         ValueError: if the specification is missing or ambiguous, or ``flow`` /
-            ``zones`` are invalid.
+            ``zones`` are invalid; or if ``check`` is true and a pressure drop is negative.
         ConvergenceError: if a concrete exchanger fails and ``check`` is true.
     """
     if flow not in ("counter", "parallel"):
@@ -537,7 +537,12 @@ def heat_exchanger(
     if check:
         limits.require_state("heat exchanger", t=t_hot_out)
         limits.require_state("heat exchanger", t=t_cold_out)
+        for dp in (dp_hot, dp_cold):
+            limits.require(
+                jnp.asarray(dp) >= 0.0, "heat exchanger: a pressure drop can't be negative"
+            )
 
+    hot, cold = jax.tree_util.tree_map(lambda x: jnp.asarray(x, dtype=float), (hot, cold))
     pkg_h = resolve_package(hot.components, model_hot if model_hot is not None else model)
     pkg_c = resolve_package(cold.components, model_cold if model_cold is not None else model)
     if duty is not None:
@@ -575,6 +580,9 @@ def heat_exchanger(
     size = jnp.where(open_, q / jnp.where(open_, force, 1.0), jnp.where(q > 0.0, jnp.inf, 0.0))
     if spec == "ua":
         size = jnp.where(miss > 0.0, size, value)
+    report = _report(pkg_h, pkg_c, hot, cold, hot_out, cold_out, q, miss, dt, outside)
+    dropped = (jnp.asarray(dp_hot) >= 0.0) & (jnp.asarray(dp_cold) >= 0.0)
+    report = with_status(report, ~dropped, SolveStatus.INVALID_INPUT)
     result = HeatExchangerResult(
         hot_out=hot_out,
         cold_out=cold_out,
@@ -587,7 +595,7 @@ def heat_exchanger(
         min_approach=smallest(dt),
         hot_curve=t_h,
         cold_curve=t_c,
-        report=_report(pkg_h, pkg_c, hot, cold, hot_out, cold_out, q, miss, dt, outside),
+        report=report,
     )
     if not check:
         return result

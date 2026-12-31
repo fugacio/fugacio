@@ -176,13 +176,15 @@ def lead_lag(
         u: Size of the input step.
 
     Returns:
-        The response at each time.
+        The response at each time. It's zero before the step, and jumps to
+        ``gain * u * tau_lead / tau_lag`` at time zero.
     """
-    t = clamp(t, 0.0)
+    after = clamp(t, 0.0)
     k = jnp.asarray(gain) * jnp.asarray(u)
     tl = jnp.asarray(tau_lead)
     tg = jnp.asarray(tau_lag)
-    return k * (1.0 - (1.0 - tl / tg) * jnp.exp(-t / tg))
+    response = k * (1.0 - (1.0 - tl / tg) * jnp.exp(-after / tg))
+    return jnp.where(jnp.asarray(t) < 0.0, 0.0, response)
 
 
 # --------------------------------------------------------------------------- #

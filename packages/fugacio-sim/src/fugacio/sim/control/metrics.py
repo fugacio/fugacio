@@ -138,9 +138,10 @@ def peak_time(t: Array, y: Array, setpoint: ArrayLike) -> Array:
         Time (s).
     """
     sp = jnp.asarray(setpoint)
-    span, _, stepped = _step(y, sp, y[0])
+    span, deviation, stepped = _step(y, sp, y[0])
     extremum = jnp.where(span >= 0, jnp.argmax(y), jnp.argmin(y))
-    return t[jnp.where(stepped, extremum, jnp.argmax(jnp.abs(y - sp)))]
+    peak = t[jnp.where(stepped, extremum, jnp.argmax(jnp.abs(y - sp)))]
+    return only_if(jnp.isfinite(deviation), peak, t, y, sp)
 
 
 def rise_time(
@@ -180,7 +181,7 @@ def settling_time(
     the same disturbance.
 
     The entry is interpolated between samples. The result is NaN if the record ends
-    outside the band, because the response may never settle.
+    outside the band, because the response may never settle, or if any sample is NaN.
 
     Args:
         t: Times (s), shape ``(n,)``.
@@ -207,7 +208,7 @@ def settling_time(
     drop = jnp.where(start > end, start - end, 1.0)
     entry = t[last] + clamp((start - band) / drop, 0.0, 1.0) * (t[after] - t[last])
     settled = jnp.where(jnp.any(outside), entry, t[0])
-    return only_if(~outside[-1], settled, t, y, sp)
+    return only_if(~outside[-1] & jnp.all(jnp.isfinite(gap)), settled, t, y, sp)
 
 
 def steady_state_error(y: Array, setpoint: ArrayLike) -> Array:

@@ -168,7 +168,7 @@ def heat_stream(
         h: Film heat-transfer coefficient (W/m^2/K).
         name: Optional label.
         model: Property package, which should be the one the flowsheet uses. ``None``
-            means Peng-Robinson with zero ``kij``.
+            means Peng-Robinson over the stream's components.
 
     Returns:
         A `HeatStream`; hot if ``stream.t > t_target``, cold otherwise.

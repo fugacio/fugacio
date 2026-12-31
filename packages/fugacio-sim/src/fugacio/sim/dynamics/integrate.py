@@ -98,7 +98,8 @@ class _Tableau(NamedTuple):
     b: np.ndarray
 
 
-_EULER = _Tableau(np.zeros(1), np.zeros((1, 1)), np.ones(1))
+# The second stage has no weight. It only shows `_Watch` how the slope depends on the state.
+_EULER = _Tableau(np.zeros(2), np.array([[0.0, 0.0], [1.0, 0.0]]), np.array([1.0, 0.0]))
 _RK4 = _Tableau(
     np.array([0.0, 0.5, 0.5, 1.0]),
     np.diag([0.5, 0.5, 1.0], k=-1),
@@ -149,16 +150,13 @@ def _explicit_step(
     """One step of an explicit Runge-Kutta method.
 
     Also returns how far apart the states and the slopes (times ``dt``) of two stages at the
-    same time are, for `_Watch`. They're zero for a method without such stages.
+    same time are, for `_Watch`.
     """
     k = _stages(tableau, f, t, y, dt)
-    moved, change = jnp.zeros_like(y), jnp.zeros_like(y)
     c = tableau.c
-    pairs = [i for i in range(1, len(c)) if c[i] == c[i - 1]]
-    if pairs:
-        i = pairs[-1]
-        moved = dt * (jnp.asarray(tableau.a[i] - tableau.a[i - 1]) @ k)
-        change = dt * (k[i] - k[i - 1])
+    i = max(i for i in range(1, len(c)) if c[i] == c[i - 1])
+    moved = dt * (jnp.asarray(tableau.a[i] - tableau.a[i - 1]) @ k)
+    change = dt * (k[i] - k[i - 1])
     return y + dt * (jnp.asarray(tableau.b) @ k), moved, change
 
 
@@ -293,8 +291,8 @@ class StepSizeWarning(FugacioWarning):
     """A fixed step was too long, so the path is wrong or stops at NaN."""
 
 
-#: Step over the fastest time constant above which `"rk4"` and `"dopri5"` are unstable.
-_LONGEST_STEP = 2.75
+#: Step over the fastest time constant above which each explicit method is unstable.
+_LONGEST_STEP = {"euler": 2.0, "rk4": 2.75, "dopri5": 2.75}
 #: Consecutive unstable steps that count. A short upset can also cause a few.
 _PATIENCE = 10
 
@@ -316,7 +314,7 @@ class _Watch(NamedTuple):
     def start(cls, y0: Array) -> _Watch:
         return cls(jnp.abs(y0), jnp.asarray(0), jnp.asarray(0))
 
-    def update(self, y: Array, moved: Array, change: Array) -> _Watch:
+    def update(self, limit: float, y: Array, moved: Array, change: Array) -> _Watch:
         scale = jnp.maximum(self.scale, jnp.abs(y))
         unit = jnp.where(scale > 0.0, scale, 1.0)
         state = jnp.max(jnp.abs(moved) / unit, initial=0.0)
@@ -324,7 +322,7 @@ class _Watch(NamedTuple):
         ratio = slope / jnp.where(state > 0.0, state, 1.0)
         # Differences near roundoff say nothing. A controller at its limits can hold a loop
         # in a cycle that isn't there, although no step is much beyond the limit.
-        unstable = (slope > 1e-6) & (ratio > _LONGEST_STEP) | (slope > 1e-2) & (ratio > 1.0)
+        unstable = (slope > 1e-6) & (ratio > limit) | (slope > 1e-2) & (ratio > 1.0)
         run = jnp.where(unstable, self.run + 1, 0)
         return _Watch(scale, run, jnp.maximum(self.longest_run, run))
 
@@ -420,7 +418,8 @@ def odeint(
             return t + dt, (_IMPLICIT_STEPPERS[method](f, t, y, dt), watch)
         y, moved, change = _explicit_step(tableau, f, t, y, dt)
         assert watch is not None
-        return t + dt, (y, watch.update(*jax.lax.stop_gradient((y, moved, change))))
+        seen = jax.lax.stop_gradient((y, moved, change))
+        return t + dt, (y, watch.update(_LONGEST_STEP[method], *seen))
 
     def interval(carry: Carry, bounds: tuple[Array, Array]) -> tuple[Carry, Array]:
         t0, t1 = bounds

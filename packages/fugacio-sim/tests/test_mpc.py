@@ -812,3 +812,20 @@ def test_closed_loop_accepts_a_scalar_measurement_and_checks_setpoints() -> None
     assert float(closed_loop_cost(loop)) > 0.0
     with pytest.raises(ValueError, match="setpoints have shape"):
         closed_loop_cost(run(jnp.ones((40, 2))))
+
+
+def test_kalman_filter_with_a_feedthrough_needs_the_input_of_each_measurement() -> None:
+    kf = KalmanFilter(
+        jnp.array([[0.9]]), jnp.eye(1), jnp.eye(1), q=1e-2, r=1e-2, d=jnp.array([[2.0]])
+    )
+    us = jnp.array([[0.0], [1.0], [0.0], [2.0], [1.0], [0.0]])
+    xs = [jnp.zeros(1)]
+    for u in us[:-1]:
+        xs.append(0.9 * xs[-1] + u)
+    states = jnp.stack(xs)
+    ys = states + 2.0 * us
+    start = GaussianState(mean=states[0], cov=0.1 * jnp.eye(1))
+    belief = kf.filter(start, us[:-1], ys[1:], us_now=us[1:])
+    assert jnp.allclose(belief.mean, states[1:], atol=1e-12)
+    with pytest.raises(ValueError, match="pass it as u_now"):
+        kf.step(start, us[0], ys[1])

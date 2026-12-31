@@ -46,7 +46,13 @@ from jax.flatten_util import ravel_pytree
 
 from fugacio.sim.compilation import make_room
 from fugacio.sim.qp import solve_qp_canonical
-from fugacio.thermo._iteration import is_traced, lift_captures, primal_call, while_loop
+from fugacio.thermo._iteration import (
+    is_traced,
+    lift_captures,
+    primal_call,
+    ravel_floats,
+    while_loop,
+)
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, require_converged
 from fugacio.thermo.implicit import implicit_solution
 
@@ -551,8 +557,7 @@ def minimize(
         raise ValueError(f"unknown method {method!r}; choose 'bfgs' or 'newton'")
     if tol <= 0.0 or max_iter < 0:
         raise ValueError("tol must be positive and max_iter must be nonnegative")
-    flat0, unravel = ravel_pytree(x0)
-    flat0 = jnp.asarray(flat0, dtype=float)
+    flat0, unravel = ravel_floats(x0)
     make_room()
     n = flat0.size
     lower, upper = _bounds_to_flat(bounds, unravel, n)
@@ -746,7 +751,7 @@ def argmin(
         method: Name of the method.
         bounds: Lower and upper bounds, each with the structure of ``x0``.
         eq_constraints: Function that's zero at a feasible point.
-        ineq_constraints: Function that's zero or more at a feasible point.
+        ineq_constraints: Function that's zero or less at a feasible point, as in `minimize`.
         tol: Convergence tolerance.
         max_iter: Largest number of iterations.
         jit: Whether to compile the problem.
@@ -956,8 +961,7 @@ def least_squares(
     """
     if tol <= 0.0 or max_iter < 0:
         raise ValueError("tol must be positive and max_iter must be nonnegative")
-    flat0, unravel = ravel_pytree(x0)
-    flat0 = jnp.asarray(flat0, dtype=float)
+    flat0, unravel = ravel_floats(x0)
     n = flat0.size
     lower, upper = _bounds_to_flat(bounds, unravel, n)
 

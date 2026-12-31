@@ -115,26 +115,70 @@ class KalmanFilter:
         )
         return post
 
-    def step(self, state: GaussianState, u: ArrayLike, y: ArrayLike) -> GaussianState:
-        """One predict-then-update cycle (previous posterior, input, new measurement)."""
-        return self.update(self.predict(state, u), y, u)
+    def _input_at(self, u: ArrayLike, u_now: ArrayLike | None) -> ArrayLike:
+        """The input that the measurement sees through ``d``."""
+        if u_now is None and self.d is not None:
+            raise ValueError(
+                "with a feedthrough d, the measurement also depends on the input at the time "
+                "it's made; pass it as u_now"
+            )
+        return u if u_now is None else u_now
 
-    def filter(self, state0: GaussianState, us: Array, ys: Array) -> GaussianState:
+    def step(
+        self,
+        state: GaussianState,
+        u: ArrayLike,
+        y: ArrayLike,
+        *,
+        u_now: ArrayLike | None = None,
+    ) -> GaussianState:
+        """One predict-then-update cycle.
+
+        Args:
+            state: Belief after the previous measurement.
+            u: Input that was held since the previous measurement.
+            y: New measurement.
+            u_now: Input at the time of the new measurement, which a filter with a
+                feedthrough ``d`` needs.
+
+        Returns:
+            Belief after the new measurement.
+
+        Raises:
+            ValueError: If the filter has a ``d`` and ``u_now`` is missing.
+        """
+        return self.update(self.predict(state, u), y, self._input_at(u, u_now))
+
+    def filter(
+        self, state0: GaussianState, us: Array, ys: Array, *, us_now: Array | None = None
+    ) -> GaussianState:
         """Run the filter over input/measurement sequences; return the belief trajectory.
 
-        ``us`` and ``ys`` have a leading time axis of equal length ``T``; the
-        returned `GaussianState` has a leading time axis of length ``T`` on
-        ``mean`` and ``cov``.
+        Args:
+            state0: Belief before the first input.
+            us: Input held before each measurement, with a leading time axis of length ``T``.
+            ys: Measurements, with the same leading axis.
+            us_now: Input at the time of each measurement, which a filter with a
+                feedthrough ``d`` needs.
+
+        Returns:
+            A `GaussianState` whose ``mean`` and ``cov`` have a leading time axis of
+            length ``T``.
+
+        Raises:
+            ValueError: If the filter has a ``d`` and ``us_now`` is missing.
         """
+        us_now = jnp.asarray(self._input_at(us, us_now), dtype=float)
 
         def body(
-            state: GaussianState, uy: tuple[Array, Array]
+            state: GaussianState, now: tuple[Array, Array, Array]
         ) -> tuple[GaussianState, GaussianState]:
-            u, y = uy
-            new = self.step(state, u, y)
+            u, y, u_now = now
+            new = self.step(state, u, y, u_now=u_now)
             return new, new
 
-        _, traj = jax.lax.scan(body, state0, (jnp.asarray(us, float), jnp.asarray(ys, float)))
+        inputs = (jnp.asarray(us, float), jnp.asarray(ys, float), us_now)
+        _, traj = jax.lax.scan(body, state0, inputs)
         return traj
 
     def steady_state_gain(self) -> Array:

@@ -156,3 +156,19 @@ def test_impossible_requests_are_nan() -> None:
     assert jnp.isnan(steam_turbine(1.0, p_in=40e5, t_in=400.0, p_out=1e5).power)
     slope = jax.grad(lambda t: cooling_water(1e6, t_return=t).mass_flow)(300.0)
     assert jnp.isnan(slope)
+
+
+def test_impossible_equipment_gives_nan() -> None:
+    assert jnp.isnan(steam_quality_after_letdown(5e5, 30e5))
+    assert jnp.isnan(condensate_flash_fraction(1e5, 5e5))
+    for efficiency in (1.5, 0.0, -0.5):
+        result = steam_turbine(1.0, p_in=42e5, t_in=673.15, p_out=5e5, efficiency=efficiency)
+        assert jnp.isnan(result.power) and jnp.isnan(result.t_out)
+
+
+def test_many_pressures_go_through_vmap() -> None:
+    pressures = jnp.array([5e5, 11e5])
+    with pytest.raises(ValueError, match=r"p must be one number.*use jax\.vmap"):
+        steam_heating(1e6, p=pressures)
+    flows = jax.vmap(lambda p: steam_heating(1e6, p=p).mass_flow)(pressures)
+    assert float(flows[1]) == pytest.approx(float(steam_heating(1e6, p=11e5).mass_flow))

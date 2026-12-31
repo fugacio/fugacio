@@ -6,7 +6,10 @@ from types import FunctionType, MethodType
 from typing import Any
 
 import jax
+import jax.numpy as jnp
+from jax import Array
 from jax.custom_derivatives import zero_from_primal
+from jax.flatten_util import ravel_pytree
 
 try:
     from jax._src.core import eval_context as _eval_context
@@ -18,6 +21,15 @@ except ImportError:  # pragma: no cover - private module moved
 def is_traced(tree: Any) -> bool:
     """Whether numerical inputs are being staged by a JAX transformation."""
     return any(isinstance(x, jax.core.Tracer) for x in jax.tree_util.tree_leaves(tree))
+
+
+def ravel_floats(tree: Any) -> tuple[Array, Callable[[Array], Any]]:
+    """Ravel unknowns into one vector of floats, and return the function that restores them.
+
+    `jax.flatten_util.ravel_pytree` alone would give each integer in a first estimate back
+    as an integer, so a solver could never change it by a fraction.
+    """
+    return ravel_pytree(jax.tree_util.tree_map(lambda x: jnp.asarray(x, dtype=float), tree))
 
 
 def settled(tree: Any, *, detach: bool = False) -> Any:

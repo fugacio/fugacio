@@ -80,6 +80,10 @@ Some results change too:
 - Where two cases meet, such as a valve that's exactly shut, a component that's absent, or two equal temperatures, a derivative is that of one side. It used to be the average of both in many places, which is right for neither.
 - `nonlinear_mpc` computes exact curvature by default. Pass `method="bfgs"` if you can't differentiate the model twice.
 - A second feed with the same name raises `ValueError` in `EOFlowsheet` and `DynamicFlowsheet` too. The second one used to replace the first.
+- A recycle that grows without limit, because something that enters can't leave, fails with the status `INFEASIBLE` and a message that says so. Such a plant could pass for converged at an enormous flow.
+- `heat_exchanger` raises `ValueError` for a negative `dp_hot` or `dp_cold`.
+- `steam_quality_after_letdown` and `condensate_flash_fraction` give NaN if the pressure rises, and `steam_turbine` if its efficiency isn't above 0 and at most 1.
+- An integer in the first estimate of `minimize`, `least_squares`, or `levenberg_marquardt` counts as a number like any other. It used to stay fixed.
 - Peng-Robinson and SRK mixtures change slightly far above the critical temperature of a component, above 1390 K for nitrogen in Peng-Robinson, where their enthalpy used to jump.
 
 ### Property data and equilibrium
@@ -133,6 +137,7 @@ Some results change too:
 - Bubble temperatures from an equation of state are found when the envelope has another edge below the first boiling point, and saturation points no longer shift if the fractions don't add up to exactly one.
 - Functions that you call directly, such as `flash_lle`, `bubble_temperature_gamma`, `equilibrium`, `solve_qp`, and `dare`, compile once. They used to compile on every call, so a loop over temperatures runs hundreds of times faster.
 - A composition needs one fraction for each component, or you get a `ValueError`. A single number used to count for all of them in some functions, such as `liquid_density`.
+- A temperature, pressure, enthalpy, entropy, or vapor fraction must be one number. An array raises `ValueError`, because an array with as many temperatures as there are components used to be mixed up with them silently. Use `jax.vmap` to calculate many states.
 - `binary_binodal`, `binodal_curve`, and `heterogeneous_azeotrope` find a miscibility gap wherever it lies. They used to miss one that didn't include their default `feed`.
 - `equilibrium` handles reactions that run to completion and feeds that lack a reactant. Dependent reactions, and reactions that don't conserve their elements, raise `ValueError`.
 - An unknown `phase` or fractions that don't add up to 1 raise `ValueError`.
@@ -157,6 +162,7 @@ Some results change too:
 - `moving_horizon_estimate` applies its bounds to every state in the window, not only the first.
 - `ThermalMass` holds a liquid by default and takes its enthalpy from a property package.
 - `nonlinear_mpc` needs `u_prev` when you limit the rate of the inputs.
+- `KalmanFilter.step` and `KalmanFilter.filter` need `u_now` and `us_now` for a model whose input acts on the output directly, that is, one with a `d`. They used to apply the previous input.
 - `settling_time` interpolates between samples, and returns NaN if the record ends outside the band.
 - `step_info` and the metrics recognize a response to a disturbance, which starts at its setpoint. Its overshoot and rise time are NaN, its settling band is a fraction of the largest deviation, and `StepInfo` has a new last field, `peak_deviation`.
 - `OptimizeResult` has a new last field, `at_bound`, so code that unpacks the whole tuple needs one more name.

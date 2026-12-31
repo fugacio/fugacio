@@ -268,11 +268,12 @@ def steam_turbine(
         p_in: Inlet pressure (Pa).
         t_in: Inlet temperature (K); must be superheated vapor.
         p_out: Outlet (back)pressure (Pa).
-        efficiency: Fraction of the ideal enthalpy drop extracted.
+        efficiency: Fraction of the ideal enthalpy drop extracted, above 0 and up to 1.
 
     Returns:
         A `SteamTurbineResult`; differentiable in every argument. The power and the
-        outlet are NaN if ``p_out`` isn't below ``p_in`` or the inlet isn't superheated.
+        outlet are NaN if ``p_out`` isn't below ``p_in``, the inlet isn't superheated, or
+        ``efficiency`` is out of range.
     """
     water = reference_fluid("water")
     mass_flow = jnp.asarray(mass_flow, dtype=float)
@@ -284,7 +285,8 @@ def steam_turbine(
     superheated = ~_can_boil(water, p_inlet) | (
         jnp.asarray(t_in) > saturation_state(water, p=p_inlet).t
     )
-    valid = superheated & (jnp.asarray(p_out) < p_inlet)
+    possible = (jnp.asarray(efficiency) > 0.0) & (jnp.asarray(efficiency) <= 1.0)
+    valid = superheated & possible & (jnp.asarray(p_out) < p_inlet)
     inputs = (p_in, t_in, p_out, efficiency)
     h_out = only_if(valid, h_out, *inputs)
     molar_flow = mass_flow / water.molar_mass
@@ -335,7 +337,7 @@ def steam_quality_after_letdown(
         superheat: Temperature of the supply above saturation (K).
 
     Returns:
-        Vapor quality, or NaN for a superheated outlet.
+        Vapor quality, or NaN for a superheated outlet or a ``p_use`` above ``p_supply``.
     """
     water = reference_fluid("water")
     p_supply = jnp.asarray(p_supply, dtype=float)
@@ -344,7 +346,8 @@ def steam_quality_after_letdown(
     # Naming the phase also works at saturation.
     h_in = state_tp(water, t_in, p_supply, phase="vapor").h
     outlet = state_ph(water, jnp.asarray(p_use, dtype=float), h_in)
-    return only_if(outlet.two_phase, outlet.q, p_supply, p_use, superheat)
+    valid = outlet.two_phase & (jnp.asarray(p_use) <= p_supply) & (jnp.asarray(superheat) >= 0.0)
+    return only_if(valid, outlet.q, p_supply, p_use, superheat)
 
 
 def condensate_flash_fraction(p_trap: ArrayLike, p_flash: ArrayLike) -> Array:
@@ -358,12 +361,13 @@ def condensate_flash_fraction(p_trap: ArrayLike, p_flash: ArrayLike) -> Array:
         p_flash: Pressure of the flash tank (Pa).
 
     Returns:
-        Fraction that becomes vapor.
+        Fraction that becomes vapor. It's NaN if ``p_flash`` is above ``p_trap``.
     """
     water = reference_fluid("water")
     sat = saturation_state(water, p=jnp.asarray(p_trap, dtype=float))
     outlet = state_ph(water, jnp.asarray(p_flash, dtype=float), sat.h_liquid)
-    return only_if(outlet.two_phase, outlet.q, p_trap, p_flash)
+    valid = outlet.two_phase & (jnp.asarray(p_flash) <= jnp.asarray(p_trap))
+    return only_if(valid, outlet.q, p_trap, p_flash)
 
 
 def steam_enthalpy(

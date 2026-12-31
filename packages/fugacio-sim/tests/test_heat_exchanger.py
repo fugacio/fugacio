@@ -376,3 +376,25 @@ def test_steam_hotter_than_the_critical_point_of_the_other_side() -> None:
         result = heat_exchanger(replace(steam, n=steam.n * 9), cold, check=False, **models, **spec)
         assert int(result.report.status) == int(SolveStatus.OUT_OF_DOMAIN)
         assert float(result.cold_out.t) == pytest.approx(513.9, abs=0.1)
+
+
+@pytest.mark.parametrize("side", ["dp_hot", "dp_cold"])
+def test_a_negative_pressure_drop_is_rejected(side) -> None:
+    def exchange(dp, check=True):
+        return heat_exchanger(_hot(), _cold(), duty=1e4, check=check, **{side: dp})
+
+    with pytest.raises(ValueError, match="a pressure drop can't be negative"):
+        exchange(-1e5)
+    assert int(exchange(-1e5, check=False).report.status) == int(SolveStatus.INVALID_INPUT)
+    assert jnp.isnan(jax.jit(lambda dp: exchange(dp).hot_out.p)(-1e5))
+
+
+def test_streams_of_whole_numbers_exchange_heat() -> None:
+    n = jnp.array([1, 2, 3])
+    result = heat_exchanger(Stream(n, 350, 2000000, C), Stream(n, 300, 2000000, C), duty=5000)
+    exact = heat_exchanger(
+        Stream(1.0 * n, jnp.array(350.0), jnp.array(2e6), C),
+        Stream(1.0 * n, jnp.array(300.0), jnp.array(2e6), C),
+        duty=5e3,
+    )
+    assert float(result.ua) == pytest.approx(float(exact.ua))

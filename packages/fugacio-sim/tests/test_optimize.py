@@ -396,3 +396,16 @@ def test_an_objective_with_only_a_reverse_mode() -> None:
 
     res = minimize(f, jnp.array([0.3]))
     assert float(res.x[0]) == pytest.approx(float(jnp.log(2.0)), abs=1e-4)
+
+
+def test_an_integer_in_the_first_estimate_can_change() -> None:
+    start = {"t": 300, "f": 3.0}
+    best = minimize(lambda x, _: (x["t"] - 350.5) ** 2 + (x["f"] - 1.5) ** 2, start)
+    assert float(best.x["t"]) == pytest.approx(350.5)
+    fit = least_squares(lambda x, _: jnp.stack([x["t"] - 350.5, x["f"] - 1.5]), start)
+    assert float(fit.x["t"]) == pytest.approx(350.5)
+
+
+def test_argmin_has_the_signs_of_minimize() -> None:
+    x = argmin(lambda x, _: x**2, 3.0, ineq_constraints=lambda x, _: 1.0 - x)
+    assert float(x) == pytest.approx(1.0)
