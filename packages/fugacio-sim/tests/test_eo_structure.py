@@ -30,7 +30,7 @@ def test_structural_incidence_matches_dense_jacobian_and_reduces_directions():
     tree = fs._initial_unknowns(ctx, names, {}, {"t": 350.0}, fs.feeds, None, 0)
     x, unravel = ravel_pytree(tree)
     residual = fs._residual_fn(ctx, names, {}, unravel)
-    theta = {"params": {"t": 350.0}, "pkg": ctx.package, "feeds": fs.feeds}
+    theta = fs._theta({"t": 350.0}, fs.feeds, ctx.package)
     pattern, labels = fs._incidence(ctx)
     assert labels[:4] == ("out0:n[methane]", "out0:n[ethane]", "out0:temperature", "out0:pressure")
     np.testing.assert_allclose(

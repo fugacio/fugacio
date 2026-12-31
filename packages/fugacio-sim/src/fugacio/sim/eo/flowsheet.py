@@ -155,6 +155,11 @@ def _unpack_stream(vec: Array, components: tuple[str, ...], sc: Scales) -> Strea
     return vector_stream(vec * _stream_scales(components, sc), components)
 
 
+def _present(ctx: Context, theta: Mapping[str, Any]) -> Context:
+    """The context with the property package and the plant size of this solve."""
+    return replace(ctx, model=theta["pkg"], scales=replace(ctx.scales, flow=theta["flow"]))
+
+
 @dataclass
 class EOFlowsheet:
     """Declarative equation-oriented flowsheet.
@@ -510,7 +515,24 @@ class EOFlowsheet:
             for sp in self.specs
             if not isinstance(sp.target, str)
         }
-        return {"params": params, "feeds": feeds, "pkg": pkg, "targets": targets}
+        return {
+            "params": params,
+            "feeds": feeds,
+            "pkg": pkg,
+            "targets": targets,
+            "flow": self._flow_scale(feeds),
+        }
+
+    def _flow_scale(self, feeds: Mapping[str, Stream]) -> Array:
+        """The plant's size (mol/s), from the present feeds, which can be traced.
+
+        With a size fixed when the equations were compiled, the balances of a plant that
+        has become much smaller would be loose.
+        """
+        if self.scales is not None:
+            return jnp.asarray(self.scales.flow, dtype=float)
+        total = jnp.sum(jnp.stack([stream.total for stream in feeds.values()]))
+        return jax.lax.stop_gradient(jnp.where(total > 0.0, total, 1.0))
 
     def _residual_fn(
         self,
@@ -523,7 +545,7 @@ class EOFlowsheet:
 
         def residual(x: Array, theta: Any) -> Array:
             u = unravel(x)
-            current_ctx = replace(ctx, model=theta["pkg"])
+            current_ctx = _present(ctx, theta)
             streams = self._assemble_streams(theta["feeds"], current_ctx, internal, u)
             return self._assemble_residual(streams, u, theta, aux_scales, current_ctx)
 
@@ -642,7 +664,7 @@ class EOFlowsheet:
             ) -> Array:
                 x = jnp.zeros(size, dtype=v.dtype).at[jnp.asarray(indices, dtype=int)].set(v)
                 u = unravel(x)
-                current_ctx = replace(ctx, model=theta["pkg"])
+                current_ctx = _present(ctx, theta)
                 streams = self._assemble_streams(theta["feeds"], current_ctx, internal, u)
                 params = dict(theta["params"])
                 for spec in specs:
@@ -667,17 +689,13 @@ class EOFlowsheet:
             else None
         )
         lower_tree = jax.tree_util.tree_map(lambda x: jnp.full_like(x, -jnp.inf), template)
+        coldest, thinnest = 50.0 / ctx.scales.temperature, 1.0 / ctx.scales.pressure
         for name in internal:
             lower_tree["s"][name] = jnp.concatenate(
                 [
                     jnp.zeros(ctx.n_components),
-                    jnp.array(
-                        [
-                            50.0 / ctx.scales.temperature,
-                            1.0 / ctx.scales.pressure,
-                        ]
-                    ),
-                    jnp.full(ctx.n_components, -1.0 / ctx.scales.flow),
+                    jnp.array([coldest, thinnest]),
+                    jnp.full(ctx.n_components, -1.0),
                 ]
             )
         lower = ravel_pytree(lower_tree)[0]
@@ -732,13 +750,14 @@ class EOFlowsheet:
         self, params = self._named(params)
         plan = self._get_plan(params, 0, 1e-10, 60)
         pkg = resolve_package(self._components(), self.model)
-        ctx = replace(plan.ctx, model=pkg)
+        theta = self._theta(params, self.feeds, pkg)
+        ctx = _present(plan.ctx, theta)
         u = self._initial_unknowns(
             ctx, plan.internal, plan.aux_scales, params, self.feeds, guess, 0
         )
         x = ravel_pytree(u)[0]
         residual = self._residual_fn(ctx, plan.internal, plan.aux_scales, plan.unravel)
-        jac = np.asarray(jax.jacrev(residual)(x, self._theta(params, self.feeds, pkg)))
+        jac = np.asarray(jax.jacrev(residual)(x, theta))
         labels = self.equation_labels(ctx)
         variables = tuple(
             f"{jax.tree_util.keystr(path)}[{i}]"
@@ -879,7 +898,7 @@ class EOFlowsheet:
                 (params, self.feeds, pkg, guess)
             )
             u0 = self._initial_unknowns(
-                replace(plan.ctx, model=raw_pkg),
+                _present(plan.ctx, {"pkg": raw_pkg, "flow": theta["flow"]}),
                 plan.internal,
                 plan.aux_scales,
                 raw_params,
@@ -897,7 +916,7 @@ class EOFlowsheet:
             # A distant earlier solution mustn't decide whether this one is found.
             x_star, solve_report = plan.newton(sweep(), theta)
 
-        ctx = replace(plan.ctx, model=pkg)
+        ctx = _present(plan.ctx, theta)
         u = plan.unravel(x_star)
         streams = self._assemble_streams(self.feeds, ctx, plan.internal, u)
         aux = {k: u["a"][k] * plan.aux_scales[k] for k in plan.aux_scales}
