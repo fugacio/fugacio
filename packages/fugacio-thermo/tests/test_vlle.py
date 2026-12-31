@@ -209,3 +209,24 @@ def test_an_azeotrope_near_the_end_of_the_gap_is_found() -> None:
     # The liquids keep their order, and grow alike.
     assert bool(jnp.all(gap > 0.0)) and bool(jnp.all(jnp.diff(gap) < 0.0))
     assert float(jnp.max(residual)) < 1e-8
+
+
+def test_the_vapor_is_the_light_phase() -> None:
+    # The iteration carries the phases past each other here.
+    names = ["methane", "n-hexane", "water"]
+    arrays = comp.component_arrays(names)
+    pkg = cubic_package(
+        arrays["tc"],
+        arrays["pc"],
+        arrays["omega"],
+        ideal_gas_coeffs([comp.get(name) for name in names]),
+        kij=kij_from_database(names),
+    )
+    z = jnp.array([0.17979139677277595, 0.10477359886427437, 0.7154350043629497])
+    solved = flash_vlle_package_with_info(pkg, 300.0, 2.0e6, z)
+    assert bool(solved.report.converged)
+    result = solved.value
+    assert float(result.y[0]) > 0.95
+    assert float(result.beta_v) == pytest.approx(0.1723, abs=1e-3)
+    total = result.beta_v * result.y + result.beta_l1 * result.x_i + result.beta_l2 * result.x_ii
+    assert jnp.allclose(total, z, atol=1e-9)

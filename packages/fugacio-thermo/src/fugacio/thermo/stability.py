@@ -57,8 +57,8 @@ class StabilityResult(NamedTuple):
     Attributes:
         stable: ``True`` if no trial phase reached a distance below ``-tol``.
         tpd: The most negative reduced tangent-plane distance observed.
-        trial: The final (normalized) composition of the most negative trial, a
-            ready initial guess for the incipient phase of an unstable feed.
+        trial: The (normalized) composition with that distance, a ready initial guess
+            for the incipient phase of an unstable feed.
         branch: Index of the trial branch that produced ``trial`` (for package
             tests, 0 is liquid-like and 1 is vapor-like).
         converged: Whether every trial reached a finite stationary point. A
@@ -84,7 +84,9 @@ class _Search(NamedTuple):
     length: Array
     w: Array  # normalized composition of ``point``, and ln W of its substitution
     target: Array
+    distance: Array  # of ``w``, and the lowest one seen, with its composition
     lowest: Array
+    best: Array
     settled: Array  # whether ``point`` is stationary, or can't be evaluated
 
 
@@ -162,7 +164,7 @@ def tpd_search(
         held = lax.stop_gradient(held)
         return lambda w: lifted(w, held)
 
-    def trial(fn: LnCoeffFn, w0: Array) -> tuple[Array, Array, Array]:
+    def trial(fn: LnCoeffFn, w0: Array) -> tuple[Array, Array, Array, Array]:
         """One start. The loop evaluates ``fn`` once per pass, in one place.
 
         Michelsen's modified tangent-plane distance, ``1 + sum W (ln W + ln coeff - d - 1)``,
@@ -186,6 +188,7 @@ def tpd_search(
             value = 1.0 + jnp.sum(amount * (gap - 1.0))
             slope = 0.5 * state.trial * gap
             distance = jnp.sum(w * gap) - jnp.log(total)
+            best = jnp.where(distance < state.lowest, w, state.best)
             lowest = jnp.fmin(state.lowest, distance)
             # Damped successive substitution comes first: it scales trace components well.
             target = jnp.clip(d - ln_coeff, -690.0, 50.0)
@@ -207,10 +210,10 @@ def tpd_search(
             rho = jnp.where(usable, 1.0 / jnp.where(usable, curvature, 1.0), 0.0)
             left = jnp.eye(n) - rho * jnp.outer(step, change)
             inverse = left @ state.inverse @ left.T + rho * jnp.outer(step, step)
-            point, value, slope, w, target = jax.tree_util.tree_map(
+            point, value, slope, w, target, distance = jax.tree_util.tree_map(
                 lambda new, old: jnp.where(accepted, new, old),
-                (state.trial, value, slope, w, target),
-                (state.point, state.value, state.slope, state.w, state.target),
+                (state.trial, value, slope, w, target, distance),
+                (state.point, state.value, state.slope, state.w, state.target, state.distance),
             )
             fresh = -inverse @ slope
             limit = _LONGEST_STEP / jnp.maximum(jnp.max(jnp.abs(fresh)), 1e-300)
@@ -222,27 +225,31 @@ def tpd_search(
             error = jnp.max(jnp.abs(w - jax.nn.softmax(jnp.where(support, target, -jnp.inf))))
             settled = ~(error > _STATIONARY)
             return i + 1, _Search(
-                following, point, value, slope, inverse, direction, length, w, target, lowest,
-                settled,
+                following, point, value, slope, inverse, direction, length, w, target, distance,
+                lowest, best, settled,
             )  # fmt: skip
 
         a0 = 2.0 * jnp.sqrt(w0)
         zero = jnp.zeros(n)
         start = _Search(
             a0, a0, jnp.asarray(jnp.inf), zero, jnp.eye(n), zero, jnp.asarray(1.0), w0, zero,
-            jnp.asarray(jnp.inf), jnp.asarray(False),
+            jnp.asarray(jnp.inf), jnp.asarray(jnp.inf), w0, jnp.asarray(False),
         )  # fmt: skip
         _, end = lax.while_loop(open_, body, (jnp.asarray(0), start))
         final = jax.nn.softmax(jnp.where(support, end.target, -jnp.inf))
         ok = (jnp.max(jnp.abs(end.w - final)) <= tol) & jnp.all(jnp.isfinite(end.w))
-        # A nonfinite trial (a branch that doesn't exist at this state) offers no
-        # evidence of a split, but it does leave the verdict unestablished.
-        return jnp.where(jnp.isfinite(end.lowest), end.lowest, jnp.inf), end.w, ok
+        # The search can pass a lower point than the one it settles on. A nonfinite trial (a
+        # branch that doesn't exist at this state) offers no evidence of a split, but it does
+        # leave the verdict unestablished.
+        settled = end.distance <= end.lowest + 1e-10 * (1.0 + jnp.abs(end.lowest))
+        found = jnp.where(settled, end.w, end.best)
+        return jnp.where(settled, end.distance, end.lowest), found, ok, ok & settled
 
     results = [jax.vmap(partial(trial, detached(fn)))(starts) for fn in branches]
     distances = jnp.stack([r[0] for r in results])
     trials = jnp.stack([r[1] for r in results])
     oks = jnp.stack([r[2] for r in results])
+    stationary = jnp.stack([r[3] for r in results])
     flat = jnp.argmin(distances)
     branch, start = jnp.unravel_index(flat, distances.shape)
     found = lax.stop_gradient(
@@ -275,7 +282,7 @@ def tpd_search(
         found.tpd,
         found.trial,
         (potentials, branch, traces, support),
-        oks[branch, start],
+        stationary[branch, start],
     )
     return found._replace(tpd=tpd)
 

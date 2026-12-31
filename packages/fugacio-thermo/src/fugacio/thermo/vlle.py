@@ -295,6 +295,35 @@ def flash_vlle_with_info(
     return VLLESolveResult(gate_tree(value, report.converged, theta), report)
 
 
+def _by_volume(value: VLLEResult, pkg: PropertyPackage, t: Array, p: Array) -> VLLEResult:
+    """The same phases, with the one of the largest molar volume as the vapor.
+
+    The iteration can move the phases past each other. A phase with a single density root
+    satisfies the equations under any label.
+    """
+
+    def volume(w: Array) -> Array:
+        w = jax.lax.stop_gradient(w)
+        both = jnp.stack([pkg.volume(t, p, w, phase=b) for b in ("liquid", "vapor")])
+        gibbs = jnp.stack([pkg.ln_phi(t, p, w, phase=b) @ w for b in ("liquid", "vapor")])
+        return both[jnp.argmin(jnp.where(jnp.isfinite(gibbs), gibbs, jnp.inf))]
+
+    phases = jnp.stack([value.y, value.x_i, value.x_ii])
+    amounts = jnp.stack([value.beta_v, value.beta_l1, value.beta_l2])
+    vapor = jnp.argmax(jax.vmap(volume)(phases))
+    order = jnp.stack([vapor, jnp.where(vapor == 1, 0, 1), jnp.where(vapor == 2, 0, 2)])
+    phases, amounts = phases[order], amounts[order]
+    return VLLEResult(
+        beta_v=amounts[0],
+        beta_l1=amounts[1],
+        beta_l2=amounts[2],
+        y=phases[0],
+        x_i=phases[1],
+        x_ii=phases[2],
+        three_phase=value.three_phase,
+    )
+
+
 @compile_function("tol", "max_iter")
 def flash_vlle_package_with_info(
     pkg: PropertyPackage,
@@ -401,6 +430,7 @@ def flash_vlle_package_with_info(
         )
 
     value, report = _solve_three_phases(k_values, theta, z, jnp.stack([kv0, kl0]), tol, max_iter)
+    value = _by_volume(value, pkg, t0, p0)
     # Two copies of one phase also balance, and so do phases that would rather merge.
     found = jnp.stack([value.y, value.x_i, value.x_ii])
     apart = jnp.min(jnp.max(jnp.abs(found - jnp.roll(found, 1, axis=0)), axis=1))

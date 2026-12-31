@@ -146,7 +146,7 @@ split.x_ii  # [0.0022, 0.9978]
 split.psi   # 0.4996 of the feed is in the second liquid
 ```
 
-The solver tests stability first. A stable feed comes back as one phase with `psi` equal to 0, and an unstable feed starts from its most negative trial phase. If the two phases still collapse onto each other, `flash_lle` returns NaN, and `flash_lle_with_info` reports `TRIVIAL`.
+The solver tests stability first. A stable feed comes back as one phase with `psi` equal to 0, and an unstable feed starts from its most negative trial phase. Then it tests the two liquids. If they would split again, or if the iteration failed, it lowers the Gibbs energy from the new trial phase until they're stable. A feed that really forms three liquids gives NaN, and `flash_lle_with_info` reports `INFEASIBLE`.
 
 | To find | Use |
 | --- | --- |
@@ -232,7 +232,7 @@ The method matters more here than anywhere else. The parameters of NRTL and UNIQ
 
 ## Test phase stability
 
-A vapor-liquid flash looks for one vapor and one liquid, from several starting points, and returns the split with the lowest Gibbs energy, or one phase if that's lower. It can't return two liquids. If the mixture really forms them, the answer is the best that one vapor and one liquid can do, but it isn't the equilibrium. A tangent-plane stability test catches that. It asks whether a small amount of some other phase would lower the Gibbs energy:
+A vapor-liquid flash looks for one vapor and one liquid, from several starting points, and returns the split with the lowest Gibbs energy, or one phase if that's lower. If the mixture really forms two liquids and a vapor, the answer is the best that two phases can do, but it isn't the equilibrium. A tangent-plane stability test catches that. It asks whether a small amount of some other phase would lower the Gibbs energy:
 
 ```python
 import jax.numpy as jnp

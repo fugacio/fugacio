@@ -91,7 +91,8 @@ def vapor_pressure_limit(
     with that liquid, and win or lose by the error of the cubic equation. So the fugacity
     coefficients stay at their last values, and the vapor's fugacity keeps rising with
     pressure. A dense phase that's mostly dissolved gases, such as liquid carbon dioxide
-    beside water, has no other description, and it keeps the equation's root.
+    beside water, has no other description. It keeps the equation's root, provided that the
+    gases alone would be dense at this pressure too.
 
     Args:
         eos: Cubic equation of state.
@@ -109,8 +110,12 @@ def vapor_pressure_limit(
     """
     p = jnp.asarray(p, dtype=float)
     limit = vapor_limit_pressure(eos, t, y, tc, pc, omega, kij=kij)
-    liquid = jnp.sum(jnp.where(condensable, y, 0.0)) > 0.5 * jnp.sum(y)
-    return jnp.where(liquid & (limit < p), limit, p)
+    gases = jnp.where(condensable, 0.0, y)
+    total = jnp.sum(gases)
+    share = jnp.where(total > 0.0, total, 1.0)
+    alone = vapor_limit_pressure(eos, t, gases / share, tc, pc, omega, kij=kij)
+    dense = (total >= 0.5 * jnp.sum(y)) & (p > jax.lax.stop_gradient(alone))
+    return jnp.where(~dense & (limit < p), limit, p)
 
 
 def _vapor_phase(
