@@ -46,3 +46,17 @@ def test_a_stable_liquid_beside_a_miscibility_gap_is_established(t: float) -> No
     split = jax.jit(jax.vmap(lambda w: flash_lle_with_info(model, t, w)))(z)
     assert bool(jnp.all(split.report.converged))
     assert jnp.array_equal(split.value.psi == 0.0, found.stable)
+
+
+def test_the_second_derivative_follows_the_trial_phase() -> None:
+    model = nrtl_from_database(["water", "1-butanol"])
+    z = jnp.array([0.8, 0.2])
+
+    def slope(t: jax.Array) -> jax.Array:
+        return jax.grad(lambda q: liquid_stability(model, q, z).tpd)(t)
+
+    expected = float(slope(330.5) - slope(329.5))
+    assert float(jax.grad(slope)(330.0)) == pytest.approx(expected, rel=1e-3)
+    assert float(jax.hessian(lambda q: liquid_stability(model, q, z).tpd)(330.0)) == pytest.approx(
+        expected, rel=1e-3
+    )

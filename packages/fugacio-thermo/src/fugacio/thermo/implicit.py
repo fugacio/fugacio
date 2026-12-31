@@ -334,6 +334,51 @@ def attach_derivative(function: ResidualFn, value: Array, params: Any) -> Array:
     return attach_rule(partial(_parameter_direction, function), value, params)
 
 
+def stationary_value(
+    function: Callable[[tuple[Array, Array], Any], Array],
+    residual: ResidualFn,
+    value: Array,
+    point: Array,
+    params: Any,
+    valid: Array,
+) -> Array:
+    """Return ``value``, the least or greatest value of a function, with its derivatives.
+
+    The function doesn't change with ``point`` to first order, so its first derivative holds
+    the point fixed and costs no linear solve. The second derivative needs the movement of
+    the point, which ``residual`` gives.
+
+    Args:
+        function: Function of ``((value, point), params)`` that is stationary in the point.
+        residual: System ``residual(point, params)`` that the point solves.
+        value: The detached value.
+        point: The detached point.
+        params: Differentiable parameters of both functions.
+        valid: Whether the point solves the system; if not, a second derivative is NaN.
+
+    Returns:
+        ``value``, with its derivatives with respect to ``params``.
+    """
+    function, declared = lift_captures(function, (value, point), params)
+    residual, joint = lift_captures(residual, point, params)
+    rule = partial(_stationary_rule, function, residual)
+    return attach_rule(rule, value, (declared, joint, point, valid))
+
+
+def _stationary_rule(
+    function: Callable[[tuple[Array, Array], Any], Array],
+    residual: ResidualFn,
+    value: Array,
+    inputs: tuple[Any, Any, Array, Array],
+    directions: tuple[Any, Any, Any, Any],
+) -> Array:
+    declared, joint, point, valid = inputs
+    moving = implicit_solution(residual, point, joint, valid)
+    return _parameter_direction(
+        lambda _, params: function((value, moving), params), value, declared, directions[0]
+    )
+
+
 def _gated_root_tangent(tangent: Array, valid: Array, theta_dot: Any) -> Array:
     """Poison a failed root's parameters too: its residual may ignore some of them."""
     dots = [

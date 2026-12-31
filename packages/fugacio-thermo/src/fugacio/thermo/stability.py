@@ -40,7 +40,7 @@ from jax import Array, lax
 from fugacio.thermo._iteration import lift_captures
 from fugacio.thermo._kernel import compile_function
 from fugacio.thermo.activity.models import ActivityModel
-from fugacio.thermo.implicit import attach_derivative
+from fugacio.thermo.implicit import stationary_value
 
 ArrayLike = Array | float
 LnCoeffFn = Callable[[Array], Array]
@@ -255,18 +255,29 @@ def tpd_search(
         )
     )
 
-    def distance(tpd: Array, params: tuple[Array, ...]) -> Array:
-        potentials, w, branch, traces, support = params
+    def stationarity(w: Array, params: tuple[Array, ...]) -> Array:
+        potentials, branch, _, support = params
+        ln_coeff = jnp.stack([fn(w) for fn in branches])[branch]
+        return w - jax.nn.softmax(jnp.where(support, potentials - ln_coeff, -jnp.inf))
+
+    def distance(state: tuple[Array, Array], params: tuple[Array, ...]) -> Array:
+        tpd, w = state
+        potentials, branch, traces, support = params
         gap = jnp.stack([fn(w) for fn in branches])[branch] - potentials
         # A trace of an absent component enters the trial phase in proportion to its amount.
         taken = jnp.exp(lax.stop_gradient(jnp.where(support, -jnp.inf, tpd - gap)))
         return jnp.sum(jnp.where(support, w * gap, -taken * traces))
 
     traces = jnp.zeros(n) if z is None else jnp.asarray(z, dtype=float)
-    lifted, params = lift_captures(
-        distance, found.tpd, (potentials, found.trial, branch, traces, support)
+    tpd = stationary_value(
+        distance,
+        stationarity,
+        found.tpd,
+        found.trial,
+        (potentials, branch, traces, support),
+        oks[branch, start],
     )
-    return found._replace(tpd=attach_derivative(lifted, found.tpd, params))
+    return found._replace(tpd=tpd)
 
 
 def enrichment_starts(z: Array, *, strength: float = 0.95) -> Array:
