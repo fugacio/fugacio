@@ -420,7 +420,7 @@ def stoichiometric_reactor(
     system.check_package(pkg)
     if conversion is not None:
         keys = _key_reactants(system, key)
-        amount = _f(conversion)
+        amount = jnp.asarray(conversion, dtype=float)
         if amount.shape not in ((), (1,), (count,)):
             raise ValueError(f"conversion needs one entry per reaction ({count})")
         amount = jnp.broadcast_to(amount, (count,))
