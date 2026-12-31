@@ -54,6 +54,7 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | `pressure=` in `steam_heating`, `cooling_water`, `steam_enthalpy`, and `saturated_steam_temperature`; `temperature=` in `steam_enthalpy` | `p=` and `t=`, as in the unit operations |
 | `from fugacio.sim import Flash`, and the other equation-oriented blocks, with `Block`, `Context`, and `Scales` | `from fugacio.sim.eo import Flash`. `EOFlowsheet` is still in both |
 | `cylinder_volume`, `vapor_molar_volume_ideal`, `CEPCI_REF`, and `TEAR_METHODS` from `fugacio.sim` | Import them from `fugacio.sim.economics`, and `TEAR_METHODS` from `fugacio.sim.flowsheet` |
+| `method="broyden"` for a recycle, and `recycle_method="broyden"` for a saved case | `"anderson"`, the new default |
 | `--overrides` on `fugacio study` commands | Put the overrides in the study file; the option always failed |
 
 Some results change too:
@@ -80,10 +81,26 @@ Some results change too:
 - `minimize`, `argmin`, and `least_squares` use new methods that scale the problem themselves. Remove any scaling that you added to help them. Their `tol` is now relative.
 - `argmin` raises when an optimization fails under `jax.grad` too, instead of returning NaN derivatives. Compiled code still gets NaN.
 - A failed solve in compiled code has NaN derivatives everywhere. Some, such as those of a flowsheet or a column, used to be zero.
+- One failed member of a batch no longer turns the gradients of the others into NaN under `jax.vmap`, as long as you mask its result, for example with `jnp.where`.
+- `mix` carries the derivative of a stream that starts to flow, enthalpy included. An empty inlet used to count for its flow but not its heat.
+- `LHHW` rates respond to an adsorption constant of zero, and a `DynamicFlash` responds to opening a closed draw. Both derivatives used to be zero.
+- An implicit time step that fails gives NaN derivatives, and the integrators promote a single-precision state to double precision.
 - Where two cases meet, such as a valve that's exactly shut, a component that's absent, or two equal temperatures, a derivative is that of one side. It used to be the average of both in many places, which is right for neither.
 - `nonlinear_mpc` computes exact curvature by default. Pass `method="bfgs"` if you can't differentiate the model twice.
 - A recycle that's torn behind a compressor starts by itself. The first pass began with an empty stream at the feed's pressure there, and failed with an error about raising the pressure.
+- `heat_exchanger` divides the exchanger into 4 `zones` by default, not 1, and again at each bubble and dew point. A boiling or condensing stream gets a larger `ua`, and a `min_approach` that holds at the pinch too. With a single zone, the two curves could cross unnoticed. Pass `zones=1` for the old numbers; you get a warning if the curves cross. The result has a new field, `duty_fraction`, with the size of each section.
+- `flash_drum` and `adiabatic_flash` give NaN in compiled code if they'd raise the pressure. Only a direct call used to refuse that.
+- `rigorous_column` raises `ValueError` for a feed below the pressure of its stage. It used to accept one, as if a pump came for free.
+- `decanter` warns if a product would boil away whole. It used to warn only near the boiling point.
+- A temperature or a pressure that looks like another unit gets an `UnlikelyStateWarning`, and a temperature above 10,000 K is an error.
+- The interest rate of `capital_recovery_factor`, `annualized_capital`, and `total_annual_cost` can't be above 1. Give 0.1 for 10%.
+- The optimization study of a saved case says what stopped it, and a comparison says whether the property package, the solver, or the acceptance policy differs.
 - A second feed with the same name raises `ValueError` in `EOFlowsheet` and `DynamicFlowsheet` too. The second one used to replace the first.
+- Recycles use Anderson acceleration by default. Hard loops take a fraction of the passes that Broyden's method needed, and some converge that used to stall.
+- A `guess` for a flowsheet can come from other operating pressures. A unit that would have to raise the pressure of the old stream used to refuse the new plant.
+- The optimization study of a saved case follows the pressure limits of its units as constraints. It used to run into them, stop short of the optimum, and fail.
+- `rigorous_column` with two specifications of one product starts again from other reflux ratios if the first search stalls.
+- `purity` and other targets that a column misses are printed with as many digits as it takes to tell them from the result.
 - A recycle that grows without limit, because something that enters can't leave, fails with the status `INFEASIBLE` and a message that says so. Such a plant could pass for converged at an enormous flow.
 - `heat_exchanger` raises `ValueError` for a negative `dp_hot` or `dp_cold`.
 - `steam_quality_after_letdown` and `condensate_flash_fraction` give NaN if the pressure rises, and `steam_turbine` if its efficiency isn't above 0 and at most 1.

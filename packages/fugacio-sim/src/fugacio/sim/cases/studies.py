@@ -15,6 +15,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from fugacio.sim.cases.quantities import (
+    PRESSURE,
     TEMPERATURE,
     CaseValidationError,
     boolean,
@@ -27,13 +28,17 @@ from fugacio.sim.cases.quantities import (
     unit_for,
 )
 from fugacio.sim.cases.reports import failure_reason
-from fugacio.sim.cases.results import CaseRun, compare_runs, sealed
+from fugacio.sim.cases.results import CaseRun, compare_runs, pressure_limits, sealed
 from fugacio.sim.cases.runtime import CaseRunner
 from fugacio.sim.cases.schema import sequence
 from fugacio.sim.cases.workspace import CaseWorkspace
 from fugacio.sim.optimize import minimize
 from fugacio.thermo.diagnostics import SolveStatus
 from fugacio.thermo.sensitivity import derivative_strategy, linearize
+
+#: Distance that an optimum keeps from a pressure limit, relative to the highest pressure.
+#: It's far above the roundoff of a step, and far below anything that matters.
+_WALL_CLEARANCE = 1e-8
 
 _OPTIMIZER_MESSAGES = {
     SolveStatus.CONVERGED: "The design meets the optimality conditions.",
@@ -646,6 +651,14 @@ def optimize(
     if release_caches:
         jax.clear_caches()
         gc.collect()
+    # Pressures that no unit can pass, which only a pressure among the variables can reach.
+    walls = [
+        (d, i)
+        for d in runner.units
+        for i in range(len(pressure_limits(d, initialization.streams, values)))
+        if any(unit_for(runner.parameters[k].unit).dimension == PRESSURE for k in names)
+    ]
+    typical = max(float(s.p) for s in initialization.streams.values())
 
     def evaluate(x: Any) -> tuple[Any, Any]:
         e = runner.evaluate(
@@ -656,6 +669,10 @@ def optimize(
             jnp.asarray([sign * e.metrics[objective], *(e.metrics[c["metric"]] for c in limits)])
             / scales
         )
+        left = {d.name: pressure_limits(d, e.streams, e.parameters) for d, _ in walls}
+        vector = jnp.concatenate(
+            [vector, jnp.asarray([left[d.name][i][1] / typical for d, i in walls])]
+        )
         ok = jnp.all(jnp.asarray([r.converged for r in e.reports.values()])) & jnp.all(
             jnp.isfinite(vector)
         )
@@ -664,6 +681,7 @@ def optimize(
     jacobian = _directional_jacobian(
         evaluate, mode=derivative_mode, batch_size=derivative_batch_size, recorder=recorder
     )
+    size = 1 + len(limits) + len(walls)
     cached_x: np.ndarray | None = None
     cached: tuple[np.ndarray, np.ndarray] | None = None
 
@@ -698,7 +716,7 @@ def optimize(
         )
         if not valid:
             # The optimizer rejects a nonfinite trial and takes a shorter step.
-            v = np.full(1 + len(limits), np.nan)
+            v = np.full(size, np.nan)
             j = np.full((len(v), len(names)), np.nan)
         cached_x, cached = x.copy(), (v, j)
         return cached
@@ -708,7 +726,7 @@ def optimize(
     @jax.custom_jvp
     def trial(x: Any) -> Any:
         if isinstance(x, jax.core.Tracer):  # Only the shape matters here.
-            return jnp.zeros(1 + len(limits))
+            return jnp.zeros(size)
         return jnp.asarray(point(x)[0])
 
     @trial.defjvp
@@ -723,15 +741,30 @@ def optimize(
     def excess(rows: np.ndarray) -> Any:
         return lambda x, _: direction[rows] * (trial(x)[1 + rows] - targets[rows])
 
+    # Then only the limits that the variables move are left.
+    first, slopes = point(x0)
+    moving = [bool(np.any(slope)) for slope in slopes[1 + len(limits) :]]
+    kept = np.asarray([True] * (1 + len(limits)) + moving)
+    walls = list(itertools.compress(walls, moving))
+    size, cached = int(kept.sum()), (first[kept], slopes[kept])
+    strategy = _strategy(len(names), size, derivative_mode, derivative_batch_size)
+
+    def inequalities(x: Any, _: Any) -> Any:
+        return jnp.concatenate(
+            [excess(bounded)(x, _), _WALL_CLEARANCE - trial(x)[1 + len(limits) :]]
+        )
+
     # Hold the constraints well inside the tolerances that the study is judged by.
-    steepest = np.max(np.abs(point(x0)[1][1:]), axis=1, initial=0.0) * np.asarray(scales[1:])
+    steepest = np.max(np.abs(slopes[1 : 1 + len(limits)]), axis=1, initial=0.0) * np.asarray(
+        scales[1:]
+    )
     allowed = [c["tolerance"] / g for c, g in zip(limits, steepest, strict=True) if g > 0]
     solved = minimize(
         lambda x, _: trial(x)[0],
         jnp.asarray(x0),
         bounds=(0.0, 1.0),
         eq_constraints=excess(equal) if equal.size else None,
-        ineq_constraints=excess(bounded) if bounded.size else None,
+        ineq_constraints=inequalities if bounded.size or walls else None,
         tol=float(np.clip(0.1 * min(allowed, default=1.0), 1e-10, 1e-6)),
         max_iter=max_iterations,
         jit=False,
@@ -739,7 +772,7 @@ def optimize(
     solution = np.asarray(solved.x)
     trial_values, final_derivatives = point(solution)
     status = SolveStatus(int(solved.report.status))
-    optimizer = {
+    optimizer: dict[str, Any] = {
         "method": "SQP",
         "success": bool(solved.converged),
         "status": status.name.lower(),
@@ -749,6 +782,18 @@ def optimize(
     }
     final_numerical = history[-1]["numerically_accepted"]
     final_values = {**values, **within(solution)}
+    rejected = [
+        np.asarray(h["normalized_variables"]) for h in history if not h["numerically_accepted"]
+    ]
+    if rejected and not optimizer["success"]:
+        # The optimizer can't see a limit that makes a trial fail. Say which one it ran into.
+        nearest = within(min(rejected, key=lambda x: float(np.max(np.abs(x - solution)))))
+        try:
+            reason = failure_reason(runner.run(_overrides(runner, {**values, **nearest})))
+        except (ValueError, RuntimeError, ArithmeticError) as exc:
+            reason = str(exc)
+        if reason:
+            optimizer["message"] += f" A trial next to it failed: {reason}."
     if release_caches:
         jax.clear_caches()
         gc.collect()
@@ -783,7 +828,7 @@ def optimize(
     # A shadow price is the derivative of the best objective with respect to a limit.
     shadow = np.zeros(len(limits))
     shadow[equal] = solved.multipliers.equality
-    shadow[bounded] = solved.multipliers.inequality
+    shadow[bounded] = solved.multipliers.inequality[: bounded.size]
     units = {k: m["unit"] for k, m in runner.document["metrics"].items()}
 
     def price(slope: float, unit: str) -> dict[str, Any]:
@@ -825,9 +870,23 @@ def optimize(
         )
         if float(m[i]) > 0
     ]
+    operating_limits = [
+        {
+            "unit": d.name,
+            "limit": pressure_limits(d, initialization.streams, values)[i][0],
+            "left_si": float(left) * typical,
+            "active": bool(m > 0),
+        }
+        for (d, i), left, m in zip(
+            walls,
+            trial_values[1 + len(limits) :],
+            solved.multipliers.inequality[bounded.size :],
+            strict=True,
+        )
+    ]
     # Re-solving the final candidate cold makes a seed-dependent branch change
     # visible. Numerical trial metrics cannot silently replace the audited run.
-    trial_metrics = trial_values * np.asarray(scales)
+    trial_metrics = trial_values[: 1 + len(limits)] * np.asarray(scales)
     trial_metrics[0] *= sign
     initialization_checks = []
     for i, metric in enumerate([objective, *(c["metric"] for c in limits)]):
@@ -859,6 +918,7 @@ def optimize(
                 "accepted": valid,
                 "baseline_id": baseline.run_id,
                 "candidate_id": candidate.run_id,
+                "candidate_failure": failure_reason(candidate),
                 "derivatives": strategy,
                 "initialization": "accepted_baseline; final candidate starts cold",
                 "initialization_checks": initialization_checks,
@@ -870,6 +930,7 @@ def optimize(
                 "optimizer": optimizer,
                 "feasibility": feasibility,
                 "active_bounds": active_bounds,
+                "operating_limits": operating_limits,
                 "history": history,
                 "comparison": compare_runs(baseline, candidate),
                 "scope": (

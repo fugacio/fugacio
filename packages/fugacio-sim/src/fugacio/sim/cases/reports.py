@@ -11,6 +11,7 @@ from typing import Any
 
 from fugacio.sim.cases.quantities import UNITS, is_temperature
 from fugacio.sim.cases.results import NO_INLET, CaseRun, verify_artifact
+from fugacio.sim.unit_limits import unlikely_state
 from fugacio.thermo.components import get
 from fugacio.thermo.diagnostics import SolveStatus
 
@@ -163,6 +164,11 @@ def render_report(run: CaseRun) -> str:
         lines += _table(["Parameter", "Unit", "Set by", "Value"], rows, numeric=1)
     components = list(d["case"]["components"])
     molar_masses = [get(c).mw * 1e-3 for c in components]
+    unlikely = [
+        f"- Stream {_cell(k)}: {phrase}."
+        for k, st in d["streams"].items()
+        for phrase in unlikely_state(components, t=st["temperature_k"], p=st["pressure_pa"])
+    ]
     lines += [
         "",
         "## Streams",
@@ -193,6 +199,8 @@ def render_report(run: CaseRun) -> str:
             _number(st["enthalpy_flow_w"]),
         ]
         lines.append(f"| {_cell(k)} | " + " | ".join(values) + " |")
+    if unlikely:
+        lines += ["", "These states are unlikely. Check the units of the inputs:", "", *unlikely]
     lines += [
         "",
         "## Transfers",
@@ -318,7 +326,15 @@ def _comparison(data: dict[str, Any]) -> list[str]:
                 shown,
             ]
         )
+    changed = [what for what in ("package", "solver", "policy") if data.get(f"{what}_changed")]
+    labels = {
+        "package": "property package",
+        "solver": "solver settings",
+        "policy": "acceptance policy",
+    }
+    others = [f"The runs differ in their {labels[what]}." for what in changed]
     return [
+        *(["\n".join(others), ""] if others else []),
         "## Parameters",
         "",
         *_table(["Parameter", "Baseline", "Candidate"], parameters, numeric=2),
@@ -380,6 +396,8 @@ def _optimization(data: dict[str, Any]) -> list[str]:
     lines = [f"{goal} {data['objective']}. {optimizer['message']}", ""]
     if "comparison" not in data:
         return [*lines, f"The final design failed: {data['error']}"]
+    if data.get("candidate_failure"):
+        lines += [f"The final design failed: {data['candidate_failure']}.", ""]
     limits = [
         [
             f"{c['metric']} ({c['side']})",
@@ -397,6 +415,9 @@ def _optimization(data: dict[str, Any]) -> list[str]:
         ]
         for b in data["active_bounds"]
     ]
+    for limit in data["operating_limits"]:
+        if limit["active"]:
+            lines += [f"The design is at a limit of {limit['unit']}: {limit['limit']}.", ""]
     if limits:
         header = ["Limit", "State", "Unit", "Shadow price"]
         lines += ["## Limits", "", *_table(header, limits, numeric=1), ""]

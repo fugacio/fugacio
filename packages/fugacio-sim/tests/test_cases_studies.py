@@ -23,6 +23,10 @@ from fugacio.sim.cases.jsonio import write_json
 from fugacio.sim.cases.reports import artifact_csv
 
 
+def quantity_of(value, unit):
+    return {"value": value, "unit": unit}
+
+
 @pytest.fixture(scope="module")
 def runner():
     return CaseRunner(example_case())
@@ -510,3 +514,90 @@ def test_an_optimum_at_a_bound_that_does_not_convert_exactly():
     assert study.accepted
     assert data["optimizer"]["iterations"] < 10
     assert study.runs[-1].to_dict()["parameters"]["throughput"]["value"] == pytest.approx(44.0)
+
+
+def test_an_optimum_at_a_limit_of_a_unit_says_what_stopped_it():
+    q = quantity_of
+    case = {
+        "schema_version": 1,
+        "name": "letdown",
+        "components": ["methane", "propane", "n-pentane"],
+        "property_package": {"method": "pr"},
+        "parameters": {"p": {"value": 15, "unit": "bar", "lower": 5, "upper": 40}},
+        "feeds": {
+            "f": {
+                "flow": q(100, "mol/s"),
+                "z": [0.5, 0.3, 0.2],
+                "temperature": q(300, "K"),
+                "pressure": q(20, "bar"),
+            }
+        },
+        "units": [
+            {
+                "name": "drum",
+                "kind": "flash",
+                "inlets": ["f"],
+                "outlets": ["g", "l"],
+                "settings": {"t": q(300, "K"), "p": {"parameter": "p"}},
+            },
+            {
+                "name": "k",
+                "kind": "compressor",
+                "inlets": ["g"],
+                "outlets": ["o"],
+                "settings": {"p_out": q(50, "bar")},
+            },
+        ],
+        "metrics": {"work": {"expression": {"plant": "work"}, "unit": "kW"}},
+    }
+    study = optimize(CaseRunner(ProcessCase.from_dict(case)), ["p"], "work")
+    # The drum can't exceed the 20 bar of its feed, whatever the bounds of the parameter say.
+    best = study.runs[-1].to_dict()["parameters"]["p"]["value"]
+    assert best == pytest.approx(20.0, rel=1e-5) and best <= 20.0
+    assert study.accepted
+    assert all(h["numerically_accepted"] for h in study.artifact["history"])
+    (limit,) = [x for x in study.artifact["operating_limits"] if x["active"]]
+    assert limit["unit"] == "drum" and 0 < limit["left_si"] < 1
+    assert "at a limit of drum: a unit without shaft work can't raise pressure" in study.markdown()
+
+
+def test_an_optimizer_that_runs_into_a_failure_says_what_stopped_it():
+    q = quantity_of
+    case = {
+        "schema_version": 1,
+        "name": "preheat",
+        "components": ["n-hexane", "n-octane"],
+        "property_package": {"method": "pr"},
+        "parameters": {"t": {"value": 330, "unit": "K", "lower": 300, "upper": 400}},
+        "feeds": {
+            "f": {
+                "flow": q(10, "mol/s"),
+                "z": [0.5, 0.5],
+                "temperature": q(300, "K"),
+                "pressure": q(1, "bar"),
+            }
+        },
+        "units": [
+            {
+                "name": "h",
+                "kind": "heater",
+                "inlets": ["f"],
+                "outlets": ["hot"],
+                "settings": {"t_out": {"parameter": "t"}},
+            },
+            {
+                "name": "feed_pump",
+                "kind": "pump",
+                "inlets": ["hot"],
+                "outlets": ["o"],
+                "settings": {"p_out": q(5, "bar")},
+            },
+        ],
+        "metrics": {"heat": {"expression": {"plant": "heat"}, "unit": "kW"}},
+    }
+    study = optimize(CaseRunner(ProcessCase.from_dict(case)), ["t"], "heat", sense="max")
+    # The pump takes no vapor, so the most heat brings the feed to its bubble point.
+    best = study.runs[-1].to_dict()["parameters"]["t"]["value"]
+    assert 355 < best < 366
+    assert not study.accepted
+    assert "feed_pump: the liquid-pump model requires a liquid inlet" in study.markdown()

@@ -20,6 +20,7 @@ from fugacio.sim.cases.jsonio import canonical_json, digest, loads, read_json, w
 from fugacio.sim.cases.quantities import display_value
 from fugacio.sim.cases.schema import resolve_value
 from fugacio.sim.economics import COST_COVERAGE
+from fugacio.sim.heat_exchanger import closest_approach, crossing
 from fugacio.sim.properties import _split_property
 from fugacio.sim.stream import Stream, flow_floor
 from fugacio.thermo._kernel import compile_kernel
@@ -212,7 +213,52 @@ def _uncovered(name: str, item: dict[str, Any]) -> str:
 NO_INLET = "an inlet stream has no valid state"
 
 
-def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> list[str]:
+_PRESSURE_SETTINGS = ("p_out", "p", "top_p", "bottom_p", "p_top", "p_bottom")
+
+
+def pressure_limits(
+    definition: Any, streams: dict[str, Any], parameters: dict[str, Any]
+) -> list[tuple[str, Any]]:
+    """How far a unit with a set pressure is from each of its pressure limits.
+
+    An optimizer can't see these limits in the results, because a unit that breaks one has
+    no result. It can follow them as constraints.
+
+    Args:
+        definition: The compiled unit.
+        streams: Every stream of the case.
+        parameters: Parameter values in SI units, by name.
+
+    Returns:
+        Each rule with the pressure (Pa) that's left, which is negative if the rule is broken.
+    """
+    settings = definition.settings
+    if not any(k in settings for k in _PRESSURE_SETTINGS):
+        return []
+    p_in = [streams[k].p for k in definition.inlets]
+    p_out = streams[definition.outlets[0]].p
+    if definition.kind in ("pump", "compressor"):
+        return [(limits.NO_PRESSURE_DROP, p_out - p_in[0])]
+    if definition.kind == "turbine":
+        return [(limits.EXPANSION_ONLY, p_in[0] - p_out)]
+    if definition.kind in _NO_SHAFT_WORK:
+        return [(limits.NO_PRESSURE_RISE, p - p_out) for p in p_in]
+    if definition.kind == "column":
+        top, bottom = (
+            resolve_value(settings[k if k in settings else "p"], parameters)
+            for k in ("p_top", "p_bottom")
+        )
+        span = max(definition.structure["n_stages"] - 1, 1)
+        return [
+            (limits.FEED_BELOW_STAGE, p - (top + (bottom - top) * (j - 1) / span))
+            for p, j in zip(p_in, definition.structure["feed_stages"], strict=True)
+        ] + [(limits.COLUMN_PRESSURE_FALLS, bottom - top)]
+    return []
+
+
+def _limit_issues(
+    definition: Any, evaluation: Any, streams: dict[str, Any], package: Any
+) -> list[str]:
     """Name each operating limit that a unit breaks.
 
     A failed unit has no outlet state, so its settings stand in for the outlet pressure:
@@ -248,8 +294,7 @@ def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> 
         profile = jnp.linspace(top, bottom, definition.structure["n_stages"])
         stages = definition.structure["feed_stages"]
         if not all(
-            bool(limits.pressure_not_raised(p, profile[j - 1]))
-            for p, j in zip(p_in, stages, strict=True)
+            bool(limits.feed_enters(p, profile[j - 1])) for p, j in zip(p_in, stages, strict=True)
         ):
             issues.append(limits.FEED_BELOW_STAGE)
         if bottom < top:
@@ -272,6 +317,20 @@ def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> 
         share = inlet["vapor_fraction"]
         if share is None or not bool(limits.liquid_inlet(share)):
             issues.append(limits.LIQUID_INLET)
+    if kind == "heat_exchanger" and not failed:
+        solved = evaluation.units[definition.name]
+        closest = closest_approach(
+            evaluation.streams[definition.inlets[0]],
+            evaluation.streams[definition.inlets[1]],
+            solved.outlets,
+            solved.quantities["duty"],
+            flow=definition.structure["flow"],
+            zones=definition.structure["zones"],
+            model_hot=package,
+            model_cold=package,
+        )
+        if message := crossing(closest):
+            issues.append(message)
     return issues
 
 
@@ -497,7 +556,7 @@ def build_run(
         }
     unit_limits: dict[str, Any] = {}
     for definition in runner.units:
-        issues = _limit_issues(definition, evaluation, streams)
+        issues = _limit_issues(definition, evaluation, streams, runner.package)
         unit_limits[definition.name] = {"accepted": not issues, "issues": issues}
     checks: dict[str, Any] = {
         "numerical": {
