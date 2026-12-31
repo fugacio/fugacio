@@ -227,7 +227,8 @@ def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> 
         if k in settings
     }
     drop = given.pop("dp", 0.0)
-    if not all(map(math.isfinite, p_out)) and kind != "column":
+    failed = not all(map(math.isfinite, p_out))
+    if failed and kind != "column":
         p_out = list(given.values())
     if not all(map(math.isfinite, p_in)):
         return [NO_INLET]
@@ -265,6 +266,12 @@ def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> 
                 issues.append(f"the {name}, {rate:g} mol/s, must be below the {fed:g} mol/s fed")
     if kind == "turbine" and not all(bool(limits.pressure_not_raised(p_in[0], p)) for p in p_out):
         issues.append(limits.EXPANSION_ONLY)
+    inlet = streams[definition.inlets[0]]
+    # The pump decides, because it also takes a "vapor" that's as dense as a liquid.
+    if kind == "pump" and failed and float(inlet["flow_mol_s"]) > 0:
+        share = inlet["vapor_fraction"]
+        if share is None or not bool(limits.liquid_inlet(share)):
+            issues.append(limits.LIQUID_INLET)
     return issues
 
 
