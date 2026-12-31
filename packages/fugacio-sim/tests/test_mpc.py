@@ -314,6 +314,23 @@ def test_mpc_is_offset_free_on_an_integrating_plant() -> None:
         assert float(final(jnp.asarray(load))) == pytest.approx(1.0, abs=1e-6)
 
 
+def test_a_level_with_two_valves_has_no_offset_under_a_load() -> None:
+    """An integrator with more inputs than outputs can't have a disturbance on each input."""
+    tank = StateSpace(jnp.eye(1), jnp.array([[0.5, -0.2]]), jnp.eye(1), jnp.zeros((1, 2)))
+    mpc = linear_mpc(tank, q=1.0, r=0.01, horizon=10, u_min=-1.0, u_max=1.0)
+    assert mpc.b_dist.shape == (1, 1)
+    controller, start = linear_feedback(mpc, jnp.zeros(1))
+    loop = simulate_closed_loop(
+        lambda x, u: x + 0.9 * tank.b @ u - 0.1,  # a leak, and valves that pass less
+        controller,
+        jnp.zeros(1),
+        start,
+        constant_setpoint(2.0, 80),
+    )
+    assert float(loop.outputs[-1, 0]) == pytest.approx(2.0, abs=1e-6)
+    assert float(jnp.max(jnp.abs(loop.inputs))) <= 1.0 + 1e-9
+
+
 def test_mpc_rejects_a_disturbance_that_the_outputs_cannot_reveal() -> None:
     plant = _double_integrator()
     with pytest.raises(ValueError, match="disturbance='input'"):

@@ -233,7 +233,6 @@ def _build_mpc(
         u_min=constraints.get("u_min", -jnp.inf),
         u_max=constraints.get("u_max", jnp.inf),
         du_max=constraints.get("du_max", jnp.inf),
-        disturbance="output",
     )
 
 

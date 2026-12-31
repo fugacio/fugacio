@@ -80,6 +80,13 @@ def test_simulate_mpc_is_offset_free_under_disturbance() -> None:
     assert out["final_output"][0] == pytest.approx(1.0, abs=2e-2)
 
 
+def test_simulate_mpc_holds_a_level() -> None:
+    """A tank integrates, and here two valves act on it."""
+    plant = {"a": [[1.0]], "b": [[0.5, -0.2]], "c": [[1.0]]}
+    result = call_tool("simulate_mpc", {**plant, "q": 1.0, "r": 0.01, "setpoint": [2.0]})
+    assert result["outputs"][0][-1] == pytest.approx(2.0, abs=1e-6)
+
+
 def test_simulate_mpc_respects_input_limits() -> None:
     out = call_tool(
         "simulate_mpc",

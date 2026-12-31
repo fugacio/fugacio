@@ -412,6 +412,10 @@ def _augmented(a: Array, c: Array, b_dist: Array, c_dist: Array) -> tuple[Array,
     return a_aug, jnp.concatenate([c, c_dist], axis=1)
 
 
+#: Where the z-transform of the plant gives its slow response. An integrator has none at 1.
+_SLOW = 1.01
+
+
 def _disturbance_model(a: Array, b: Array, c: Array, name: str) -> tuple[Array, Array]:
     """``(B_d, C_d)`` for a named disturbance model, after a detectability check."""
     (n, m), p = b.shape, c.shape[0]
@@ -422,8 +426,15 @@ def _disturbance_model(a: Array, b: Array, c: Array, name: str) -> tuple[Array, 
     def build(kind: str) -> tuple[Array, Array]:
         if kind == "output":
             return jnp.zeros((n, p)), jnp.eye(p)
-        size = m if kind == "input" else 0
-        return b[:, :size], jnp.zeros((p, size))
+        if kind == "none":
+            return jnp.zeros((n, 0)), jnp.zeros((p, 0))
+        if m <= p:
+            return b, jnp.zeros((p, m))
+        # The outputs can reveal only as many disturbances as there are outputs. Take the
+        # directions of the inputs that move each output at a low frequency.
+        slow = c @ jnp.linalg.solve(_SLOW * jnp.eye(n) - a, b)
+        directions = slow / jnp.linalg.norm(slow, axis=1, keepdims=True)
+        return b @ directions.T, jnp.zeros((p, p))
 
     if not _is_concrete(a, b, c):
         if name == "auto":
@@ -502,7 +513,8 @@ def linear_mpc(
             ``"none"`` (use ``q`` mapped to states).
         disturbance: Where the estimated constant disturbance acts. ``"output"`` adds
             it to the outputs, which suits a stable plant. ``"input"`` adds it to the
-            inputs, which also works for a plant that integrates. ``"auto"`` takes the
+            inputs, which also works for a plant that integrates. If there are more inputs
+            than outputs, it adds one along the inputs that move each output. ``"auto"`` takes the
             first of the two that the outputs can reveal. ``"none"`` disables the
             disturbance model and leaves a steady offset under a load.
         proc_noise: Process-noise weight for the observer Kalman gain.
