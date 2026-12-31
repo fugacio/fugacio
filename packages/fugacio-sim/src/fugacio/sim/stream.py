@@ -41,6 +41,12 @@ def flow_floor(total: ArrayLike) -> Array:
 
     A plant with less than 1 mol/s of ``total`` feed gets that instead, so that its errors
     aren't lost next to a flow that it doesn't have.
+
+    Args:
+        total: Everything that enters the plant (mol/s).
+
+    Returns:
+        The flow to compare errors with (mol/s).
     """
     return jnp.where(jnp.asarray(total) > 0.0, jnp.minimum(total, 1.0), 1.0)
 

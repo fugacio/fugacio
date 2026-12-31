@@ -98,7 +98,15 @@ def _step_factors(tear: Any) -> Array:
 
 
 def magnitudes(streams: Mapping[str, Stream], floor: Array) -> dict[str, Stream]:
-    """The smallest size that counts for each number of the streams, to scale errors with."""
+    """The smallest size that counts for each number of the streams, to scale errors with.
+
+    Args:
+        streams: Streams by name.
+        floor: Smallest flow that counts (mol/s), from `flow_floor`.
+
+    Returns:
+        A stream for each name, with the sizes instead of values.
+    """
     one = jnp.asarray(1.0)
     return {
         name: Stream(jnp.full_like(s.n, floor), one, one, s.components, jnp.full_like(s.n, floor))
