@@ -74,7 +74,7 @@ class HeterogeneousAzeotrope(NamedTuple):
 
     Attributes:
         t: Azeotrope temperature (K).
-        x_i: Composition of liquid ``I``.
+        x_i: Composition of liquid ``I``, which has less of component 1.
         x_ii: Composition of liquid ``II``.
         y: Common vapor composition in equilibrium with *both* liquids.
     """
@@ -489,6 +489,11 @@ def heterogeneous_azeotrope(
     return _heterogeneous_azeotrope(model, p, source, feed, t_min, t_max, tol, max_iter)
 
 
+#: Temperatures in each pass of the search for a heterogeneous azeotrope, and passes. The
+#: last ones are less than 0.02 K apart.
+_POINTS, _NARROWINGS = 12, 4
+
+
 @partial(compile_kernel, static_argnames=("tol", "max_iter"))
 def _heterogeneous_azeotrope(
     model: ActivityModel,
@@ -519,9 +524,22 @@ def _heterogeneous_azeotrope(
 
     params = (jnp.asarray(p, dtype=float), model, source)
     searched = jax.lax.stop_gradient(params)
-    solved = scanned_root_with_info(
-        residual, searched, jnp.asarray(t_min), jnp.asarray(t_max), tol, max_iter
-    )
+
+    def narrow(ends: Array, _: None) -> tuple[Array, None]:
+        """Close in on the first cell whose left end doesn't boil yet, and whose right end may.
+
+        The gap can end inside the cell, and the right end then has no pressure.
+        """
+        grid = jnp.linspace(ends[0], ends[1], _POINTS)
+        excess = jax.vmap(lambda t: residual(t, searched))(grid)
+        found = (excess[:-1] <= 0.0) & ~(excess[1:] <= 0.0)
+        cell = jnp.argmax(found)
+        inside = jnp.stack([grid[cell], grid[cell + 1]])
+        return jnp.where(jnp.any(found), inside, ends), None
+
+    ends = jnp.stack([jnp.asarray(t_min, dtype=float), jnp.asarray(t_max, dtype=float)])
+    ends, _ = jax.lax.scan(narrow, ends, None, length=_NARROWINGS)
+    solved = scanned_root_with_info(residual, searched, ends[0], ends[1], tol, max_iter, points=2)
     _, x_i, x_ii = activities(solved.value, searched[1])
 
     def equilibrium(state: Array, params_: Any) -> Array:
@@ -535,7 +553,8 @@ def _heterogeneous_azeotrope(
         return jnp.append(gap, jnp.log(jnp.sum(jnp.exp(ln_a) * psat) / p_))
 
     # The nested search needs no derivative: the equations at its root have one.
-    root = jax.lax.stop_gradient(jnp.stack([solved.value, x_i[0], x_ii[0]]))
+    liquids = jnp.sort(jnp.stack([x_i[0], x_ii[0]]))
+    root = jax.lax.stop_gradient(jnp.concatenate([solved.value[None], liquids]))
     t_star, first, second = implicit_solution(equilibrium, root, params, solved.report.converged)
     x_i = jnp.stack([first, 1.0 - first])
     x_ii = jnp.stack([second, 1.0 - second])

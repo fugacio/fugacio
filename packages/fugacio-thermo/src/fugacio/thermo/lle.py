@@ -223,13 +223,14 @@ def binary_binodal(
         max_iter: Largest number of iterations.
 
     Returns:
-        The two mole fractions of component 1.
+        The two mole fractions of component 1, the smaller one first.
     """
     feed = unstable_composition(model, t) if feed is None else feed
     z = jnp.asarray([feed, 1.0 - feed])
     solved = flash_lle_with_info(model, t, z, tol=tol, max_iter=max_iter)
     split = solved.report.converged & (solved.value.psi > 0) & (solved.value.psi < 1)
-    ends = (solved.value.x_i[0], solved.value.x_ii[0])
+    first, second = solved.value.x_i[0], solved.value.x_ii[0]
+    ends = jnp.minimum(first, second), jnp.maximum(first, second)
     report = with_status(solved.report, ~split, SolveStatus.INFEASIBLE)
     return nan_unless_converged(gate_tree(ends, split, (model, t)), report)
 
@@ -285,7 +286,7 @@ def binodal_curve(
         max_iter: Largest number of iterations.
 
     Returns:
-        The two mole fractions of component 1 at each temperature.
+        The two mole fractions of component 1 at each temperature, the smaller ones first.
     """
 
     def one(t_i: Array) -> tuple[Array, Array]:

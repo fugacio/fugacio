@@ -183,3 +183,29 @@ def test_only_a_converged_search_rules_out_a_third_phase(
     flash = flash_vlle_package_with_info.__wrapped__  # type: ignore[attr-defined]
     solved = flash(pkg, 250.0, 2e6, jnp.array([0.5, 0.5]))
     assert int(solved.report.status) == status
+
+
+def test_an_azeotrope_near_the_end_of_the_gap_is_found() -> None:
+    """The gap closes at about 451 K, inside a cell of the first grid of temperatures."""
+    names = ["water", "2-butanone"]
+    a = comp.component_arrays(names)
+    model, curves = nrtl_from_database(names), vapor_pressures_for(names)
+
+    @jax.vmap
+    def at(p: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array]:
+        found = heterogeneous_azeotrope(
+            model, p, a["tc"], a["pc"], a["omega"], vapor_pressure=curves
+        )
+        activities = [x * jnp.exp(model.ln_gamma(x, found.t)) for x in (found.x_i, found.x_ii)]
+        excess = jnp.sum(activities[0] * curves.pressure(found.t)) / p - 1.0
+        return (
+            found.t,
+            found.x_ii[0] - found.x_i[0],
+            jnp.maximum(jnp.max(jnp.abs(activities[0] - activities[1])), jnp.abs(excess)),
+        )
+
+    t, gap, residual = at(jnp.linspace(9e5, 1.5e6, 13))
+    assert bool(jnp.all(jnp.diff(t) > 0.0))
+    # The liquids keep their order, and grow alike.
+    assert bool(jnp.all(gap > 0.0)) and bool(jnp.all(jnp.diff(gap) < 0.0))
+    assert float(jnp.max(residual)) < 1e-8
