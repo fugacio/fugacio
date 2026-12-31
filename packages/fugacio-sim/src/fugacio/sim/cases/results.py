@@ -265,16 +265,6 @@ def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> 
                 issues.append(f"the {name}, {rate:g} mol/s, must be below the {fed:g} mol/s fed")
     if kind == "turbine" and not all(bool(limits.pressure_not_raised(p_in[0], p)) for p in p_out):
         issues.append(limits.EXPANSION_ONLY)
-    inlet = streams[definition.inlets[0]]
-    if (
-        kind == "pump"
-        and float(inlet["flow_mol_s"]) > 0
-        and (
-            inlet["vapor_fraction"] is None
-            or not bool(limits.liquid_inlet(inlet["vapor_fraction"]))
-        )
-    ):
-        issues.append(limits.LIQUID_INLET)
     return issues
 
 
