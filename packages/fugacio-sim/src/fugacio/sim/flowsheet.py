@@ -39,7 +39,7 @@ from fugacio.sim.graph import (
 )
 from fugacio.sim.numerics import is_traced, newton_iterations, while_loop
 from fugacio.sim.stream import Stream
-from fugacio.thermo._iteration import captures_tracer, primal_call
+from fugacio.thermo._iteration import captures_tracer, primal_call, ravel_floats
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveResult,
@@ -68,6 +68,35 @@ class TearResult(NamedTuple):
     report: SolveReport
 
 
+#: Most that one step may change a flow, and a temperature or pressure, of a recycle by.
+_FLOW_FACTOR, _STATE_FACTOR = 10.0, 2.0
+#: Largest flow of a component in a recycle, next to everything that enters or starts there.
+_LARGEST_RECYCLE = 1e6
+#: Flow, next to all feeds, that a failed solve reports as a sign of accumulation.
+_LARGE_FLOW = 20.0
+#: Shortest part of a Broyden step to try.
+_SHORTEST = 1 / 16
+#: How much the shortest step may increase the error before a plain pass replaces it.
+_WORSE = 1.02
+
+
+def _step_factors(tear: Any) -> Array:
+    """The factor by which a step may change each number of a tear, or infinity.
+
+    Only the numbers of a stream have one: they can't be negative, and an extrapolation from
+    two passes that hardly differ can be off by many orders of magnitude.
+    """
+
+    def factors(part: Any) -> Any:
+        if not isinstance(part, Stream):
+            return jnp.full(jnp.shape(part), jnp.inf)
+        flow, state = jnp.full_like(part.n, _FLOW_FACTOR), jnp.asarray(_STATE_FACTOR)
+        return Stream(flow, state, state, part.components, flow)
+
+    limits = jax.tree_util.tree_map(factors, tear, is_leaf=lambda x: isinstance(x, Stream))
+    return ravel_floats(limits)[0]
+
+
 def _tear_iterations(
     g: Callable[[Array, Any], Array],
     x0: Array,
@@ -78,9 +107,17 @@ def _tear_iterations(
     tol: float,
     atol: float,
     max_iter: int,
-    mapped0: Array | None = None,
+    mapped0: Array | None,
+    limit: Array,
+    ceiling: Array,
 ) -> SolveResult:
     """Converge a recycle while retaining iterations and a residual check."""
+    limited = jnp.isfinite(limit)
+
+    def grown(x: Array) -> Array:
+        """Whether a flow has passed the ceiling."""
+        return jnp.any((limit == _FLOW_FACTOR) & (x > ceiling))
+
     scale = jnp.maximum(jnp.abs(x0), 1.0)
 
     def residual(y: Array, th: Any) -> Array:
@@ -97,17 +134,25 @@ def _tear_iterations(
             max_iterations=max_iter,
             scale=jnp.ones_like(x0),
         )
-        return SolveResult(result.value * scale, result.report)
+        x = result.value * scale
+        return SolveResult(x, with_status(result.report, grown(x), SolveStatus.INFEASIBLE))
 
     def error(x: Array, r: Array) -> Array:
         return jnp.max(jnp.abs(r) / (atol + jnp.maximum(jnp.abs(x), 1.0)))
+
+    def within_reach(following: Array, x: Array, gx: Array) -> Array:
+        """Keep the extrapolated numbers of a stream near those of the last pass."""
+        smallest, largest = x / limit, limit * jnp.maximum(jnp.maximum(x, gx), 0.0)
+        near = jnp.clip(following, smallest, largest)
+        return jnp.where(limited & (x >= 0.0), near, following)
 
     gx0 = g(x0, theta) if mapped0 is None else mapped0
     n = x0.size
 
     def cond(carry: tuple) -> Array:
         x, gx, _, _, _, i, _, _ = carry
-        return (error(x, gx - x) > tol) & jnp.all(jnp.isfinite(gx)) & (i < max_iter)
+        going = (error(x, gx - x) > tol) & jnp.all(jnp.isfinite(gx)) & (i < max_iter)
+        return going & ~grown(x)
 
     def body(carry: tuple) -> tuple:
         x, gx, prev_x, prev_g, inverse, i, _, _ = carry
@@ -119,11 +164,11 @@ def _tear_iterations(
             q = slope / jnp.where(jnp.abs(denominator) > 1e-13, denominator, 1.0)
             q = jnp.where(jnp.abs(denominator) > 1e-13, q, 0.0)
             q = jnp.clip(q, q_min, q_max)
-            x_new = q * x + (1.0 - q) * gx
+            x_new = within_reach(q * x + (1.0 - q) * gx, x, gx)
         else:
             r = (gx - x) / scale
             ds = -inverse @ r
-            x_new = x + ds * scale
+            x_new = within_reach(x + ds * scale, x, gx)
         if method == "broyden":
             direction = x_new - x
             old_error = error(x, gx - x)
@@ -135,10 +180,12 @@ def _tear_iterations(
                 alpha, point, _, _ = state
                 mapped = g(point, theta)
                 score = error(point, mapped - point)
-                retry = (alpha > 1 / 128) & (~jnp.isfinite(score) | (score > old_error))
-                alpha = jnp.where(retry, alpha / 2, alpha)
-                following = jnp.where(retry, x + alpha * direction, point)
-                return alpha, following, mapped, ~retry
+                worst = jnp.where(alpha > _SHORTEST, old_error, _WORSE * old_error)
+                retry = (alpha > 0.0) & (~jnp.isfinite(score) | (score > worst))
+                # The last resort is a plain pass, which can always be repeated.
+                alpha = jnp.where(retry, jnp.where(alpha > _SHORTEST, alpha / 2, 0.0), alpha)
+                shorter = jnp.where(alpha > 0.0, x + alpha * direction, gx)
+                return alpha, jnp.where(retry, shorter, point), mapped, ~retry
 
             # One call site for every trial, including alpha=1. Embedding g
             # before AND inside the search duplicates a full column/exchanger
@@ -168,7 +215,8 @@ def _tear_iterations(
     initial = (x0, gx0, x0, gx0, -jnp.eye(n), jnp.asarray(0), jnp.asarray(0.0), error(x0, gx0 - x0))
     x, gx, _, _, _, iterations, step, _ = while_loop(cond, body, initial)
     r = (gx - x) / (atol + jnp.maximum(jnp.abs(x), 1.0))
-    return SolveResult(x, residual_report(r, tol, iterations=iterations, step_norm=step))
+    report = residual_report(r, tol, iterations=iterations, step_norm=step)
+    return SolveResult(x, with_status(report, grown(x), SolveStatus.INFEASIBLE))
 
 
 def _make_flat_map(g: Callable[..., Any], unravel: Callable[..., Any]) -> Callable[..., Any]:
@@ -217,6 +265,38 @@ def tear_solve_with_info(
     Raises:
         ValueError: For an unknown method or invalid numerical options.
     """
+    return _solve_tear(
+        g,
+        tear0,
+        theta,
+        jnp.asarray(jnp.inf),
+        method=method,
+        q_min=q_min,
+        q_max=q_max,
+        tol=tol,
+        atol=atol,
+        max_iter=max_iter,
+    )
+
+
+def _solve_tear(
+    g: Callable[[Any, Any], Any],
+    tear0: Any,
+    theta: Any,
+    ceiling: Array,
+    *,
+    method: str,
+    q_min: float = -5.0,
+    q_max: float = 0.0,
+    tol: float,
+    atol: float = 1e-12,
+    max_iter: int,
+) -> TearResult:
+    """Solve a recycle, and stop once a component's flow exceeds ``ceiling``.
+
+    Something that enters a loop and can't leave accumulates. The recycle would grow until
+    the feed is lost in its roundoff, and then pass for converged.
+    """
     if method not in TEAR_METHODS:
         raise ValueError(f"unknown tear method {method!r}; choose from {TEAR_METHODS}")
     if tol <= 0 or atol <= 0 or max_iter < 0 or q_min > q_max:
@@ -241,7 +321,20 @@ def tear_solve_with_info(
     # pass. Keep it out of the iteration executable, where it would duplicate
     # the complete recycle body. Under an enclosing JIT it remains traceable.
     mapped = None if method == "newton" else g_flat(start, params)
-    raw = _tear_iterations(g_flat, start, params, method, q_min, q_max, tol, atol, max_iter, mapped)
+    raw = _tear_iterations(
+        g_flat,
+        start,
+        params,
+        method,
+        q_min,
+        q_max,
+        tol,
+        atol,
+        max_iter,
+        mapped,
+        _step_factors(tear0),
+        jax.lax.stop_gradient(ceiling),
+    )
     report = jax.lax.stop_gradient(raw.report)
 
     def residual(x: Array, th: Any) -> Array:
@@ -368,6 +461,7 @@ class FlowsheetResult:
         units: Heat, work, and report retained from each unit's result.
         audits: Physical acceptance of each stream (empty without a model).
         unit_results: Complete unit pytrees when ``retain_results=True``.
+        feeds: Names of the streams that enter the plant.
     """
 
     streams: dict[str, Stream]
@@ -375,6 +469,7 @@ class FlowsheetResult:
     units: dict[str, UnitRecord] = field(default_factory=dict)
     audits: dict[str, Any] = field(default_factory=dict)
     unit_results: dict[str, Any] = field(default_factory=dict)
+    feeds: tuple[str, ...] = ()
 
     @property
     def converged(self) -> Array:
@@ -418,14 +513,42 @@ class FlowsheetResult:
         """
         from fugacio.thermo.acceptance import require_accepted
 
-        for name, report in self.reports.items():
+        def later(item: tuple[str, SolveReport]) -> bool:
+            """Whether a report comes after that of a recycle that grows without limit."""
+            endless = item[1].status == SolveStatus.INFEASIBLE
+            return not (item[0].startswith("recycle:") and not is_traced(endless) and bool(endless))
+
+        for name, report in sorted(self.reports.items(), key=later):
             kind, _, unit = name.partition(":")
             failure = self.units[unit].failure if kind == "unit" else ""
-            require_converged(report, f"unit {unit}: {failure}" if failure else name)
+            require_converged(
+                report,
+                f"unit {unit}: {failure}" if failure else name,
+                hint=self._accumulation(report) if kind in ("recycle", "process") else "",
+            )
         for name, audit in self.audits.items():
             total = self.streams[name].total
             if not is_traced(total) and float(total) > 0:
                 require_accepted(audit, f"stream {name}")
+
+    def _accumulation(self, report: SolveReport) -> str:
+        """A hint for a recycle that has grown out of proportion to the feeds."""
+        advice = (
+            "Something that enters may be unable to leave. Give it an outlet, such as a purge, or "
+            "change the conditions"
+        )
+        if is_traced((report, self.streams)) or bool(report.converged):
+            return ""
+        if int(report.status) == SolveStatus.INFEASIBLE:
+            return f"The recycle grows without limit. {advice}"
+        fed = sum(float(self.streams[name].total) for name in self.feeds)
+        name, flow = max(
+            ((name, float(s.total)) for name, s in self.streams.items()),
+            key=lambda item: item[1] if item[1] == item[1] else -1.0,
+        )
+        if not flow > _LARGE_FLOW * fed > 0.0:
+            return ""
+        return f"Stream {name} has grown to {flow / fed:.0f} times the feeds. {advice}"
 
 
 @dataclass
@@ -633,10 +756,20 @@ class Flowsheet:
                     streams.update(zip(block.tears, guesses, strict=True))
                     self._run_units(block.units, streams, raw_theta, records)
                     continue
-                converged = tear_solve_with_info(
+                inside = {name for u in self.units if u.name in block.units for name in u.outputs}
+                entering = [
+                    streams[name]
+                    for u in self.units
+                    if u.name in block.units
+                    for name in u.inputs
+                    if name not in inside
+                ]
+                supply = sum((s.total for s in (*entering, *guesses)), jnp.asarray(0.0))
+                converged = _solve_tear(
                     self._block_map(block),
                     guesses,
                     (raw_theta, dict(streams)),
+                    _LARGEST_RECYCLE * supply,
                     method=method,
                     tol=tol,
                     max_iter=max_iter,
@@ -770,7 +903,7 @@ class Flowsheet:
             from fugacio.sim.acceptance import audit_stream
 
             audits = {name: audit_stream(s, self.model) for name, s in streams.items()}
-        return FlowsheetResult(streams, reports, records, audits, unit_results)
+        return FlowsheetResult(streams, reports, records, audits, unit_results, tuple(self.feeds))
 
     def compile(
         self, streams: Mapping[str, Stream], *, linear_solver: str = "sparse"
@@ -874,7 +1007,7 @@ jax.tree_util.register_dataclass(
 jax.tree_util.register_dataclass(
     FlowsheetResult,
     data_fields=["streams", "reports", "units", "audits", "unit_results"],
-    meta_fields=[],
+    meta_fields=["feeds"],
 )
 
 __all__ = [

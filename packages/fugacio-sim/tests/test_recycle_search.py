@@ -38,7 +38,7 @@ def test_broyden_exhausted_search_and_initially_converged_point_have_honest_repo
     )()
     assert not failed.report.converged
     assert failed.report.iterations == 1
-    assert failed.value == pytest.approx(1 / 128)
+    assert failed.value == pytest.approx(1.0)  # a plain pass, after every shorter step
     exact = tear_solve_with_info(
         lambda x, t: x + 4 * jnp.log(t - x),
         jnp.array(3.0),

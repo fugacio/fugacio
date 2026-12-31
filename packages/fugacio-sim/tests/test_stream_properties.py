@@ -127,3 +127,12 @@ def test_properties_differentiable_in_state() -> None:
 
     grad_n = jax.grad(mu_of_n)(s.n)
     assert bool(jnp.all(jnp.isfinite(grad_n)))
+
+
+def test_whole_numbers_make_a_stream_of_floats() -> None:
+    ph = Stream.from_ph(("water",), [1], 2, 100000, 25000, model="iapws")
+    ps = Stream.from_ps(("water",), [1], 2, 100000, 90, model="iapws")
+    for leaf in jax.tree_util.tree_leaves((ph, ps)):
+        assert leaf.dtype == jnp.float64
+    with pytest.raises(ValueError, match="flow must be nonnegative"):
+        Stream.from_ph(("water",), [1], -2, 100000, 25000, model="iapws")

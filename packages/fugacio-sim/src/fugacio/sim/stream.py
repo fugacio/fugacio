@@ -40,38 +40,39 @@ def _state_report(n: Array, t: Array, p: Array, vapor_n: Array) -> SolveReport:
     """Grade the inventories and the state of a stream."""
     finite = jnp.all(jnp.isfinite(n)) & jnp.all(jnp.isfinite(vapor_n))
     finite &= jnp.all(jnp.isfinite(t)) & jnp.all(jnp.isfinite(p))
+    slack = 1e-10 * jnp.maximum(1.0, jnp.sum(jnp.abs(n)))  # The roundoff of a large flow.
     phase_valid = jnp.all(vapor_n == -1.0) | (
-        jnp.all(vapor_n >= -1e-10) & jnp.all(vapor_n <= n + 1e-10)
+        jnp.all(vapor_n >= -slack) & jnp.all(vapor_n <= n + slack)
     )
-    valid = jnp.array([jnp.all(n >= -1e-10), jnp.all(t > 0), jnp.all(p > 0), phase_valid])
+    valid = jnp.array([jnp.all(n >= -slack), jnp.all(t > 0), jnp.all(p > 0), phase_valid])
     return residual_report(
         jnp.where(finite, jnp.where(valid, 0.0, 1.0), jnp.nan),
         failure=SolveStatus.INVALID_INPUT,
     )
 
 
-def _check_state(z: Array, flow: ArrayLike, t: ArrayLike, p: ArrayLike) -> None:
-    """Reject concrete values that can't describe a stream; traced values pass."""
+def _concrete(value: ArrayLike) -> np.ndarray | None:
+    return None if isinstance(value, jax.core.Tracer) else np.asarray(value)
 
-    def concrete(value: ArrayLike) -> np.ndarray | None:
-        return None if isinstance(value, jax.core.Tracer) else np.asarray(value)
 
-    fractions = concrete(z)
+def _check_inventory(z: Array, flow: ArrayLike) -> None:
+    """Reject concrete fractions and flows that can't describe a stream; traced ones pass."""
+    fractions, total = _concrete(z), _concrete(flow)
     if fractions is not None:
         if not np.all(np.isfinite(fractions)) or np.any(fractions < 0):
             raise ValueError(f"mole fractions must be nonnegative numbers; got {fractions}")
         if abs(fractions.sum() - 1.0) > 1e-8:
             raise ValueError(f"mole fractions must add up to 1, not {fractions.sum():.10g}")
-    for label, value, smallest in (
-        ("flow", concrete(flow), "nonnegative"),
-        ("temperature", concrete(t), "positive"),
-        ("pressure", concrete(p), "positive"),
-    ):
-        if value is None:
-            continue
-        valid = value >= 0 if smallest == "nonnegative" else value > 0
-        if not np.all(np.isfinite(value) & valid):
-            raise ValueError(f"the stream's {label} must be {smallest}; got {value}")
+    if total is not None and not np.all(np.isfinite(total) & (total >= 0)):
+        raise ValueError(f"the stream's flow must be nonnegative; got {total}")
+
+
+def _check_state(z: Array, flow: ArrayLike, t: ArrayLike, p: ArrayLike) -> None:
+    """Reject concrete values that can't describe a stream; traced values pass."""
+    _check_inventory(z, flow)
+    for label, value in (("temperature", _concrete(t)), ("pressure", _concrete(p))):
+        if value is not None and not np.all(np.isfinite(value) & (value > 0)):
+            raise ValueError(f"the stream's {label} must be positive; got {value}")
 
 
 def component_index(components: Sequence[str], component: int | str) -> int:
@@ -231,18 +232,21 @@ class Stream:
         The phase split is retained even on a pure fluid's saturation line.
 
         Raises:
+            ValueError: If a concrete fraction or flow is invalid.
             ConvergenceError: If a concrete flash fails.
         """
         from fugacio.sim.properties import resolve_package
 
         pkg = resolve_package(components, model)
-        solved = pkg.flash_ph_with_info(p, h, jnp.asarray(z))
+        z, flow, p = (jnp.asarray(value, dtype=float) for value in (z, flow, p))
+        _check_inventory(z, flow)
+        solved = pkg.flash_ph_with_info(p, h, z)
         require_converged(solved.report, "PH stream")
         result = nan_unless_converged(solved.value, solved.report)
         return cls(
-            jnp.asarray(z) * flow,
+            z * flow,
             result.t,
-            jnp.asarray(p),
+            p,
             tuple(components),
             result.beta * flow * result.y,
         )
@@ -261,18 +265,21 @@ class Stream:
         """Build a stream from pressure and molar entropy (Pa, J/mol/K).
 
         Raises:
+            ValueError: If a concrete fraction or flow is invalid.
             ConvergenceError: If a concrete flash fails.
         """
         from fugacio.sim.properties import resolve_package
 
         pkg = resolve_package(components, model)
-        solved = pkg.flash_ps_with_info(p, s, jnp.asarray(z))
+        z, flow, p = (jnp.asarray(value, dtype=float) for value in (z, flow, p))
+        _check_inventory(z, flow)
+        solved = pkg.flash_ps_with_info(p, s, z)
         require_converged(solved.report, "PS stream")
         result = nan_unless_converged(solved.value, solved.report)
         return cls(
-            jnp.asarray(z) * flow,
+            z * flow,
             result.t,
-            jnp.asarray(p),
+            p,
             tuple(components),
             result.beta * flow * result.y,
         )

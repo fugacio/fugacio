@@ -10,6 +10,7 @@ import pytest
 from fugacio.sim import (
     Flowsheet,
     Stream,
+    component_separator,
     compressor,
     flash_drum,
     heat_exchanger,
@@ -150,3 +151,34 @@ def test_a_unit_refuses_an_impossible_temperature_or_pressure(value: float) -> N
     ):
         with pytest.raises(ConvergenceError, match="pressure must be a positive number of pascals"):
             call()
+
+
+@pytest.mark.parametrize("method", ["broyden", "wegstein", "newton"])
+def test_a_recycle_without_a_steady_state_fails(method: str) -> None:
+    """The flow of what can't leave grows until the feed is lost in its roundoff."""
+    fs = Flowsheet()
+    fs.feed("fresh", FEED)
+    fs.unit("mixer", lambda a, b, th: mix([a, b]), inputs=("fresh", "recycle"), outputs="mixed")
+    fs.unit(
+        "drum",
+        lambda s, th: component_separator(s, [1.0, 0.0]),
+        inputs="mixed",
+        outputs=("gas", "recycle"),
+    )
+    result = fs.solve_with_info(method=method)
+    assert not bool(result.converged)
+    with pytest.raises(ConvergenceError) as caught:
+        result.check()
+    if method == "broyden":
+        assert "The recycle grows without limit. Something that enters may be unable to leave" in (
+            str(caught.value)
+        )
+
+
+def test_a_stream_is_valid_whatever_its_flow() -> None:
+    n = jnp.array([1.0, 2.0, 3.0]) / 3.0 * 1e7
+    components = ("methane", "propane", "n-butane")
+    stream = Stream(n, jnp.asarray(300.0), jnp.asarray(1e5), components, n * (1.0 + 4e-16))
+    assert bool(stream.report.converged)
+    short = Stream(n, jnp.asarray(300.0), jnp.asarray(1e5), components, n * (1.0 + 1e-6))
+    assert not bool(short.report.converged)
