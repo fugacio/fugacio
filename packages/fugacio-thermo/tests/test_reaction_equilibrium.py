@@ -200,3 +200,13 @@ def test_invalid_states_are_reported(feed: jax.Array, t: float, p: float) -> Non
     r = equilibrium(NH3_RX, feed, t, p)
     assert int(r.report.status) == SolveStatus.INVALID_INPUT
     assert bool(jnp.all(jnp.isnan(r.moles)))
+
+
+def test_equilibrium_differentiates_through_a_compiled_objective() -> None:
+    def ammonia(t: jax.Array) -> jax.Array:
+        return equilibrium(NH3_RX, FEED, t, 1e7).y[2]
+
+    slope = float(ammonia(700.5) - ammonia(699.5))
+    assert float(jax.grad(jax.jit(ammonia))(700.0)) == pytest.approx(slope, rel=1e-5)
+    curvature = float(ammonia(705.0) - 2 * ammonia(700.0) + ammonia(695.0)) / 25.0
+    assert float(jax.hessian(ammonia)(700.0)) == pytest.approx(curvature, rel=1e-3)

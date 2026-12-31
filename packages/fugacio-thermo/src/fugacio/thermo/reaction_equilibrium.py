@@ -281,7 +281,7 @@ def _equilibrium(
         & (theta[0] > 0.0)
         & (theta[1] > 0.0)
     )
-    reacting = jnp.asarray(np.any(coefficients != 0.0, axis=0))
+    reacting = np.any(coefficients != 0.0, axis=0)
     nu = jnp.asarray(coefficients)
     size = n_feed.size
 
