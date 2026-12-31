@@ -45,6 +45,11 @@ _MAX_ITER = 60
 _DIFFERENCE = 1e-7
 _GRID = 48
 _ZOOMS = 5
+#: Levels that close in on the point where a liquid and a vapor exchange stability.
+_CLOSING = 3
+#: Levels that go from there toward the liquid. Each one starts from the trial phase of
+#: the one before, which follows a weak instability further.
+_LEAVING = 3
 _TRIAL_SWEEPS = 12
 #: A tangent-plane distance below this proves that a phase is unstable.
 _UNSTABLE = -1e-10
@@ -84,6 +89,12 @@ def _norm(r: Array) -> Array:
     return jnp.max(jnp.abs(r))
 
 
+def mole_fractions(z: Array) -> Array:
+    """``z`` made to add up to exactly one, since rounded fractions seldom do."""
+    total = jnp.sum(z)
+    return z / jnp.where(total > 0.0, total, 1.0)
+
+
 def solve_saturation(
     fugacity: FugacityFn,
     params: Any,
@@ -115,6 +126,7 @@ def solve_saturation(
         requested where the envelope has only dew points), it's ``INFEASIBLE``.
     """
     kinds = np.array([not bubble, bubble])
+    feed = mole_fractions(feed)
     seed = lax.stop_gradient(seed)
     theta = (params, given, feed)
 
@@ -211,9 +223,9 @@ def solve_saturation(
         solved, same, reversed_ = verdict(point)
         return solved & ~same & ~reversed_
 
-    def search(_: None) -> Array:
+    def search(i: Array) -> Array:
         return _envelope_edge(
-            fugacity, frozen, conditions, bounds, seed, bubble=bubble, pressure=pressure
+            fugacity, frozen, conditions, bounds, seed, i, bubble=bubble, pressure=pressure
         )
 
     k0 = seed.k
@@ -222,7 +234,7 @@ def solve_saturation(
 
     def attempt(carry: tuple[_Point, Array]) -> tuple[_Point, Array]:
         previous, i = carry
-        start = lax.cond(i == 0, lambda _: estimate, search, None)
+        start = lax.cond(i == 0, lambda _: estimate, search, i)
         point = refine(start, jnp.where(i == 0, _SUBSTITUTIONS, 0))
         return point._replace(iterations=previous.iterations + point.iterations), i + 1
 
@@ -233,8 +245,14 @@ def solve_saturation(
         jnp.zeros(2),
         jnp.asarray(0),
     )
+    # Heating a liquid can pass a range where it splits in two before it boils, and a
+    # liquid with a light gas can stop boiling as it's heated. So a bubble temperature
+    # has two more places to look.
+    attempts = 4 if bubble and not pressure else 2
     point, _ = lax.while_loop(
-        lambda carry: (carry[1] < 2) & ~accepted(carry[0]), attempt, (empty, jnp.asarray(0))
+        lambda carry: (carry[1] < attempts) & ~accepted(carry[0]),
+        attempt,
+        (empty, jnp.asarray(0)),
     )
     _, same, reversed_ = verdict(point)
     report = residual_report(point.residual, tol, iterations=point.iterations)
@@ -255,6 +273,7 @@ def _envelope_edge(
     conditions: Callable[[Array, Array], tuple[Array, Array]],
     bounds: Array,
     seed: SaturationSeed,
+    attempt: Array,
     *,
     bubble: bool,
     pressure: bool,
@@ -267,6 +286,10 @@ def _envelope_edge(
     narrow (a nearly pure or close-boiling feed), but it always contains the
     point where the liquid and vapor forms of the feed exchange stability, so
     the search closes in on that instead.
+
+    Attempt 1 is as above. Attempt 2 starts at the exchange of stability, and goes
+    toward the liquid until the feed is stable. Attempt 3 takes the last edge of the
+    unstable range.
     """
     params, given, feed = frozen
     support = feed > 0.0
@@ -308,26 +331,60 @@ def _envelope_edge(
         lowest = jnp.argmin(distance)
         return distance.reshape(-1)[lowest], ln_w.reshape(4, -1)[lowest], liquid
 
-    def zoom(carry: tuple, _: None) -> tuple:
-        first, last, best, _ = carry
-        grid = jnp.linspace(first, last, _GRID)
-        distance, trials, liquid = jax.vmap(classify, in_axes=(0, None))(grid, best)
-        unstable = distance < _UNSTABLE
+    lo, hi = (bounds[1], bounds[0]) if pressure else (bounds[0], bounds[1])
+    count = jnp.arange(_GRID)
+    # The wanted edge is the first one met on the way from liquid to vapor, or the last.
+    ahead = (attempt != 3) if bubble else jnp.asarray(False)
+
+    def close_in(carry: tuple, grid: Array, unstable: Array, trials: Array, liquid: Array) -> tuple:
+        """Toward the last exchange of stability, or an unstable point beyond it."""
+        highest = jnp.max(jnp.where(unstable, count, -1))
+        cell = jnp.max(jnp.where(liquid[:-1] & ~liquid[1:], count[:-1], -1))
+        found = highest > cell
+        high = jnp.where(found, grid[highest], grid[cell + 1])
+        low = jnp.where(found, high, grid[jnp.maximum(cell, 0)])
+        return low, high, jnp.where(found, trials[highest], carry[2]), high
+
+    def leave(carry: tuple, grid: Array, unstable: Array, trials: Array, liquid: Array) -> tuple:
+        """From an unstable point toward the liquid, until the feed is stable."""
+        del liquid
+        inside = jnp.minimum(1 + jnp.max(jnp.where(unstable, -1, count)), _GRID - 1)
+        moved = (grid[jnp.maximum(inside - 2, 0)], grid[inside], trials[inside], grid[inside])
+        return jax.tree_util.tree_map(
+            lambda new, old: jnp.where(unstable[-1], new, old), moved, carry
+        )
+
+    def zoom(carry: tuple, grid: Array, unstable: Array, trials: Array, liquid: Array) -> tuple:
+        """Toward the wanted edge."""
+        del carry
         any_unstable = jnp.any(unstable)
-        inside = jnp.argmax(unstable) if bubble else _GRID - 1 - jnp.argmax(unstable[::-1])
+        inside = jnp.where(ahead, jnp.argmax(unstable), _GRID - 1 - jnp.argmax(unstable[::-1]))
         # Search two cells past the edge: short trials miss a weak instability,
         # and the next level starts from a trial that has already found one.
-        step = grid[1] - grid[0]
-        outside = grid[inside] + (-2.0 if bubble else 2.0) * step
+        outside = grid[inside] + jnp.where(ahead, -2.0, 2.0) * (grid[1] - grid[0])
         cell = jnp.argmax(liquid[:-1] & ~liquid[1:])
-        carry = (
-            jnp.where(any_unstable, outside if bubble else grid[inside], grid[cell]),
-            jnp.where(any_unstable, grid[inside] if bubble else outside, grid[cell + 1]),
+        low, high = jnp.where(ahead, outside, grid[inside]), jnp.where(ahead, grid[inside], outside)
+        return (
+            jnp.where(any_unstable, low, grid[cell]),
+            jnp.where(any_unstable, high, grid[cell + 1]),
             jnp.where(any_unstable, trials[inside], ln_feed),
             jnp.where(any_unstable, grid[inside], 0.5 * (grid[cell] + grid[cell + 1])),
         )
-        return carry, None
 
-    lo, hi = (bounds[1], bounds[0]) if pressure else (bounds[0], bounds[1])
-    (_, _, ln_w, s), _ = lax.scan(zoom, (lo, hi, ln_feed, lo), None, length=_ZOOMS)
+    # The levels of attempt 2, whose last ones are those of every other attempt.
+    kinds = jnp.array([0] * _CLOSING + [1] * _LEAVING + [2] * _ZOOMS)
+
+    def level(state: tuple) -> tuple:
+        i, carry = state
+        first, last, best, _ = carry
+        growing = last + (lo - last) * jnp.geomspace(1.0, 1e-6, _GRID)
+        grid = jnp.where(kinds[i] == 1, growing, jnp.linspace(first, last, _GRID))
+        distance, trials, liquid = jax.vmap(classify, in_axes=(0, None))(grid, best)
+        found = (carry, grid, distance < _UNSTABLE, trials, liquid)
+        return i + 1, lax.switch(kinds[i], (close_in, leave, zoom), *found)
+
+    begin = jnp.where(attempt == 2, 0, _CLOSING + _LEAVING)
+    _, (_, _, ln_w, s) = lax.while_loop(
+        lambda state: state[0] < kinds.size, level, (begin, (lo, hi, ln_feed, lo))
+    )
     return jnp.concatenate([s[None], compose(ln_w)])

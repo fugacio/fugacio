@@ -79,6 +79,42 @@ def test_bubble_temperatures_invert_the_pressure(p):
 
 
 @pytest.mark.parametrize(
+    ("names", "t", "x"),
+    [
+        # Peng-Robinson without interaction parameters also splits the cold liquid.
+        (("ethanol", "water"), 511.7, [0.83, 0.17]),
+        (("ethanol", "water"), 521.0, [0.59, 0.41]),
+        (("carbon dioxide", "n-butane", "n-decane"), 418.0, [0.38, 0.54, 0.08]),
+        # Hydrogen dissolves better as the liquid is heated, until it no longer boils.
+        (("hydrogen", "n-hexane"), 406.0, [0.78, 0.22]),
+    ],
+)
+def test_a_bubble_temperature_beyond_another_edge_is_found(names, t, x):
+    pkg = _package(names)
+    x = jnp.array(x)
+    p, y = pkg.bubble_pressure(t, x)
+    solved = pkg.bubble_temperature_with_info(p, x)
+    assert bool(solved.report.converged)
+    assert float(solved.value.value) == pytest.approx(t, rel=1e-8)
+    assert float(jnp.max(jnp.abs(solved.value.composition - y))) < 1e-7
+
+
+def test_rounded_fractions_do_not_move_a_saturation_point():
+    pkg = _package(("methane", "ethane", "propane", "n-butane"))
+    x = jnp.array([0.2343, 0.2097, 0.1963, 0.3598])  # adds up to 1.0001
+    exact = x / jnp.sum(x)
+    for solve, given in (
+        (pkg.bubble_pressure, 355.0),
+        (pkg.dew_pressure, 355.0),
+        (pkg.bubble_temperature, 5e6),
+        (pkg.dew_temperature, 5e6),
+    ):
+        assert float(solve(given, x).value) == pytest.approx(
+            float(solve(given, exact).value), rel=1e-10
+        )
+
+
+@pytest.mark.parametrize(
     ("p", "expected"), [(1e5, 249.94421), (50e5, 364.19068), (100e5, 366.00713)]
 )
 def test_dew_temperatures_through_the_retrograde_region(p, expected):

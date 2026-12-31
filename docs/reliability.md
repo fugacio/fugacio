@@ -35,7 +35,7 @@ solved.report.to_dict()["status"]    # "trivial"
 
 Methane can't boil at 330 K, because that's far above its critical temperature of 190.6 K. The iteration did settle, but on two identical phases, and the report calls that `"trivial"`.
 
-A failed solve doesn't prove that no answer exists, though. If a bubble- or dew-point iteration collapses, the solver searches for the edge of the two-phase region and tries again from there. That search covers a finite grid, so very close to a mixture's critical point it can still miss an answer. A [flash](phase-equilibrium.md) at a few pressures settles the question.
+A failed solve doesn't prove that no answer exists, though. If a bubble- or dew-point iteration collapses, the solver searches for the edge of the two-phase region and tries again from there. That search covers a finite grid, so very close to a mixture's critical point, or to the highest pressure at which the liquid boils, it can still miss an answer. A [flash](phase-equilibrium.md) at a few pressures settles the question.
 
 Unit operations go one step further, because a failed unit in a flowsheet needs attention right away:
 
