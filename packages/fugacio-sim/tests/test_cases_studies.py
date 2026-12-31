@@ -486,3 +486,27 @@ class _Config:
 
     def update(self, name, value):
         assert (name, value) == ("jax_logging_level", "CRITICAL")
+
+
+def test_sensitivity_to_a_price_takes_a_step_of_its_size():
+    """In USD/J, a price is so small that a step of 1e-4 made it negative."""
+    document = example_case().to_dict()
+    document["parameters"]["price"] = {"value": 8, "unit": "USD/GJ"}
+    document["economics"]["heating_price"] = {"parameter": "price"}
+    study = sensitivities(CaseRunner(ProcessCase.from_dict(document)), ["price"], ["annual_cost"])
+    assert study.accepted
+    assert "None" not in study.markdown()
+
+
+def test_an_optimum_at_a_bound_that_does_not_convert_exactly():
+    """In SI units, 44 kmol/h came out above itself, so the bound was refused."""
+    document = example_case().to_dict()
+    flow = {"value": 20, "lower": 10, "upper": 44, "unit": "kmol/h"}
+    document["parameters"]["throughput"] = flow
+    document["feeds"]["feed"]["flow"] = {"parameter": "throughput"}
+    runner = CaseRunner(ProcessCase.from_dict(document))
+    study = optimize(runner, ["throughput"], "duty", sense="max")
+    data = study.artifact
+    assert study.accepted
+    assert data["optimizer"]["iterations"] < 10
+    assert study.runs[-1].to_dict()["parameters"]["throughput"]["value"] == pytest.approx(44.0)

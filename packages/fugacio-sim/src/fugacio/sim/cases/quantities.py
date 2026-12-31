@@ -297,6 +297,18 @@ def unit_for(symbol: Any, path: str = "unit") -> Unit:
     return UNITS[choice(symbol, UNITS, path, "unit")]
 
 
+def is_temperature(symbol: str) -> bool:
+    """Whether a unit is for temperatures, and not for differences between them.
+
+    Args:
+        symbol: Symbol of the unit.
+
+    Returns:
+        True for ``K``, ``degC``, and ``degF``.
+    """
+    return unit_for(symbol).dimension == TEMPERATURE and not symbol.startswith("delta_")
+
+
 def dimension_name(dimension: Dimension, *, difference: bool = False) -> str:
     """Name what a dimension measures, for an error message.
 

@@ -16,7 +16,7 @@ import jax.numpy as jnp
 from jax import Array, lax
 
 from fugacio.sim.properties import _composition, enthalpy_flow, resolve_package
-from fugacio.sim.stream import Stream
+from fugacio.sim.stream import Stream, flow_floor
 from fugacio.sim.units import _run
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.acceptance import (
@@ -143,8 +143,10 @@ def audit_balance(
     generated = jnp.zeros_like(inlet) if component_generation is None else component_generation
     h_in = sum(enthalpy_flow(s, model=model) for s in inputs)
     h_out = sum(enthalpy_flow(s, model=model) for s in outputs)
-    material_scale = jnp.maximum(jnp.sum(jnp.abs(inlet)), 1.0)
-    energy_scale = jnp.maximum(jnp.abs(h_in) + jnp.abs(heat) + jnp.abs(work), 1e4)
+    total = jnp.sum(jnp.abs(inlet))
+    material_scale = jnp.where(total > 0.0, total, 1.0)
+    least = 1e4 * flow_floor(total)
+    energy_scale = jnp.maximum(jnp.abs(h_in) + jnp.abs(heat) + jnp.abs(work), least)
     errors = jnp.concatenate(
         (
             (outlet - inlet - generated) / material_scale,

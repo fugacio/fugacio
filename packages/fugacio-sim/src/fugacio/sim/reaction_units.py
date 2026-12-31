@@ -270,7 +270,7 @@ def _complete(
     *,
     known_phase: bool = True,
 ) -> ReactionResult:
-    scale = jnp.maximum(feed.total, 1.0)
+    scale = jnp.where(feed.total > 0.0, feed.total, 1.0)
     generation = extent @ system.nu
     material = jnp.max(jnp.abs(n - feed.n - generation)) / scale
     elements = jnp.max(jnp.abs(system.atoms @ (n - feed.n))) / scale
@@ -285,7 +285,7 @@ def _complete(
     finite = jnp.all(jnp.isfinite(ns)) & jnp.all(jnp.isfinite(ts)) & jnp.all(jnp.isfinite(ps))
     domain = (
         finite
-        & jnp.all(ns >= -1e-10)
+        & jnp.all(ns >= -1e-10 * jnp.minimum(scale, 1.0))
         & jnp.all(jnp.sum(ns, axis=1) > 0)
         & jnp.all(ts > 0)
         & jnp.all(ps > 0)

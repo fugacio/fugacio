@@ -398,17 +398,16 @@ def sensitivities(
     for col, name in enumerate(names):
         p = runner.parameters[name]
         center = float(values[name])
-        scale = max(
-            abs(center),
-            float(p.upper - p.lower) if p.lower is not None and p.upper is not None else 1,
-            1,
-        )
+        scale = abs(center)
+        if p.lower is not None and p.upper is not None:
+            scale = max(scale, float(p.upper - p.lower))
+        scale = scale or unit_for(p.unit).factor
         step = relative_step * scale
         if p.lower is not None:
             step = min(step, (center - p.lower) / 2)
         if p.upper is not None:
             step = min(step, (p.upper - center) / 2)
-        if step <= max(abs(center), 1) * 1e-12:
+        if step <= abs(center) * 1e-12:
             rows.append(
                 {
                     "parameter": name,
@@ -622,9 +621,15 @@ def optimize(
     initialization = runner.initialization(baseline)
     values = runner.parameter_values(overrides)
     lower = jnp.asarray([runner.parameters[k].lower for k in names])
-    span = jnp.asarray([runner.parameters[k].upper for k in names]) - lower
+    highest = jnp.asarray([runner.parameters[k].upper for k in names])
+    span = highest - lower
     x0 = np.asarray((jnp.asarray([values[k] for k in names]) - lower) / span)
     sign = 1 if sense == "min" else -1
+
+    def within(x: Any) -> dict[str, Any]:
+        """The parameters at ``x``. Roundoff mustn't put one beyond its own bound."""
+        value = np.clip(lower + span * x, lower, highest)
+        return dict(zip(names, value, strict=True))
 
     def metric_scale(name: str, value: float) -> float:
         # Annual costs are stored as USD/s, often much smaller than one. An
@@ -669,7 +674,7 @@ def optimize(
             return cached
         valid, reason = False, None
         try:
-            runner.validate_values({**values, **dict(zip(names, lower + span * x, strict=True))})
+            runner.validate_values({**values, **within(x)})
             value, jac, ok = jacobian(jnp.asarray(x))
             v, j = np.asarray(value), np.asarray(jac)
             valid = bool(ok) and bool(np.all(np.isfinite(v))) and bool(np.all(np.isfinite(j)))
@@ -743,7 +748,7 @@ def optimize(
         "max_iterations": max_iterations,
     }
     final_numerical = history[-1]["numerically_accepted"]
-    final_values = {**values, **dict(zip(names, lower + span * solution, strict=True))}
+    final_values = {**values, **within(solution)}
     if release_caches:
         jax.clear_caches()
         gc.collect()

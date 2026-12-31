@@ -268,7 +268,7 @@ def evaluate_economics(
         cost = bare_module_cost(
             kind,
             basis,
-            pressure_barg=jnp.maximum((pressure - 101325.0) / 1e5, 0),
+            pressure_barg=(pressure - 101325.0) / 1e5,
             material=raw.get("material", "CS"),
             diameter=evaluate_expression(raw["diameter"], evaluation, document, package)
             if "diameter" in raw

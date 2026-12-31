@@ -38,7 +38,7 @@ from fugacio.sim.graph import (
     unit_outlets,
 )
 from fugacio.sim.numerics import is_traced, newton_iterations, while_loop
-from fugacio.sim.stream import Stream
+from fugacio.sim.stream import Stream, flow_floor
 from fugacio.thermo._iteration import captures_tracer, primal_call, ravel_floats
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -97,6 +97,15 @@ def _step_factors(tear: Any) -> Array:
     return ravel_floats(limits)[0]
 
 
+def magnitudes(streams: Mapping[str, Stream], floor: Array) -> dict[str, Stream]:
+    """The smallest size that counts for each number of the streams, to scale errors with."""
+    one = jnp.asarray(1.0)
+    return {
+        name: Stream(jnp.full_like(s.n, floor), one, one, s.components, jnp.full_like(s.n, floor))
+        for name, s in streams.items()
+    }
+
+
 def _tear_iterations(
     g: Callable[[Array, Any], Array],
     x0: Array,
@@ -118,7 +127,9 @@ def _tear_iterations(
         """Whether a flow has passed the ceiling."""
         return jnp.any((limit == _FLOW_FACTOR) & (x > ceiling))
 
-    scale = jnp.maximum(jnp.abs(x0), 1.0)
+    # Below 1 mol/s, flows are compared with everything that enters.
+    floor = jnp.where(limit == _FLOW_FACTOR, flow_floor(ceiling / _LARGEST_RECYCLE), 1.0)
+    scale = jnp.maximum(jnp.abs(x0), floor)
 
     def residual(y: Array, th: Any) -> Array:
         x = y * scale
@@ -138,7 +149,7 @@ def _tear_iterations(
         return SolveResult(x, with_status(result.report, grown(x), SolveStatus.INFEASIBLE))
 
     def error(x: Array, r: Array) -> Array:
-        return jnp.max(jnp.abs(r) / (atol + jnp.maximum(jnp.abs(x), 1.0)))
+        return jnp.max(jnp.abs(r) / (atol + jnp.maximum(jnp.abs(x), floor)))
 
     def within_reach(following: Array, x: Array, gx: Array) -> Array:
         """Keep the extrapolated numbers of a stream near those of the last pass."""
@@ -214,7 +225,7 @@ def _tear_iterations(
 
     initial = (x0, gx0, x0, gx0, -jnp.eye(n), jnp.asarray(0), jnp.asarray(0.0), error(x0, gx0 - x0))
     x, gx, _, _, _, iterations, step, _ = while_loop(cond, body, initial)
-    r = (gx - x) / (atol + jnp.maximum(jnp.abs(x), 1.0))
+    r = (gx - x) / (atol + jnp.maximum(jnp.abs(x), floor))
     report = residual_report(r, tol, iterations=iterations, step_norm=step)
     return SolveResult(x, with_status(report, grown(x), SolveStatus.INFEASIBLE))
 
@@ -791,11 +802,13 @@ class Flowsheet:
             if strategy == "simultaneous":
                 if guess is not None:
                     value = jax.lax.stop_gradient(graph.pack({**streams, **guess}))
+                floor = flow_floor(sum(s.total for s in raw_feeds.values()))
                 solved = newton_iterations(
                     graph.residual,
                     lambda x, p: graph.linearize(x, p)[0],
                     value,
                     (raw_theta, raw_feeds),
+                    scale=jnp.maximum(jnp.abs(value), graph.pack(magnitudes(streams, floor))),
                     tolerance=tol,
                     max_iterations=max_iter,
                 )

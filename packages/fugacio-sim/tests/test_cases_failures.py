@@ -9,7 +9,7 @@ import pytest
 
 from fugacio.sim.cases import CaseRunner, ProcessCase, compare_runs, sweep
 from fugacio.sim.cases.examples import example_case
-from fugacio.sim.cases.reports import render_artifact
+from fugacio.sim.cases.reports import failure_reason, render_artifact
 
 PAIR, HALF = ["propane", "n-butane"], [0.5, 0.5]
 ISOMERS, PURE = ["n-butane", "isobutane"], [1, 0]
@@ -162,5 +162,19 @@ def test_a_failed_point_of_a_sweep_says_why():
     study = sweep(runner, grid)
     good, bad = study.artifact["points"]
     assert "error" not in good
-    assert "unit heater" in bad["error"]
+    assert "heater: the pressure drop leaves no pressure" in bad["error"]
     assert f"Point 2: {bad['error']}" in render_artifact(study.artifact)
+
+
+def test_the_unit_that_fails_first_is_named_with_its_limit():
+    """The heater after the pump was blamed too, as a unit that converged."""
+    document = example_case().to_dict()
+    pump = {"kind": "pump", "name": "pump", "inlets": ["feed"], "outlets": ["pumped"]}
+    document["units"][0]["inlets"] = ["pumped"]
+    document["units"].insert(0, pump | {"settings": {"p_out": q(5, "bar")}})
+    run = CaseRunner(ProcessCase.from_dict(document)).run()
+    reason = failure_reason(run)
+    assert reason.startswith("unit operating limits check: pump: the liquid-pump model requires")
+    assert "heater" not in reason
+    reports = run.to_dict()["checks"]["numerical"]["reports"]
+    assert all(r["converged"] == (r["status"] == "converged") for r in reports.values())

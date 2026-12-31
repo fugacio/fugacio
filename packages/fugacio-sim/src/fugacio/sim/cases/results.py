@@ -21,7 +21,7 @@ from fugacio.sim.cases.quantities import display_value
 from fugacio.sim.cases.schema import resolve_value
 from fugacio.sim.economics import COST_COVERAGE
 from fugacio.sim.properties import _split_property
-from fugacio.sim.stream import Stream
+from fugacio.sim.stream import Stream, flow_floor
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.acceptance import AcceptancePolicy
 
@@ -208,6 +208,10 @@ def _uncovered(name: str, item: dict[str, Any]) -> str:
     )
 
 
+#: Issue of a unit that comes after a failed one.
+NO_INLET = "an inlet stream has no valid state"
+
+
 def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> list[str]:
     """Name each operating limit that a unit breaks.
 
@@ -226,7 +230,7 @@ def _limit_issues(definition: Any, evaluation: Any, streams: dict[str, Any]) -> 
     if not all(map(math.isfinite, p_out)) and kind != "column":
         p_out = list(given.values())
     if not all(map(math.isfinite, p_in)):
-        return ["an inlet stream has no valid state"]
+        return [NO_INLET]
     issues = []
     if min(p_in) <= drop:
         issues.append(limits.PRESSURE_LEFT)
@@ -357,6 +361,9 @@ def build_run(
         _, rows = element_matrix(runner.case.components)
         atom_matrix = np.asarray(rows)
 
+    # Errors count relative to the plant's own size, however small it is.
+    floor = float(flow_floor(sum(float(np.sum(flows[f.name])) for f in runner.feeds)))
+
     def boundary(
         inputs: tuple[str, ...], outputs: tuple[str, ...], heat: Any, work: Any, generation: Any
     ) -> dict[str, Any]:
@@ -364,15 +371,13 @@ def build_run(
         n_out = sum((flows[k] for k in outputs), np.zeros_like(formation))
         hin = sum(enthalpies[k] for k in inputs) + float(n_in @ formation)
         hout = sum(enthalpies[k] for k in outputs) + float(n_out @ formation)
-        material = float(np.max(np.abs(n_out - n_in - generation))) / max(
-            float(np.sum(np.abs(n_in))), 1
-        )
+        flow = max(float(np.sum(np.abs(n_in))), floor)
+        material = float(np.max(np.abs(n_out - n_in - generation))) / flow
         energy = abs(hout - hin - float(heat) - float(work)) / max(
-            abs(hin) + abs(float(heat)) + abs(float(work)), 1e4
+            abs(hin) + abs(float(heat)) + abs(float(work)), 1e4 * floor
         )
         atoms = (
-            float(np.max(np.abs(atom_matrix @ (n_out - n_in))))
-            / max(float(np.sum(np.abs(n_in))), 1)
+            float(np.max(np.abs(atom_matrix @ (n_out - n_in)))) / flow
             if atom_matrix is not None
             else None
         )
@@ -605,7 +610,7 @@ def compare_runs(baseline: CaseRun, candidate: CaseRun) -> dict[str, Any]:
     Returns:
         The metrics of both runs and their differences.
     """
-    from fugacio.sim.cases.quantities import unit_for
+    from fugacio.sim.cases.quantities import is_temperature, unit_for
 
     a, b = baseline.to_dict(), candidate.to_dict()
     if a["case"]["components"] != b["case"]["components"]:
@@ -619,6 +624,8 @@ def compare_runs(baseline: CaseRun, candidate: CaseRun) -> dict[str, Any]:
         ):
             raise ValueError(f"metric {name!r} changed meaning or dimension")
         delta = y["value_si"] - x["value_si"] if x["finite"] and y["finite"] else None
+        # A percentage of a temperature depends on where its scale starts.
+        scalable = delta is not None and x["value_si"] != 0 and not is_temperature(x["unit"])
         metrics[name] = {
             "unit": x["unit"],
             "baseline": x["value"],
@@ -626,9 +633,7 @@ def compare_runs(baseline: CaseRun, candidate: CaseRun) -> dict[str, Any]:
             "baseline_si": x["value_si"],
             "candidate_si": y["value_si"],
             "delta_si": delta,
-            "relative_change": delta / abs(x["value_si"])
-            if delta is not None and x["value_si"] != 0
-            else None,
+            "relative_change": delta / abs(x["value_si"]) if scalable else None,
         }
     if not metrics:
         raise ValueError("runs have no compatible named metrics")

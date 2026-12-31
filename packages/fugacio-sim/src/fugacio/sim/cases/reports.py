@@ -9,7 +9,8 @@ import math
 import re
 from typing import Any
 
-from fugacio.sim.cases.results import CaseRun, verify_artifact
+from fugacio.sim.cases.quantities import UNITS, is_temperature
+from fugacio.sim.cases.results import NO_INLET, CaseRun, verify_artifact
 from fugacio.thermo.components import get
 from fugacio.thermo.diagnostics import SolveStatus
 
@@ -74,7 +75,10 @@ def _failure_detail(check: dict[str, Any]) -> str:
         if cause:
             failed = cause
             break
-    for name, item in failed.items():
+    # A unit without a finite result usually follows one that has another reason to fail.
+    nonfinite = SolveStatus.NONFINITE.name.lower()
+    specific = {k: v for k, v in failed.items() if v.get("status", nonfinite) != nonfinite}
+    for name, item in (specific or failed).items():
         label = name.replace(":", " ")
         if item.get("issues"):
             reasons.append(f"{label}: {'; '.join(item['issues'])}")
@@ -93,10 +97,20 @@ def failure_reason(run: CaseRun) -> str:
     Returns:
         One sentence fragment, empty if every check passed.
     """
-    failed = {k: v for k, v in run.to_dict()["checks"].items() if not v["accepted"]}
-    # A failed solve makes the later checks fail as well; it's the cause.
+    checks = run.to_dict()["checks"]
+    failed = {k: v for k, v in checks.items() if not v["accepted"]}
+    # A failed solve makes the later checks fail as well; it's the cause. An operating limit
+    # that a unit breaks explains the failure better than its solver does.
     if "numerical" in failed:
-        failed = {"numerical": failed["numerical"]}
+        broken = {
+            k: v
+            for k, v in failed.get("unit_operating_limits", {}).get("units", {}).items()
+            if not v["accepted"] and NO_INLET not in v["issues"]
+        }
+        if broken:
+            failed = {"unit_operating_limits": {"units": broken}}
+        else:
+            failed = {"numerical": failed["numerical"]}
     return "; ".join(
         f"{name.replace('_', ' ')} check: {_failure_detail(check)}"
         for name, check in failed.items()
@@ -140,6 +154,13 @@ def render_report(run: CaseRun) -> str:
     for k, m in d["metrics"].items():
         value = f"{m['value']:.8g}" if m["value"] is not None else "unavailable"
         lines.append(f"| {_cell(k)} | {value} | {_cell(m['unit'])} | {_cell(m['source'])} |")
+    if d["parameters"]:
+        lines += ["", "## Parameters", ""]
+        rows = [
+            [k, p["unit"], "specification" if p["manipulated"] else "input", _number(p["value"])]
+            for k, p in d["parameters"].items()
+        ]
+        lines += _table(["Parameter", "Unit", "Set by", "Value"], rows, numeric=1)
     components = list(d["case"]["components"])
     molar_masses = [get(c).mw * 1e-3 for c in components]
     lines += [
@@ -282,13 +303,19 @@ def _comparison(data: dict[str, Any]) -> list[str]:
     metrics = []
     for name, m in data["metrics"].items():
         change = m["relative_change"]
+        if change is not None:
+            shown = f"{100 * change:+.3g}%"
+        elif m["delta_si"] is not None and is_temperature(m["unit"]):
+            shown = f"{m['delta_si'] / UNITS[m['unit']].factor:+.3g} {m['unit']}"
+        else:
+            shown = "unavailable"
         metrics.append(
             [
                 name,
                 m["unit"],
                 _number(m["baseline"]),
                 _number(m["candidate"]),
-                "unavailable" if change is None else f"{100 * change:+.3g}%",
+                shown,
             ]
         )
     return [
@@ -329,6 +356,8 @@ def _sensitivities(data: dict[str, Any]) -> list[str]:
         if "metrics" not in item:
             notes.append(f"- {item['parameter']}: {item['reason']}")
         for metric, m in item.get("metrics", {}).items():
+            if item.get("error"):
+                notes.append(f"- {item['parameter']}: {item['error']}")
             error = "unavailable" if m["relative_error"] is None else f"{m['relative_error']:.2g}"
             rows.append(
                 [
@@ -341,6 +370,7 @@ def _sensitivities(data: dict[str, Any]) -> list[str]:
                 ]
             )
     header = ["Parameter", "Metric", "Check", "Unit", "Derivative", "Error of the check"]
+    notes = list(dict.fromkeys(notes))
     return [*_table(header, rows, numeric=2), *(["", *notes] if notes else [])]
 
 

@@ -36,6 +36,15 @@ ArrayLike = Array | float
 
 
 @jax.jit
+def flow_floor(total: ArrayLike) -> Array:
+    """The smallest flow (mol/s) worth telling from zero, for scaling errors: at most 1.
+
+    A plant with less than 1 mol/s of ``total`` feed gets that instead, so that its errors
+    aren't lost next to a flow that it doesn't have.
+    """
+    return jnp.where(jnp.asarray(total) > 0.0, jnp.minimum(total, 1.0), 1.0)
+
+
 def _state_report(n: Array, t: Array, p: Array, vapor_n: Array) -> SolveReport:
     """Grade the inventories and the state of a stream."""
     finite = jnp.all(jnp.isfinite(n)) & jnp.all(jnp.isfinite(vapor_n))

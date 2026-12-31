@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, replace
 from typing import Any, NamedTuple
@@ -35,11 +36,11 @@ from fugacio.sim.cases.schema import (
     resolve_value,
     validate_feed_values,
 )
-from fugacio.sim.flowsheet import Flowsheet
+from fugacio.sim.flowsheet import Flowsheet, magnitudes
 from fugacio.sim.graph import SpecifiedGraph
 from fugacio.sim.models import REFERENCE_METHODS
 from fugacio.sim.numerics import newton_iterations
-from fugacio.sim.stream import Stream
+from fugacio.sim.stream import Stream, flow_floor
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.acceptance import DEFAULT_POLICY, AcceptancePolicy
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, residual_report
@@ -128,11 +129,13 @@ _TRANSFERS = ("heat", "work", "heating", "cooling")
 
 
 @jax.jit
-def _closure(streams: tuple[Stream, ...], outlets: tuple[Stream, ...], tol: Any) -> SolveReport:
+def _closure(
+    streams: tuple[Stream, ...], outlets: tuple[Stream, ...], floor: Any, tol: Any
+) -> SolveReport:
     """Compare the streams of a solution with what the unit makes of its inlets."""
     terms: list[Any] = []
     for actual, expected in zip(streams, outlets, strict=True):
-        flow = jnp.maximum(jnp.sum(jnp.abs(expected.n)), 1)
+        flow = jnp.maximum(jnp.sum(jnp.abs(expected.n)), floor)
         vapor = jnp.asarray(actual.vapor_n) - jnp.asarray(expected.vapor_n)
         terms.extend(
             (
@@ -403,7 +406,15 @@ class CaseRunner:
     def parameter_values(self, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         """Convert explicit host quantities and validate the entire operating point."""
         values = {k: p.value for k, p in self.parameters.items()}
-        values.update(parse_overrides(overrides, self.parameters))
+        changes = parse_overrides(overrides, self.parameters)
+        for k in self.manipulated:
+            if not math.isclose(changes.get(k, values[k]), values[k], rel_tol=1e-9):
+                raise CaseValidationError(
+                    f"overrides.{k}",
+                    f"a design specification determines parameter {k}, so a value for it would "
+                    "have no effect; change the specification's target instead",
+                )
+        values.update(changes)
         self.validate_values(values)
         return {k: jnp.asarray(v) for k, v in values.items()}
 
@@ -509,6 +520,10 @@ class CaseRunner:
             solution.unit_results,
         )
 
+    def _flow_floor(self, streams: dict[str, Stream]) -> Any:
+        """The smallest flow that counts in this plant (mol/s)."""
+        return flow_floor(sum(streams[f.name].total for f in self.feeds))
+
     def _evaluate_streams(
         self,
         streams: dict[str, Stream],
@@ -520,6 +535,7 @@ class CaseRunner:
     ) -> CaseEvaluation:
         """Retain unit and metric evidence at a supplied shared process state."""
         units: dict[str, UnitEvaluation] = {}
+        floor = self._flow_floor(streams)
         for d in self.units:
             result = (
                 retained[d.name]
@@ -533,6 +549,7 @@ class CaseRunner:
             reports["closure:" + d.name] = _closure(
                 tuple(streams[name] for name in d.outlets),
                 tuple(result.outlets),
+                floor,
                 max(self.options.tolerance * 10, 1e-7),
             )
         plant = _plant_totals(
@@ -602,8 +619,9 @@ class CaseRunner:
                 (jnp.asarray([params[k] for k in self.manipulated]) - lower) / span,
             )
         )
+        least = graph.pack(magnitudes(seed.streams, self._flow_floor(seed.streams)))
         scale = jnp.concatenate(
-            (jnp.maximum(jnp.abs(start[: graph.size]), 1.0), jnp.ones(len(self._specs)))
+            (jnp.maximum(jnp.abs(start[: graph.size]), least), jnp.ones(len(self._specs)))
         )
         solved = newton_iterations(
             system.residual,

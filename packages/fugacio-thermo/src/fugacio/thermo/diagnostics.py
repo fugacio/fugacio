@@ -84,6 +84,8 @@ class SolveReport(NamedTuple):
         import math
 
         status = SolveStatus(int(self.status))
+        if status == SolveStatus.CONVERGED and not bool(self.converged):
+            status = SolveStatus.NONFINITE  # Only the residual shows it.
         residual = float(self.residual_norm)
         step = float(self.step_norm)
         return {

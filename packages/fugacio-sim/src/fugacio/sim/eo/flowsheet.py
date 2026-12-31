@@ -99,7 +99,8 @@ class _DesignSpec:
             self.target if isinstance(self.target, str) else theta["targets"][self.manipulated],
             theta["params"],
         )
-        scale = jax.lax.stop_gradient(jnp.maximum(jnp.abs(target), 1.0))
+        size = jax.lax.stop_gradient(jnp.abs(target))
+        scale = jnp.where(size > 0.0, size, 1.0)
         return jnp.reshape((self.measure(streams) - target) / scale, (1,))
 
 
@@ -946,7 +947,7 @@ def _auto_scales(feeds: Mapping[str, Stream]) -> Scales:
         return Scales()
     # Concrete host reductions stay concrete even when called while tracing an
     # enclosing optimization. JAX reductions would create tracers here.
-    flow = max(sum(sum(s.n.tolist()) for s in feeds.values()), 1.0)
+    flow = sum(sum(s.n.tolist()) for s in feeds.values()) or 1.0
     t_avg = sum(float(s.t) for s in feeds.values()) / len(feeds)
     p_avg = sum(float(s.p) for s in feeds.values()) / len(feeds)
     return Scales(

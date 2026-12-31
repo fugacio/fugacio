@@ -45,7 +45,7 @@ metrics["butane_recovery"]["value"]        # 51.01 %
 
 `run(check=True)` raises `CaseAcceptanceError` if any check fails, and the error carries the complete run. Without `check=True`, a failed run is returned for you to look at.
 
-To change a parameter for one run, pass it in, or use `--set "letdown_pressure=20 bar"` on the command line. The case itself never changes:
+To change a parameter for one run, pass it in, or use `--set "letdown_pressure=20 bar"` on the command line. The case itself never changes. A parameter that a [specification](#specifications) adjusts can't be set this way:
 
 ```python
 deeper = runner.run({"letdown_pressure": {"value": 20, "unit": "bar"}})
@@ -170,6 +170,8 @@ These are the results to choose from:
 | Compressor, turbine | The same | `ideal_work` |
 | Column stage | `{"unit": NAME, "profile": ..., "stage": 1}` | `t`, `p`, `liquid_flow`, `vapor_flow`, and with a `component`, `x`, `y`, and `k` |
 | Plant | `{"plant": ...}` | `heat`, `work`, `heating`, `cooling`, `electricity`, `recovered_power`, and with `economics`, `annual_cost`, `annual_utility_cost`, `annualized_capital`, and `installed_capital` |
+
+A temperature that you calculate from other quantities, such as a duty over a UA, is a difference, so give it a unit such as `delta_K`.
 
 Stage 1 is the condenser, so `{"unit": "column", "profile": "t", "stage": 1}` is its temperature. Reactors have [a few more](reactive-workflows.md).
 

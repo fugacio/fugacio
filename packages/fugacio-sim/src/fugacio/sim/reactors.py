@@ -302,7 +302,7 @@ def _stoichiometric_impl(
         extent = amount
     generation = extent @ nu
     n_out = feed.n + generation
-    slack = 1e-12 * jnp.maximum(feed.total, 1.0)
+    slack = 1e-12 * feed.total
     lowest, highest = temperature_range(feed.components)
     valid &= jnp.all(n_out >= -slack)
     n_out = clamp(n_out, 0.0)

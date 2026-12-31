@@ -291,7 +291,8 @@ def temperature_kind(
         parameters: Declared parameters, by name.
 
     Returns:
-        ``"absolute"``, ``"difference"``, or ``None`` if it isn't a temperature.
+        ``"absolute"``, ``"difference"``, or ``None`` if no temperature is part of it. A
+        temperature made from other quantities, such as a duty over a UA, is a difference.
     """
     if not isinstance(expression, dict):
         return None
@@ -356,9 +357,13 @@ def output_derived(expression: Any, document: dict[str, Any]) -> bool:
     """
     if not isinstance(expression, dict):
         return False
-    if any(k in expression for k in ("stream", "plant")) or (
-        "unit" in expression and "value" not in expression
-    ):
+    if "stream" in expression:
+        # What a case says about a feed is an input; its other properties are calculated.
+        given = document["feeds"].get(expression["stream"], {})
+        same = {"component_flow": "flow", "mole_fraction": "z"}
+        prop = expression["property"]
+        return same.get(prop, prop) not in given
+    if "plant" in expression or ("unit" in expression and "value" not in expression):
         return True
     if "metric" in expression:
         return output_derived(document["metrics"][expression["metric"]]["expression"], document)
@@ -402,10 +407,10 @@ def validate_metrics(
                 f"{expected_unit(dim)} for this expression, not {shown(raw['unit'])}",
             )
         role = temperature_kind(raw["expression"], document, parameters)
-        if dim == TEMPERATURE and (role == "difference") != raw["unit"].startswith("delta_"):
+        if dim == TEMPERATURE and (role != "absolute") != raw["unit"].startswith("delta_"):
             raise CaseValidationError(
                 path,
-                "temperature intervals require delta_ display units; "
+                "temperature intervals, such as a duty over a UA, require delta_ display units; "
                 "absolute temperatures require absolute units",
             )
 
