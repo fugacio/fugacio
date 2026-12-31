@@ -153,6 +153,11 @@ def test_recycle_through_a_level_tank(tank_first: bool) -> None:
     assert jnp.allclose(water, 110.0 + 2.5 * res.ts, atol=1e-6)
 
 
+def test_a_plant_without_units_is_rejected() -> None:
+    with pytest.raises(ValueError, match="has no units"):
+        DynamicFlowsheet().simulate(ts=jnp.linspace(0.0, 1.0, 3))
+
+
 def test_loop_without_an_independent_flow_is_rejected() -> None:
     feed = _mixture(5.0)
     fs = DynamicFlowsheet().feed("feed", feed)

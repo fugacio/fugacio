@@ -426,11 +426,13 @@ class DynamicFlowsheet:
                 long for an explicit method, which can then settle at a wrong state.
 
         Raises:
-            ValueError: If a source, an actuator, or a measurement doesn't exist, an
-                actuator has two drivers, a stream goes to two inlets, a recycle has no holdup
-                to break it, a controller reads a vector, a feed is negative, or ``y0`` doesn't
-                match the plant.
+            ValueError: If there's no unit, a source, an actuator, or a measurement doesn't
+                exist, an actuator has two drivers, a stream goes to two inlets, a recycle has
+                no holdup to break it, a controller reads a vector, a feed is negative, or
+                ``y0`` doesn't match the plant.
         """
+        if not self.units:
+            raise ValueError("the flowsheet has no units; add at least one with .add(...)")
         ts = jnp.asarray(ts, dtype=float)
         state0 = self.initial_state(ts[0], theta)
         if y0 is not None:

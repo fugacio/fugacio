@@ -49,6 +49,7 @@ from jax import Array
 from jax.flatten_util import ravel_pytree
 from jax.scipy.linalg import lu_factor, lu_solve
 
+from fugacio.sim.compilation import make_room
 from fugacio.sim.numerics import only_if
 from fugacio.thermo._iteration import is_traced
 from fugacio.thermo.diagnostics import FugacioWarning, SolveReport, SolveStatus, warn_caller
@@ -408,6 +409,7 @@ def odeint(
     ts = jnp.asarray(ts, dtype=float)
     if ts.ndim != 1 or ts.shape[0] < 1:
         raise ValueError(f"ts must be a 1-D array of times, got shape {ts.shape}")
+    make_room()  # Each new right-hand side is a new program.
     f, flat0, unravel = _flatten(func, y0, theta)
 
     tableau = _EXPLICIT_TABLEAUS.get(method)
@@ -707,6 +709,7 @@ def integrate(
     """
     if rtol < 0.0 or atol < 0.0 or rtol + atol <= 0.0 or dt0 <= 0.0 or max_steps < 1:
         raise ValueError("tolerances, dt0, and max_steps must be positive")
+    make_room()
     f, flat0, unravel = _flatten(func, y0, theta)
     start, end = jnp.asarray(t0, dtype=float), jnp.asarray(t1, dtype=float)
     f_values, values = jax.closure_convert(f, start, flat0)
