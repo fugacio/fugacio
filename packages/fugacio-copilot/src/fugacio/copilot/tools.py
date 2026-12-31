@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import math
+import warnings
 from typing import Any
 
 from fugacio.copilot.case_tools import case_tool_specs
@@ -30,6 +31,7 @@ from fugacio.copilot.registry import JsonDict, ToolSpec, check_arguments, unit_n
 from fugacio.copilot.saft_tools import saft_tool_specs
 from fugacio.copilot.steam_tools import steam_tool_specs
 from fugacio.copilot.unit_tools import unit_tool_specs
+from fugacio.thermo.diagnostics import FugacioWarning
 
 
 def default_registry() -> dict[str, ToolSpec]:
@@ -97,7 +99,7 @@ def call_tool(
         registry: Tools to choose from; the default is `default_registry`.
 
     Returns:
-        The tool's result, as JSON data.
+        The tool's result, as JSON data. What Fugacio warned about is under ``"warnings"``.
 
     Raises:
         KeyError: If ``name`` isn't a registered tool.
@@ -110,13 +112,23 @@ def call_tool(
     checked = check_arguments(registry[name], arguments)
     notes = unit_notes(registry[name], checked)
     try:
-        result = registry[name].run(**checked)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = registry[name].run(**checked)
     except (ValueError, RuntimeError) as exc:
         if notes:
             exc.args = (f"{exc}. {' '.join(notes)}".replace("..", "."), *exc.args[1:])
         raise
     if notes:
         result = {**result, "check_units": notes}
+    cautions = []
+    for w in caught:
+        if issubclass(w.category, FugacioWarning):
+            cautions.append(str(w.message))
+        else:
+            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+    if cautions:
+        result = {**result, "warnings": list(dict.fromkeys(cautions))}
     where = _nonfinite(result)
     if where is not None:
         raise ValueError(

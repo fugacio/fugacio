@@ -17,7 +17,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array, lax
 
-from fugacio.thermo.diagnostics import SolveReport, residual_report
+from fugacio.thermo.diagnostics import FugacioWarning, SolveReport, residual_report
 from fugacio.thermo.energy import EnergyFlashResult
 from fugacio.thermo.equilibrium import FlashResult
 from fugacio.thermo.implicit import gate_tree
@@ -153,7 +153,7 @@ class PhysicalAcceptanceError(RuntimeError):
         super().__init__(f"{context} failed physical acceptance: {detail}")
 
 
-class PhysicalAcceptanceWarning(UserWarning):
+class PhysicalAcceptanceWarning(FugacioWarning):
     """A converged result that an independent physical check found suspect.
 
     Issued by eager calls that don't raise for physical criteria (for example,

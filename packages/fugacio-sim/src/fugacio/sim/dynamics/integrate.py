@@ -38,8 +38,6 @@ bare vector) and differentiate with respect to parameters in their natural shape
 
 from __future__ import annotations
 
-import inspect
-import warnings
 from collections.abc import Callable
 from functools import partial
 from typing import Any, NamedTuple
@@ -52,7 +50,7 @@ from jax.flatten_util import ravel_pytree
 from jax.scipy.linalg import lu_factor, lu_solve
 
 from fugacio.thermo._iteration import is_traced
-from fugacio.thermo.diagnostics import SolveReport, SolveStatus
+from fugacio.thermo.diagnostics import FugacioWarning, SolveReport, SolveStatus, warn_caller
 from fugacio.thermo.implicit import implicit_solution
 
 ArrayLike = Array | float
@@ -291,7 +289,7 @@ FIXED_METHODS = (*_EXPLICIT_TABLEAUS, *IMPLICIT_METHODS)
 # --------------------------------------------------------------------------- #
 # Steps that are too long for an explicit method
 # --------------------------------------------------------------------------- #
-class StepSizeWarning(UserWarning):
+class StepSizeWarning(FugacioWarning):
     """A fixed step was too long, so the path is wrong or stops at NaN."""
 
 
@@ -352,10 +350,7 @@ def _warn_about_steps(
     message += f". Raise substeps, which is {substeps}"
     if watch is not None:
         message += ', or use method="tr_bdf2"'
-    frame, level = inspect.currentframe(), 1
-    while frame is not None and frame.f_globals.get("__name__", "").startswith("fugacio."):
-        frame, level = frame.f_back, level + 1
-    warnings.warn(StepSizeWarning(message), stacklevel=level)
+    warn_caller(StepSizeWarning(message))
 
 
 # --------------------------------------------------------------------------- #

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import warnings
 from collections.abc import Iterator
 from typing import Any
 
@@ -13,6 +14,7 @@ from fugacio.copilot import DesignSession, call_tool, default_registry
 from fugacio.copilot.registry import ToolSpec, check_arguments, fractions, parameters
 from fugacio.sim.cases import CaseWorkspace
 from fugacio.thermo.acceptance import PhysicalAcceptanceError
+from fugacio.thermo.diagnostics import FugacioWarning, warn_caller
 
 REGISTRY = default_registry()
 
@@ -123,6 +125,20 @@ def test_a_result_that_is_not_finite_is_an_error_with_its_place() -> None:
     spec = ToolSpec("bad", "", parameters({}), lambda: {"a": [1.0, {"b": float("nan")}]})
     with pytest.raises(ValueError, match=r"no finite value for a\[1\]\.b"):
         call_tool("bad", {}, {"bad": spec})
+
+
+def test_a_result_carries_what_fugacio_warned_about() -> None:
+    def run() -> dict[str, Any]:
+        for _ in range(2):
+            warn_caller(FugacioWarning("the liquid splits"))
+        warnings.warn("a deprecated library", DeprecationWarning, stacklevel=1)
+        return {"flow": 1.0}
+
+    spec = ToolSpec("shaky", "", parameters({}), run)
+    with pytest.warns(DeprecationWarning, match="a deprecated library") as others:
+        result = call_tool("shaky", {}, {"shaky": spec})
+    assert result == {"flow": 1.0, "warnings": ["the liquid splits"]}
+    assert len(others) == 1
 
 
 def test_fractions_are_checked_against_their_components() -> None:

@@ -18,7 +18,6 @@ differentiable `Stream`; flows carry gradients with respect to the operating
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -53,6 +52,7 @@ from fugacio.thermo.diagnostics import (
     SolveStatus,
     nan_unless_converged,
     require_converged,
+    warn_caller,
 )
 from fugacio.thermo.implicit import gate_tree
 from fugacio.thermo.lle import flash_lle_with_info
@@ -268,7 +268,7 @@ def _split_liquids(
         outlets, package = _detached((result.outlets, pkg))
         tpd = _run(_outlet_stability_kernel, _outlet_stability_impl, package, *outlets)
         if float(tpd) < -_STABILITY_TOLERANCE:
-            warnings.warn(PhysicalAcceptanceWarning(_BOILING), stacklevel=3)
+            warn_caller(PhysicalAcceptanceWarning(_BOILING))
     if not check:
         return result
     return nan_unless_converged(result, result.report)._replace(report=result.report)

@@ -21,8 +21,6 @@ mixture model carry an absent or a trial supercritical component.
 from __future__ import annotations
 
 import math
-import sys
-import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -34,6 +32,7 @@ from jax import Array
 from fugacio.thermo._property_data import PSAT_WAGNER
 from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.constants import ATM
+from fugacio.thermo.diagnostics import FugacioWarning, warn_caller
 
 ArrayLike = Array | float
 
@@ -202,14 +201,6 @@ def vapor_pressures_for(components: Sequence[str] | Sequence[Component]) -> Vapo
     )
 
 
-def _warn(message: str) -> None:
-    """Warn at the line that called into Fugacio, past its own frames and those of JAX."""
-    level, frame = 1, sys._getframe()
-    while frame.f_back and frame.f_globals.get("__name__", "").startswith(("fugacio.", "jax.")):
-        level, frame = level + 1, frame.f_back
-    warnings.warn(message, UserWarning, stacklevel=level)
-
-
 def warn_of_estimates(names: Sequence[str], curves: VaporPressure, t: Array) -> None:
     """Warn if a fit rests on a vapor pressure that nobody measured.
 
@@ -229,7 +220,8 @@ def warn_of_estimates(names: Sequence[str], curves: VaporPressure, t: Array) -> 
                 f"({source})"
             )
     if doubts:
-        _warn(f"{'; '.join(doubts)}. Its error ends up in the fitted parameters")
+        message = f"{'; '.join(doubts)}. Its error ends up in the fitted parameters"
+        warn_caller(FugacioWarning(message))
 
 
 def given_or_estimated(
@@ -248,10 +240,12 @@ def given_or_estimated(
     """
     if vapor_pressure is not None:
         return vapor_pressure
-    _warn(
-        "the vapor pressures are estimates from the critical constants, up to 10% off. Pass "
-        "vapor_pressure=vapor_pressures_for(names) for measured ones, or "
-        "vapor_pressure=ambrose_walton(tc, pc, omega) to accept the estimates"
+    warn_caller(
+        FugacioWarning(
+            "the vapor pressures are estimates from the critical constants, up to 10% off. Pass "
+            "vapor_pressure=vapor_pressures_for(names) for measured ones, or "
+            "vapor_pressure=ambrose_walton(tc, pc, omega) to accept the estimates"
+        )
     )
     return ambrose_walton(tc, pc, omega)
 

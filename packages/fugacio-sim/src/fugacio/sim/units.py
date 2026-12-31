@@ -38,7 +38,6 @@ liquids is a separate, more expensive question: check it with `flash_drum_checke
 
 from __future__ import annotations
 
-import warnings
 from typing import Any, NamedTuple
 
 import jax
@@ -64,6 +63,7 @@ from fugacio.thermo.diagnostics import (
     nan_unless_converged,
     require_converged,
     residual_report,
+    warn_caller,
     with_status,
 )
 from fugacio.thermo.package import (
@@ -335,7 +335,7 @@ def warn_if_unstable(pkg: Any, vapor: Stream, liquid: Stream) -> None:
         return
     tpd = _run(_outlet_stability_kernel, _outlet_stability_impl, pkg, vapor, liquid)
     if float(tpd) < -_STABILITY_TOLERANCE:
-        warnings.warn(PhysicalAcceptanceWarning(_UNSTABLE_OUTLET), stacklevel=3)
+        warn_caller(PhysicalAcceptanceWarning(_UNSTABLE_OUTLET))
 
 
 def flash_drum_with_info(

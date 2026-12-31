@@ -4,6 +4,7 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo.activity.models import nrtl
+from fugacio.thermo.diagnostics import FugacioWarning
 from fugacio.thermo.groupcontrib.unifac import unifac_activity
 from fugacio.thermo.regression import (
     activity_residuals,
@@ -98,7 +99,7 @@ def test_a_fit_that_runs_out_of_iterations_warns() -> None:
     def resid(theta: jnp.ndarray) -> jnp.ndarray:
         return jnp.array([10.0 * (theta[1] - theta[0] ** 2), 1.0 - theta[0]])
 
-    with pytest.warns(RuntimeWarning, match="after 2 iterations"):
+    with pytest.warns(FugacioWarning, match="after 2 iterations"):
         levenberg_marquardt(resid, jnp.array([-1.2, 1.0]), max_iter=2)
     theta, _ = levenberg_marquardt(resid, jnp.array([-1.2, 1.0]))
     assert theta.tolist() == pytest.approx([1.0, 1.0])

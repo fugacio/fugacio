@@ -265,6 +265,7 @@ SolveStatus(int(solved.report.status)).name  # "OUT_OF_DOMAIN"
 **Phase stability is always checked.** Every property package has a `stability` method that searches both its liquid and its vapor branch. As a result:
 
 - `flash_drum` warns with `PhysicalAcceptanceWarning` if an outlet would split again.
+- Every warning from Fugacio is a `FugacioWarning`, including the one from a fit that ran out of iterations, which used to be a `RuntimeWarning`.
 - `flash_drum_checked` audits the outlets, and its `check()` raises an error instead.
 - `flash_lle` and `decanter` test a liquid before they split it.
 - A `Flowsheet` with a `model` audits every stream, and `solve()` raises `PhysicalAcceptanceError` if one fails.

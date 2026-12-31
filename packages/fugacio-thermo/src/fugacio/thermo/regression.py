@@ -23,7 +23,6 @@ parameters are free and which are fixed.
 from __future__ import annotations
 
 import math
-import warnings
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -35,6 +34,7 @@ from jax.flatten_util import ravel_pytree
 from fugacio.thermo.activity.models import NRTL, UNIQUAC, ActivityModel
 from fugacio.thermo.components import Component, component_arrays, resolve
 from fugacio.thermo.data import uniquac_rq
+from fugacio.thermo.diagnostics import FugacioWarning, warn_caller
 from fugacio.thermo.gammaphi import bubble_pressure_gamma
 from fugacio.thermo.groupcontrib.dortmund import modified_unifac_activity
 from fugacio.thermo.groupcontrib.unifac import unifac_activity
@@ -76,7 +76,7 @@ def levenberg_marquardt(
 
     Returns:
         ``(theta, cost)``: the fitted parameter pytree and the final
-        half-sum-of-squares cost. A `RuntimeWarning` says so if ``max_iter`` ran
+        half-sum-of-squares cost. A `FugacioWarning` says so if ``max_iter`` ran
         out while the cost was still falling.
 
     Raises:
@@ -127,10 +127,10 @@ def levenberg_marquardt(
                 break
     else:
         if max_iter > 0:
-            warnings.warn(
-                f"the fit stopped after {max_iter} iterations with the cost still falling",
-                RuntimeWarning,
-                stacklevel=2,
+            warn_caller(
+                FugacioWarning(
+                    f"the fit stopped after {max_iter} iterations with the cost still falling"
+                )
             )
     return unravel(v), jnp.asarray(cost)
 

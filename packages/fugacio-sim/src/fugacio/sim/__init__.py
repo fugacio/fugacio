@@ -148,6 +148,7 @@ from fugacio.sim.dynamics import (
     MixingTank,
     ODEResult,
     OptimalControlResult,
+    StepSizeWarning,
     ThermalMass,
     estimate_dynamics,
     integrate,
@@ -360,6 +361,7 @@ from fugacio.sim.utilities import (
 from fugacio.thermo.acceptance import PhysicalAcceptanceError, PhysicalAcceptanceWarning
 from fugacio.thermo.diagnostics import (
     ConvergenceError,
+    FugacioWarning,
     SolveReport,
     SolveResult,
     SolveStatus,
@@ -403,6 +405,7 @@ __all__ = [
     "Flowsheet",
     "FlowsheetOptResult",
     "FlowsheetResult",
+    "FugacioWarning",
     "GasReceiver",
     "GaussianState",
     "GrandComposite",
@@ -455,6 +458,7 @@ __all__ = [
     "SteamHeatingResult",
     "SteamTurbineResult",
     "StepInfo",
+    "StepSizeWarning",
     "StoichiometricResult",
     "Stream",
     "SuperTargetResult",

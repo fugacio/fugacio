@@ -7,6 +7,8 @@ inspect ``report.converged`` and retain the report alongside their results.
 
 from __future__ import annotations
 
+import sys
+import warnings
 from enum import IntEnum
 from typing import Any, NamedTuple
 
@@ -186,6 +188,25 @@ class ConvergenceError(RuntimeError):
         ]
         message = f"{context} failed: it {status.meaning} ({', '.join(details)})"
         super().__init__(f"{message}. {hint}" if hint else message)
+
+
+class FugacioWarning(UserWarning):
+    """Something to know about a result that isn't wrong enough for an error.
+
+    Every warning from Fugacio is one, so one filter covers them all.
+    """
+
+
+def warn_caller(warning: FugacioWarning) -> None:
+    """Warn at the line that called into Fugacio, past its own frames and those of JAX.
+
+    Args:
+        warning: The warning.
+    """
+    level, frame = 1, sys._getframe()
+    while frame.f_back and frame.f_globals.get("__name__", "").startswith(("fugacio.", "jax.")):
+        level, frame = level + 1, frame.f_back
+    warnings.warn(warning, stacklevel=level)
 
 
 def require_converged(

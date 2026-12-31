@@ -141,6 +141,7 @@ from fugacio.thermo.departure import (
 )
 from fugacio.thermo.diagnostics import (
     ConvergenceError,
+    FugacioWarning,
     SolveReport,
     SolveResult,
     SolveStatus,
@@ -423,6 +424,7 @@ __all__ = [
     "FlashSolveResult",
     "FloryHuggins",
     "FluidState",
+    "FugacioWarning",
     "GammaPhiPackage",
     "HelmholtzFluid",
     "HelmholtzPackage",
