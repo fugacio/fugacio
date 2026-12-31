@@ -240,7 +240,7 @@ def test_the_derivative_follows_a_pinch_inside_the_exchanger(name: str) -> None:
         return _steam_generator(**{name: x}).duty
 
     x = {"t_hot": 600.0, "p_cold": 1e5}[name]
-    step = 1e-5 * x
+    step = 1e-4 * x  # The duty's own tolerance would show in a smaller step.
     slope = (duty(x + step) - duty(x - step)) / (2 * step)
     assert float(jax.grad(duty)(x)) == pytest.approx(float(slope), rel=1e-4)
 
