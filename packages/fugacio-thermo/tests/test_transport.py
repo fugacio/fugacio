@@ -322,3 +322,9 @@ class TestCuratedTables:
         for name in SIGMA_MULERO_CACHADINA:
             ts = jnp.linspace(0.5, 1.1, 25) * get(name).tc
             assert float(jnp.min(jax.vmap(lambda t, n=name: surface_tensions([n], t))(ts))) >= 0.0
+
+
+def test_a_fit_with_a_pole_below_its_range_stays_positive() -> None:
+    at = {t: float(gas_thermal_conductivities(["n-butyric acid"], t)[0]) for t in (300.0, 436.4)}
+    assert at[300.0] == pytest.approx(at[436.4])
+    assert 0.0 < at[300.0] < 0.1

@@ -171,3 +171,9 @@ class TestDispatchers:
         assert g < 0.0  # Hvap decreases with temperature
         jitted = jax.jit(f)
         assert float(jitted(350.0)) == pytest.approx(float(f(350.0)), rel=1e-12)
+
+
+def test_nothing_vaporizes_above_the_critical_temperature() -> None:
+    values = heat_of_vaporization(["propane", "water"], 400.0)
+    assert jnp.isnan(values[0])
+    assert float(values[1]) > 3.0e4

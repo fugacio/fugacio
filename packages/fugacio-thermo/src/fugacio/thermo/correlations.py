@@ -361,8 +361,8 @@ def heat_of_vaporization(components: list[str] | list[Component], t: ArrayLike) 
 
     Uses the curated DIPPR-106 fit where one exists and the Pitzer
     corresponding-states correlation (`pitzer_hvap`) otherwise, so the
-    result is defined for every database component. Values go to zero at each
-    component's critical temperature.
+    result is defined for every database component. Values go to zero toward each
+    component's critical temperature, where the liquid and the vapor become one.
 
     Args:
         components: Component names, or `Component` records.
@@ -376,9 +376,10 @@ def heat_of_vaporization(components: list[str] | list[Component], t: ArrayLike) 
         row = HVAP_DIPPR106.get(comp.name)
         if row is not None:
             tc_fit, c1, c2, c3, c4, _tmin, _tmax = row
-            values.append(dippr106(t, tc_fit, c1, c2, c3, c4))
+            value, limit = dippr106(t, tc_fit, c1, c2, c3, c4), max(tc_fit, comp.tc)
         else:
-            values.append(pitzer_hvap(t, comp.tc, comp.omega))
+            value, limit = pitzer_hvap(t, comp.tc, comp.omega), comp.tc
+        values.append(jnp.where(jnp.asarray(t) > limit, jnp.nan, value))
     return jnp.stack(values)
 
 

@@ -17,6 +17,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from fugacio.thermo.components import canonical_name
 from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.kinetics import _pow, arrhenius_ref
 from fugacio.thermo.package import HelmholtzPackage, PropertyPackage
@@ -214,7 +215,8 @@ class ReactionSet:
         if package.n_components != len(self.components):
             raise ValueError("reaction and property-package component counts differ")
         names = getattr(getattr(package, "evidence", None), "components", ())
-        if names and tuple(names) != self.components:
+        ours = tuple(canonical_name(name) for name in self.components)
+        if names and tuple(canonical_name(name) for name in names) != ours:
             raise ValueError("reaction and property-package component order differs")
 
     def ln_equilibrium_constants(self, t: Array) -> Array:

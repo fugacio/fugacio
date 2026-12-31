@@ -97,13 +97,13 @@ def _parse(equation: str, components: Sequence[str]) -> Array:
         for raw in text.split("+"):
             if not raw.strip():
                 continue
+            # A name can start with a number of its own, as in 2-propanol.
+            coef, name = 1.0, canonical_name(raw.strip())
             m = _TERM_RE.match(raw)
-            if m is None:  # pragma: no cover - regex always matches non-empty input
-                raise ValueError(f"cannot parse reaction term {raw!r}")
-            coef = float(m.group(1)) if m.group(1) else 1.0
-            name = canonical_name(m.group(2))
+            if name not in lookup and m is not None and m.group(1):
+                coef, name = float(m.group(1)), canonical_name(m.group(2))
             if name not in lookup:
-                raise ValueError(f"unknown species {m.group(2)!r} in reaction {equation!r}")
+                raise ValueError(f"unknown species {raw.strip()!r} in reaction {equation!r}")
             out[lookup[name]] = out.get(lookup[name], 0.0) + coef
         return out
 

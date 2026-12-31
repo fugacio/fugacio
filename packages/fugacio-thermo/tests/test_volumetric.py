@@ -236,3 +236,9 @@ class TestDissolvedGas:
         x = jnp.array([0.9, 0.1])
         assert math.isnan(float(liquid_density(["methane", "n-butane"], 330.0, x)))
         assert math.isnan(float(liquid_mixture_viscosity(["methane", "n-butane"], 330.0, x)))
+
+
+def test_costald_ends_at_the_critical_temperature() -> None:
+    comps, x = ["propane", "n-butane"], jnp.array([0.5, 0.5])
+    assert jnp.isfinite(liquid_mixture_volume(comps, 380.0, x, method="costald"))
+    assert jnp.isnan(liquid_mixture_volume(comps, 500.0, x, method="costald"))

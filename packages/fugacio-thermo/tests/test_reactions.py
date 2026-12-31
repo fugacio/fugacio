@@ -137,3 +137,11 @@ def test_an_unbalanced_reaction_has_no_thermochemistry() -> None:
         reaction_properties(rx, 300.0)
     with pytest.raises(ValueError, match="conserve"):
         equilibrium(rx, jnp.ones(4), 1000.0, 1e5)
+
+
+def test_names_can_start_with_a_number() -> None:
+    names = ("propylene", "water", "2-propanol")
+    reaction = Reaction.parse("propylene + water = 2-propanol", names)
+    assert reaction.nu.tolist() == [-1.0, -1.0, 1.0]
+    twice = Reaction.parse("2 propylene + 2 water = 2 2-propanol", names)
+    assert twice.nu.tolist() == [-2.0, -2.0, 2.0]

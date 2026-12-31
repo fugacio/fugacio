@@ -26,6 +26,10 @@ from dataclasses import dataclass
 from fugacio.thermo.components import Component, CpIdeal
 from fugacio.thermo.constants import ATM, R
 
+#: Where the denominator of the critical temperature, ``0.584 + 0.965 S - S**2``, stops
+#: rising. Beyond it, Tc/Tb would grow with the size of a molecule instead of falling to 1.
+_LARGEST_TC_SUM = 0.965 / 2.0
+
 
 @dataclass(frozen=True)
 class JobackGroup:
@@ -124,7 +128,8 @@ def joback_estimate(groups: dict[str, int], *, name: str = "estimated") -> Compo
 
     Raises:
         KeyError: if any group label isn't in `GROUPS`.
-        ValueError: if there are no groups, or a count isn't positive.
+        ValueError: if there are no groups, a count isn't positive, or the molecule is too
+            large for the method (about 25 carbon atoms).
     """
     unknown = [g for g in groups if g not in GROUPS]
     if unknown:
@@ -141,6 +146,11 @@ def joback_estimate(groups: dict[str, int], *, name: str = "estimated") -> Compo
 
     tb = 198.2 + total("tb")
     s_tc = total("tc")
+    if s_tc > _LARGEST_TC_SUM:
+        raise ValueError(
+            "the molecule is too large for Joback's method, whose critical temperature stops "
+            "making sense at about 25 carbon atoms; use measured constants"
+        )
     tc = tb / (0.584 + 0.965 * s_tc - s_tc**2)
     pc = 1.0e5 * (0.113 + 0.0032 * sum(atoms.values()) - total("pc")) ** -2
     vc_cm3 = 17.5 + total("vc")

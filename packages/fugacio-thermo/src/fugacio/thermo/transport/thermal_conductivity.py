@@ -19,6 +19,7 @@ All conductivities are in W/m/K.
 from __future__ import annotations
 
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from fugacio.thermo._gating import fading_power
@@ -198,8 +199,11 @@ def gas_thermal_conductivities(components: list[str] | list[Component], t: Array
     for i, comp in enumerate(resolved):
         fit = K_GAS_DIPPR102.get(comp.name)
         if fit is not None:
-            c1, c2, c3, c4, _tmin, _tmax = fit
-            values.append(dippr102(t, c1, c2, c3, c4))
+            c1, c2, c3, c4, tmin, _tmax = fit
+            # A fit whose denominator can reach zero holds only from its lowest temperature.
+            root = max(np.roots([1.0, c3, c4]).real)
+            t_fit = jnp.maximum(t, tmin) if 0.5 * tmin < root < tmin else t
+            values.append(dippr102(t_fit, c1, c2, c3, c4))
         else:
             values.append(_chung_pure(comp, t, mu[i]))
     return jnp.stack(values)

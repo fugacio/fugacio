@@ -149,16 +149,19 @@ def costald_mixture_volume(
         Molar volume (m^3/mol).
     """
     x = jnp.asarray(x)
-    vchar = jnp.asarray(vchar)
-    tc = jnp.asarray(tc)
+    vm, tcm = _costald_mixture(x, jnp.asarray(tc), jnp.asarray(vchar))
+    wm = jnp.sum(x * jnp.asarray(omega_srk))
+    return costald_volume(t, tcm, vm, wm)
+
+
+def _costald_mixture(x: Array, tc: Array, vchar: Array) -> tuple[Array, Array]:
+    """Characteristic volume (m^3/mol) and critical temperature (K) of a mixture."""
     vm = 0.25 * (
         jnp.sum(x * vchar)
         + 3.0 * jnp.sum(x * vchar ** (2.0 / 3.0)) * jnp.sum(x * vchar ** (1.0 / 3.0))
     )
     vt = vchar * tc
-    tcm = jnp.sum(jnp.sqrt(vt[:, None] * vt[None, :]) * x[:, None] * x[None, :]) / vm
-    wm = jnp.sum(x * jnp.asarray(omega_srk))
-    return costald_volume(t, tcm, vm, wm)
+    return vm, jnp.sum(jnp.sqrt(vt[:, None] * vt[None, :]) * x[:, None] * x[None, :]) / vm
 
 
 # --- Peneloux volume translation --------------------------------------------------
@@ -318,7 +321,9 @@ def liquid_mixture_volume(
         tc = jnp.asarray([c.tc for c in resolved])
         vchar = jnp.asarray([COSTALD_VOLUME[c.name][0] for c in resolved])
         omega_srk = jnp.asarray([COSTALD_VOLUME[c.name][1] for c in resolved])
-        return costald_mixture_volume(t, x, tc, vchar, omega_srk)
+        t = jnp.asarray(t, dtype=float)
+        _, critical = _costald_mixture(x, tc, vchar)
+        return only_below(t, critical, costald_mixture_volume(t, x, tc, vchar, omega_srk))
     if method in ("amagat", "auto"):
         return jnp.sum(
             x * liquid_molar_volumes(resolved, liquid_mixture_temperatures(resolved, t, x))

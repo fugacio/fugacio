@@ -101,3 +101,9 @@ def test_group_assignments_cover_the_component_database() -> None:
     dilute = unifac_activity(["1-octanol", "water"], jnp.array([1e-8, 1.0 - 1e-8]), 298.15)
     assert float(dilute[0]) == pytest.approx(9.0, abs=3.5)
     assert float(unifac_activity(["1-octanol", "n-decane"], x, 350.0)[0]) > 0.0
+
+
+def test_joback_refuses_a_molecule_beyond_its_reach() -> None:
+    assert joback.joback_estimate({"-CH3": 2, "-CH2-": 18}).tc < 900.0
+    with pytest.raises(ValueError, match="too large"):
+        joback.joback_estimate({"-CH3": 2, "-CH2-": 30})
