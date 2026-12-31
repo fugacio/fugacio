@@ -32,6 +32,8 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim._design_search import solve_within
+from fugacio.sim.compilation import make_room
 from fugacio.sim.optimize import minimize
 from fugacio.sim.stream import Stream
 from fugacio.thermo._iteration import is_traced, lift_captures
@@ -43,13 +45,7 @@ from fugacio.thermo.diagnostics import (
     residual_report,
     with_status,
 )
-from fugacio.thermo.implicit import (
-    ResidualFn,
-    SolveResult,
-    bracketed_root_with_info,
-    implicit_solution,
-    newton_system_with_info,
-)
+from fugacio.thermo.implicit import bracketed_root_with_info
 
 ArrayLike = Array | float
 
@@ -57,22 +53,6 @@ ArrayLike = Array | float
 Simulate = Callable[[Mapping[str, Any]], dict[str, Stream]]
 #: A controlled-variable measurement read off the solved streams.
 Measure = Callable[[dict[str, Stream]], Array]
-
-
-#: Points for each manipulated variable at which a search looks for a better start.
-_SAMPLES = 32
-
-#: Starts to try from a scattered set of points, if there's more than one variable.
-_SCATTERED = 3
-
-#: Ratio of the bounds from which a variable is searched by its logarithm.
-_WIDE = 20.0
-
-#: Relative miss accepted where roundoff in the flowsheet keeps Newton from doing better.
-_STALL = 1e-7
-
-#: Width of a bracket, as a fraction of the bounds, and miss at which Newton takes over.
-_NARROW, _NEAR = 1e-9, 1e-2
 
 
 @dataclass(frozen=True)
@@ -151,7 +131,8 @@ def meet_spec(
         theta: Differentiable parameter pytree forwarded to ``measure``.
         lo: Lower bracket bound; when both ``lo`` and ``hi`` are given, bisection is used.
         hi: Upper bracket bound; when both ``lo`` and ``hi`` are given, bisection is used.
-        tol: Convergence tolerance.
+        tol: Width of the final bracket. Without one, the largest miss relative to the
+            target (or absolute, for a target of zero).
         max_iter: Iteration cap.
 
     Returns:
@@ -177,186 +158,20 @@ def meet_spec(
             max_iter,
         )
         return nan_unless_converged(bracketed.value, bracketed.report)
-    # Newton on a 1-vector keeps the same implicit-diff machinery as multi-spec.
-    solved = newton_system_with_info(
+    make_room()
+    size = jnp.abs(jax.lax.stop_gradient(joint[1]))
+    solved = solve_within(
         lambda u, th: jnp.atleast_1d(residual(u[0], th)),
         joint,
         jnp.atleast_1d(start),
-        tol,
-        max_iter,
+        tol=tol,
+        max_iter=max_iter,
+        scale=jnp.atleast_1d(jnp.where(size > 0.0, size, 1.0)),
+        lower=jnp.full(1, -jnp.inf),
+        upper=jnp.full(1, jnp.inf),
+        search=False,
     )
     return nan_unless_converged(solved.value[0], solved.report)
-
-
-def _sweep(
-    f: Callable[[Array], Array], x0: Array, lower: Array, width: Array
-) -> tuple[Array, Array, Array]:
-    """Adjust one variable at a time until its own equation holds.
-
-    A measurement is often flat over part of its range. A drum below the bubble point has
-    no vapor, for example, whatever its exact temperature. So this looks for a sign change,
-    takes the one nearest to where it started, and narrows it down.
-
-    Returns the point after each variable, and the least and greatest of ``f`` on the way.
-    """
-    places = jnp.linspace(0.0, 1.0, _SAMPLES)
-
-    def bracket(misses: Array, near: Array) -> tuple[Array, Array, Array]:
-        """The nearest sign change, or the smallest miss twice if there's none."""
-        change = misses[:-1] * misses[1:] <= 0.0
-        far = jnp.abs(0.5 * (places[:-1] + places[1:]) - near)
-        nearest = jnp.argmin(jnp.where(change, far, jnp.inf))
-        least = jnp.argmin(jnp.where(jnp.isfinite(misses), jnp.abs(misses), jnp.inf))
-        left = jnp.where(jnp.any(change), nearest, least)
-        right = jnp.where(jnp.any(change), nearest + 1, least)
-        return places[left], places[right], misses[left]
-
-    def adjust(carry: tuple[Array, Array, Array], j: Array) -> tuple[Any, Array]:
-        x, least, most = carry
-        near = (x[j] - lower[j]) / jnp.where(width[j] > 0.0, width[j], 1.0)
-
-        def searching(state: tuple) -> Array:
-            i, _, low, high, _, last, *_ = state
-            return (i < _SAMPLES) | ((high - low > _NARROW) & ~(jnp.abs(last) < _NEAR))
-
-        def step(state: tuple) -> tuple:
-            i, misses, low, high, at_low, _, _, least, most = state
-            sampling = i < _SAMPLES
-            middle = 0.5 * (low + high)
-            place = jnp.where(sampling, places[jnp.minimum(i, _SAMPLES - 1)], middle)
-            # One evaluation serves both phases, so the flowsheet compiles only once here.
-            every = f(x.at[j].set(lower[j] + width[j] * place))
-            miss = every[j]
-            misses = jnp.where(sampling, misses.at[i].set(miss, mode="drop"), misses)
-            beyond = miss * at_low > 0.0
-            halved = (
-                jnp.where(beyond, middle, low),
-                jnp.where(beyond, high, middle),
-                jnp.where(beyond, miss, at_low),
-            )
-            low, high, at_low = (
-                jnp.where(sampling, a, b)
-                for a, b in zip(bracket(misses, near), halved, strict=True)
-            )
-            # The last point judged, and its miss.
-            last, at = jnp.where(sampling, at_low, miss), jnp.where(sampling, low, middle)
-            seen = jnp.fmin(least, every), jnp.fmax(most, every)
-            return i + 1, misses, low, high, at_low, last, at, *seen
-
-        zero = jnp.zeros(())
-        blank = jnp.full(_SAMPLES, jnp.nan)
-        start = (jnp.asarray(0), blank, zero, zero, zero, zero, zero, least, most)
-        *_, at, least, most = jax.lax.while_loop(searching, step, start)
-        x = x.at[j].set(lower[j] + width[j] * at)
-        return (x, least, most), x
-
-    unknown = jnp.full_like(x0, jnp.nan)
-    (_, least, most), points = jax.lax.scan(adjust, (x0, unknown, unknown), jnp.arange(x0.size))
-    return points, least, most
-
-
-def _scatter(f: Callable[[Array], Array], lower: Array, width: Array) -> tuple[Array, Array, Array]:
-    """The best of many points between the bounds, and the least and greatest of ``f``."""
-    # An additive sequence fills the box evenly without lining up along an axis.
-    root = 2.0
-    for _ in range(50):
-        root = (1.0 + root) ** (1.0 / (lower.size + 1))
-    steps = root ** -jnp.arange(1.0, lower.size + 1.0)
-    index = jnp.arange(1.0, _SAMPLES * lower.size + 1.0)[:, None]
-    points = lower + width * ((0.5 + index * steps) % 1.0)
-    misses = jax.lax.map(f, points)
-    misses = jnp.where(jnp.isfinite(misses), misses, jnp.nan)
-    # Equations count alike, whatever their units.
-    size = jnp.nanmax(jnp.abs(misses), axis=0)
-    total = jnp.sum((misses / jnp.where(size > 0.0, size, 1.0)) ** 2, axis=1)
-    ranked = jnp.argsort(jnp.where(jnp.isfinite(total), total, jnp.inf))
-    return points[ranked[:_SCATTERED]], jnp.nanmin(misses, axis=0), jnp.nanmax(misses, axis=0)
-
-
-def _solve_within(
-    residual: ResidualFn,
-    params: Any,
-    u0: Array,
-    tol: float,
-    max_iter: int,
-    residual_scale: Array,
-    lower: Array,
-    upper: Array,
-) -> tuple[SolveResult, Array, Array]:
-    """Solve by Newton from ``u0``, and from other starts between the bounds if that fails.
-
-    Also returns the least and the greatest residual that a search came across, or NaN if
-    none was needed.
-    """
-    given, u0, lower, upper, scale = jax.lax.stop_gradient(
-        (params, u0, lower, upper, residual_scale)
-    )
-    # A variable that can change a lot in proportion, such as a pressure, is searched by its
-    # logarithm. Boiling points, for example, then lie on an almost straight line.
-    wide = (lower > 0.0) & (upper > _WIDE * lower)
-    to_search = lambda u: jnp.where(wide, jnp.log(jnp.where(wide, u, 1.0)), u)  # noqa: E731
-    to_value = lambda x: jnp.where(wide, jnp.exp(jnp.where(wide, x, 0.0)), x)  # noqa: E731
-    bounds = lower, upper
-    x0, lower, upper = to_search(jnp.clip(u0, lower, upper)), to_search(lower), to_search(upper)
-    searched_residual = lambda x, p: residual(to_value(x), p)  # noqa: E731
-    attempts = 1 + u0.size + (_SCATTERED if u0.size > 1 else 0)
-    unknown = jnp.full_like(x0, jnp.nan)
-
-    def search(_: None) -> tuple[Array, Array, Array]:
-        f = lambda x: searched_residual(x, given) / scale  # noqa: E731
-        # An open side reaches a little beyond the starting value.
-        reach = 10.0 * jnp.maximum(jnp.abs(x0), 1.0)
-        low = jnp.where(jnp.isfinite(lower), lower, x0 - reach)
-        width = jnp.where(jnp.isfinite(upper), upper, x0 + reach) - low
-        points, least, most = _sweep(f, x0, low, width)
-        if x0.size > 1:
-            more, lesser, greater = _scatter(f, low, width)
-            points = jnp.concatenate((points, more))
-            least, most = jnp.fmin(least, lesser), jnp.fmax(most, greater)
-        return points, least * scale, most * scale
-
-    State = tuple[Array, SolveResult, Array, tuple[Array, Array, Array]]
-
-    def newton(start: Array) -> SolveResult:
-        return newton_system_with_info(
-            searched_residual,
-            given,
-            start,
-            tol,
-            max_iter,
-            residual_scale=scale,
-            lower=lower,
-            upper=upper,
-            stall_tol=max(tol, _STALL),
-            gate=False,
-        )
-
-    def body(state: State) -> State:
-        i, best, spent, searched = state
-        searched = jax.lax.cond(i == 1, search, lambda _: searched, None)
-        solved = newton(jnp.where(i == 0, x0, searched[0][jnp.maximum(i - 1, 0)]))
-        # A miss that isn't a number never beats another one.
-        closer = solved.report.residual_norm < best.report.residual_norm
-        better = (i == 0) | closer | ~jnp.isfinite(best.report.residual_norm)
-        best = jax.tree_util.tree_map(lambda a, b: jnp.where(better, a, b), solved, best)
-        return i + 1, best, spent + solved.report.iterations, searched
-
-    nothing = (jnp.broadcast_to(x0, (attempts - 1, x0.size)), unknown, unknown)
-    zero = jnp.asarray(0)
-    state = zero, SolveResult(x0, residual_report(jnp.full_like(x0, jnp.inf))), zero, nothing
-    if not is_traced((given, x0, lower, upper, scale)):
-        # An ordinary call needn't compile the search until it turns out to be needed.
-        first = newton(x0)
-        state = jnp.asarray(1), first, first.report.iterations, nothing
-    if is_traced(state) or not bool(state[1].report.converged):
-        state = jax.lax.while_loop(
-            lambda state: (state[0] < attempts) & ~state[1].report.converged, body, state
-        )
-    _, best, spent, (_, least, most) = state
-    report = best.report._replace(iterations=spent)
-    root = jnp.clip(to_value(best.value), *bounds)
-    value = implicit_solution(residual, root, params, report.converged)
-    return SolveResult(value, report), least, most
 
 
 def solve_design(
@@ -437,16 +252,26 @@ def solve_design(
 
     sizes = jnp.abs(jax.lax.stop_gradient(targets))
     scale = jnp.where(sizes > 0.0, sizes, 1.0)
-    solved, least, most = _solve_within(
-        residual, (params, targets), u0, tol, max_iter, scale, lower, upper
+    make_room()
+    solved = solve_within(
+        residual,
+        (params, targets),
+        u0,
+        tol=tol,
+        max_iter=max_iter,
+        scale=scale,
+        lower=lower,
+        upper=upper,
     )
     u_star = solved.value
     outside = ~jnp.all((u_star >= lower) & (u_star <= upper))
     report = with_status(solved.report, solved.report.converged & outside, SolveStatus.INFEASIBLE)
     if check:
         labels = tuple(s.name or f"the target of {s.manipulated}" for s in specs)
-        if not isinstance(report.status, jax.core.Tracer) and not bool(report.converged):
-            hint = _why_missed(specs, u_star, targets, least + targets, most + targets)
+        if not is_traced(report) and not bool(report.converged):
+            hint = _why_missed(
+                specs, u_star, targets, solved.least + targets, solved.most + targets
+            )
             require_converged(report, "design specification", labels, hint)
     streams = simulate(_inject(theta, u_star))
     res = jnp.array([m(streams) for m in measures]) - targets

@@ -12,6 +12,7 @@ import dataclasses
 import jax
 import jax.numpy as jnp
 import pytest
+from jax import monitoring
 
 from fugacio.sim import Stream, flash_drum
 from fugacio.sim.design import DesignSpec, SpecResult, meet_spec, solve_design
@@ -184,6 +185,42 @@ def test_solve_design_leaves_a_flat_start(start: float) -> None:
     step = 1e-4
     vapor = [float(_vapor_fraction(_drum({"T": t + d, "P": 8e5}))) for d in (-step, step)]
     assert float(slope) == pytest.approx(2.0 * step / (vapor[1] - vapor[0]), rel=1e-5)
+
+
+def test_a_design_search_passes_over_a_jump() -> None:
+    # The nearest sign change is a jump at 4, and the solution is at 7.
+    def simulate(theta: dict) -> dict:
+        a = theta["a"]
+        n = jnp.array([jnp.where(a < 4.0, 2.0, 0.0) + jnp.clip(a - 6.0, 0.0, 1.5), 1.0])
+        return {"out": Stream(n, jnp.asarray(300.0), jnp.asarray(1e5), ("x", "y"))}
+
+    spec = DesignSpec("a", lambda s: s["out"].n[0], 1.0, 0.0, 10.0)
+    for solve in (solve_design, jax.jit(solve_design, static_argnums=(0, 2))):
+        result = solve(simulate, {"a": 1.0}, (spec,))
+        assert float(result.theta["a"]) == pytest.approx(7.0, rel=1e-8)
+
+
+def test_design_solves_reuse_the_compiled_units() -> None:
+    def solved(start: float) -> float:
+        spec = DesignSpec("T", lambda s: s["vapor"].total / 100.0, 0.4, 290.0, 420.0)
+        return float(solve_design(_drum, {"T": start, "P": 8e5}, [spec]).theta["T"])
+
+    solved(300.0)
+    compiled = []
+    monitoring.register_event_duration_secs_listener(
+        lambda event, *_, **__: compiled.append(event) if "backend_compile" in event else None
+    )
+    assert solved(301.0) == pytest.approx(solved(400.0), rel=1e-9)
+    assert not compiled
+
+
+def test_a_unit_that_raises_at_every_point_says_so() -> None:
+    def simulate(theta: dict) -> dict:
+        return _drum({**theta, "P": 9e6})  # above the feed
+
+    spec = DesignSpec("T", _vapor_fraction, 0.4, 290.0, 420.0)
+    with pytest.raises(ValueError, match="can't raise pressure"):
+        solve_design(simulate, {"T": 330.0}, [spec])
 
 
 def test_a_compiled_design_search_matches_an_ordinary_one() -> None:

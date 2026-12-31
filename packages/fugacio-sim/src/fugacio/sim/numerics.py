@@ -45,6 +45,10 @@ _ONE_AT_A_TIME: dict[str, Any] = (
 )
 
 
+#: Sweeps in forward mode that take about as long as one in reverse mode.
+_FORWARD_SWEEPS = 4
+
+
 def clamp(x: Any, lower: Any = None, upper: Any = None) -> Array:
     """``x`` between two limits, with the derivative of ``x`` where it equals one of them.
 
@@ -84,6 +88,35 @@ def smallest(x: Array, axis: int = 0) -> Array:
     """
     index = jnp.expand_dims(jnp.argmin(x, axis=axis), axis)
     return jnp.squeeze(jnp.take_along_axis(x, index, axis=axis), axis)
+
+
+def value_and_jacobian(
+    function: Callable[[Array], Array], x: Array, rows: int
+) -> tuple[Array, Array]:
+    """Values and the Jacobian, by the mode of differentiation that's likely to be faster.
+
+    Args:
+        function: Function of a vector that returns a vector.
+        x: Point of evaluation.
+        rows: Number of values that it returns.
+
+    Returns:
+        The values, and their dense Jacobian with a row for each value.
+    """
+
+    def twice(x: Array) -> tuple[Array, Array]:
+        value = function(x)
+        return value, value
+
+    if x.size <= _FORWARD_SWEEPS * rows:
+        try:
+            jac, value = jax.jacfwd(twice, has_aux=True)(x)
+            return value, jac
+        except TypeError as error:
+            if "custom_vjp" not in str(error):
+                raise  # An adaptive integration only has a reverse mode.
+    jac, value = jax.jacrev(twice, has_aux=True)(x)
+    return value, jac
 
 
 def only_if(valid: Any, value: Array, *inputs: Any) -> Array:

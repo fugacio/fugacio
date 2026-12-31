@@ -45,6 +45,7 @@ from jax import Array
 from jax.flatten_util import ravel_pytree
 
 from fugacio.sim.compilation import make_room
+from fugacio.sim.numerics import value_and_jacobian
 from fugacio.sim.qp import solve_qp_canonical
 from fugacio.thermo._iteration import (
     is_traced,
@@ -69,8 +70,6 @@ Residual = Callable[[Any, Any], Array]
 
 _RUNNING = -1
 _STEPS = 30
-#: Sweeps in forward mode that take about as long as one in reverse mode.
-_FORWARD_SWEEPS = 4
 
 
 class Multipliers(NamedTuple):
@@ -603,24 +602,6 @@ def _sqp(
     return while_loop(running, advance, start)
 
 
-def _derivatives(function: Callable[[Array], Array], x: Array, rows: int) -> tuple[Array, Array]:
-    """Values and the Jacobian, by the mode that's likely to be faster."""
-
-    def twice(x: Array) -> tuple[Array, Array]:
-        value = function(x)
-        return value, value
-
-    if x.size <= _FORWARD_SWEEPS * rows:
-        try:
-            jac, value = jax.jacfwd(twice, has_aux=True)(x)
-            return value, jac
-        except TypeError as error:
-            if "custom_vjp" not in str(error):
-                raise  # An adaptive integration only has a reverse mode.
-    jac, value = jax.jacrev(twice, has_aux=True)(x)
-    return value, jac
-
-
 # --------------------------------------------------------------------------- #
 # Public API
 # --------------------------------------------------------------------------- #
@@ -793,7 +774,7 @@ def _solve_scaled(
     y0 = jnp.clip(x0 / x_s, low, high)
 
     def differentiate(y: Array, weights: Array, x_s: Array, theta: Any) -> tuple[Array, Array]:
-        return _derivatives(lambda y: weights * values(y * x_s, theta), y, m + 1)
+        return value_and_jacobian(lambda y: weights * values(y * x_s, theta), y, m + 1)
 
     if compiled:
         differentiate = jax.jit(differentiate)
@@ -1015,7 +996,7 @@ def _fit_scaled(
     x_s = _variable_scales(jnp.clip(x0, lower, upper), lower, upper)
 
     def differentiate(y: Array, x_s: Array, theta: Any) -> tuple[Array, Array]:
-        return _derivatives(lambda y: values(y * x_s, theta), y, rows)
+        return value_and_jacobian(lambda y: values(y * x_s, theta), y, rows)
 
     if compiled:
         differentiate = jax.jit(differentiate)
