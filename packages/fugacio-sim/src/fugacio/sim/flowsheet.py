@@ -524,12 +524,20 @@ class FlowsheetResult:
             require_converged(
                 report,
                 f"unit {unit}: {failure}" if failure else name,
-                hint=self._accumulation(report) if kind in ("recycle", "process") else "",
+                hint=self._advice(kind, report) if kind in ("recycle", "process") else "",
             )
         for name, audit in self.audits.items():
             total = self.streams[name].total
             if not is_traced(total) and float(total) > 0:
                 require_accepted(audit, f"stream {name}")
+
+    def _advice(self, kind: str, report: SolveReport) -> str:
+        """What may help a recycle that failed."""
+        if hint := self._accumulation(report):
+            return hint
+        if kind != "process" or is_traced(report) or bool(report.converged):
+            return ""
+        return 'strategy="sequential" converges from farther away'
 
     def _accumulation(self, report: SolveReport) -> str:
         """A hint for a recycle that has grown out of proportion to the feeds."""

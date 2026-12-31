@@ -182,3 +182,16 @@ def test_a_stream_is_valid_whatever_its_flow() -> None:
     assert bool(stream.report.converged)
     short = Stream(n, jnp.asarray(300.0), jnp.asarray(1e5), components, n * (1.0 + 1e-6))
     assert not bool(short.report.converged)
+
+
+def test_a_simultaneous_solve_that_stalls_points_to_the_other_strategy() -> None:
+    """Nothing leaves as a gas at the starting point, so the equations are singular there."""
+    fs = Flowsheet()
+    fs.feed("fresh", FEED)
+    fs.unit("mixer", lambda a, b, th: mix([a, b]), inputs=("fresh", "recycle"), outputs="mixed")
+    fs.unit(
+        "split", lambda s, th: splitter(s, [1.0, 0.0]), inputs="mixed", outputs=("recycle", "out")
+    )
+    result = fs.solve_with_info(strategy="simultaneous")
+    with pytest.raises(ConvergenceError, match='strategy="sequential" converges from farther'):
+        result.check()
