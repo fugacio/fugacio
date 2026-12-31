@@ -361,13 +361,18 @@ class DynamicFlowsheet:
                 if the plant begins at a steady state and at its setpoints.
             theta: Differentiable parameter pytree threaded to feeds, setpoints,
                 manipulations and units.
-            method: Integration method (see `fugacio.sim.dynamics.FIXED_METHODS`).
+            method: Integration method (see `fugacio.sim.dynamics.odeint`). Choose
+                ``"tr_bdf2"`` for a plant with parts much faster than the output times.
             substeps: Inner steps per output interval.
 
         The returned trajectories of measurements and controller outputs are
         recomputed from the state trajectory, so they are differentiable in
         ``theta`` and ``y0`` as well. If an integration step fails, they're NaN from
         there on.
+
+        Warns:
+            StepSizeWarning: If an eager simulation stops at NaN, or if its steps are too
+                long for an explicit method, which can then settle at a wrong state.
 
         Raises:
             ValueError: If a source, an actuator, or a measurement doesn't exist, an

@@ -15,8 +15,8 @@ Two complementary drivers are provided, and the split is deliberate:
   whole trajectory at the requested times, and is the workhorse for simulating
   dynamic flowsheets where a uniform sampling grid is wanted anyway. Several
   steppers are available: explicit Euler, classical RK4, the Dormand-Prince
-  5(4) stages used as a fixed step, and the A-stable implicit Euler / trapezoidal
-  methods for stiff systems. Each implicit step is solved by a damped Newton
+  5(4) stages used as a fixed step, and three implicit methods for stiff systems:
+  implicit Euler, the trapezoidal rule, and TR-BDF2. Each implicit step is solved by a damped Newton
   iteration that checks its own convergence, and it's differentiated implicitly.
 * `integrate`: an **adaptive-step** Dormand-Prince 5(4) integrator with an
   error-based step controller, for when only the final state matters and the
@@ -38,6 +38,8 @@ bare vector) and differentiate with respect to parameters in their natural shape
 
 from __future__ import annotations
 
+import inspect
+import warnings
 from collections.abc import Callable
 from functools import partial
 from typing import Any, NamedTuple
@@ -49,6 +51,7 @@ from jax import Array
 from jax.flatten_util import ravel_pytree
 from jax.scipy.linalg import lu_factor, lu_solve
 
+from fugacio.thermo._iteration import is_traced
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus
 from fugacio.thermo.implicit import implicit_solution
 
@@ -142,9 +145,23 @@ def _stages(tableau: _Tableau, f: _FlatRHS, t: Array, y: Array, dt: Array) -> Ar
     return k
 
 
-def _explicit_step(tableau: _Tableau, f: _FlatRHS, t: Array, y: Array, dt: Array) -> Array:
-    """One step of an explicit Runge-Kutta method."""
-    return y + dt * (jnp.asarray(tableau.b) @ _stages(tableau, f, t, y, dt))
+def _explicit_step(
+    tableau: _Tableau, f: _FlatRHS, t: Array, y: Array, dt: Array
+) -> tuple[Array, Array, Array]:
+    """One step of an explicit Runge-Kutta method.
+
+    Also returns how far apart the states and the slopes (times ``dt``) of two stages at the
+    same time are, for `_Watch`. They're zero for a method without such stages.
+    """
+    k = _stages(tableau, f, t, y, dt)
+    moved, change = jnp.zeros_like(y), jnp.zeros_like(y)
+    c = tableau.c
+    pairs = [i for i in range(1, len(c)) if c[i] == c[i - 1]]
+    if pairs:
+        i = pairs[-1]
+        moved = dt * (jnp.asarray(tableau.a[i] - tableau.a[i - 1]) @ k)
+        change = dt * (k[i] - k[i - 1])
+    return y + dt * (jnp.asarray(tableau.b) @ k), moved, change
 
 
 def _dopri5_step_err(f: _FlatRHS, t: Array, y: Array, dt: Array) -> tuple[Array, Array]:
@@ -239,18 +256,106 @@ def _trapezoidal_step(f: _FlatRHS, t: Array, y: Array, dt: Array) -> Array:
     return _implicit_step(f, t, y, dt, weight=0.5)
 
 
-_FIXED_STEPPERS: dict[str, Callable[..., Array]] = {
-    "euler": partial(_explicit_step, _EULER),
-    "rk4": partial(_explicit_step, _RK4),
-    "dopri5": partial(_explicit_step, _DOPRI5),
+#: The part of a TR-BDF2 step that the trapezoidal rule covers. With this value, both
+#: stages have the same implicit weight, and the method is L-stable.
+_GAMMA = 2.0 - 2.0**0.5
+
+
+def _tr_bdf2_step(f: _FlatRHS, t: Array, y: Array, dt: Array) -> Array:
+    """One TR-BDF2 step (second order, L-stable).
+
+    The trapezoidal rule takes the state to ``t + _GAMMA * dt``, and the second-order
+    backward difference through both points takes it to the end.
+    """
+    middle = _implicit_step(f, t, y, _GAMMA * dt, weight=0.5)
+    ahead = 1.0 / (_GAMMA * (2.0 - _GAMMA))
+    # The backward difference is an implicit Euler step from a point between the two.
+    behind = y + ahead * (middle - y)
+    rest = (1.0 - _GAMMA) / (2.0 - _GAMMA) * dt
+    return _implicit_step(f, t + dt - rest, behind, rest, weight=1.0)
+
+
+_EXPLICIT_TABLEAUS = {"euler": _EULER, "rk4": _RK4, "dopri5": _DOPRI5}
+_IMPLICIT_STEPPERS: dict[str, Callable[..., Array]] = {
     "implicit_euler": _implicit_euler_step,
     "trapezoidal": _trapezoidal_step,
+    "tr_bdf2": _tr_bdf2_step,
 }
 
 #: Names of the implicit (stiff-capable) fixed-step methods.
-IMPLICIT_METHODS = ("implicit_euler", "trapezoidal")
+IMPLICIT_METHODS = tuple(_IMPLICIT_STEPPERS)
 #: Names of every method understood by `odeint`.
-FIXED_METHODS = tuple(_FIXED_STEPPERS)
+FIXED_METHODS = (*_EXPLICIT_TABLEAUS, *IMPLICIT_METHODS)
+
+
+# --------------------------------------------------------------------------- #
+# Steps that are too long for an explicit method
+# --------------------------------------------------------------------------- #
+class StepSizeWarning(UserWarning):
+    """A fixed step was too long, so the path is wrong or stops at NaN."""
+
+
+#: Step over the fastest time constant above which `"rk4"` and `"dopri5"` are unstable.
+_LONGEST_STEP = 2.75
+#: Consecutive unstable steps that count. A short upset can also cause a few.
+_PATIENCE = 10
+
+
+class _Watch(NamedTuple):
+    """What the steps of an explicit method say about their own length.
+
+    Two stages at the same time differ only in their states, so the ratio of the change of
+    slope to the change of state estimates the step over the fastest time constant. Beyond
+    a limit, the method no longer follows that part of the system. The path then grows,
+    oscillates, or even settles smoothly at a state that isn't steady.
+    """
+
+    scale: Array
+    run: Array
+    longest_run: Array
+
+    @classmethod
+    def start(cls, y0: Array) -> _Watch:
+        return cls(jnp.abs(y0), jnp.asarray(0), jnp.asarray(0))
+
+    def update(self, y: Array, moved: Array, change: Array) -> _Watch:
+        scale = jnp.maximum(self.scale, jnp.abs(y))
+        unit = jnp.where(scale > 0.0, scale, 1.0)
+        state = jnp.max(jnp.abs(moved) / unit, initial=0.0)
+        slope = jnp.max(jnp.abs(change) / unit, initial=0.0)
+        ratio = slope / jnp.where(state > 0.0, state, 1.0)
+        # Differences near roundoff say nothing. A controller at its limits can hold a loop
+        # in a cycle that isn't there, although no step is much beyond the limit.
+        unstable = (slope > 1e-6) & (ratio > _LONGEST_STEP) | (slope > 1e-2) & (ratio > 1.0)
+        run = jnp.where(unstable, self.run + 1, 0)
+        return _Watch(scale, run, jnp.maximum(self.longest_run, run))
+
+
+def _warn_about_steps(
+    method: str, substeps: int, ts: Array, path: Array, watch: _Watch | None
+) -> None:
+    """Warn if a concrete path stopped at NaN, or if its steps were too long."""
+    if is_traced((ts, path, watch)):
+        return
+    finite = np.all(np.isfinite(np.asarray(path)), axis=1)
+    unstable = watch is not None and int(watch.longest_run) >= _PATIENCE
+    if not finite[0] or (finite.all() and not unstable):
+        return
+    if finite.all():
+        message = (
+            f"a step of {method} is too long for the fastest part of the system, so the path can "
+            "be wrong, even if it settles"
+        )
+    else:
+        failed = float(ts[int(np.argmin(finite))])
+        message = f"the path stops before t = {failed:.4g}, where a step of {method} failed"
+    message += f". Raise substeps, which is {substeps}"
+    if watch is not None:
+        message += ', or use method="tr_bdf2"'
+    frame, level = inspect.currentframe(), 1
+    while frame is not None and frame.f_globals.get("__name__", "").startswith("fugacio."):
+        frame, level = frame.f_back, level + 1
+    warnings.warn(StepSizeWarning(message), stacklevel=level)
 
 
 # --------------------------------------------------------------------------- #
@@ -281,9 +386,10 @@ def odeint(
         ts: 1-D array of strictly increasing output times (length >= 2).
         theta: Optional differentiable parameter pytree forwarded to ``func``.
         method: One of `FIXED_METHODS`: ``"euler"``, ``"rk4"`` (default),
-            ``"dopri5"``, or the stiff ``"implicit_euler"`` / ``"trapezoidal"``. The
-            trapezoidal rule is more accurate, but it rings if a step is much longer
-            than the fastest time constant, where implicit Euler settles at once.
+            ``"dopri5"``, or an implicit method for a stiff system. ``"tr_bdf2"`` is second
+            order and settles at once in a step much longer than the fastest time constant.
+            ``"implicit_euler"`` does too, but is first order. ``"trapezoidal"`` is second
+            order, but it rings there.
         substeps: Number of inner integration steps per output interval (>= 1);
             raise it to cut discretization error without densifying ``ts``.
 
@@ -293,35 +399,46 @@ def odeint(
         ``ts[k]``). If an implicit step doesn't converge, every state from there on is
         NaN.
 
+    Warns:
+        StepSizeWarning: If an eager path stops at NaN, or if the steps are too long for an
+            explicit method, which can then settle at a wrong state.
+
     Raises:
         ValueError: If ``method`` is unknown, ``substeps`` is below 1, ``ts`` isn't 1-D,
             or ``func`` returns a derivative that doesn't match the state.
     """
-    if method not in _FIXED_STEPPERS:
+    if method not in FIXED_METHODS:
         raise ValueError(f"unknown method {method!r}; choose one of {FIXED_METHODS}")
     if substeps < 1:
         raise ValueError("substeps must be >= 1")
-    stepper = _FIXED_STEPPERS[method]
     ts = jnp.asarray(ts, dtype=float)
     if ts.ndim != 1 or ts.shape[0] < 1:
         raise ValueError(f"ts must be a 1-D array of times, got shape {ts.shape}")
     f, flat0, unravel = _flatten(func, y0, theta)
 
-    def interval(y: Array, bounds: tuple[Array, Array]) -> tuple[Array, Array]:
+    tableau = _EXPLICIT_TABLEAUS.get(method)
+    Carry = tuple[Array, _Watch | None]
+
+    def step(carry: tuple[Array, Carry], dt: Array) -> tuple[Array, Carry]:
+        t, (y, watch) = carry
+        if tableau is None:
+            return t + dt, (_IMPLICIT_STEPPERS[method](f, t, y, dt), watch)
+        y, moved, change = _explicit_step(tableau, f, t, y, dt)
+        assert watch is not None
+        return t + dt, (y, watch.update(*jax.lax.stop_gradient((y, moved, change))))
+
+    def interval(carry: Carry, bounds: tuple[Array, Array]) -> tuple[Carry, Array]:
         t0, t1 = bounds
         dt = (t1 - t0) / substeps
+        (_, carry), _ = jax.lax.scan(
+            lambda inner, _: (step(inner, dt), None), (t0, carry), None, length=substeps
+        )
+        return carry, carry[0]
 
-        def inner(carry: tuple[Array, Array], _: Any) -> tuple[tuple[Array, Array], None]:
-            t, yy = carry
-            yy_new = stepper(f, t, yy, dt)
-            return (t + dt, yy_new), None
-
-        (_, y_next), _ = jax.lax.scan(inner, (t0, y), None, length=substeps)
-        return y_next, y_next
-
-    bounds_seq = (ts[:-1], ts[1:])
-    _, ys_rest = jax.lax.scan(interval, flat0, bounds_seq)
+    start = None if tableau is None else _Watch.start(jax.lax.stop_gradient(flat0))
+    (_, watch), ys_rest = jax.lax.scan(interval, (flat0, start), (ts[:-1], ts[1:]))
     ys_flat = jnp.concatenate([flat0[None, :], ys_rest], axis=0)
+    _warn_about_steps(method, substeps, ts, ys_flat, watch)
     return jax.vmap(unravel)(ys_flat)
 
 
@@ -505,7 +622,7 @@ def _adaptive_flat_bwd(
         k, a, total = carry
         t, dt, y = jax.tree_util.tree_map(lambda store: store[k - 1], march.tape)
         _, pull = jax.vjp(
-            lambda yy, vals: _explicit_step(_DOPRI5, lambda s, v: f(s, v, *vals), t, yy, dt),
+            lambda yy, vals: _explicit_step(_DOPRI5, lambda s, v: f(s, v, *vals), t, yy, dt)[0],
             y,
             values,
         )
@@ -608,6 +725,7 @@ __all__ = [
     "FIXED_METHODS",
     "IMPLICIT_METHODS",
     "ODEResult",
+    "StepSizeWarning",
     "integrate",
     "odeint",
     "odeint_final",

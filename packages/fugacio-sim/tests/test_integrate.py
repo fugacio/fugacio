@@ -10,13 +10,16 @@ through the solve (both the scan-based :func:`odeint` and the discrete-adjoint
 
 from __future__ import annotations
 
+import warnings
+from typing import Any
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from fugacio.sim import integrate, odeint, odeint_final
-from fugacio.sim.dynamics import FIXED_METHODS, ODEResult
+from fugacio.sim import integrate, odeint, odeint_final, pi
+from fugacio.sim.dynamics import FIXED_METHODS, ODEResult, StepSizeWarning
 from fugacio.thermo.diagnostics import SolveStatus
 
 
@@ -243,12 +246,64 @@ def test_implicit_step_without_a_solution_is_nan() -> None:
     # y1 = 1 + 10 (y1^2 + 1) has no real root.
     grow = jnp.array([1.0])
     ts = jnp.array([0.0, 1e-3, 10.0, 10.001])
-    path = odeint(lambda t, y, _: y**2 + 1.0, grow, ts, method="implicit_euler")
+    with pytest.warns(StepSizeWarning, match="stops before t = 10, where a step of implicit_euler"):
+        path = odeint(lambda t, y, _: y**2 + 1.0, grow, ts, method="implicit_euler")
     assert bool(jnp.all(jnp.isfinite(path[:2])))
     assert bool(jnp.all(jnp.isnan(path[2:])))
 
 
-@pytest.mark.parametrize("method", ["implicit_euler", "trapezoidal"])
+def test_tr_bdf2_settles_at_once_where_the_trapezoidal_rule_rings() -> None:
+    def follow(t: jax.Array, y: jax.Array, theta: None) -> jax.Array:
+        return -1e6 * (y - jnp.cos(t)) - jnp.sin(t)
+
+    end = {
+        method: float(odeint(follow, 1.5, jnp.linspace(0.0, 1.0, 11), method=method)[-1])
+        for method in ("tr_bdf2", "trapezoidal")
+    }
+    assert end["tr_bdf2"] == pytest.approx(np.cos(1.0), abs=1e-8)
+    assert abs(end["trapezoidal"] - np.cos(1.0)) > 0.4
+
+
+@pytest.mark.parametrize(
+    ("method", "step", "message"),
+    [("rk4", 2.9, "step of rk4 is too long"), ("dopri5", 3.4, "a step of dopri5 failed")],
+)
+def test_a_step_that_is_too_long_gives_a_warning(method: str, step: float, message: str) -> None:
+    """RK4 settles smoothly here, at a state that isn't steady."""
+
+    def logistic(t: jax.Array, y: jax.Array, theta: None) -> jax.Array:
+        return y * (1.0 - y)
+
+    ts = step * jnp.arange(60)
+    with pytest.warns(StepSizeWarning, match=message) as caught:
+        path = odeint(logistic, 0.5, ts, method=method)
+    assert caught[0].filename == __file__
+    assert not abs(float(path[-1]) - 1.0) < 0.05
+    assert bool(jnp.isfinite(path[-1])) == (method == "rk4")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert float(odeint(logistic, 0.5, ts, method=method, substeps=2)[-1]) == pytest.approx(1.0)
+        assert float(odeint(logistic, 0.5, ts, method="tr_bdf2")[-1]) == pytest.approx(1.0)
+
+
+def test_a_clamped_loop_that_cycles_gives_a_warning() -> None:
+    loop = pi(kc=15.0, tau_i=1.0, u_min=0.0, u_max=60.0)
+
+    def rhs(t: jax.Array, s: dict[str, Any], theta: None) -> dict[str, Any]:
+        out = loop.output(s["loop"], 35.0, s["y"])
+        return {"y": out - s["y"], "loop": loop.derivative(s["loop"], 35.0, s["y"])}
+
+    start = {"y": jnp.asarray(0.0), "loop": loop.init_state(0.0)}
+    with pytest.warns(StepSizeWarning, match="too long"):
+        cycle = odeint(rhs, start, 2.8 * jnp.arange(100), substeps=4)["y"]
+    assert abs(float(cycle[-1]) - 35.0) > 5.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        settled = odeint(rhs, start, 2.8 * jnp.arange(100), substeps=40)["y"]
+    assert float(settled[-1]) == pytest.approx(35.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("method", ["implicit_euler", "trapezoidal", "tr_bdf2"])
 def test_implicit_gradients_cover_theta_and_closures(method: str) -> None:
     def final(k: jax.Array) -> jax.Array:
         def rhs(t: jax.Array, y: jax.Array, theta: jax.Array) -> jax.Array:

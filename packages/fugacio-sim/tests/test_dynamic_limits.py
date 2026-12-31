@@ -22,6 +22,7 @@ from fugacio.sim.dynamics import (
     GasReceiver,
     LevelTank,
     MixingTank,
+    StepSizeWarning,
     ThermalMass,
     odeint,
 )
@@ -153,7 +154,8 @@ def test_a_stiff_plant_reaches_its_steady_state() -> None:
     state = {name: values[-1] for name, values in res.states.items()}
     rates = fs.rhs(ts[-1], state)
     assert all(abs(float(r)) < 1e-6 for r in rates.values())
-    explicit = fs.simulate(ts=ts[:3], method="rk4", substeps=2)
+    with pytest.warns(StepSizeWarning, match="a step of rk4 failed"):
+        explicit = fs.simulate(ts=ts[:3], method="rk4", substeps=2)
     assert not jnp.all(jnp.isfinite(explicit.states["small"]))  # it really is stiff
 
 

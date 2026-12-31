@@ -199,13 +199,47 @@ end.y  # [-0.001536, 0.003415]
 | --- | --- | --- |
 | Returns | The whole trajectory | The final state |
 | Step size | Fixed; set it with `ts` and `substeps` | Adapts to meet `rtol` and `atol` |
-| Methods | Euler, RK4, Dormand-Prince, implicit Euler, trapezoidal | Dormand-Prince |
+| Methods | Euler, RK4, Dormand-Prince, implicit Euler, trapezoidal, TR-BDF2 | Dormand-Prince |
 | Gradient | Forward and reverse mode | Reverse mode only |
 | Best for | Control loops, plots, and stiff systems | Accurate end points |
 
 If `integrate` runs out of steps, or the solution blows up before the end, `end.y` is NaN, `end.converged` is false, and `end.report` says why.
 
-Choose an implicit method for a stiff system, which has both very fast and very slow parts. Each implicit step checks its own convergence, and a step that fails makes the rest of the path NaN. `"implicit_euler"` stays smooth even when a step is much longer than the fastest time constant. `"trapezoidal"` is more accurate, but it oscillates there, so raise `substeps` if the path rings.
+### Choose a step that's short enough
+
+The default method, `"rk4"`, needs a step shorter than about 2.8 times the fastest time constant of your system. Beyond that, the path blows up, or it settles smoothly at a state that isn't steady. A well-controlled loop is faster than the plant alone, so it needs shorter steps too. A `StepSizeWarning` tells you when a step is too long.
+
+Either raise `substeps`, or choose an implicit method, which stays stable at any step. That's the better choice for a stiff system, which has both very fast and very slow parts:
+
+| Method | Error | With steps much longer than the fastest time constant |
+| --- | --- | --- |
+| `"tr_bdf2"` | Falls with the square of the step | Settles at once |
+| `"implicit_euler"` | Falls with the step | Settles at once |
+| `"trapezoidal"` | Falls with the square of the step | Rings |
+
+This tank passes 20 mol/s and holds only 20 mol, so its time constant is one second. Steps of 2.85 seconds are too long for RK4:
+
+```python
+plant = DynamicFlowsheet()
+plant.feed("feed", Stream(
+    n=jnp.array([10.0, 10.0]), t=jnp.asarray(300.0), p=jnp.asarray(1e5),
+    components=("benzene", "toluene"),
+))
+plant.add(ThermalMass(
+    name="tank", components=("benzene", "toluene"),
+    holdup=20.0, t0=300.0, duty_setpoint=8e4,
+), inputs=["feed"])
+
+def final_temperature(**options):
+    path = plant.simulate(2.85 * jnp.arange(200), **options)
+    return path.measurement("tank", "temperature")[-1]
+
+final_temperature(substeps=1)                    # 309.6 K, with a warning
+final_temperature(substeps=4)                    # 329.1 K
+final_temperature(method="tr_bdf2", substeps=1)  # 329.1 K
+```
+
+An implicit method takes several times as long to compile, because it solves equations at every step. Each step checks its own convergence, and one that fails makes the rest of the path NaN.
 
 ## Analyze a linear model
 

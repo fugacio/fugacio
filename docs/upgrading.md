@@ -151,6 +151,7 @@ Some results change too:
 | `fugacio.sim.dynamics.simulate` | `odeint` |
 
 - `linear_mpc` chooses where its disturbance acts, so a plant that integrates no longer keeps an offset. Pass `disturbance="output"` for the old model.
+- `odeint` and `DynamicFlowsheet.simulate` give a `StepSizeWarning` when a path stops at NaN, or when its steps are too long for `"rk4"` or `"dopri5"`. Such a path could settle smoothly at a wrong state. The new method `"tr_bdf2"` handles stiff systems at any step.
 - `integrate` and the implicit methods of `odeint` return NaN when a step doesn't converge or the steps run out, and `integrate` takes 10,000 steps at most by default.
 - `optimal_control` holds each input over its own interval. It used to apply the next one early.
 - `moving_horizon_estimate` applies its bounds to every state in the window, not only the first.
