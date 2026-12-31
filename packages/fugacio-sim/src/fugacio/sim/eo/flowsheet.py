@@ -241,7 +241,9 @@ class EOFlowsheet:
             measure: Reads the controlled variable from the solved streams.
             target: Desired value of the controlled variable, or the name of the
                 parameter that holds it. The solution is differentiable in both.
-            init: Initial guess for the manipulated variable.
+            init: Initial guess for the manipulated variable. The measurement has to
+                respond to it there. The vapor from a drum doesn't, for example, at a
+                temperature below the bubble point.
 
         Returns:
             ``self`` for chaining.
@@ -940,10 +942,16 @@ class EOFlowsheet:
             plan.seed[:] = [jax.lax.stop_gradient(x_star)]
         x_star = gate_derivative(x_star, solve_report.converged, theta)
         if check:
-            context = "equation-oriented flowsheet"
+            context, hint = "equation-oriented flowsheet", ""
             if not _is_traced(solve_report, streams) and not bool(solve_report.converged):
                 context += self._failed_block(streams, solved_params, ctx)
-            require_converged(solve_report, context, self.equation_labels(plan.ctx))
+                if self.specs and int(solve_report.status) == SolveStatus.SINGULAR:
+                    freed = ", ".join(f"{sp.manipulated} = {sp.init:g}" for sp in self.specs)
+                    hint = (
+                        "A design specification may measure something that doesn't change near "
+                        f"its starting value ({freed}); give a closer init"
+                    )
+            require_converged(solve_report, context, self.equation_labels(plan.ctx), hint)
             # Mask before gating: a mask on top would discard the gate's derivative.
             x_star = jnp.where(solve_report.converged, x_star, jnp.nan)
             x_star = gate_derivative(x_star, solve_report.converged, theta)

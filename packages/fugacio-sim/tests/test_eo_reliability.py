@@ -177,6 +177,13 @@ def test_literal_specifications_carry_derivatives_and_share_a_plan():
     assert len(fs._plans) == 1
 
 
+def test_a_specification_that_starts_where_nothing_changes_asks_for_a_closer_start():
+    fs = _heated_flash("t")
+    fs.spec("t", lambda s: s["v"].total, 5.0, init=200.0)
+    with pytest.raises(ConvergenceError, match=r"starting value \(t = 200\); give a closer init"):
+        fs.solve()
+
+
 def test_design_target_is_a_parameter_with_a_derivative():
     def solved(target, params):
         fs = _heated_flash("t")
