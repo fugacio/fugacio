@@ -47,7 +47,7 @@ Fugacio 0.11 corrects the numbers: property data, saturation points, equipment c
 | `result.solver_info()["dense_fallback"]`, `LinearReport.used_dense_fallback` | Remove them; the column's linear solver no longer needs a fallback |
 | `fugacio.sim.mpc.qp` | `fugacio.sim.qp`; `fugacio.sim.mpc` still exports `solve_qp` |
 | `solve_design` returning its best attempt when it can't meet the targets | It raises `ConvergenceError`, or gives NaN in compiled code; pass `check=False` for the best attempt |
-| `solve_design(..., tol=)`, and `meet_spec(..., tol=)` without bounds, as an absolute miss | `tol` is relative to each target, or absolute for a target of zero |
+| `solve_design(..., tol=)` and `meet_spec(..., tol=)` as an absolute miss, or as the width of a bracket | `tol` is relative to each target, or absolute for a target of zero |
 | `decanter_with_info(..., check=)` and `three_phase_flash_with_info(..., check=)` | Remove the argument; these and `flash_drum_with_info` never raise for a failed solve, so look at the `report` |
 | `column_diameter(..., molar_mass=0.06)`, in kg/mol and 0.05 by default | `molar_mass=60.0`, in g/mol and required |
 | Building a `SpecResult`, `FlowsheetOptResult`, `EOOptResult`, or `ODEResult` yourself, or unpacking one | They hold a `report` instead of flags and step counts. You can still read `converged`, and `n_iter` or `n_steps` |

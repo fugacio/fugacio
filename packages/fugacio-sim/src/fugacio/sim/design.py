@@ -45,7 +45,6 @@ from fugacio.thermo.diagnostics import (
     residual_report,
     with_status,
 )
-from fugacio.thermo.implicit import bracketed_root_with_info
 
 ArrayLike = Array | float
 
@@ -118,9 +117,9 @@ def meet_spec(
 ) -> Array:
     """Find the manipulated value ``u`` such that ``measure(u, theta) == target``.
 
-    The low-level, single-variable spec solver. When a bracket ``[lo, hi]`` is
-    given it uses the robust bisection root finder (safe across the kinks an EOS
-    flash produces); otherwise a damped Newton iteration. The returned ``u`` is
+    The low-level, single-variable spec solver. It runs Newton's method from ``u0``. If
+    that fails and there's a bound, it looks for a sign change between the bounds and starts
+    again from there, as `solve_design` does. The returned ``u`` is
     differentiable by implicit differentiation with respect to ``target``,
     ``theta``, and any value that ``measure`` closes over.
 
@@ -129,16 +128,18 @@ def meet_spec(
         target: Desired value.
         u0: Initial guess for the manipulated variable.
         theta: Differentiable parameter pytree forwarded to ``measure``.
-        lo: Lower bracket bound; when both ``lo`` and ``hi`` are given, bisection is used.
-        hi: Upper bracket bound; when both ``lo`` and ``hi`` are given, bisection is used.
-        tol: Width of the final bracket. Without one, the largest miss relative to the
-            target (or absolute, for a target of zero).
-        max_iter: Iteration cap.
+        lo: Lower bound, if any. It doesn't matter whether ``measure`` works there.
+        hi: Upper bound, if any.
+        tol: Largest miss, relative to the target (or absolute, for a target of zero).
+        max_iter: Newton iteration cap for each start.
 
     Returns:
         The manipulated value meeting the spec, differentiable in ``target`` and
-        ``theta``; NaN when the search fails (no sign change on ``[lo, hi]``, or
-        no convergence).
+        ``theta``. It's NaN if the search finds none between the bounds.
+
+    Raises:
+        ValueError: If ``lo`` is above ``hi``, or if ``measure`` raises one wherever it's
+            tried.
     """
     start = jnp.asarray(u0, dtype=float)
     lifted, params = lift_captures(measure, start, theta)
@@ -148,16 +149,10 @@ def meet_spec(
         parameters, goal = given
         return lifted(u, parameters) - goal
 
-    if lo is not None and hi is not None:
-        bracketed = bracketed_root_with_info(
-            residual,
-            joint,
-            jnp.asarray(lo, dtype=float),
-            jnp.asarray(hi, dtype=float),
-            tol,
-            max_iter,
-        )
-        return nan_unless_converged(bracketed.value, bracketed.report)
+    lower = jnp.asarray(-jnp.inf if lo is None else lo, dtype=float)
+    upper = jnp.asarray(jnp.inf if hi is None else hi, dtype=float)
+    if not is_traced((lower, upper)) and bool(lower > upper):
+        raise ValueError(f"meet_spec needs lo <= hi, got {float(lower):g} and {float(upper):g}")
     make_room()
     size = jnp.abs(jax.lax.stop_gradient(joint[1]))
     solved = solve_within(
@@ -167,9 +162,9 @@ def meet_spec(
         tol=tol,
         max_iter=max_iter,
         scale=jnp.atleast_1d(jnp.where(size > 0.0, size, 1.0)),
-        lower=jnp.full(1, -jnp.inf),
-        upper=jnp.full(1, jnp.inf),
-        search=False,
+        lower=jnp.atleast_1d(lower),
+        upper=jnp.atleast_1d(upper),
+        search=lo is not None or hi is not None,
     )
     return nan_unless_converged(solved.value[0], solved.report)
 

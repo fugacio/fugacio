@@ -43,6 +43,35 @@ def _feed(flow: float = 100.0) -> Stream:
     return Stream.from_fractions(COMPONENTS, jnp.array([0.4, 0.35, 0.25]), flow, 330.0, 8e5)
 
 
+@pytest.mark.parametrize(
+    ("measure", "target", "hi", "root"),
+    [
+        (lambda x, _: x * (4.0 - x), 3.0, 4.0, 1.0),  # crossed twice, so the ends agree in sign
+        (lambda x, _: jnp.tanh(1e4 * (x - 3.3)), 0.5, 10.0, 3.3 + jnp.arctanh(0.5) / 1e4),
+        (lambda x, _: jnp.where(x < 5.0, x**2, jnp.nan), 9.0, 10.0, 3.0),  # fails at a bound
+    ],
+)
+def test_meet_spec_searches_between_its_bounds(measure, target, hi, root) -> None:  # type: ignore[no-untyped-def]
+    solve = lambda goal: meet_spec(measure, goal, 0.5, lo=0.0, hi=hi)  # noqa: E731
+    assert float(solve(target)) == pytest.approx(float(root), rel=1e-8)
+    assert float(jax.jit(solve)(target)) == pytest.approx(float(root), rel=1e-8)
+
+
+def test_meet_spec_respects_a_single_bound_and_rejects_crossed_ones() -> None:
+    square = lambda x, _: x**2  # noqa: E731
+    assert float(meet_spec(square, 9.0, 1.0, lo=0.0)) == pytest.approx(3.0)
+    assert float(meet_spec(square, 9.0, -1.0, hi=0.0)) == pytest.approx(-3.0)
+    assert jnp.isnan(meet_spec(square, 9.0, 1.0, lo=0.0, hi=2.0))
+    with pytest.raises(ValueError, match="needs lo <= hi"):
+        meet_spec(square, 9.0, 1.0, lo=2.0, hi=0.0)
+
+
+def test_meet_spec_passes_a_bound_where_the_unit_cannot_run() -> None:
+    vapor = lambda p, _: flash_drum(_feed(), 330.0, p)[0].total / 100.0  # noqa: E731
+    p = meet_spec(vapor, 0.5, 5e5, lo=1e5, hi=2e6)  # The feed is at 8 bar.
+    assert float(vapor(p, None)) == pytest.approx(0.5, rel=1e-7)
+
+
 def test_flash_drum_temperature_spec() -> None:
     # Find the drum temperature giving a 40 % vapour fraction at 8 bar.
     def vapor_fraction(t: jax.Array, _: object) -> jax.Array:
