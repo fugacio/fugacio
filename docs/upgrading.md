@@ -187,6 +187,9 @@ Some results change too:
 - Compressors, trays, and fired heaters no longer count their purchased cost twice, and a fired heater costs about a fifth as much as before. An unknown material raises `KeyError`, and `EquipmentCost.in_range` tells you whether the correlation covers the size and pressure.
 - `synthesize_network` designs only networks that respect every stream's supply and target. It reports what's wrong in `problems`. If the minimum utilities need it, streams split, and `Exchanger` has a `hot_fraction` and a `cold_fraction`. Pass `split=False` for a network of whole streams.
 - Pinch temperatures are NaN for streams without a pinch.
+- A target's `hot_utility` has to heat, and its `cold_utility` has to cool. `utility_temperatures` tells you how hot and how cold they must be.
+- A vessel above 320 barg is out of range, and above 1,416 barg it has no price. It used to cost the same as one at atmospheric pressure, and `in_range` was true.
+- `optimize_flowsheet` raises `ValueError` for a bound on something that isn't a design variable, such as a misspelled name.
 - `lmtd` is zero if the approach is zero at either end.
 
 ### Saved cases and the command line
@@ -206,6 +209,11 @@ Some results change too:
 - `fugacio inspect --report` is now `fugacio inspect`.
 - Exit code 2 now only means that a run failed its checks. A mistyped command gives 1.
 - Optimization studies report the shadow price of each constraint.
+- A run refuses a value for a parameter that a specification adjusts. It used to ignore it. To get another result, change the specification's target.
+- Balances and recycles are held to the size of the plant's own feeds. A plant with less than 1 mol/s could lose part of its feed and still pass. At 1e-9 mol/s, one lost 16%.
+- A temperature difference that you calculate, such as a duty over a UA, needs a `delta_` unit. In `degC`, it came out 273.15 too low.
+- A vessel under a vacuum costs more than one at atmospheric pressure, as it does outside of a case.
+- A metric that repeats a value given for a feed is marked `declared_input`, so a design can't rest on it.
 - A column feed below the pressure of its stage, and a separator outlet above its inlet pressure, fail the operating limits.
 
 ### Copilot
@@ -217,6 +225,7 @@ Some results change too:
 | `steam_state` with `enthalpy_kj_kg` or `entropy_kj_kg_k` | `enthalpy` or `entropy`, in the same units |
 
 - Every tool call is checked against the tool's schema, so an unknown or mistyped argument gets an error instead of being ignored.
+- `heat_integration_targets` and `optimum_dt_min` choose the first utility that's hot or cold enough, and refuse one that isn't. They used to price high-pressure steam for any temperature.
 - `composite_curves` no longer takes `points` or `film_coefficient`, and `size_column` no longer takes `pressure_barg`. The `reactor` and `reactive_flash` tools take a list of equations, and return a list of extents.
 - `ChatResponse.provider_blocks` holds the provider's whole reply.
 

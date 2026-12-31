@@ -131,6 +131,7 @@ def summarize_economics(
         and total annual cost.
     """
     from fugacio.sim import annualized_capital, total_annual_cost
+    from fugacio.sim.economics import COST_COVERAGE
 
     lines = [
         "### Economics",
@@ -141,17 +142,25 @@ def summarize_economics(
     capex = 0.0
     for it in items:
         capex += float(it.bare_module)
-        lines.append(f"| {it.kind} | {float(it.size):.4g} | {float(it.bare_module):,.0f} |")
+        mark = "" if bool(it.in_range) else " (out of range)"
+        lines.append(f"| {it.kind} | {float(it.size):.4g} | {float(it.bare_module):,.0f}{mark} |")
     lines.append(f"| **Total CAPEX** |  | **{capex:,.0f}** |")
     ann_cap = float(annualized_capital(capex, interest_rate=interest_rate, years=years))
     tac = float(total_annual_cost(capex, operating_cost, interest_rate=interest_rate, years=years))
     lines += [
         "",
         f"- Annualized capital: **{ann_cap:,.0f}** $/yr "
-        f"(i = {interest_rate:.0%}, n = {years:g} yr)",
+        f"(i = {100 * interest_rate:g}%, n = {years:g} yr)",
         f"- Operating cost: **{operating_cost:,.0f}** $/yr",
         f"- **Total annual cost: {tac:,.0f} $/yr**",
     ]
+    if outside := sorted({it.kind for it in items if not bool(it.in_range)}):
+        lines += [
+            "",
+            "The price of an item out of range means little. The correlations cover:",
+            "",
+            *(f"- {kind}: {COST_COVERAGE[kind]}" for kind in outside),
+        ]
     return "\n".join(lines)
 
 
@@ -218,7 +227,7 @@ def summarize_heat_integration(targets: Mapping[str, Any]) -> str:
         lines.append(f"| Area target | {float(targets['area_target_m2']):,.1f} m^2 |")
     if "minimum_units" in targets:
         lines.append(f"| Minimum units | {int(targets['minimum_units'])} |")
-    if "total_annual_cost_usd_yr" in targets:
+    if targets.get("total_annual_cost_usd_yr") is not None:
         lines.append(
             f"| Total annual cost | {float(targets['total_annual_cost_usd_yr']):,.0f} $/yr |"
         )

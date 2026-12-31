@@ -199,7 +199,7 @@ def utility_range(
     Raises:
         ValueError: If a hot utility warms up or a cold one cools down.
     """
-    pair = given if isinstance(given, tuple) else (given, given)
+    pair = given if isinstance(given, (tuple, list)) else (given, given)
     if given is None:
         pair = (default, default)
     t_in, t_out = (jnp.asarray(t, dtype=float) for t in pair)

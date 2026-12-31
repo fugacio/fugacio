@@ -82,7 +82,7 @@ def _suggestion(name: str, known: Sequence[str]) -> str:
 
 
 def _check_value(value: Any, schema: Mapping[str, Any], path: str) -> Any:
-    """Check one value, and return it with whole floats made into integers."""
+    """Check one value, and return it as the integer or the float that the schema asks for."""
     kind = schema.get("type")
     if kind is not None and not _is_type(value, kind):
         meaning = (
@@ -115,7 +115,8 @@ def _check_value(value: Any, schema: Mapping[str, Any], path: str) -> Any:
         return [_check_value(v, items, f"{path}[{i}]") for i, v in enumerate(value)]
     if isinstance(value, dict) and "properties" in schema:
         return _check_object(value, schema, path)
-    return int(value) if kind == "integer" else value
+    # A whole number would make JAX's derivatives fail.
+    return {"integer": int, "number": float}.get(str(kind), lambda v: v)(value)
 
 
 def _check_object(value: Mapping[str, Any], schema: Mapping[str, Any], path: str) -> JsonDict:
@@ -156,8 +157,8 @@ def check_arguments(spec: ToolSpec, arguments: JsonDict) -> JsonDict:
         arguments: The arguments of the call.
 
     Returns:
-        The arguments to run the tool with. Optional nulls are gone, and a whole number
-        such as ``5.0`` is an integer where the schema asks for one.
+        The arguments to run the tool with. Optional nulls are gone, and each number is an
+        integer or a float, whichever the schema asks for.
 
     Raises:
         ValueError: If an argument is missing, unknown, of the wrong type, or out of

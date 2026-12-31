@@ -102,6 +102,18 @@ The area target assumes that heat flows straight down between the curves, and it
 
 The costs here are tiny because the example's streams are. By default, heating comes from high-pressure steam and cooling from cooling water, for 8,000 hours a year. Each unit costs \(1200 A^{0.6}\) dollars for an area \(A\) in square meters, spread over 10 years at 10% interest. Every one of these is an argument. To use your own price, pass a `Utility` as `hot_utility` or `cold_utility`.
 
+The price doesn't depend on whether a utility can do the job, so check that it's hot or cold enough:
+
+```python
+from fugacio.sim import utility_temperatures
+
+limits = utility_temperatures(streams, dt_min=10.0)
+limits.hot   # 103.3 degrees C
+limits.cold  # 56.0 degrees C
+```
+
+These are the mildest temperatures that work. The hot utility can be colder than the hottest stream, because the streams above 103.3 °C heat each other. `UTILITIES` lists the `temperature` of each utility in kelvins. High-pressure steam, for example, condenses at 526 K.
+
 By default, each utility stays at one temperature, just far enough from the streams to work. Give the real ones for a better area, as one temperature or as a pair of inlet and outlet temperatures:
 
 ```python

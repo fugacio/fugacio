@@ -53,6 +53,10 @@ def test_summarize_economics_table_and_tac() -> None:
     md = summarize_economics(items, operating_cost=2.0e5)
     assert "Total CAPEX" in md
     assert "Total annual cost" in md
+    assert "out of range" not in md
+    huge = summarize_economics([bare_module_cost("heat_exchanger", 5e4)], interest_rate=0.075)
+    assert "(out of range)" in huge and "area of 10 to 1000 m^2" in huge
+    assert "i = 7.5%" in huge
 
 
 def test_summarize_transcript_lists_calls_and_answer() -> None:

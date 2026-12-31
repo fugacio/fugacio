@@ -137,17 +137,17 @@ def area_target(
     # A utility with a temperature range joins the composite curve of its side. One at a
     # single temperature goes at the end of it.
     for problem, casc, off in zip(problems, cascades, (0.0, UTILITY_NUDGE), strict=True):
-        if isinstance(hot_utility_t, tuple):
+        if isinstance(hot_utility_t, (tuple, list)):
             ends, q = (t_hu + off, t_hu_out + off), casc.hot_utility
             problem.append(_utility_stream(*ends, q, hot_utility_h, hot=True))
-        if isinstance(cold_utility_t, tuple):
+        if isinstance(cold_utility_t, (tuple, list)):
             ends, q = (t_cu + off, t_cu_out + off), casc.cold_utility
             problem.append(_utility_stream(*ends, q, cold_utility_h, hot=False))
 
     def balanced(casc: HeatCascade, hot: CompositeSegments, cold: CompositeSegments) -> Any:
         """The hot and the cold curve, each with its utility, as ``(h_lo, h_hi, t_lo, t_hi, r)``."""
-        q_h = jnp.zeros(()) if isinstance(hot_utility_t, tuple) else casc.hot_utility
-        q_c = jnp.zeros(()) if isinstance(cold_utility_t, tuple) else casc.cold_utility
+        q_h = jnp.zeros(()) if isinstance(hot_utility_t, (tuple, list)) else casc.hot_utility
+        q_c = jnp.zeros(()) if isinstance(cold_utility_t, (tuple, list)) else casc.cold_utility
         top = hot.h_hi[-1]
         steam = (top, top + q_h, t_hu, t_hu, 1.0 / jnp.asarray(hot_utility_h))
         water = (jnp.zeros(()), q_c, t_cu, t_cu, 1.0 / jnp.asarray(cold_utility_h))
@@ -319,7 +319,8 @@ def total_annual_cost_target(
         dt_min: Minimum approach temperature (K).
         hot_utility: Hot utility, as a key of `fugacio.sim.economics.UTILITIES` or a
             `fugacio.sim.economics.Utility` with your own price.
-        cold_utility: Cold utility, given in the same way.
+        cold_utility: Cold utility, given in the same way. The cost doesn't depend on whether
+            a utility is hot or cold enough; `utility_temperatures` says what it takes.
         hours_per_year: Operating hours per year.
         interest_rate: Annual interest rate for the capital-recovery factor.
         years: Project life (years) for the capital-recovery factor.
@@ -328,6 +329,9 @@ def total_annual_cost_target(
 
     Returns:
         A `SuperTargetResult`.
+
+    Raises:
+        ValueError: If a utility that cools is given as the hot one, or the reverse.
     """
     dt = _f(dt_min)
     require(dt >= 0.0, "dt_min can't be negative")
@@ -361,6 +365,9 @@ def _settings(
     kwargs = area_kwargs or {}
     for name, hot in (("hot_utility_t", True), ("cold_utility_t", False)):
         utility_range(kwargs.get(name), 0.0, hot=hot)  # the kernel can't raise an error
+    for name, given, hot in (("hot", hot_utility, True), ("cold", cold_utility, False)):
+        if _priced(given).heats is (not hot):
+            raise ValueError(f"{_priced(given).name} can't be the {name} utility")
     prices = _priced(hot_utility).price_per_gj, _priced(cold_utility).price_per_gj
     numbers = (prices, hours_per_year, interest_rate, years, tuple(area_cost), kwargs)
     return jax.tree_util.tree_map(_f, numbers)

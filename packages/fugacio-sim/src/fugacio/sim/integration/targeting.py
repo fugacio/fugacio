@@ -555,3 +555,47 @@ def grand_composite_curve(streams: list[HeatStream], dt_min: ArrayLike) -> Grand
         shifted_temperature=casc.shifted_temperatures,
         net_heat_flow=casc.cascade,
     )
+
+
+class UtilityTemperatures(NamedTuple):
+    """How hot the hot utility must be, and how cold the cold one.
+
+    Attributes:
+        hot: Lowest temperature at which one hot utility can give all of the heat.
+        cold: Highest temperature at which one cold utility can take all of the heat.
+    """
+
+    hot: Array
+    cold: Array
+
+
+def utility_temperatures(streams: list[HeatStream], dt_min: ArrayLike) -> UtilityTemperatures:
+    """The mildest temperatures at which one hot and one cold utility can do the job.
+
+    They come from the grand composite curve. Heat that enters at the hot temperature or
+    above reaches every stream that needs it, and the streams above it heat each other. A
+    utility at a milder temperature would leave some of the minimum duty undone.
+
+    Args:
+        streams: Hot and cold streams, from `make_heat_stream` or `heat_stream`.
+        dt_min: Minimum approach temperature (K), which the utilities keep as well.
+
+    Returns:
+        The temperatures, on the scale of the streams. One is NaN if the streams don't need
+        that utility.
+    """
+    curve = grand_composite_curve(streams, dt_min)
+    t, heat = curve
+    t_supply, t_target, cp, _ = stack(streams)
+    slack = _DUTY_TOL * jnp.sum(cp * jnp.abs(t_supply - t_target))
+
+    def mildest(t: Array, heat: Array) -> Array:
+        """Where the curve first falls below the duty that enters at its start."""
+        duty = heat[0]
+        i = jnp.argmax(heat < duty - slack)
+        above, below = heat[i - 1], heat[i]
+        share = (above - duty) / jnp.where(above > below, above - below, 1.0)
+        return jnp.where(duty > slack, t[i - 1] + share * (t[i] - t[i - 1]), jnp.nan)
+
+    half = 0.5 * jnp.asarray(dt_min, dtype=float)
+    return UtilityTemperatures(mildest(t, heat) + half, mildest(t[::-1], heat[::-1]) - half)

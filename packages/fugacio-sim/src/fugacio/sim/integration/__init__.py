@@ -51,11 +51,13 @@ from fugacio.sim.integration.targeting import (
     GrandComposite,
     HeatCascade,
     PinchResult,
+    UtilityTemperatures,
     composite_curves,
     grand_composite_curve,
     heat_cascade,
     minimum_utilities,
     pinch_analysis,
+    utility_temperatures,
 )
 
 __all__ = [
@@ -71,6 +73,7 @@ __all__ = [
     "PinchResult",
     "SuperTargetResult",
     "UnitsTarget",
+    "UtilityTemperatures",
     "area_target",
     "capital_cost_target",
     "composite_curves",
@@ -85,5 +88,6 @@ __all__ = [
     "synthesize_network",
     "total_annual_cost_target",
     "units_target",
+    "utility_temperatures",
     "verify_network",
 ]

@@ -224,3 +224,11 @@ def test_registry_is_overridable() -> None:
     del registry["flash_drum"]
     with pytest.raises(KeyError):
         call_tool("flash_drum", {}, registry)
+
+
+def test_flash_sensitivity_takes_whole_numbers() -> None:
+    """JAX refuses to differentiate with respect to an integer."""
+    arguments = {"components": ["propane", "n-pentane"], "z": [0.5, 0.5], "flow": 10}
+    whole = call_tool("flash_sensitivity", arguments | {"temperature": 330, "pressure": 500000})
+    real = call_tool("flash_sensitivity", arguments | {"temperature": 330.0, "pressure": 5e5})
+    assert whole == real

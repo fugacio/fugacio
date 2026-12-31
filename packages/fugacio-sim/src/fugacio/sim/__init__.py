@@ -218,6 +218,7 @@ from fugacio.sim.integration import (
     PinchResult,
     SuperTargetResult,
     UnitsTarget,
+    UtilityTemperatures,
     area_target,
     capital_cost_target,
     composite_curves,
@@ -232,6 +233,7 @@ from fugacio.sim.integration import (
     synthesize_network,
     total_annual_cost_target,
     units_target,
+    utility_temperatures,
     verify_network,
 )
 from fugacio.sim.models import (
@@ -471,6 +473,7 @@ __all__ = [
     "UnitsTarget",
     "UnscentedKalmanFilter",
     "Utility",
+    "UtilityTemperatures",
     "WorkResult",
     "absorber",
     "adiabatic_flash",
@@ -631,6 +634,7 @@ __all__ = [
     "underwood_min_reflux",
     "units_target",
     "utility_cost",
+    "utility_temperatures",
     "valve",
     "vapor_density",
     "vapor_thermal_conductivity",

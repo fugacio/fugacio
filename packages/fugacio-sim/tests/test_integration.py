@@ -39,6 +39,7 @@ from fugacio.sim.integration import (
     synthesize_network,
     total_annual_cost_target,
     units_target,
+    utility_temperatures,
     verify_network,
 )
 from fugacio.sim.integration.area import _tac_kernel
@@ -587,7 +588,7 @@ def test_area_of_the_published_four_stream_problem() -> None:
     assert float(area_target(closed, 10.0)) == pytest.approx(7410.0, abs=1.0)
     # A pair of equal temperatures and a single one mean the same.
     single = area_target(streams, 10.0, hot_utility_t=260.0, cold_utility_t=10.0)
-    pair = area_target(streams, 10.0, hot_utility_t=(260.0, 260.0), cold_utility_t=(10.0, 10.0))
+    pair = area_target(streams, 10.0, hot_utility_t=(260.0, 260.0), cold_utility_t=[10.0, 10.0])
     assert float(pair) == pytest.approx(float(single), rel=1e-6)
     net = synthesize_network(
         streams, 10.0, hot_utility_t=(260.0, 255.0), cold_utility_t=(20.0, 30.0)
@@ -645,3 +646,28 @@ def test_heat_stream_uses_the_given_package() -> None:
     duty = float(heater(feed, t_out=320.0, model=model).duty)
     assert float(heat_stream(feed, 320.0, model=model).duty) == pytest.approx(-duty, rel=1e-6)
     assert float(heat_stream(feed, 320.0).duty) != pytest.approx(-duty, rel=1e-3)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_utility_temperatures_are_just_enough(seed: int) -> None:
+    """A utility stream at the limit covers the whole duty, and a milder one doesn't."""
+    rng = np.random.default_rng(seed)
+    streams = [
+        make_heat_stream(*rng.uniform(300.0, 600.0, 2), rng.uniform(1.0, 5.0)) for _ in range(6)
+    ]
+    targets, limits = pinch_analysis(streams, 10.0), utility_temperatures(streams, 10.0)
+    for name, sign in (("hot", 1.0), ("cold", -1.0)):
+        duty, limit = float(getattr(targets, f"{name}_utility")), float(getattr(limits, name))
+        if duty == 0.0:
+            assert np.isnan(limit)
+            continue
+        for margin, enough in ((0.01, True), (-0.5, False)):
+            start = limit + sign * margin
+            utility = make_heat_stream(start, start - sign * 1e-4, duty / 1e-4)
+            left = getattr(pinch_analysis([*streams, utility], 10.0), f"{name}_utility")
+            assert (float(left) < 1e-3 * duty) == enough
+
+
+def test_a_utility_that_cools_cannot_heat() -> None:
+    with pytest.raises(ValueError, match="cooling water can't be the hot utility"):
+        total_annual_cost_target(FOUR_STREAM, 10.0, hot_utility="cooling_water")
