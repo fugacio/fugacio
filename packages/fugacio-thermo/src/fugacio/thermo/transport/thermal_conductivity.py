@@ -23,6 +23,7 @@ from jax import Array
 
 from fugacio.thermo._gating import fading_power
 from fugacio.thermo._property_data import K_GAS_DIPPR102, K_LIQUID_DIPPR100
+from fugacio.thermo._shapes import checks_fractions
 from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.constants import R
 from fugacio.thermo.correlations import (
@@ -144,6 +145,7 @@ def wassiljewa_mixture(y: Array, k: Array, mu: Array, mw: Array) -> Array:
     return jnp.sum(y * k / denom)
 
 
+@checks_fractions
 def dippr9h_mixture(w: Array, k: Array) -> Array:
     """DIPPR9H (Li-style) liquid-mixture conductivity power law (W/m/K).
 
@@ -235,6 +237,7 @@ def liquid_thermal_conductivities(components: list[str] | list[Component], t: Ar
     return jnp.stack(values)
 
 
+@checks_fractions
 def gas_mixture_thermal_conductivity(
     components: list[str] | list[Component], t: ArrayLike, y: Array
 ) -> Array:
@@ -255,6 +258,7 @@ def gas_mixture_thermal_conductivity(
     return wassiljewa_mixture(jnp.asarray(y), k, mu, mw)
 
 
+@checks_fractions
 def liquid_mixture_thermal_conductivity(
     components: list[str] | list[Component], t: ArrayLike, x: Array
 ) -> Array:

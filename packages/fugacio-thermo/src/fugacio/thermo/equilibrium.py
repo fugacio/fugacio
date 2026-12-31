@@ -33,8 +33,9 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo._kernel import compile_function, compile_kernel
 from fugacio.thermo._saturation import SaturationSeed, solve_saturation
+from fugacio.thermo._shapes import checks_fractions
 from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -140,6 +141,7 @@ def _rr_residual(beta: Array, z: Array, k: Array) -> Array:
     return jnp.sum(z * (k - 1.0) / (1.0 + beta * (k - 1.0)))
 
 
+@compile_function()
 def rachford_rice(z: Array, k: Array) -> Array:
     """Solve the Rachford-Rice equation for the vapor fraction ``beta``.
 
@@ -484,6 +486,7 @@ def flash_pt(
     return nan_unless_converged(solved.value, solved.report)
 
 
+@compile_function("eos", "tol", "max_iter")
 def flash_pt_with_info(
     eos: CubicEOS,
     t: ArrayLike,
@@ -576,6 +579,7 @@ def _critical_isochore(eos: CubicEOS, t: Array, tc: Array, pc: Array, omega: Arr
     return pressure(eos, t, volume, jnp.ones(1), tc[None], pc[None], omega[None])
 
 
+@compile_function("eos")
 def psat_eos_with_info(
     eos: CubicEOS,
     t: ArrayLike,
@@ -793,6 +797,7 @@ def _eos_saturation_pressure(
     return SaturationSolveResult(value, report)
 
 
+@checks_fractions
 def bubble_pressure_eos_with_info(
     eos: CubicEOS,
     t: ArrayLike,
@@ -856,6 +861,7 @@ def bubble_pressure_eos(
     return nan_unless_converged(solved.value, solved.report)
 
 
+@checks_fractions
 def dew_pressure_eos_with_info(
     eos: CubicEOS,
     t: ArrayLike,

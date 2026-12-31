@@ -24,7 +24,7 @@ from typing import NamedTuple
 import jax.numpy as jnp
 from jax import Array
 
-from fugacio.thermo.components import Component
+from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.constants import P_REF, T_REF, R
 
 ArrayLike = Array | float
@@ -288,7 +288,7 @@ def gibbs_ig_mixture(
     return h - jnp.asarray(t) * s
 
 
-def ideal_gas_coeffs(components: list[Component]) -> CpCoefficients:
+def ideal_gas_coeffs(components: list[str] | list[Component]) -> CpCoefficients:
     """Stack the ``Cp`` coefficients of several components.
 
     Args:
@@ -300,10 +300,11 @@ def ideal_gas_coeffs(components: list[Component]) -> CpCoefficients:
     Raises:
         ValueError: if any component lacks ideal-gas heat-capacity data.
     """
-    missing = [c.name for c in components if c.cp_ig is None]
+    resolved = resolve(components)
+    missing = [c.name for c in resolved if c.cp_ig is None]
     if missing:
         raise ValueError(f"missing ideal-gas Cp data for: {missing}")
-    cps = [c.cp_ig for c in components if c.cp_ig is not None]
+    cps = [c.cp_ig for c in resolved if c.cp_ig is not None]
     count = max((len(cp.vibrations) for cp in cps), default=0)
     # A vibration of zero weight completes a shorter list; its temperature is arbitrary.
     rows = [(*cp.vibrations, *(((0.0, 1000.0),) * (count - len(cp.vibrations)))) for cp in cps]

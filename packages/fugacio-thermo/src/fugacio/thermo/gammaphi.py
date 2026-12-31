@@ -48,6 +48,9 @@ import jax
 import jax.numpy as jnp
 from jax import Array, lax
 
+from fugacio.thermo._kernel import compile_function
+from fugacio.thermo._saturation import mole_fractions
+from fugacio.thermo._shapes import checks_fractions
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, nan_unless_converged, with_status
 from fugacio.thermo.eos import PR, CubicEOS, ln_phi_mixture, vapor_limit_pressure
@@ -61,9 +64,20 @@ from fugacio.thermo.equilibrium import (
 )
 from fugacio.thermo.implicit import fixed_point_with_info, gate_tree, scanned_root_with_info
 from fugacio.thermo.reference import ln_liquid_reference_fugacity
-from fugacio.thermo.vapor_pressure import VaporPressure, given_or_estimated
+from fugacio.thermo.vapor_pressure import VaporPressure, given_or_estimated, settle_vapor_pressure
 
 ArrayLike = Array | float
+
+#: Arguments of the functions here that are part of a compiled program.
+GAMMA_OPTIONS = (
+    "eos",
+    "vapor",
+    "poynting",
+    "phi_saturation",
+    "tol",
+    "max_iter",
+    "inner_iter",
+)
 
 
 def vapor_pressure_limit(
@@ -143,6 +157,7 @@ def reference_domain(t: ArrayLike, composition: Array, vapor_pressure: VaporPres
     return lax.stop_gradient(jnp.all(jnp.where(present, vapor_pressure.exists(t), True)))
 
 
+@checks_fractions
 def gamma_phi_k_values(
     model: ActivityModel,
     t: ArrayLike,
@@ -227,6 +242,9 @@ def _domain_report(
     return with_status(report, ~valid, SolveStatus.OUT_OF_DOMAIN)
 
 
+@compile_function(
+    "eos", "vapor", "poynting", "phi_saturation", "tol", "max_iter", prepare=settle_vapor_pressure
+)
 def bubble_pressure_gamma_with_info(
     model: ActivityModel,
     t: ArrayLike,
@@ -270,7 +288,7 @@ def bubble_pressure_gamma_with_info(
     Returns:
         The pressure (Pa) and the incipient composition, with a report.
     """
-    x = jnp.asarray(x)
+    x, given = mole_fractions(jnp.asarray(x, dtype=float)), x
     source = given_or_estimated(vapor_pressure, tc, pc, omega)
     psat = source.pressure(t)
     gamma0 = jnp.exp(model.ln_gamma(x, t))
@@ -305,7 +323,7 @@ def bubble_pressure_gamma_with_info(
 
     solved = fixed_point_with_info(g, theta, state0, tol, max_iter)
     report = _domain_report(solved.report, t, x, source)
-    report = with_status(report, ~input_report(t, 1.0, x), SolveStatus.INVALID_INPUT)
+    report = with_status(report, ~input_report(t, 1.0, given), SolveStatus.INVALID_INPUT)
     value = SaturationResult(jnp.exp(solved.value[0]), solved.value[1:])
     return SaturationSolveResult(gate_tree(value, report.converged, theta), report)
 
@@ -329,6 +347,9 @@ def bubble_pressure_gamma(
     return nan_unless_converged(solved.value, solved.report)
 
 
+@compile_function(
+    "eos", "vapor", "poynting", "phi_saturation", "tol", "max_iter", prepare=settle_vapor_pressure
+)
 def dew_pressure_gamma_with_info(
     model: ActivityModel,
     t: ArrayLike,
@@ -373,7 +394,7 @@ def dew_pressure_gamma_with_info(
     Returns:
         The pressure (Pa) and the incipient composition, with a report.
     """
-    y = jnp.asarray(y)
+    y, given = mole_fractions(jnp.asarray(y, dtype=float)), y
     source = given_or_estimated(vapor_pressure, tc, pc, omega)
     psat = source.pressure(t)
     p0 = 1.0 / jnp.sum(y / psat)
@@ -408,7 +429,7 @@ def dew_pressure_gamma_with_info(
 
     solved = fixed_point_with_info(g, theta, state0, tol, max_iter)
     report = _domain_report(solved.report, t, y, source)
-    report = with_status(report, ~input_report(t, 1.0, y), SolveStatus.INVALID_INPUT)
+    report = with_status(report, ~input_report(t, 1.0, given), SolveStatus.INVALID_INPUT)
     value = SaturationResult(jnp.exp(solved.value[0]), solved.value[1:])
     return SaturationSolveResult(gate_tree(value, report.converged, theta), report)
 
@@ -501,6 +522,16 @@ def _incipient_vapor(
     return jax.lax.fori_loop(0, inner_iter, step, step(0, x_))
 
 
+@compile_function(
+    "eos",
+    "vapor",
+    "poynting",
+    "phi_saturation",
+    "tol",
+    "max_iter",
+    "inner_iter",
+    prepare=settle_vapor_pressure,
+)
 def bubble_temperature_gamma_with_info(
     model: ActivityModel,
     p: ArrayLike,
@@ -554,7 +585,7 @@ def bubble_temperature_gamma_with_info(
     Returns:
         The temperature (K) and the incipient composition, with a report.
     """
-    x = jnp.asarray(x)
+    x, given = mole_fractions(jnp.asarray(x, dtype=float)), x
     source = given_or_estimated(vapor_pressure, tc, pc, omega)
     options: dict[str, Any] = {
         "eos": eos,
@@ -585,7 +616,7 @@ def bubble_temperature_gamma_with_info(
         model, t_star, jnp.asarray(p, dtype=float), x, tc, pc, omega, source, options, sweeps
     )
     report = _domain_report(_search_report(solved.report, t_max), t_star, x, source)
-    report = with_status(report, ~input_report(1.0, p, x), SolveStatus.INVALID_INPUT)
+    report = with_status(report, ~input_report(1.0, p, given), SolveStatus.INVALID_INPUT)
     value = SaturationResult(t_star, y)
     return SaturationSolveResult(gate_tree(value, report.converged, params), report)
 
@@ -609,6 +640,16 @@ def bubble_temperature_gamma(
     return nan_unless_converged(solved.value, solved.report)
 
 
+@compile_function(
+    "eos",
+    "vapor",
+    "poynting",
+    "phi_saturation",
+    "tol",
+    "max_iter",
+    "inner_iter",
+    prepare=settle_vapor_pressure,
+)
 def dew_temperature_gamma_with_info(
     model: ActivityModel,
     p: ArrayLike,
@@ -660,7 +701,7 @@ def dew_temperature_gamma_with_info(
     Returns:
         The temperature (K) and the incipient composition, with a report.
     """
-    y = jnp.asarray(y)
+    y, given = mole_fractions(jnp.asarray(y, dtype=float)), y
     source = given_or_estimated(vapor_pressure, tc, pc, omega)
     options: dict[str, Any] = {
         "eos": eos,
@@ -703,7 +744,7 @@ def dew_temperature_gamma_with_info(
     t_star = solved.value
     x = liquid_at(t_star, params)
     report = _domain_report(_search_report(solved.report, t_max), t_star, y, source)
-    report = with_status(report, ~input_report(1.0, p, y), SolveStatus.INVALID_INPUT)
+    report = with_status(report, ~input_report(1.0, p, given), SolveStatus.INVALID_INPUT)
     value = SaturationResult(t_star, x)
     return SaturationSolveResult(gate_tree(value, report.converged, params), report)
 
@@ -747,6 +788,9 @@ def flash_pt_gamma(
     return nan_unless_converged(solved.value, solved.report)
 
 
+@compile_function(
+    "eos", "vapor", "poynting", "phi_saturation", "tol", "max_iter", prepare=settle_vapor_pressure
+)
 def flash_pt_gamma_with_info(
     model: ActivityModel,
     t: ArrayLike,

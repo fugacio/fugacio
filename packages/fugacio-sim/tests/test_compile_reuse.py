@@ -14,13 +14,18 @@ from fugacio.sim import (
     Flowsheet,
     Stream,
     adiabatic_flash,
+    care,
     compressor,
+    dare,
+    fit_fopdt,
     flash_drum,
+    fopdt_step,
     heat_exchanger,
     heater,
     mix,
     package_for,
     pump,
+    solve_qp,
     splitter,
     turbine,
     valve,
@@ -29,7 +34,23 @@ from fugacio.sim.cases.examples import example_case
 from fugacio.sim.cases.runtime import CaseRunner
 from fugacio.sim.cases.schema import ProcessCase
 from fugacio.sim.properties import resolve_package
+from fugacio.thermo import (
+    PR,
+    Reaction,
+    bubble_temperature_gamma,
+    dew_pressure_gamma,
+    flash_lle,
+    flash_pt,
+    flash_pt_gamma,
+    flash_pt_saft,
+    flash_vlle,
+    liquid_stability,
+    psat_eos,
+    rachford_rice,
+    saturation_pressures,
+)
 from fugacio.thermo._iteration import primal_call
+from fugacio.thermo.reaction_equilibrium import equilibrium
 from fugacio.thermo.sensitivity import linearize
 
 _COMPILES = [0]
@@ -92,6 +113,53 @@ def test_a_new_operating_point_reuses_the_compiled_kernel(name) -> None:
     call, first, second = CALLS[name]
     _compiles_during(call, first)
     assert _compiles_during(call, second) == 0
+
+
+PAIR = package_for(("water", "n-hexane"), "unifac")
+HALF = jnp.array([0.5, 0.5])
+PAIR_CONSTANTS = (PAIR.tc, PAIR.pc, PAIR.omega)
+LIGHT_CONSTANTS = (PKG.tc, PKG.pc, PKG.omega)
+SAFT = package_for(LIGHT, "pcsaft").params
+SHIFT = Reaction.parse("n-butane = isobutane", ("n-butane", "isobutane"))
+CURVES = {"vapor_pressure": PAIR.vapor_pressure}
+WEIGHTS = (jnp.array([[0.0], [0.1]]), jnp.eye(2), jnp.eye(1))
+
+#: Functions of an operating point ``k`` near 1 that don't go through a package or a unit.
+FUNCTIONS = {
+    "flash_pt": lambda k: flash_pt(PR, 320.0 * k, 20e5, Z, *LIGHT_CONSTANTS),
+    "psat_eos": lambda k: psat_eos(PR, 300.0 * k, 370.0, 42e5, 0.15),
+    "saturation_pressures": lambda k: saturation_pressures(PR, 300.0 * k, *LIGHT_CONSTANTS),
+    "rachford_rice": lambda k: rachford_rice(HALF, jnp.array([2.0 * k, 0.4])),
+    "flash_lle": lambda k: flash_lle(PAIR.activity, 300.0 * k, HALF),
+    "liquid_stability": lambda k: liquid_stability(PAIR.activity, 300.0 * k, HALF),
+    "flash_gamma": lambda k: flash_pt_gamma(
+        PAIR.activity, 330.0 * k, 1e5, HALF, *PAIR_CONSTANTS, **CURVES
+    ),
+    "bubble_temperature_gamma": lambda k: bubble_temperature_gamma(
+        PAIR.activity, 1e5 * k, HALF, *PAIR_CONSTANTS, **CURVES
+    ),
+    "dew_pressure_gamma": lambda k: dew_pressure_gamma(
+        PAIR.activity, 330.0 * k, HALF, *PAIR_CONSTANTS, **CURVES
+    ),
+    "flash_vlle": lambda k: flash_vlle(
+        PAIR.activity, 330.0 * k, 1e5, HALF, *PAIR_CONSTANTS, **CURVES
+    ),
+    "flash_saft": lambda k: flash_pt_saft(SAFT, 320.0 * k, 20e5, Z, *LIGHT_CONSTANTS),
+    "equilibrium": lambda k: equilibrium(SHIFT, jnp.array([1.0, 0.0]), 400.0 * k, 1e5),
+    "solve_qp": lambda k: solve_qp(jnp.eye(2), k * HALF, lb=-1.0, ub=1.0),
+    "dare": lambda k: dare(k * jnp.array([[0.9, 0.1], [0.0, 0.8]]), *WEIGHTS),
+    "care": lambda k: care(-k * jnp.array([[0.9, 0.1], [0.0, 0.8]]), *WEIGHTS),
+    "fit_fopdt": lambda k: fit_fopdt(
+        jnp.linspace(0.0, 10.0, 20), fopdt_step(jnp.linspace(0.0, 10.0, 20), 2.0 * k, 3.0, 1.0)
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(FUNCTIONS))
+def test_a_function_called_directly_compiles_once(name) -> None:
+    call = FUNCTIONS[name]
+    _compiles_during(call, 1.0)
+    assert _compiles_during(call, 1.001) == 0
 
 
 def _recycle() -> Flowsheet:

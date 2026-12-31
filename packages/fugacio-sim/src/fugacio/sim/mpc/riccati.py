@@ -37,6 +37,7 @@ import jax.scipy.linalg
 from jax import Array
 
 from fugacio.sim.qp import _vector
+from fugacio.thermo._kernel import compile_function
 from fugacio.thermo.implicit import gate_derivative
 
 ArrayLike = Array | float
@@ -67,6 +68,7 @@ def _weight(value: ArrayLike, size: int, name: str) -> Array:
 # --------------------------------------------------------------------------- #
 # Discrete-time algebraic Riccati equation (structure-preserving doubling)
 # --------------------------------------------------------------------------- #
+@compile_function()
 def dare(
     a: Array,
     b: Array,
@@ -187,6 +189,7 @@ def _matrix_sign(z: Array) -> Array:
     return s_star
 
 
+@compile_function()
 def care(
     a: Array,
     b: Array,

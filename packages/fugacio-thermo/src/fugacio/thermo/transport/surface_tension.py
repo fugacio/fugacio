@@ -18,6 +18,7 @@ from jax import Array
 
 from fugacio.thermo._gating import fading_power
 from fugacio.thermo._property_data import SIGMA_MULERO_CACHADINA
+from fugacio.thermo._shapes import checks_fractions
 from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.correlations import (
     liquid_mixture_temperatures,
@@ -117,6 +118,7 @@ def surface_tensions(components: list[str] | list[Component], t: ArrayLike) -> A
     return jnp.stack(values)
 
 
+@checks_fractions
 def liquid_mixture_surface_tension(
     components: list[str] | list[Component], t: ArrayLike, x: Array
 ) -> Array:

@@ -26,6 +26,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo._property_data import MU_GAS_DIPPR102, MU_LIQUID_DIPPR101
+from fugacio.thermo._shapes import checks_fractions
 from fugacio.thermo.components import Component, resolve
 from fugacio.thermo.correlations import (
     dippr101,
@@ -282,6 +283,7 @@ def liquid_viscosities(components: list[str] | list[Component], t: ArrayLike) ->
     return jnp.stack(values)
 
 
+@checks_fractions
 def gas_mixture_viscosity(components: list[str] | list[Component], t: ArrayLike, y: Array) -> Array:
     """Dilute-gas mixture viscosity by Wilke's rule (Pa*s).
 
@@ -299,6 +301,7 @@ def gas_mixture_viscosity(components: list[str] | list[Component], t: ArrayLike,
     return wilke_mixture_viscosity(jnp.asarray(y), mu, mw)
 
 
+@checks_fractions
 def liquid_mixture_viscosity(
     components: list[str] | list[Component], t: ArrayLike, x: Array
 ) -> Array:

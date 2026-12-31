@@ -26,7 +26,7 @@ from jax.custom_derivatives import SymbolicZero
 
 from fugacio.thermo._density import follow_branch
 from fugacio.thermo._gating import gate_derivative
-from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo._kernel import compile_function, compile_kernel
 from fugacio.thermo.constants import R
 from fugacio.thermo.implicit import _parameter_direction, attach_rule
 from fugacio.thermo.saft.parameters import SaftParameters
@@ -275,6 +275,7 @@ class ResidualProperties(NamedTuple):
     cp: Array
 
 
+@compile_function("phase")
 def residual_properties(
     params: SaftParameters, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str = "liquid"
 ) -> ResidualProperties:

@@ -58,6 +58,7 @@ from jax import Array, lax
 
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo._saturation import SaturationSeed, solve_saturation
+from fugacio.thermo._shapes import require_fractions
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.departure import residual_properties
@@ -181,13 +182,35 @@ def _check_composition(pkg: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) 
     composition = next((kwargs[name] for name in ("z", "x", "y") if name in kwargs), None)
     if composition is None and args:
         composition = args[-1]  # every compiled method takes it last
-    n = pkg.n_components
-    if composition is not None and jnp.shape(composition) != (n,):
-        names = f" ({', '.join(pkg.component_names)})" if pkg.component_names else ""
-        raise ValueError(
-            f"the package has {n} component{'s' if n != 1 else ''}{names}, but the composition "
-            f"has shape {jnp.shape(composition)}"
-        )
+    if composition is not None:
+        require_fractions("the composition", composition, pkg.n_components, pkg.component_names)
+
+
+#: Methods that evaluate one phase, whose compositions follow the temperature and pressure.
+_PHASE_METHODS = (
+    "ln_phi",
+    "enthalpy",
+    "entropy",
+    "volume",
+    "gibbs",
+    "heat_capacity",
+    "fugacity_and_z",
+    "in_domain",
+    "k_values",
+    "k_seed",
+)
+
+
+def _sized(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Check the shape of the compositions, which could broadcast to a wrong answer."""
+
+    @functools.wraps(method)
+    def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+        for value in (*args[2:], *(kwargs[name] for name in ("x", "y", "z") if name in kwargs)):
+            require_fractions("the composition", value, self.n_components, self.component_names)
+        return method(self, *args, **kwargs)
+
+    return call
 
 
 def _compiled(method: Callable[..., Any]) -> Callable[..., Any]:
@@ -589,8 +612,12 @@ class _PackageBase:
     evidence: PackageEvidence = PackageEvidence()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
-        """Compile the solve methods a subclass defines (see `_compiled`)."""
+        """Compile the solve methods a subclass defines (see `_compiled`), and check others."""
         super().__init_subclass__(**kwargs)
+        for name in _PHASE_METHODS:
+            method = cls.__dict__.get(name)
+            if method is not None:
+                setattr(cls, name, _sized(method))
         for name in _COMPILED_METHODS:
             method = cls.__dict__.get(name)
             if method is not None:
@@ -1268,6 +1295,8 @@ class _PackageBase:
 
 for _name in _COMPILED_METHODS:
     setattr(_PackageBase, _name, _compiled(_PackageBase.__dict__[_name]))
+for _name in _PHASE_METHODS:
+    setattr(_PackageBase, _name, _sized(_PackageBase.__dict__[_name]))
 
 
 # --------------------------------------------------------------------------- #

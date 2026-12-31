@@ -35,6 +35,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import lu_factor, lu_solve
 
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, require_converged
 from fugacio.thermo.implicit import implicit_solution
 
@@ -395,47 +396,9 @@ def _active_set_jacobian(_z: Array, theta: Any) -> _ActiveSetJacobian:
 # --------------------------------------------------------------------------- #
 # Public API
 # --------------------------------------------------------------------------- #
-def solve_qp_canonical(
-    p: ArrayLike,
-    q: ArrayLike,
-    a: ArrayLike,
-    low: ArrayLike,
-    up: ArrayLike,
-    *,
-    tol: float = 1e-8,
-    max_iter: int = 60,
-) -> QPSolution:
-    """Minimize ``0.5 z^T P z + q^T z`` subject to ``low <= A z <= up``.
-
-    Args:
-        p: Positive-semidefinite Hessian ``(n, n)``. Only its symmetric part matters.
-        q: Linear term ``(n,)``.
-        a: Constraint matrix ``(m, n)``.
-        low: Lower sides ``(m,)``; ``-inf`` leaves a row without one.
-        up: Upper sides ``(m,)``; ``inf`` leaves a row without one. A row with equal
-            sides is an equality.
-        tol: Largest accepted error in the optimality conditions of the equilibrated
-            problem.
-        max_iter: Cap on interior-point iterations.
-
-    Returns:
-        A `QPSolution`. Its ``x`` and ``multipliers`` are differentiable in every datum,
-        in forward and reverse mode.
-    """
-    if tol <= 0.0 or max_iter < 1:
-        raise ValueError("tol must be positive and max_iter must be at least 1")
-    p = jnp.atleast_2d(jnp.asarray(p, dtype=float))
-    n = p.shape[0]
-    if p.shape != (n, n):
-        raise ValueError(f"p must be a square matrix, got shape {p.shape}")
-    p = 0.5 * (p + p.T)
-    q = _vector(q, n, "q")
-    a = jnp.asarray(a, dtype=float)
-    if a.ndim != 2 or a.shape[1] != n:
-        raise ValueError(f"the constraint matrix must have {n} columns, got shape {a.shape}")
-    m = a.shape[0]
-    prob = _Problem(p, q, a, _vector(low, m, "low"), _vector(up, m, "up"))
-
+def _solve(prob: _Problem, tol: float, max_iter: int) -> QPSolution:
+    """Solve a checked problem."""
+    n = prob.q.size
     data = jax.lax.stop_gradient(prob)
     scaled, scaling = _equilibrate(data)
     # The iteration needs some room below the acceptance tolerance for the polish to
@@ -484,6 +447,52 @@ def solve_qp_canonical(
         dual_residual=jax.lax.stop_gradient(jnp.max(jnp.abs(prob.p @ x + prob.q + prob.a.T @ lam))),
         report=report,
     )
+
+
+_solve_kernel = compile_kernel(_solve, static_argnames=("tol", "max_iter"))
+
+
+def solve_qp_canonical(
+    p: ArrayLike,
+    q: ArrayLike,
+    a: ArrayLike,
+    low: ArrayLike,
+    up: ArrayLike,
+    *,
+    tol: float = 1e-8,
+    max_iter: int = 60,
+) -> QPSolution:
+    """Minimize ``0.5 z^T P z + q^T z`` subject to ``low <= A z <= up``.
+
+    Args:
+        p: Positive-semidefinite Hessian ``(n, n)``. Only its symmetric part matters.
+        q: Linear term ``(n,)``.
+        a: Constraint matrix ``(m, n)``.
+        low: Lower sides ``(m,)``; ``-inf`` leaves a row without one.
+        up: Upper sides ``(m,)``; ``inf`` leaves a row without one. A row with equal
+            sides is an equality.
+        tol: Largest accepted error in the optimality conditions of the equilibrated
+            problem.
+        max_iter: Cap on interior-point iterations.
+
+    Returns:
+        A `QPSolution`. Its ``x`` and ``multipliers`` are differentiable in every datum,
+        in forward and reverse mode.
+    """
+    if tol <= 0.0 or max_iter < 1:
+        raise ValueError("tol must be positive and max_iter must be at least 1")
+    p = jnp.atleast_2d(jnp.asarray(p, dtype=float))
+    n = p.shape[0]
+    if p.shape != (n, n):
+        raise ValueError(f"p must be a square matrix, got shape {p.shape}")
+    p = 0.5 * (p + p.T)
+    q = _vector(q, n, "q")
+    a = jnp.asarray(a, dtype=float)
+    if a.ndim != 2 or a.shape[1] != n:
+        raise ValueError(f"the constraint matrix must have {n} columns, got shape {a.shape}")
+    m = a.shape[0]
+    prob = _Problem(p, q, a, _vector(low, m, "low"), _vector(up, m, "up"))
+    return _solve_kernel(prob, tol=float(tol), max_iter=int(max_iter))
 
 
 def _report(

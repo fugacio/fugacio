@@ -30,6 +30,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._kernel import compile_function
 from fugacio.thermo.constants import N_A
 from fugacio.thermo.implicit import _parameter_direction, attach_rule
 from fugacio.thermo.saft.parameters import SaftParameters, segment_diameter
@@ -192,6 +193,7 @@ def _sites_rule(xb: Array, balance: _Balance, balance_dot: Any) -> Array:
     return jnp.linalg.solve(jnp.eye(xb.shape[0]) - _site_slope(xb, balance), direct)
 
 
+@compile_function()
 def site_fractions(
     params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: Array
 ) -> tuple[Array, Array]:

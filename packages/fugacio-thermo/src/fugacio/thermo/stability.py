@@ -30,6 +30,7 @@ activity models and seeds `fugacio.thermo.lle.flash_lle`.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from functools import partial
 from typing import NamedTuple
 
 import jax
@@ -37,6 +38,7 @@ import jax.numpy as jnp
 from jax import Array, lax
 
 from fugacio.thermo._iteration import lift_captures
+from fugacio.thermo._kernel import compile_function
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.implicit import attach_derivative
 
@@ -45,6 +47,8 @@ LnCoeffFn = Callable[[Array], Array]
 
 #: Largest step of a scaled mole number ``2 sqrt(W)`` in the minimization.
 _LONGEST_STEP = 0.5
+#: Error in the mole fractions of a trial phase below which its minimization ends.
+_STATIONARY = 1e-11
 
 
 class StabilityResult(NamedTuple):
@@ -81,6 +85,7 @@ class _Search(NamedTuple):
     w: Array  # normalized composition of ``point``, and ln W of its substitution
     target: Array
     lowest: Array
+    settled: Array  # whether ``point`` is stationary, or can't be evaluated
 
 
 def _normalize(w: Array, support: Array) -> Array:
@@ -131,8 +136,8 @@ def tpd_search(
         starts: Initial trial compositions, shape ``(n_starts, n)``.
         z: Mole fractions of the tested phase. They matter only for the slope of the
             distance toward an absent component, for which ``d`` has to be ``ln coeff``.
-        iterations: Evaluations of a trial function per start. A quarter of them are
-            substitutions.
+        iterations: Largest number of evaluations of a trial function per start. The first
+            quarter are substitutions, and the rest stop at a stationary point.
         tol: Stationarity tolerance on trial compositions and the stability
             threshold on the distance.
 
@@ -151,6 +156,12 @@ def tpd_search(
     n = d.shape[0]
     substitutions = iterations // 4
 
+    def detached(fn: LnCoeffFn) -> LnCoeffFn:
+        """``fn`` without derivatives, which a loop with an open end can't follow backward."""
+        lifted, held = lift_captures(lambda w, _: fn(w), starts[0], ())
+        held = lax.stop_gradient(held)
+        return lambda w: lifted(w, held)
+
     def trial(fn: LnCoeffFn, w0: Array) -> tuple[Array, Array, Array]:
         """One start. The loop evaluates ``fn`` once per pass, in one place.
 
@@ -160,7 +171,12 @@ def tpd_search(
         mixture, which is where the minimization's inverse Hessian begins.
         """
 
-        def body(i: int, state: _Search) -> _Search:
+        def open_(loop: tuple[Array, _Search]) -> Array:
+            i, state = loop
+            return (i <= iterations) & ~((i > substitutions) & state.settled)
+
+        def body(loop: tuple[Array, _Search]) -> tuple[Array, _Search]:
+            i, state = loop
             amount = 0.25 * state.trial**2
             total = jnp.maximum(jnp.sum(amount), 1e-300)
             w = amount / total
@@ -203,24 +219,27 @@ def tpd_search(
             # A mole number can shrink a lot in one step, but it can't change sign.
             minimized = jnp.maximum(point + length * direction, 0.1 * point)
             following = jnp.where(i < substitutions, substituted, minimized)
-            return _Search(
-                following, point, value, slope, inverse, direction, length, w, target, lowest
-            )
+            error = jnp.max(jnp.abs(w - jax.nn.softmax(jnp.where(support, target, -jnp.inf))))
+            settled = ~(error > _STATIONARY)
+            return i + 1, _Search(
+                following, point, value, slope, inverse, direction, length, w, target, lowest,
+                settled,
+            )  # fmt: skip
 
         a0 = 2.0 * jnp.sqrt(w0)
         zero = jnp.zeros(n)
         start = _Search(
             a0, a0, jnp.asarray(jnp.inf), zero, jnp.eye(n), zero, jnp.asarray(1.0), w0, zero,
-            jnp.asarray(jnp.inf),
+            jnp.asarray(jnp.inf), jnp.asarray(False),
         )  # fmt: skip
-        end = lax.fori_loop(0, iterations + 1, body, start)
+        _, end = lax.while_loop(open_, body, (jnp.asarray(0), start))
         final = jax.nn.softmax(jnp.where(support, end.target, -jnp.inf))
         ok = (jnp.max(jnp.abs(end.w - final)) <= tol) & jnp.all(jnp.isfinite(end.w))
         # A nonfinite trial (a branch that doesn't exist at this state) offers no
         # evidence of a split, but it does leave the verdict unestablished.
         return jnp.where(jnp.isfinite(end.lowest), end.lowest, jnp.inf), end.w, ok
 
-    results = [jax.vmap(lambda w0, fn=fn: trial(fn, w0))(starts) for fn in branches]
+    results = [jax.vmap(partial(trial, detached(fn)))(starts) for fn in branches]
     distances = jnp.stack([r[0] for r in results])
     trials = jnp.stack([r[1] for r in results])
     oks = jnp.stack([r[2] for r in results])
@@ -285,6 +304,7 @@ def feed_potentials(branches: Sequence[LnCoeffFn], z: Array, support: Array) -> 
     return ln_z + values[jnp.argmin(gibbs)]
 
 
+@compile_function("iterations", "tol")
 def liquid_stability(
     model: ActivityModel,
     t: ArrayLike,
@@ -305,8 +325,7 @@ def liquid_stability(
         z: Mole fractions of the liquid, shape ``(n,)``.
         iterations: Evaluations of a trial phase per start.
         tol: Largest change of a stationary trial composition, and the distance below zero
-            that counts
-            as unstable.
+            that counts as unstable.
 
     Returns:
         The verdict and the most unstable trial phase.

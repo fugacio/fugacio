@@ -37,7 +37,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo._kernel import compile_function, compile_kernel
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -61,7 +61,7 @@ from fugacio.thermo.implicit import (
 )
 from fugacio.thermo.lle import flash_lle_with_info, unstable_composition
 from fugacio.thermo.stability import StabilityResult
-from fugacio.thermo.vapor_pressure import VaporPressure, given_or_estimated
+from fugacio.thermo.vapor_pressure import VaporPressure, given_or_estimated, settle_vapor_pressure
 
 if TYPE_CHECKING:
     from fugacio.thermo.package import PropertyPackage
@@ -202,6 +202,9 @@ def _solve_three_phases(
     return value, report
 
 
+@compile_function(
+    "eos", "vapor", "poynting", "phi_saturation", "tol", "max_iter", prepare=settle_vapor_pressure
+)
 def flash_vlle_with_info(
     model: ActivityModel,
     t: ArrayLike,
@@ -292,6 +295,7 @@ def flash_vlle_with_info(
     return VLLESolveResult(gate_tree(value, report.converged, theta), report)
 
 
+@compile_function("tol", "max_iter")
 def flash_vlle_package_with_info(
     pkg: PropertyPackage,
     t: ArrayLike,

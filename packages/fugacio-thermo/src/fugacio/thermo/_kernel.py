@@ -12,15 +12,20 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable
 from functools import lru_cache, partial, wraps
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, ParamSpec, TypeVar
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 from jax.custom_derivatives import SymbolicZero, zero_from_primal
 
 from fugacio.thermo._iteration import beneath, is_traced, known
+from fugacio.thermo._shapes import check_fractions
 from fugacio.thermo.diagnostics import SolveReport
+
+P = ParamSpec("P")
+T = TypeVar("T")
 
 
 class _Call(NamedTuple):
@@ -220,3 +225,64 @@ def compile_kernel(
 
     call._cache_size = compiled._cache_size  # type: ignore[attr-defined]
     return call
+
+
+def _plain(x: Any) -> bool:
+    return isinstance(x, Array | np.ndarray | np.generic | float | int)
+
+
+def compile_function(
+    *static_argnames: str, prepare: Callable[[dict[str, Any]], None] | None = None
+) -> Callable[[Callable[P, T]], Callable[P, T]]:
+    """Compile a public function once for each structure of its arguments.
+
+    Without this, a solver compiles its loops again on every call outside `jax.jit`. A call
+    with a model that isn't a JAX pytree, or with an option that isn't hashable, runs as
+    written. A composition of the wrong length raises ``ValueError``.
+
+    Args:
+        *static_argnames: Options that are part of the program, such as a tolerance. The
+            function doesn't need to have all of them.
+        prepare: Changes the arguments before the program sees them, and warns about them.
+
+    Returns:
+        A decorator.
+    """
+
+    def decorate(function: Callable[P, T]) -> Callable[P, T]:
+        signature = inspect.signature(function)
+        static = tuple(name for name in static_argnames if name in signature.parameters)
+        kernel = compile_kernel(function, static_argnames=static)
+
+        @wraps(function)
+        def call(*args: P.args, **kwargs: P.kwargs) -> T:
+            bound = signature.bind(*args, **kwargs)
+            check_fractions(bound.arguments)
+            if is_traced((args, kwargs)) and not known((args, kwargs)):
+                return function(*args, **kwargs)
+            if prepare is not None:
+                bound.apply_defaults()
+                prepare(bound.arguments)
+                args, kwargs = bound.args, bound.kwargs  # type: ignore[assignment]
+            dynamic = {k: v for k, v in bound.arguments.items() if k not in static}
+            options = {k: v for k, v in bound.arguments.items() if k in static}
+            try:
+                hash(tuple(options.values()))
+            except TypeError:
+                return function(*args, **kwargs)
+            if not all(_plain(x) for x in jax.tree_util.tree_leaves(dynamic)):
+                return function(*args, **kwargs)
+            # A whole number, or a weak type, would make another program.
+            dynamic = jax.tree_util.tree_map(
+                lambda x: (
+                    jnp.asarray(x, dtype=float)
+                    if isinstance(x, float | int) and not isinstance(x, bool)
+                    else jnp.asarray(x, dtype=jnp.asarray(x).dtype)
+                ),
+                dynamic,
+            )
+            return kernel(**dynamic, **options)
+
+        return call
+
+    return decorate

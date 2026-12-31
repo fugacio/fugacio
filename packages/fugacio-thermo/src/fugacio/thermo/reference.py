@@ -31,6 +31,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._kernel import compile_function
 from fugacio.thermo.constants import BAR, R
 from fugacio.thermo.eos import PR, CubicEOS, ln_phi_pure, molar_volume
 from fugacio.thermo.equilibrium import psat_eos, psat_eos_with_info
@@ -39,6 +40,7 @@ from fugacio.thermo.vapor_pressure import VaporPressure
 ArrayLike = Array | float
 
 
+@compile_function("eos")
 def saturation_pressures_with_info(
     eos: CubicEOS, t: ArrayLike, tc: Array, pc: Array, omega: Array
 ) -> tuple[Array, Array]:
@@ -67,6 +69,7 @@ def saturation_pressures_with_info(
     return solved.value, solved.report.converged
 
 
+@compile_function("eos")
 def saturation_pressures(eos: CubicEOS, t: ArrayLike, tc: Array, pc: Array, omega: Array) -> Array:
     """Pure-component saturation pressures ``Psat_i(T)`` (Pa); NaN where none exists.
 

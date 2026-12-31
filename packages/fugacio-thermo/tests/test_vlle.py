@@ -179,5 +179,7 @@ def test_only_a_converged_search_rules_out_a_third_phase(
 
     monkeypatch.setattr(CubicPackage, "stability", stability)
     pkg = cubic_package(a["tc"], a["pc"], a["omega"], None)
-    solved = flash_vlle_package_with_info(pkg, 250.0, 2e6, jnp.array([0.5, 0.5]))
+    # The compiled function would remember the other version of the method.
+    flash = flash_vlle_package_with_info.__wrapped__  # type: ignore[attr-defined]
+    solved = flash(pkg, 250.0, 2e6, jnp.array([0.5, 0.5]))
     assert int(solved.report.status) == status

@@ -36,6 +36,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._kernel import compile_function
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -89,6 +90,7 @@ def _split(z: Array, k: Array) -> LLEResult:
     return LLEResult(psi=psi, x_i=x_i / jnp.sum(x_i), x_ii=x_ii / jnp.sum(x_ii), k=k)
 
 
+@compile_function("tol", "max_iter")
 def flash_lle_with_info(
     model: ActivityModel,
     t: ArrayLike,
@@ -259,6 +261,7 @@ def tie_line(
     return res.x_i, res.x_ii, res.psi
 
 
+@compile_function("tol", "max_iter")
 def binodal_curve(
     model: ActivityModel,
     t: ArrayLike,

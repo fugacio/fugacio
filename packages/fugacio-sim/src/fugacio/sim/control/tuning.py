@@ -26,6 +26,7 @@ from fugacio.sim.control.blocks import fopdt_step
 from fugacio.sim.control.pid import PID
 from fugacio.sim.numerics import clamp
 from fugacio.sim.optimize import least_squares
+from fugacio.thermo._kernel import compile_function
 
 ArrayLike = Array | float
 
@@ -44,6 +45,7 @@ class FOPDTModel(NamedTuple):
     dead_time: Array
 
 
+@compile_function()
 def fit_fopdt(
     t: Array,
     y: Array,

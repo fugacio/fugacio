@@ -130,6 +130,9 @@ Some results change too:
 - `package_for(components, "henry")` is new. It models gases dissolved in water, which no other method does well. See [Gases dissolved in water](property-packages.md#gases-dissolved-in-water).
 - A pure liquid property above the critical temperature is NaN. In a mixture, a dissolved gas counts as its own liquid at a lower temperature.
 - Vapor-liquid flashes find splits that they used to miss. For an immiscible pair, such as water and hexane, up to 10% of the two-phase states came back as one phase.
+- Bubble temperatures from an equation of state are found when the envelope has another edge below the first boiling point, and saturation points no longer shift if the fractions don't add up to exactly one.
+- Functions that you call directly, such as `flash_lle`, `bubble_temperature_gamma`, `equilibrium`, `solve_qp`, and `dare`, compile once. They used to compile on every call, so a loop over temperatures runs hundreds of times faster.
+- A composition needs one fraction for each component, or you get a `ValueError`. A single number used to count for all of them in some functions, such as `liquid_density`.
 - `binary_binodal`, `binodal_curve`, and `heterogeneous_azeotrope` find a miscibility gap wherever it lies. They used to miss one that didn't include their default `feed`.
 - `equilibrium` handles reactions that run to completion and feeds that lack a reactant. Dependent reactions, and reactions that don't conserve their elements, raise `ValueError`.
 - An unknown `phase` or fractions that don't add up to 1 raise `ValueError`.
@@ -170,7 +173,7 @@ Some results change too:
 | `OptimalDtMin.converged` | Remove it; the search always ends at its best point |
 
 - Compressors, trays, and fired heaters no longer count their purchased cost twice, and a fired heater costs about a fifth as much as before. An unknown material raises `KeyError`, and `EquipmentCost.in_range` tells you whether the correlation covers the size and pressure.
-- `synthesize_network` designs only networks that respect every stream's supply and target. It reports what's wrong in `problems`.
+- `synthesize_network` designs only networks that respect every stream's supply and target. It reports what's wrong in `problems`. If the minimum utilities need it, streams split, and `Exchanger` has a `hot_fraction` and a `cold_fraction`. Pass `split=False` for a network of whole streams.
 - Pinch temperatures are NaN for streams without a pinch.
 - `lmtd` is zero if the approach is zero at either end.
 

@@ -11,8 +11,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from fugacio.thermo import bubble_pressure_gamma, margules
 from fugacio.thermo._iteration import beneath, known, primal_call, settled
-from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo._kernel import compile_function, compile_kernel
 from fugacio.thermo.components import component_arrays, get
 from fugacio.thermo.diagnostics import SolveStatus, residual_report
 from fugacio.thermo.ideal import ideal_gas_coeffs
@@ -209,3 +210,34 @@ def test_a_complex_result_keeps_its_imaginary_part():
 def test_an_empty_input_has_an_empty_derivative():
     kernel = compile_kernel(lambda x: (x * 2.0, jnp.ones(2)))
     assert jax.grad(lambda x: jnp.sum(kernel(x)[0]))(jnp.zeros(0)).shape == (0,)
+
+
+def test_a_compiled_function_takes_any_call():
+    traces = []
+
+    @compile_function("power", "unused")
+    def scaled(x: Any, model: Any = None, *, power: Any = 2) -> Any:
+        traces.append(1)
+        factor = 1.0 if model is None else model.factor
+        return factor * jnp.asarray(x) ** (power[0] if isinstance(power, list) else power)
+
+    class Model:
+        factor = 3.0
+
+    # A whole number, a real one, and an array share a program.
+    assert [float(scaled(x)) for x in (2, 2.0, jnp.asarray(2.0))] == [4.0, 4.0, 4.0]
+    assert len(traces) == 1
+    assert float(scaled(2.0, power=3)) == 8.0
+    # Neither a model that JAX can't see into nor an unhashable option can be compiled.
+    assert float(scaled(2.0, Model())) == 12.0
+    assert float(scaled(2.0, power=[3])) == 8.0
+    assert float(jax.grad(scaled)(3.0)) == pytest.approx(6.0)
+    assert float(jax.jit(jax.grad(scaled))(3.0)) == pytest.approx(6.0)
+
+
+def test_estimated_vapor_pressures_warn_on_every_call():
+    c = component_arrays(["ethanol", "water"])
+    model = margules(0.5, 0.5)
+    for _ in range(2):
+        with pytest.warns(UserWarning, match="estimates from the critical constants"):
+            bubble_pressure_gamma(model, 350.0, jnp.array([0.4, 0.6]), c["tc"], c["pc"], c["omega"])

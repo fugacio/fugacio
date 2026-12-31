@@ -186,9 +186,15 @@ def _boil_at_p(
     def search(params: Any) -> tuple[Array, Array, Array]:
         """Scan the range for the first cell that holds the root, then close the cell.
 
-        One loop does both, so that it compiles the liquid-liquid split only once.
+        One loop does both, so that it compiles the liquid-liquid split only once. It isn't
+        needed if the unsplit liquid is stable where it boils: two liquids never have a
+        higher bubble pressure than the unsplit one, so they can't boil at a lower temperature.
         """
         (at, lower, upper) = params
+        package, pressure, z = at
+        whole, vapor = package.bubble_temperature(pressure, z, t_min=lower, t_max=upper)
+        verdict = liquid_stability(package.activity, whole, z)
+        easy = jnp.isfinite(whole) & verdict.stable & verdict.converged
 
         def cond(state: _Search) -> Array:
             width = state.hi - state.lo
@@ -226,6 +232,7 @@ def _boil_at_p(
         first = _Search(
             nan, nan, nan, nan, none, jnp.asarray(0), jnp.asarray(0), nan, nan, at[2] * nan, none
         )
+        first = first._replace(held=easy, f=jnp.where(easy, 0.0, nan), t=whole, y=vapor)
         last = jax.lax.while_loop(cond, body, first)
         ok = last.held & (jnp.abs(last.f) < 1e-9)
         return jnp.append(last.y, last.t), ok, last.two

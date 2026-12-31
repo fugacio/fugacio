@@ -25,6 +25,7 @@ import sys
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -255,11 +256,19 @@ def given_or_estimated(
     return ambrose_walton(tc, pc, omega)
 
 
+def settle_vapor_pressure(arguments: dict[str, Any]) -> None:
+    """Fill in the ``vapor_pressure`` of a call, so that a compiled function warns every time."""
+    arguments["vapor_pressure"] = given_or_estimated(
+        *(arguments[name] for name in ("vapor_pressure", "tc", "pc", "omega"))
+    )
+
+
 __all__ = [
     "VaporPressure",
     "ambrose_walton",
     "boiling_point_omega",
     "given_or_estimated",
+    "settle_vapor_pressure",
     "vapor_pressures_for",
     "warn_of_estimates",
 ]

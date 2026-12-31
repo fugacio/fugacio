@@ -31,6 +31,7 @@ from jax import Array
 
 from fugacio.thermo._gating import fading_power, within
 from fugacio.thermo._property_data import COSTALD_VOLUME, RHO_LIQUID_DIPPR105
+from fugacio.thermo._shapes import checks_fractions
 from fugacio.thermo.components import Component, component_arrays, resolve
 from fugacio.thermo.constants import R
 from fugacio.thermo.correlations import (
@@ -278,6 +279,7 @@ def liquid_molar_volumes(components: list[str] | list[Component], t: ArrayLike) 
     return jnp.stack(values)
 
 
+@checks_fractions
 def liquid_mixture_volume(
     components: list[str] | list[Component],
     t: ArrayLike,
@@ -324,6 +326,7 @@ def liquid_mixture_volume(
     raise ValueError(f"unknown method {method!r}; expected 'auto', 'costald' or 'amagat'")
 
 
+@checks_fractions
 def liquid_density(
     components: list[str] | list[Component],
     t: ArrayLike,
@@ -349,6 +352,7 @@ def liquid_density(
     return jnp.sum(x * mw) * 1.0e-3 / v
 
 
+@checks_fractions
 def vapor_density(
     components: list[str] | list[Component],
     t: ArrayLike,

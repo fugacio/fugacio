@@ -26,7 +26,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo._kernel import compile_function, compile_kernel
 from fugacio.thermo._saturation import SaturationSeed, solve_saturation
 from fugacio.thermo.diagnostics import (
     SolveResult,
@@ -84,6 +84,7 @@ def flash_pt_saft(
     return nan_unless_converged(solved.value, solved.report)
 
 
+@compile_function("tol", "max_iter")
 def flash_pt_saft_with_info(
     params: SaftParameters,
     t: ArrayLike,

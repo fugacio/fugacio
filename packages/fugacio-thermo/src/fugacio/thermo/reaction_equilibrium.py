@@ -27,13 +27,14 @@ formation data used to build ``K(T)``.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from fugacio.thermo._kernel import compile_function
 from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -234,7 +235,43 @@ def equilibrium(
             f"n_feed must have shape ({len(components)},), one amount per component, "
             f"not {n_feed.shape}"
         )
-    hf, gf, coeffs = reaction_arrays(components)
+    return _equilibrium(
+        tuple(tuple(float(c) for c in row) for row in coefficients),
+        reaction_arrays(components),
+        n_feed,
+        t,
+        p,
+        basis=basis,
+        eos=eos,
+        tc=tc,
+        pc=pc,
+        omega=omega,
+        kij=kij,
+        tol=tol,
+        max_iter=max_iter,
+    )
+
+
+@compile_function("rows", "basis", "eos", "tol", "max_iter")
+def _equilibrium(
+    rows: tuple[tuple[float, ...], ...],
+    formation: tuple[Array, Array, Any],
+    n_feed: Array,
+    t: ArrayLike,
+    p: ArrayLike,
+    *,
+    basis: str,
+    eos: CubicEOS,
+    tc: Array | None,
+    pc: Array | None,
+    omega: Array | None,
+    kij: Array | None,
+    tol: float,
+    max_iter: int,
+) -> EquilibriumResult:
+    """Solve for the equilibrium of checked reactions, with coefficients ``rows``."""
+    coefficients = np.array(rows)
+    hf, gf, coeffs = formation
     theta = (jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float), n_feed)
     total = jnp.sum(n_feed)
     valid = (

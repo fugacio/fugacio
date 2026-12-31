@@ -19,10 +19,13 @@ JAX compiles a program the first time it sees a new structure. Fugacio arranges 
 | --- | --- | --- |
 | Unit operation | Package structure and kind of specification | Temperatures, pressures, duties, efficiencies, split fractions, and model parameters |
 | Property-package solve, such as `flash_pt` | Method and static options | State and model parameters |
+| Function that you call directly, such as `flash_lle`, `equilibrium`, or `solve_qp` | Array shapes, the kind of model, and options such as `tol` | States, compositions, matrices, and model parameters |
 | Rigorous column | Stage count, components, condenser and reboiler types, kinds of specification, and the stages of feeds, side draws, and duties | Feed streams and specification values |
 | Saved-case unit | Fixed settings of the unit | Bound parameter values, names, and the case itself |
 
 A gradient compiles two more programs for each kernel, the first time you ask for it. They're the same ones whichever inputs you vary, so a second gradient with respect to something else is quick. The parameters of a property package are the exception: the first gradient with respect to one of them compiles its own.
+
+An activity model of your own has to be a JAX pytree to be compiled. The functions accept any other model too, but they compile their loops again on every call.
 
 A new structure compiles again. For example, a heater on `duty` is a different program from a heater on `t_out`, and so is a package with another component. Adding a unit or a tear to a `Flowsheet` rebuilds its graph but keeps the compiled units.
 
