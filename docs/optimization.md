@@ -174,18 +174,18 @@ def annual_cost(area):
 jax.grad(annual_cost)(area)  # $67.50 a year for each additional m^2
 ```
 
-The equipment prices follow the bare-module method in Turton's *Analysis, Synthesis, and Design of Chemical Processes*, scaled by the CEPCI cost index to 2018 dollars. Pass a newer index as `cepci` to update them. Each correlation covers a range of sizes:
+The equipment prices follow the bare-module method in Turton's *Analysis, Synthesis, and Design of Chemical Processes*, scaled by the CEPCI cost index to 2018 dollars. Pass a newer index as `cepci` to update them. Each correlation covers a range of sizes and pressures:
 
 | Kind | Size | Range |
 | --- | --- | --- |
-| `"heat_exchanger"` | Area | 10 to 1,000 m² |
-| `"pump"` | Shaft power | 1 to 300 kW |
+| `"heat_exchanger"` | Area | 10 to 1,000 m², up to 140 barg |
+| `"pump"` | Shaft power | 1 to 300 kW, up to 100 barg |
 | `"compressor"` | Fluid power | 450 to 3,000 kW |
-| `"vessel"` | Volume | 0.3 to 520 m³ |
+| `"vessel"` | Volume | 0.3 to 520 m³, up to 320 barg |
 | `"tray"` | Area of one tray | 0.07 to 12.3 m² |
-| `"fired_heater"` | Duty | 1,000 to 100,000 kW |
+| `"fired_heater"` | Duty | 1,000 to 100,000 kW, up to 200 barg |
 
-Outside its range, a price stays flat, so its gradient is zero, and `in_range` is false. A small compressor therefore looks as expensive as one of 450 kW, and an optimizer sees no reason to shrink it. The material is carbon steel unless you choose stainless steel (`"SS"`), nickel alloy (`"Ni"`), or titanium (`"Ti"`), and an alloy or a high design pressure adds to the cost. Utilities assume 8,000 operating hours a year unless you say otherwise.
+Outside its range of sizes, a price stays flat, so its gradient is zero, and `in_range` is false. A small compressor therefore looks as expensive as one of 450 kW, and an optimizer sees no reason to shrink it. The material is carbon steel unless you choose stainless steel (`"SS"`), nickel alloy (`"Ni"`), or titanium (`"Ti"`), and an alloy or a high design pressure adds to the cost. Utilities assume 8,000 operating hours a year unless you say otherwise.
 
 An exchanger is a floating-head shell and tube, with both sides in the material you choose and the design pressure on the tube side. A higher pressure on the shell side costs more than this. `pressure_barg` is a gauge pressure, as in Turton's correlations. The result has two prices:
 

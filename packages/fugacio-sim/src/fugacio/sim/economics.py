@@ -92,7 +92,7 @@ COST_COVERAGE: dict[str, str] = {
     "heat_exchanger": "area of 10 to 1000 m^2, up to 140 barg",
     "pump": "shaft power of 1 to 300 kW, up to 100 barg",
     "compressor": "fluid power of 450 to 3000 kW",
-    "vessel": "volume of 0.3 to 520 m^3",
+    "vessel": "volume of 0.3 to 520 m^3, up to 320 barg",
     "tray": "area of one tray of 0.07 to 12.3 m^2",
     "fired_heater": "duty of 1000 to 100,000 kW, up to 200 barg",
 }
@@ -154,6 +154,7 @@ _TURTON: dict[str, _Turton] = {
         0.3,
         520.0,
         {"CS": 1.0, "SS": 3.11, "Ni": 7.07, "Ti": 9.4},
+        p_max=320.0,
     ),
     # One sieve tray; area [m^2]. Added on top of the shell.
     "tray": _Turton(
@@ -248,9 +249,11 @@ def heat_exchanger_area(
         dt_cold: Terminal temperature approach at the cold end (K).
 
     Returns:
-        Area (m^2).
+        Area (m^2), or NaN if ``u`` isn't above zero or the temperatures cross.
     """
-    return jnp.abs(jnp.asarray(duty)) / (jnp.asarray(u) * lmtd(dt_hot, dt_cold))
+    u = jnp.asarray(u, dtype=float)
+    area = jnp.abs(jnp.asarray(duty, dtype=float)) / (u * lmtd(dt_hot, dt_cold))
+    return only_if(u > 0.0, area, duty, u, dt_hot, dt_cold)
 
 
 def vapor_molar_volume_ideal(t: ArrayLike, p: ArrayLike) -> Array:
@@ -290,18 +293,22 @@ def column_diameter(
         flooding: Design fraction of the flooding velocity.
 
     Returns:
-        Diameter (m), or NaN if the vapor isn't lighter than the liquid, or its molar
-        mass is below 1 g/mol, which suggests a value in kg/mol.
+        Diameter (m), or NaN if the vapor isn't lighter than the liquid, its molar mass
+        is below 1 g/mol, which suggests a value in kg/mol, or ``flooding`` isn't a
+        fraction between 0 and 1.
     """
     rho_v = jnp.asarray(vapor_density)
     rho_l = jnp.asarray(liquid_density)
+    fraction = jnp.asarray(flooding, dtype=float)
     separates = (rho_l > rho_v) & (jnp.asarray(molar_mass) >= 1.0)
+    separates = separates & (fraction > 0.0) & (fraction <= 1.0)
     u_max = jnp.asarray(k_drum) * jnp.sqrt(jnp.where(separates, rho_l - rho_v, 1.0) / rho_v)
-    u_design = jnp.asarray(flooding) * u_max
+    u_design = fraction * u_max
     mass_flow = jnp.asarray(vapor_molar_flow) * jnp.asarray(molar_mass) * 1e-3  # kg/s
     volumetric = mass_flow / rho_v  # m^3/s
     area = volumetric / u_design
-    return only_if(separates, jnp.sqrt(4.0 * area / jnp.pi), vapor_molar_flow, rho_v, rho_l, k_drum)
+    diameter = jnp.sqrt(4.0 * area / jnp.pi)
+    return only_if(separates, diameter, vapor_molar_flow, rho_v, rho_l, k_drum, fraction)
 
 
 def column_height(
@@ -335,9 +342,11 @@ def vessel_volume(
         fill: Fraction of the vessel that's liquid.
 
     Returns:
-        Volume (m^3).
+        Volume (m^3), or NaN if ``fill`` isn't above zero and at most one.
     """
-    return jnp.asarray(volumetric_flow) * jnp.asarray(residence_time) / jnp.asarray(fill)
+    fill = jnp.asarray(fill, dtype=float)
+    volume = jnp.asarray(volumetric_flow) * jnp.asarray(residence_time) / fill
+    return only_if((fill > 0.0) & (fill <= 1.0), volume, volumetric_flow, residence_time, fill)
 
 
 def cylinder_volume(diameter: ArrayLike, height: ArrayLike) -> Array:
@@ -382,11 +391,15 @@ def _vessel_pressure_factor(pressure_barg: Array, diameter: Array) -> Array:
     """Cost factor for the wall of a carbon-steel vessel, from the ASME thickness.
 
     The basis is a wall of 6.3 mm, which includes 3.15 mm for corrosion. A vessel under a
-    vacuum below -0.5 barg needs stiffening, which counts as 1.25.
+    vacuum below -0.5 barg needs stiffening, which counts as 1.25. The formula is for walls
+    that are thin next to the radius. No wall of this steel holds 850/0.6 bar.
     """
     p = pressure_barg + 1.0
-    wall = p * diameter / (2.0 * (850.0 - 0.6 * p)) + 0.00315
-    return jnp.where(pressure_barg < -0.5, 1.25, clamp(wall / 0.0063, 1.0))
+    strength = 850.0 - 0.6 * p
+    holds = strength > 0.0
+    wall = p * diameter / (2.0 * jnp.where(holds, strength, 1.0)) + 0.00315
+    factor = jnp.where(pressure_barg < -0.5, 1.25, clamp(wall / 0.0063, 1.0))
+    return only_if(holds, factor, pressure_barg, diameter)
 
 
 def pressure_factor(
@@ -510,22 +523,28 @@ class Utility:
     Attributes:
         name: Utility name.
         price_per_gj: Price ($/GJ of heating or cooling delivered).
+        heats: Whether it heats (``True``) or cools (``False``), or ``None`` for either.
+        temperature: Temperature (K) at which it condenses or is supplied, or ``None`` if it
+            has no fixed one.
     """
 
     name: str
     price_per_gj: ArrayLike
+    heats: bool | None = None
+    temperature: float | None = None
 
 
-#: Representative utility prices ($/GJ); screening-level values.
+#: Representative utility prices ($/GJ); screening-level values. The steam condenses at the
+#: pressures in `STEAM_LEVELS`.
 UTILITIES: dict[str, Utility] = {
-    "cooling_water": Utility("cooling water", 0.35),
-    "chilled_water": Utility("chilled water", 4.5),
-    "refrigeration": Utility("refrigeration", 7.9),
-    "lp_steam": Utility("low-pressure steam", 13.3),
-    "mp_steam": Utility("medium-pressure steam", 14.2),
-    "hp_steam": Utility("high-pressure steam", 17.7),
-    "fired_heat": Utility("fired heat", 11.1),
-    "electricity": Utility("electricity", 18.7),
+    "cooling_water": Utility("cooling water", 0.35, False, 303.15),
+    "chilled_water": Utility("chilled water", 4.5, False, 278.15),
+    "refrigeration": Utility("refrigeration", 7.9, False, 253.15),
+    "lp_steam": Utility("low-pressure steam", 13.3, True, 424.9),
+    "mp_steam": Utility("medium-pressure steam", 14.2, True, 457.2),
+    "hp_steam": Utility("high-pressure steam", 17.7, True, 526.4),
+    "fired_heat": Utility("fired heat", 11.1, True, None),
+    "electricity": Utility("electricity", 18.7, True, None),
 }
 
 
@@ -574,14 +593,14 @@ def capital_recovery_factor(interest_rate: ArrayLike, years: ArrayLike) -> Array
         years: Life of the plant (years).
 
     Returns:
-        The factor (1/yr).
+        The factor (1/yr), or NaN if ``years`` isn't above zero.
     """
     i = jnp.asarray(interest_rate, dtype=float)
     n = jnp.asarray(years, dtype=float)
     small = jnp.abs(i) < _SMALL_RATE
     gain = jnp.expm1(n * jnp.log1p(jnp.where(small, 0.1, i)))
     series = (1.0 + i * (n + 1.0) / 2.0 + i**2 * (n**2 - 1.0) / 12.0) / n
-    return jnp.where(small, series, i * (1.0 + gain) / gain)
+    return only_if(n > 0.0, jnp.where(small, series, i * (1.0 + gain) / gain), i, n)
 
 
 def annualized_capital(

@@ -157,6 +157,9 @@ def test_vessel_pressure_factor() -> None:
     assert float(high.bare_module) > 1.5 * float(low.bare_module)
     with pytest.raises(ValueError, match="diameter"):
         ec.pressure_factor("vessel", 20.0)
+    # Beyond the strength of the steel, no wall is thick enough.
+    assert not bool(ec.bare_module_cost("vessel", 10.0, pressure_barg=850.0).in_range)
+    assert jnp.isnan(ec.bare_module_cost("vessel", 10.0, pressure_barg=1500.0).bare_module)
 
 
 def test_tray_quantity_factor() -> None:
@@ -206,6 +209,10 @@ def test_impossible_sizes_are_nan_with_nan_derivatives() -> None:
         (lambda dt: ec.lmtd(dt, 40.0), -60.0),
         (lambda dt: ec.heat_exchanger_area(1e6, 500.0, dt, -40.0), -60.0),
         (lambda rho: ec.column_diameter(10.0, rho, 700.0, molar_mass=50.0), 800.0),
+        (lambda flooding: ec.column_diameter(10, 5, 700, molar_mass=50, flooding=flooding), 80.0),
+        (lambda u: ec.heat_exchanger_area(1e6, u, 40.0, 20.0), -500.0),
+        (lambda fill: ec.vessel_volume(0.01, fill=fill), 1.5),
+        (lambda years: ec.capital_recovery_factor(0.1, years), -5.0),
         (lambda size: ec.purchased_cost("pump", size), -1.0),
         (lambda cash: ec.discounted_payback(1000.0, cash), 90.0),
     ):

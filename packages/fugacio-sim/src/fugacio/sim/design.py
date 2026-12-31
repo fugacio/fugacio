@@ -332,8 +332,16 @@ def optimize_flowsheet(
 
     Returns:
         A `FlowsheetOptResult`.
+
+    Raises:
+        ValueError: If ``bounds`` names something that isn't in ``design_vars``.
     """
     x0 = {k: jnp.asarray(theta0[k], dtype=float) for k in design_vars}
+    if stray := sorted(set(bounds or ()) - set(design_vars)):
+        raise ValueError(
+            f"bounds has {', '.join(map(repr, stray))}, but design_vars has only "
+            f"{', '.join(map(repr, design_vars))}"
+        )
 
     def merge(x: Mapping[str, Any]) -> dict[str, Any]:
         return {**dict(theta0), **dict(x)}
