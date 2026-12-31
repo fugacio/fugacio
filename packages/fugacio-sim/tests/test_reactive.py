@@ -193,3 +193,21 @@ def test_reactive_flash_solves_every_state_where_a_liquid_may_split() -> None:
         return reactive_flash(feed, system, t, p, model=pkg, check=False).report.converged
 
     assert bool(jnp.all(solve(z, t, p)))
+
+
+def test_reactive_flash_finds_the_lowest_gibbs_energy() -> None:
+    # Peng-Robinson would split some of the liquids on the way, which leaves two extents
+    # that balance the reaction: 0.117 mol/s and this one.
+    names = ("propylene", "water", "2-propanol")
+    reaction = Reaction.parse("propylene + water = 2-propanol", names)
+    feed = Stream.from_fractions(names, jnp.array([0.5, 0.5, 0.0]), 1.0, 337.0, 2.78e5)
+    result = reactive_flash(feed, reaction, 337.0, 2.78e5, model="pr")
+    assert float(result.extent[0]) == pytest.approx(0.4587, abs=1e-3)
+
+
+def test_reactions_and_packages_may_use_different_synonyms() -> None:
+    names = ("propylene", "water", "isopropanol")
+    reaction = Reaction.parse("propylene + water = 2-propanol", names)
+    feed = Stream.from_fractions(names, jnp.array([0.5, 0.5, 0.0]), 1.0, 500.0, 1.0e5)
+    model = package_for(("propylene", "water", "2-propanol"))
+    assert 0.0 < float(reactive_flash(feed, reaction, 500.0, 1.0e5, model=model).extent[0]) < 0.5

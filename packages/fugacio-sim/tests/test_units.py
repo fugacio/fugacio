@@ -4,7 +4,9 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from fugacio.sim import Stream, enthalpy_flow, flash_drum, mix
+from fugacio.sim import Stream, enthalpy_flow, flash_drum, mix, package_for, pump
+from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
+from fugacio.thermo.diagnostics import ConvergenceError
 
 
 def test_stream_total_and_fractions() -> None:
@@ -75,3 +77,35 @@ def test_mix_rejects_mismatched_components() -> None:
     b = Stream.from_fractions(("propane",), jnp.array([1.0]), 1.0, 300.0, 5e5)
     with pytest.raises(ValueError):
         mix([a, b])
+
+
+@pytest.mark.parametrize("t", [None, 300.0])
+def test_mix_refuses_a_negative_inlet(t):
+    # It used to subtract the material and ignore the energy.
+    names = ("propane", "n-pentane")
+    feed = Stream(jnp.array([5.0, 5.0]), jnp.asarray(330.0), jnp.asarray(8e5), names)
+    drawn = Stream(jnp.array([-1.0, -1.0]), jnp.asarray(300.0), jnp.asarray(8e5), names)
+    with pytest.raises(ConvergenceError, match="mixer inlet 1"):
+        mix([feed, drawn], t=t)
+    assert jnp.all(jnp.isnan(jax.jit(lambda a, b: mix([a, b], t=t).n)(feed, drawn)))
+
+
+def test_a_second_liquid_is_not_a_silent_vapor() -> None:
+    # Above the bubble pressure, Peng-Robinson's two phases are both liquids.
+    names = ("water", "n-hexane")
+    feed = Stream.from_fractions(names, jnp.array([0.5, 0.5]), 1.0, 300.0, 1.0e6)
+    with pytest.warns(PhysicalAcceptanceWarning, match="two liquids"):
+        vapor, liquid = flash_drum(feed, 300.0, 1.0e6)
+    assert float(vapor.total) > 0.1
+    assert float(liquid.total) > 0.1
+    assert bool(pump(feed, 2.0e6).report.converged)
+
+
+@pytest.mark.parametrize("p", [2.0e6, 3.82e6, 4.5e6])
+def test_a_dense_mixture_does_not_pass_for_the_vapor(p: float) -> None:
+    # Below the vapor pressure of carbon dioxide, only the solvents could make it dense.
+    package = package_for(("ethanol", "water", "carbon dioxide"), "nrtl", henry=["carbon dioxide"])
+    solved = package.flash_pt_with_info(284.55, p, jnp.array([0.3604, 0.1094, 0.5302]))
+    assert bool(solved.report.converged)
+    assert 0.5 < float(solved.value.beta) < 0.54
+    assert float(solved.value.y[2]) > 0.99

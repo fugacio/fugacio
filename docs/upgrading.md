@@ -88,6 +88,11 @@ Some results change too:
 - `steam_quality_after_letdown` and `condensate_flash_fraction` give NaN if the pressure rises, and `steam_turbine` if its efficiency isn't above 0 and at most 1.
 - An integer in the first estimate of `minimize`, `least_squares`, or `levenberg_marquardt` counts as a number like any other. It used to stay fixed.
 - Peng-Robinson and SRK mixtures change slightly far above the critical temperature of a component, above 1390 K for nitrogen in Peng-Robinson, where their enthalpy used to jump.
+- A stream can feed one unit only. Two units with the same inlet used to get the whole stream each, so the flowsheet made material. Divide the stream with a `splitter`.
+- `mix` refuses a negative flow in any inlet, even if the other inlets make up for it.
+- `minimize` and `argmin` handle variables of very different scales. They could report convergence far from the optimum when one variable was around 1 and another around 1e5.
+- `flash_drum` warns if its vapor is really a second liquid, which an equation of state can give above the bubble pressure. `pump` accepts such a stream.
+- `reactive_flash` looks for a better extent if an outlet is unstable, and keeps the one with the lowest Gibbs energy.
 
 ### Property data and equilibrium
 
@@ -149,6 +154,13 @@ Some results change too:
 - `binary_binodal`, `binodal_curve`, and `heterogeneous_azeotrope` find a miscibility gap wherever it lies. They used to miss one that didn't include their default `feed`.
 - `equilibrium` handles reactions that run to completion and feeds that lack a reactant. Dependent reactions, and reactions that don't conserve their elements, raise `ValueError`.
 - An unknown `phase` or fractions that don't add up to 1 raise `ValueError`.
+- `flash_lle` and `decanter` return the most stable pair of liquids. They could end at another pair that also has equal activities, or fail near a critical point. If three liquids form, the report says `INFEASIBLE`.
+- The vapor of `flash_vlle` and `three_phase_flash` is always the lightest phase. With an equation of state, a liquid could take its place.
+- With dissolved gases, a dense mixture of gas and solvents no longer passes for the vapor. Ethanol, water, and carbon dioxide at 285 K and 20 bar used to flash to vapor only.
+- `Reaction.parse` reads names that start with a number, such as 2-propanol, and a reaction and a package can use different synonyms for a component.
+- `heat_of_vaporization` and the COSTALD volume are NaN above the critical temperature, as other liquid properties are.
+- `joback_estimate` raises `ValueError` for molecules of more than about 25 carbon atoms, where the method's critical temperature stops making sense.
+- `fit_nrtl_binary`, `fit_uniquac_binary`, and the `predict_*_from_unifac` functions start from several estimates and keep the best fit. They could stop at a poor one without a word.
 
 ### Dynamics and control
 
@@ -172,6 +184,9 @@ Some results change too:
 - `nonlinear_mpc` needs `u_prev` when you limit the rate of the inputs.
 - `KalmanFilter.step` and `KalmanFilter.filter` need `u_now` and `us_now` for a model whose input acts on the output directly, that is, one with a `d`. They used to apply the previous input.
 - `settling_time` interpolates between samples, and returns NaN if the record ends outside the band.
+- The dynamic units check their sizes and initial states, a composition has to add up to one, and `DynamicFlowsheet` refuses negative feeds and measurements that aren't a single number.
+- A tank can run dry with the implicit methods. They used to fail when the level reached zero.
+- `care` and `dare` return NaN if the input weight isn't positive definite, and `care` if no feedback can stabilize the system.
 - `step_info` and the metrics recognize a response to a disturbance, which starts at its setpoint. Its overshoot and rise time are NaN, its settling band is a fraction of the largest deviation, and `StepInfo` has a new last field, `peak_deviation`.
 - `OptimizeResult` has a new last field, `at_bound`, so code that unpacks the whole tuple needs one more name.
 

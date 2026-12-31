@@ -64,6 +64,7 @@ def chemical_equilibrium(
     t_range: tuple[float, float],
     tol: float,
     max_iter: int,
+    acceptable: Callable[[Array, Array, Any], Array] | None = None,
 ) -> Equilibrium:
     """Solve ``nu @ ln(a) = ln_k`` with ``n = feed + extent @ nu``.
 
@@ -81,6 +82,10 @@ def chemical_equilibrium(
         t_range: Temperatures (K) that an energy balance may reach.
         tol: Scaled residual tolerance.
         max_iter: Cap on the iterations.
+        acceptable: ``(z, t, parameters)`` to whether the phases of an equilibrium are
+            stable. If they aren't, another equilibrium may have a lower Gibbs energy, so the
+            search starts again from few reactants and from few products, and the lowest
+            energy wins.
     """
     size, thermal = feed.size, enthalpy is not None
     count = nu.shape[0]
@@ -195,8 +200,48 @@ def chemical_equilibrium(
             new = jnp.where(error > tol, new, state)
             return new, error, jnp.max(jnp.abs(new - state)), i + 1
 
-        first = (start, jnp.asarray(jnp.inf), jnp.asarray(0.0), jnp.asarray(0))
-        return jax.lax.while_loop(cond, body, first)
+        def search(start: Array) -> tuple[Array, Array, Array, Array]:
+            first = (start, jnp.asarray(jnp.inf), jnp.asarray(0.0), jnp.asarray(0))
+            return jax.lax.while_loop(cond, body, first)
+
+        if acceptable is None:
+            return search(start)
+
+        # Some species only on the left of the equations, or only on the right, may be scarce.
+        lean = jnp.sign(jnp.sum(th["nu"], axis=0))
+        scarce = jnp.stack([jnp.zeros(size), lean < 0.0, lean > 0.0]) * jnp.log(0.02)
+        amounts_tried = jnp.concatenate([start[:size] + scarce[:1], scarce[1:]])
+        starts = [start.at[:size].set(jnp.where(reacting, ln_n, 0.0)) for ln_n in amounts_tried]
+
+        def energy(end: tuple[Array, Array, Array, Array]) -> tuple[Array, Array]:
+            """Gibbs energy over RT per mole of feed, and whether the state is stable."""
+            state, error, _, _ = end
+            n, _, _ = amounts(state[:size], th)
+            temperature = state[-1] * 100.0 if thermal else th["t"]
+            z = n / jnp.sum(n)
+            ln_a = jnp.log(jnp.where(n > 0.0, z, 1.0)) + ln_excess(z, temperature, th["parameters"])
+            value = n @ jnp.where(n > 0.0, ln_a, 0.0)
+            value = value - state[size : size + count] @ ln_k(temperature, th["parameters"])
+            solved = (error <= tol) & jnp.isfinite(value)
+            assert acceptable is not None
+            stable = solved & acceptable(z, temperature, th["parameters"])
+            return jnp.where(solved, value, jnp.inf), stable
+
+        def again(carry: tuple[Any, Array, Array, Array]) -> tuple[Any, Array, Array, Array]:
+            kept, least, _, k = carry
+            end = search(jnp.stack(starts)[k])
+            value, stable = energy(end)
+            better = (k == 0) | (value < least)
+            kept = jax.tree_util.tree_map(lambda new, old: jnp.where(better, new, old), end, kept)
+            return kept, jnp.minimum(value, least), stable, k + 1
+
+        empty = (start, jnp.asarray(jnp.inf), jnp.asarray(0.0), jnp.asarray(0))
+        kept, _, _, _ = jax.lax.while_loop(
+            lambda carry: ~carry[2] & (carry[3] < len(starts)),
+            again,
+            (empty, jnp.asarray(jnp.inf), jnp.asarray(False), jnp.asarray(0)),
+        )
+        return kept
 
     state, error, step, iterations = primal_call(iterate, (theta,))
     report = residual_report(error, tol, iterations=iterations, step_norm=step)

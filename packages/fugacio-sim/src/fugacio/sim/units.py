@@ -58,6 +58,7 @@ from fugacio.sim.stream import Stream
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo._shapes import require_scalar
 from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
+from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveStatus,
@@ -312,21 +313,42 @@ _UNSTABLE_OUTLET = (
 )
 
 
-def _outlet_stability_impl(vapor: Stream, liquid: Stream, pkg: Any) -> Array:
-    """Most negative tangent-plane distance over the non-empty outlets."""
+_SECOND_LIQUID = (
+    "the feed splits into two liquids, and the vapor outlet is really the second one. The "
+    "split and its energies are right, but use decanter, or three_phase_flash if there's a "
+    "vapor too, with the same model, to have the liquids named."
+)
+
+
+def _is_dense(pkg: Any, t: Array, p: Array, y: Array) -> Array:
+    """Whether the phase that an equation of state gives as a vapor is a liquid.
+
+    It is below its critical temperature, taken as the mean of the components', and far
+    denser than at the critical point, where the volume is about 0.3 RTc/Pc.
+    """
+    tc, pc = getattr(pkg, "tc", None), getattr(pkg, "pc", None)
+    if tc is None or pc is None:
+        return jnp.asarray(False)
+    volume = pkg.volume(t, p, y, phase="vapor")
+    return (t < jnp.sum(y * tc)) & (volume < 0.7 * jnp.sum(y * 0.3 * R * tc / pc))
+
+
+def _outlet_stability_impl(vapor: Stream, liquid: Stream, pkg: Any) -> tuple[Array, Array]:
+    """Lowest tangent-plane distance of the outlets, and whether the vapor is a liquid."""
 
     def distance(stream: Stream) -> Array:
         found = pkg.stability(stream.t, stream.p, _composition(stream.n))
         return jnp.where(stream.total > 0, found.tpd, jnp.inf)
 
-    return jnp.minimum(distance(vapor), distance(liquid))
+    dense = _is_dense(pkg, vapor.t, vapor.p, _composition(vapor.n)) & (vapor.total > 0)
+    return jnp.minimum(distance(vapor), distance(liquid)), dense & (liquid.total > 0)
 
 
 _outlet_stability_kernel = compile_kernel(_outlet_stability_impl)
 
 
 def warn_if_unstable(pkg: Any, vapor: Stream, liquid: Stream) -> None:
-    """Warn, for a concrete result, when an outlet phase isn't stable.
+    """Warn, for a concrete result, when an outlet isn't stable, or both are liquids.
 
     Args:
         pkg: Property package.
@@ -335,9 +357,11 @@ def warn_if_unstable(pkg: Any, vapor: Stream, liquid: Stream) -> None:
     """
     if isinstance(vapor.t, jax.core.Tracer):
         return
-    tpd = _run(_outlet_stability_kernel, _outlet_stability_impl, pkg, vapor, liquid)
+    tpd, two_liquids = _run(_outlet_stability_kernel, _outlet_stability_impl, pkg, vapor, liquid)
     if float(tpd) < -_STABILITY_TOLERANCE:
         warn_caller(PhysicalAcceptanceWarning(_UNSTABLE_OUTLET))
+    elif bool(two_liquids):
+        warn_caller(PhysicalAcceptanceWarning(_SECOND_LIQUID))
 
 
 def _stage_stability_impl(t: Array, p: Array, x: Array, pkg: Any) -> Array:
@@ -425,7 +449,8 @@ def flash_drum(
 
     Warns:
         PhysicalAcceptanceWarning: If an eager call's outlet phase is unstable
-            (the feed forms more phases than a vapor-liquid flash represents).
+            (the feed forms more phases than a vapor-liquid flash represents), or the
+            vapor is a second liquid.
     """
     pkg = resolve_package(feed.components, model)
     limits.require_state("flash drum", t=t, p=p)
@@ -738,11 +763,13 @@ def _efficiency_ok(efficiency: Array) -> Array:
 
 def _pump_impl(feed: Stream, p_out: Array, efficiency: Array, pkg: Any) -> PumpResult:
     z = _composition(feed.n)
-    vapor_fraction = jnp.where(
-        feed.phase_known,
-        _share(jnp.asarray(feed.vapor_n), feed.total),
-        _phase_classification(pkg, feed.t, feed.p, z).beta,
+    flashed = _phase_classification(pkg, feed.t, feed.p, z)
+    vapor_n = jnp.where(
+        feed.phase_known, jnp.asarray(feed.vapor_n), flashed.beta * flashed.y * feed.total
     )
+    # The vapor of an equation of state can be a second liquid.
+    liquid = limits.liquid_inlet(_share(vapor_n, feed.total))
+    liquid = liquid | _is_dense(pkg, feed.t, feed.p, _composition(vapor_n))
     v_l = pkg.volume(feed.t, feed.p, z, phase="liquid")
     w_ideal = v_l * (p_out - feed.p)
     w_actual = w_ideal / efficiency
@@ -752,7 +779,7 @@ def _pump_impl(feed: Stream, p_out: Array, efficiency: Array, pkg: Any) -> PumpR
     ok = (
         _efficiency_ok(efficiency)
         & limits.pressure_not_lowered(feed.p, p_out)
-        & (limits.liquid_inlet(vapor_fraction) | (feed.total <= 0))
+        & (liquid | (feed.total <= 0))
     )
     report = _state_report((outlet,), _checked(ok, report))
     outlet, work = nan_unless_converged((outlet, w_actual * feed.total), report)
@@ -1029,6 +1056,10 @@ def component_separator(
     return top, bottom
 
 
+def _inlets_valid(streams: tuple[Stream, ...]) -> Array:
+    return jnp.all(jnp.stack([s.report.converged for s in streams]))
+
+
 def _mix_impl(streams: tuple[Stream, ...], p_out: Array, pkg: Any) -> tuple[Stream, SolveReport]:
     components = streams[0].components
     n_total = jnp.sum(jnp.stack([s.n for s in streams]), axis=0)
@@ -1048,7 +1079,8 @@ def _mix_impl(streams: tuple[Stream, ...], p_out: Array, pkg: Any) -> tuple[Stre
     solved = pkg.flash_ph_with_info(p_out, target, z, t_init=streams[0].t)
     outlet, report = _energy_state(pkg, solved, n_total, p_out, components, False)
     lowest = smallest(jnp.stack([s.p for s in streams]))
-    report = _state_report((outlet,), _checked(limits.pressure_not_raised(lowest, p_out), report))
+    ok = limits.pressure_not_raised(lowest, p_out) & _inlets_valid(streams)
+    report = _state_report((outlet,), _checked(ok, report))
     return nan_unless_converged(outlet, report), report
 
 
@@ -1083,7 +1115,8 @@ def mix(
     Raises:
         ValueError: If the streams are empty, don't share a component list, or
             ``p`` exceeds the lowest inlet pressure.
-        ConvergenceError: If an eager energy solve fails, or the outlet state is invalid.
+        ConvergenceError: If an eager energy solve fails, or an inlet or the outlet is invalid,
+            such as one with a negative flow.
     """
     if not streams:
         raise ValueError("mix requires at least one stream")
@@ -1091,6 +1124,8 @@ def mix(
     for s in streams[1:]:
         if s.components != components:
             raise ValueError("all streams must share the same component list to mix")
+    for i, s in enumerate(streams):
+        _raise(s.report, f"mixer inlet {i}", _STREAM_CHECKS)
     lowest = smallest(jnp.stack([jnp.asarray(s.p, dtype=float) for s in streams]))
     p_out = lowest if p is None else jnp.asarray(p, dtype=float)
     limits.require_state("mixer", t=t, p=p)
@@ -1100,6 +1135,7 @@ def mix(
     if t is not None:
         n_total = jnp.sum(jnp.stack([s.n for s in streams]), axis=0)
         outlet = Stream(n=n_total, t=jnp.asarray(t, dtype=float), p=p_out, components=components)
+        ok = ok & _inlets_valid(tuple(streams))
         report = _state_report((outlet,), _checked(ok, _converged()))
         _raise(report, "mixer", ("outlet state",))
         return nan_unless_converged(outlet, report)

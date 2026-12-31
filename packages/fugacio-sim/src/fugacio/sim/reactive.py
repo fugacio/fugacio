@@ -49,7 +49,7 @@ from fugacio.sim.reaction_units import (
     require_reaction,
 )
 from fugacio.sim.stream import Stream
-from fugacio.sim.units import _f, _run, warn_if_unstable
+from fugacio.sim.units import _STABILITY_TOLERANCE, _f, _run, warn_if_unstable
 from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.constants import P_REF
 from fugacio.thermo.diagnostics import (
@@ -123,6 +123,13 @@ def _reactive_flash_impl(
         )
         return value + jnp.log(pressure / P_REF)
 
+    def stable(z: Array, temperature: Array, th: Any) -> Array:
+        """Whether the phase that the equilibrium holds in is stable."""
+        package, pressure = th["package"], th["p"]
+        phases = package.flash_pt(temperature, pressure, z)
+        phase = jnp.where(phases.beta < 1.0, phases.x, phases.y)
+        return package.stability(temperature, pressure, phase).tpd >= -_STABILITY_TOLERANCE
+
     n, extent, _, report = chemical_equilibrium(
         ln_excess,
         lambda temperature, th: th["system"].ln_equilibrium_constants(temperature),
@@ -135,6 +142,7 @@ def _reactive_flash_impl(
         t_range=temperature_range(feed.components),
         tol=tol,
         max_iter=max_iter,
+        acceptable=stable,
     )
     total = jnp.sum(n)
     z = _composition(n)
@@ -225,7 +233,9 @@ def reactive_flash(
     Warns:
         PhysicalAcceptanceWarning: If an outlet is unstable, as for
             `fugacio.sim.flash_drum`: the liquid splits into two, which one
-            vapor-liquid flash can't represent, and the extents hold for one liquid.
+            vapor-liquid flash can't represent. Several extents can then balance the
+            reactions, and the result is the one with the lowest Gibbs energy among those
+            found.
     """
     system = as_reaction_set(reactions, feed.components)
     pkg = resolve_package(feed.components, model)

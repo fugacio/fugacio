@@ -266,7 +266,7 @@ def _split_liquids(
     if not isinstance(result.report.status, jax.core.Tracer) and bool(result.report.converged):
         # Detached, so that the check also has a concrete result while something differentiates.
         outlets, package = _detached((result.outlets, pkg))
-        tpd = _run(_outlet_stability_kernel, _outlet_stability_impl, package, *outlets)
+        tpd, _ = _run(_outlet_stability_kernel, _outlet_stability_impl, package, *outlets)
         if float(tpd) < -_STABILITY_TOLERANCE:
             warn_caller(PhysicalAcceptanceWarning(_BOILING))
     if not check:
