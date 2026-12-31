@@ -199,11 +199,11 @@ class LHHW:
         """Reaction rate (mol/m^3/s) at temperature ``t`` and concentrations ``c``."""
         c = jnp.asarray(c)
         num = arrhenius(t, self.a, self.ea) * _pow(c, jnp.asarray(self.orders))
-        coverage = jnp.asarray(self.k_ads) * _powers(c, jnp.asarray(self.ads_orders))
-        # A species that doesn't adsorb may have any order.
-        denom = (
-            1.0 + jnp.sum(jnp.where(jnp.asarray(self.k_ads) > 0.0, coverage, 0.0))
-        ) ** self.sites
+        k_ads = jnp.asarray(self.k_ads)
+        powers = _powers(c, jnp.asarray(self.ads_orders))
+        # A species that doesn't adsorb may have any order, even one that's infinite here.
+        counts = jnp.isfinite(powers) | (k_ads > 0.0)
+        denom = (1.0 + jnp.sum(k_ads * jnp.where(counts, powers, 0.0))) ** self.sites
         return num / denom
 
 

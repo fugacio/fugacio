@@ -32,6 +32,10 @@ class EnergyFlashResult(NamedTuple):
         x: Liquid-phase mole fractions.
         y: Vapor-phase mole fractions.
         k: Equilibrium ratios at the solution.
+
+    A phase that's absent has the composition that it would appear with. Derivatives hold
+    this composition and ``k`` fixed. For their own derivatives, call the package's
+    ``flash_pt`` at ``t``.
     """
 
     t: Array

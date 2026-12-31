@@ -41,23 +41,47 @@ if jax.__version_info__ < (0, 7):
     _poison = jax.jit(_poison)
 
 
+def _is_active(dot: Any) -> bool:
+    """Whether a tangent is of something that varies."""
+    symbolic = isinstance(dot, jax.custom_derivatives.SymbolicZero)
+    return not symbolic and getattr(dot, "dtype", None) != jax.dtypes.float0
+
+
+def _known_valid(valid: Array) -> bool:
+    verdict = settled(valid, detach=True)
+    return not is_traced(verdict) and bool(np.all(np.asarray(verdict)))
+
+
+def active_where(valid: Array, dots: Any) -> Any:
+    """Hold the parameters of a failed solve fixed, so that its linear system goes unused.
+
+    The matrix of such a system can be singular or NaN. In reverse mode, even a cotangent of
+    zero would come out of it as NaN, and spoil the other members of a batch. The derivative
+    of a failed result comes from `gated_tangents` alone.
+    """
+    if _known_valid(valid):
+        return dots
+    failed = ~jnp.all(valid)
+    return jax.tree_util.tree_map(
+        lambda dot: jnp.where(failed, jnp.zeros_like(dot), dot) if _is_active(dot) else dot, dots
+    )
+
+
 def gated_tangents(value_dots: list[Any], valid: Array, param_dots: list[Any]) -> list[Any]:
     """Tangents of a gated result, from the tangents of its values and its parameters.
 
     Entries may be symbolic zeros, except that a value's tangent must carry its
     shape, and symbolic zeros can come back. Use this in a ``jax.custom_jvp`` rule.
     """
-
-    def active(dot: Any) -> bool:
-        symbolic = isinstance(dot, jax.custom_derivatives.SymbolicZero)
-        return not symbolic and getattr(dot, "dtype", None) != jax.dtypes.float0
-
-    verdict = settled(valid, detach=True)
-    if not is_traced(verdict) and np.all(np.asarray(verdict)):
+    if _known_valid(valid):
         return value_dots  # Known to be good, as in most eager gradients.
 
     signal = sum(
-        (jnp.sum(_poison(jnp.asarray(dot))) for dot in (*value_dots, *param_dots) if active(dot)),
+        (
+            jnp.sum(_poison(jnp.asarray(dot)))
+            for dot in (*value_dots, *param_dots)
+            if _is_active(dot)
+        ),
         start=jnp.asarray(0.0),
     )
 
@@ -65,7 +89,9 @@ def gated_tangents(value_dots: list[Any], valid: Array, param_dots: list[Any]) -
         # Forward mode always sees the NaN. Reverse mode transposes only the
         # signal, which carries a NaN back exactly when the result was used.
         invalid = jnp.nan + _poison(jnp.broadcast_to(signal, dot.shape).astype(dot.dtype))
-        return jnp.where(valid, dot if active(dot) else jnp.zeros(dot.shape, dot.dtype), invalid)
+        return jnp.where(
+            valid, dot if _is_active(dot) else jnp.zeros(dot.shape, dot.dtype), invalid
+        )
 
     return [gated(dot) for dot in value_dots]
 

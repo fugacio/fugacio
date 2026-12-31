@@ -252,3 +252,16 @@ def test_a_bubble_temperature_beyond_a_liquid_split_is_found():
     assert t == pytest.approx(265.935, abs=1e-3)  # It gave 45.6 K.
     assert float(pkg.stability(t - 0.5, 9.5e6, x).tpd) > -1e-8
     assert float(pkg.stability(t + 0.5, 9.5e6, x).tpd) < 0.0
+
+
+@pytest.mark.parametrize(
+    ("solve", "at", "step"),
+    [("dew_pressure", 280.0, 1e-3), ("bubble_temperature", 15e5, 10.0)],
+)
+def test_the_slope_of_a_saturation_curve_has_a_derivative(
+    solve: str, at: float, step: float
+) -> None:
+    z = jnp.array([0.4, 0.6])
+    slope = jax.grad(lambda x: getattr(METHANE_BUTANE, solve)(x, z).value)
+    expected = (slope(at + step) - slope(at - step)) / (2 * step)
+    assert float(jax.grad(slope)(at)) == pytest.approx(float(expected), rel=1e-4)

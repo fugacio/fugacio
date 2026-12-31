@@ -27,9 +27,9 @@ import jax.numpy as jnp
 from jax import Array
 from jax.flatten_util import ravel_pytree
 
+from fugacio.thermo._gating import active_where, gated_tangents
 from fugacio.thermo._gating import gate_derivative as gate_derivative
 from fugacio.thermo._gating import gate_tree as gate_tree
-from fugacio.thermo._gating import gated_tangents
 from fugacio.thermo._iteration import (
     beneath,
     known,
@@ -295,23 +295,24 @@ def _implicit_rule(
 ) -> Array:
     theta, valid = inputs
     theta_dot, _ = directions
+    moved = active_where(valid, theta_dot)
     if isinstance(jacobian, str):
         if jacobian != "sequential":
             raise ValueError("the dense implicit Jacobian strategy must be sequential")
-        tangent = _joint_dense_tangent(residual, root, theta, theta_dot)
+        tangent = _joint_dense_tangent(residual, root, theta, moved)
         return _gated_root_tangent(tangent, valid, theta_dot)
     # The root system is square. Forward assembly avoids a reverse trace of
     # nested unit solvers; reverse callers still transpose the linear solve.
     matrix: Jacobian
-    if jacobian is None and (small := _small_jacobian(residual, root, theta, theta_dot)):
+    if jacobian is None and (small := _small_jacobian(residual, root, theta, moved)):
         matrix, rhs = DenseJacobian(small[0]), small[1]
     elif jacobian is None:
-        _, push, rhs = _residual_linearization(residual, root, theta, theta_dot)
+        _, push, rhs = _residual_linearization(residual, root, theta, moved)
         basis = jnp.eye(root.size, dtype=root.dtype).reshape((root.size, *root.shape))
         matrix = DenseJacobian(jax.vmap(push)(basis).reshape(root.size, root.size).T)
     else:
         matrix = jacobian(root, theta)
-        rhs = _parameter_direction(residual, root, theta, theta_dot)
+        rhs = _parameter_direction(residual, root, theta, moved)
     tangent = matrix.solve(-jnp.ravel(rhs)).reshape(root.shape)
     return _gated_root_tangent(tangent, valid, theta_dot)
 

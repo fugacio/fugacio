@@ -134,3 +134,23 @@ def test_a_negative_order_is_infinite_without_its_inhibitor() -> None:
     law = PowerLaw(a=jnp.asarray(1.0), ea=jnp.asarray(0.0), orders=jnp.array([1.0, -1.0]))
     assert float(law.rate(300.0, jnp.array([1.0, 1e-9]))) == pytest.approx(1e9)
     assert float(law.rate(300.0, jnp.array([1.0, 0.0]))) == float("inf")
+
+
+def test_lhhw_responds_to_an_adsorption_constant_of_zero() -> None:
+    def rate(k: jax.Array, c: jax.Array, order: float) -> jax.Array:
+        law = LHHW(
+            a=jnp.asarray(2.0),
+            ea=jnp.asarray(0.0),
+            orders=jnp.array([1.0, 0.0]),
+            k_ads=jnp.array([0.0, k]),
+            ads_orders=jnp.array([1.0, order]),
+            sites=2.0,
+        )
+        return law.rate(300.0, c)
+
+    # r = 2 c0 / (1 + k c1)**2
+    slope = jax.grad(rate)(0.0, jnp.array([1.0, 3.0]), 1.0)
+    assert float(slope) == pytest.approx(-12.0)
+    # An absent species with a negative order has no finite term, and none counts here.
+    rates = jax.grad(rate, argnums=1)(0.0, jnp.array([1.0, 0.0]), -1.0)
+    assert jnp.allclose(rates, jnp.array([2.0, 0.0]))

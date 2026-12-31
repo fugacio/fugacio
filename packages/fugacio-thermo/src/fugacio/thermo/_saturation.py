@@ -180,7 +180,7 @@ def solve_saturation(
 
     # At a bubble temperature, one more state tells how the pressure acts.
     boiling = bubble and not pressure
-    pressures = given * jnp.exp(_DIFFERENCE * (jnp.arange(size + 2) == size + 1))
+    pressures = frozen[1] * jnp.exp(_DIFFERENCE * (jnp.arange(size + 2) == size + 1))
     if boiling:
         offsets = jnp.concatenate([offsets, jnp.zeros((1, size))])
 
@@ -286,7 +286,7 @@ def solve_saturation(
 
     def first_liquid(point: _Point) -> tuple[Array, Array]:
         """The stablest liquid beside a vapor feed, and its tangent-plane distance."""
-        t, p = conditions(point.state[0], given)
+        t, p = conditions(point.state[0], frozen[1])
         support = frozen[2] > 0.0
 
         def ln_phi(w: Array) -> Array:
