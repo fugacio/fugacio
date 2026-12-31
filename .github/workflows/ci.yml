@@ -90,10 +90,19 @@ jobs:
         run: python scripts/rehearse_release.py
 
   # The lockfile holds one recent JAX, but the packages promise an older one, which is
-  # also the last that Intel Macs can install. Keep that promise tested.
-  oldest-jax:
+  # also the last that Intel Macs can install, and a new installation gets the newest of
+  # every dependency. Keep both tested.
+  jax-range:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - jax: oldest
+            python: "3.11"
+          - jax: newest
+            python: "3.13"
     steps:
       - uses: actions/checkout@v4
 
@@ -102,12 +111,18 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install the packages with the oldest JAX they allow
+      - name: Install the packages with the ${{ matrix.jax }} JAX they allow
         run: |
-          jax=$(grep -oP '"jax>=\K[0-9.]+' packages/fugacio-thermo/pyproject.toml)
-          uv venv --python 3.11 .oldest
-          uv pip install --python .oldest "jax==$jax" "jaxlib==$jax" pytest \
+          set -euo pipefail
+          pins=()
+          if [ "${{ matrix.jax }}" = oldest ]; then
+            jax=$(grep -oP '"jax>=\K[0-9.]+' packages/fugacio-thermo/pyproject.toml)
+            pins=("jax==$jax" "jaxlib==$jax")
+          fi
+          uv venv --python ${{ matrix.python }} .edge
+          uv pip install --python .edge "${pins[@]}" pytest \
             -e packages/fugacio-thermo -e packages/fugacio-sim -e packages/fugacio-copilot
+          uv pip list --python .edge
 
       - name: Tests (pytest)
         run: |
@@ -120,11 +135,12 @@ jobs:
             fugacio-thermo/tests/test_linear.py \
             fugacio-sim/tests/test_units.py \
             fugacio-sim/tests/test_optimize.py \
+            fugacio-sim/tests/test_design.py \
             fugacio-sim/tests/test_flowsheet.py \
             fugacio-sim/tests/test_dynamic_flowsheet.py \
             fugacio-sim/tests/test_column_structure.py
           do
-            .oldest/bin/python -m pytest -q --durations=5 "packages/$module"
+            .edge/bin/python -m pytest -q --durations=5 "packages/$module"
           done
 
   test:

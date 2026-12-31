@@ -70,7 +70,7 @@ Releases are automatic. When a merge to `main` includes a `feat`, `fix`, or `per
 
 ## Intel Macs
 
-`uv.lock` resolves JAX 0.4.38 on Intel Macs, the last release with wheels for them, and current JAX everywhere else. CI runs the whole test suite on current JAX, and a small part of it on the oldest version that the packages allow. A change that relies on a newer JAX function can therefore pass CI and still fail on an Intel Mac. The `required-environments` setting in `pyproject.toml` keeps this fork in the lock. Once no one develops on an Intel Mac, delete that setting and run `uv lock`.
+`uv.lock` resolves JAX 0.4.38 on Intel Macs, the last release with wheels for them, and current JAX everywhere else. CI runs the whole test suite on the locked JAX, and a small part of it on the oldest version that the packages allow and on the newest one, which a new installation gets. A change that relies on a newer JAX function can therefore pass CI and still fail on an Intel Mac. The `required-environments` setting in `pyproject.toml` keeps this fork in the lock. Once no one develops on an Intel Mac, delete that setting and run `uv lock`.
 
 ## Work on the documentation
 
