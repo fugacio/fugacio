@@ -1,5 +1,7 @@
 """Malformed arguments are refused or reported, never silently reinterpreted."""
 
+from dataclasses import replace
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -61,10 +63,12 @@ def test_an_unknown_phase_label_raises(name: str) -> None:
 @pytest.mark.parametrize("name", CASES)
 def test_a_composition_of_the_wrong_length_names_the_components(name: str) -> None:
     build, z, t, p = CASES[name]
-    pkg = build()
-    with pytest.raises(ValueError, match="the package has"):
+    names = tuple(f"fluid {i + 1}" for i in range(z.size))
+    pkg = replace(build(), component_names=names)
+    message = f"needs {z.size} fractions?, one for each component .{', '.join(names)}., but"
+    with pytest.raises(ValueError, match=message):
         pkg.flash_pt(t, p, jnp.append(z, 0.0))
-    with pytest.raises(ValueError, match="the package has"):
+    with pytest.raises(ValueError, match=message):
         pkg.bubble_pressure(t, z[0])
 
 

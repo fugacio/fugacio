@@ -257,7 +257,11 @@ def given_or_estimated(
 
 
 def settle_vapor_pressure(arguments: dict[str, Any]) -> None:
-    """Fill in the ``vapor_pressure`` of a call, so that a compiled function warns every time."""
+    """Fill in the ``vapor_pressure`` of a call, so that a compiled function warns every time.
+
+    Args:
+        arguments: Arguments of the call by name, which this function updates in place.
+    """
     arguments["vapor_pressure"] = given_or_estimated(
         *(arguments[name] for name in ("vapor_pressure", "tc", "pc", "omega"))
     )
