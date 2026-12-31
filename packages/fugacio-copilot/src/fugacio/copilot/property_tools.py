@@ -239,7 +239,7 @@ def property_tool_specs() -> list[ToolSpec]:
             name="saturation_pressure",
             description=(
                 "Saturation pressure (Pa) of a pure component at a temperature below its "
-                "critical one, from Peng-Robinson."
+                "critical one, from a correlation of its vapor pressure. source says which one."
             ),
             parameters=parameters({"component": COMPONENT, "temperature": temperature()}),
             run=_saturation_pressure,

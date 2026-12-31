@@ -126,6 +126,12 @@ def validate_economic_values(compiled: dict[str, Any] | None, parameters: dict[s
         )
     if values["years"] <= 0:
         raise CaseValidationError("economics.years", f"must be above 0, not {values['years']:g}")
+    from fugacio.sim.economics import PERCENT_RATE
+
+    if values["interest_rate"] > 1:
+        raise CaseValidationError(
+            "economics.interest_rate", PERCENT_RATE.format(values["interest_rate"])
+        )
     for k, value in values.items():
         if value < 0:
             raise CaseValidationError("economics." + k, "can't be negative")

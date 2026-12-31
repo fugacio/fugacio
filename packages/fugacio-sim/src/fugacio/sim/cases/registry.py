@@ -42,6 +42,7 @@ from fugacio.sim.cases.schema import (
     sequence,
     value_spec,
 )
+from fugacio.sim.heat_exchanger import ZONES
 from fugacio.sim.stream import Stream
 from fugacio.thermo.diagnostics import SolveReport, residual_report
 
@@ -104,7 +105,7 @@ STRUCTURAL_SETTINGS = {
     "split_to_top": "A list with the fraction of each component that goes to the first outlet",
     "stage_duties": "A list of stage duties, each with `stage` and `duty`",
     "steps": "A whole number from 1 to 4,096; 64 by default",
-    "zones": "A whole number from 1 to 100; 1 by default",
+    "zones": "A whole number from 1 to 100; 4 by default",
 }
 
 UNIT_TYPES: dict[str, UnitType] = {
@@ -636,7 +637,7 @@ def parse_units(
                     sp + ".flow",
                     "flow arrangement",
                 ),
-                "zones": integer(source.get("zones", 1), sp + ".zones", 1, 100),
+                "zones": integer(source.get("zones", ZONES), sp + ".zones", 1, 100),
             }
             if "area" in settings and "u" not in settings:
                 raise CaseValidationError(sp, "area requires the heat-transfer coefficient u")

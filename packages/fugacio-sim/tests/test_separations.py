@@ -1,5 +1,7 @@
 """Decanter and three-phase flash: phase equilibrium, balances, and the failure contract."""
 
+import warnings
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -260,3 +262,27 @@ def test_a_decanter_says_when_it_needs_another_phase() -> None:
     feed = Stream.from_fractions(names, z, 1.0, 403.5487503342599, 3.1798849242552356e6)
     with pytest.raises(ConvergenceError, match="three_phase_flash"):
         decanter(feed)
+
+
+@pytest.mark.parametrize("t", [345.0, 400.0, 450.0])
+@pytest.mark.parametrize("model", ["pr", "unifac"])
+def test_decanter_warns_far_above_the_boiling_point_too(t: float, model: str) -> None:
+    # Each whole product would boil away, which a stability test of its vapor can't tell.
+    feed = Stream.from_fractions(("water", "benzene"), jnp.array([0.5, 0.5]), 10.0, 300.0, 1.013e5)
+    with pytest.warns(PhysicalAcceptanceWarning, match="boil"):
+        decanter(feed, t=t, model=model)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        decanter(feed, t=320.0, model=model)
+
+
+def test_a_three_phase_flash_of_nothing_has_regular_derivatives() -> None:
+    names = ("water", "ethanol", "1-butanol")
+    package = package_for(names, "unifac")
+    empty = Stream(jnp.zeros(3), jnp.asarray(300.0), jnp.asarray(3e5), names)
+
+    def totals(t: jax.Array) -> jax.Array:
+        return jnp.stack([s.total for s in three_phase_flash(empty, t, 1e5, model=package)])
+
+    assert jnp.array_equal(jax.jacrev(totals)(365.1), jnp.zeros(3))
+    assert jnp.array_equal(jax.jacfwd(totals)(365.1), jnp.zeros(3))

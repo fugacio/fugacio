@@ -20,6 +20,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+import fugacio.sim.unit_limits as limits
 from fugacio.thermo.components import canonical_name
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -88,6 +89,9 @@ def _check_state(z: Array, flow: ArrayLike, t: ArrayLike, p: ArrayLike) -> None:
     for label, value in (("temperature", _concrete(t)), ("pressure", _concrete(p))):
         if value is not None and not np.all(np.isfinite(value) & (value > 0)):
             raise ValueError(f"the stream's {label} must be positive; got {value}")
+    hottest = _concrete(t)
+    if hottest is not None and np.any(hottest > limits.HIGHEST_TEMPERATURE):
+        raise ValueError(limits.TOO_HOT.format(float(np.max(hottest))))
 
 
 def component_index(components: Sequence[str], component: int | str) -> int:
@@ -221,6 +225,7 @@ class Stream:
         ):
             raise ValueError("fractions must match a nonempty unique component basis")
         _check_state(z, flow, t, p)
+        limits.warn_unlikely_state("stream", components, t=t, p=p)
         n = z * jnp.asarray(flow)
         return cls(
             n=n,

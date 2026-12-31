@@ -295,6 +295,7 @@ def _flash_drum_impl(feed: Stream, t: Array, p: Array, pkg: Any, *, duty: bool) 
             + liquid.total * molar_enthalpy(liquid, model=pkg)
             - total * molar_enthalpy(feed, model=pkg)
         )
+    report = _checked(limits.pressure_not_raised(feed.p, p), report)
     report = _state_report((vapor, liquid), report)
     vapor, liquid, heat = nan_unless_converged((vapor, liquid, heat), report)
     return FlashDrumResult(vapor, liquid, heat, report)
@@ -335,13 +336,15 @@ def _is_dense(pkg: Any, t: Array, p: Array, y: Array) -> Array:
 
 def _outlet_stability_impl(vapor: Stream, liquid: Stream, pkg: Any) -> tuple[Array, Array]:
     """Lowest tangent-plane distance of the outlets, and whether the vapor is a liquid."""
+    # What roundoff leaves of an absent phase has no meaningful composition.
+    least = 1e-12 * (vapor.total + liquid.total)
 
     def distance(stream: Stream) -> Array:
         found = pkg.stability(stream.t, stream.p, _composition(stream.n))
-        return jnp.where(stream.total > 0, found.tpd, jnp.inf)
+        return jnp.where(stream.total > least, found.tpd, jnp.inf)
 
-    dense = _is_dense(pkg, vapor.t, vapor.p, _composition(vapor.n)) & (vapor.total > 0)
-    return jnp.minimum(distance(vapor), distance(liquid)), dense & (liquid.total > 0)
+    dense = _is_dense(pkg, vapor.t, vapor.p, _composition(vapor.n)) & (vapor.total > least)
+    return jnp.minimum(distance(vapor), distance(liquid)), dense & (liquid.total > least)
 
 
 _outlet_stability_kernel = compile_kernel(_outlet_stability_impl)
@@ -453,7 +456,7 @@ def flash_drum(
             vapor is a second liquid.
     """
     pkg = resolve_package(feed.components, model)
-    limits.require_state("flash drum", t=t, p=p)
+    limits.require_state("flash drum", feed.components, t=t, p=p)
     limits.require(limits.pressure_not_raised(feed.p, p), "flash drum: " + limits.NO_PRESSURE_RISE)
     result = _run(_flash_drum_kernel, _flash_drum_impl, pkg, feed, _f(t), _f(p), duty=False)
     _raise(result.report, "flash drum", ("PT flash",))
@@ -479,6 +482,7 @@ def _adiabatic_flash_impl(
         p=p,
         components=feed.components,
     )
+    report = _checked(limits.pressure_not_raised(feed.p, p), report)
     report = _state_report((vapor, liquid), report)
     vapor, liquid, heat = nan_unless_converged((vapor, liquid, duty), report)
     return FlashDrumResult(vapor, liquid, heat, report)
@@ -520,7 +524,7 @@ def adiabatic_flash(
         ValueError: If ``p`` exceeds the feed pressure.
     """
     pkg = resolve_package(feed.components, model)
-    limits.require_state("flash drum", p=p)
+    limits.require_state("flash drum", feed.components, p=p)
     limits.require(limits.pressure_not_raised(feed.p, p), "flash drum: " + limits.NO_PRESSURE_RISE)
     result = _run(
         _adiabatic_flash_kernel,
@@ -656,7 +660,7 @@ def heater(
     given = [k for k, v in specs.items() if v is not None]
     if len(given) != 1:
         raise ValueError("heater requires exactly one of t_out, duty, or vapor_fraction")
-    limits.require_state("heater", t=t_out)
+    limits.require_state("heater", feed.components, t=t_out)
     limits.require(jnp.asarray(dp) >= 0.0, "heater: the pressure drop can't be negative")
     where = None
     if vapor_fraction is not None:
@@ -742,7 +746,7 @@ def valve(
         ValueError: If ``p_out`` exceeds the inlet pressure.
         ConvergenceError: If an eager solve fails.
     """
-    limits.require_state("valve", p=p_out)
+    limits.require_state("valve", feed.components, p=p_out)
     limits.require(limits.pressure_not_raised(feed.p, p_out), "valve: " + limits.NO_PRESSURE_RISE)
     pkg = resolve_package(feed.components, model)
     outlet, report = _run(
@@ -818,7 +822,7 @@ def pump(
         ConvergenceError: If an eager solve fails.
     """
     limits.require(_efficiency_ok(jnp.asarray(efficiency)), "pump: efficiency must be in (0, 1]")
-    limits.require_state("pump", p=p_out)
+    limits.require_state("pump", feed.components, p=p_out)
     limits.require(limits.pressure_not_lowered(feed.p, p_out), "pump: " + limits.NO_PRESSURE_DROP)
     pkg = resolve_package(feed.components, model)
     result = _run(_pump_kernel, _pump_impl, pkg, feed, _f(p_out), _f(efficiency))
@@ -879,7 +883,7 @@ def _machine(
 ) -> WorkResult:
     name = "turbine" if is_turbine else "compressor"
     limits.require(_efficiency_ok(jnp.asarray(efficiency)), f"{name}: efficiency must be in (0, 1]")
-    limits.require_state(name, p=p_out)
+    limits.require_state(name, feed.components, p=p_out)
     if is_turbine:
         limits.require(
             limits.pressure_not_raised(feed.p, p_out), f"{name}: {limits.EXPANSION_ONLY}"
@@ -1065,14 +1069,14 @@ def _mix_impl(streams: tuple[Stream, ...], p_out: Array, pkg: Any) -> tuple[Stre
     n_total = jnp.sum(jnp.stack([s.n for s in streams]), axis=0)
     total = jnp.sum(n_total)
     z = _composition(n_total)
-    # An empty inlet (a zero-flow recycle guess on the first tear iteration)
-    # contributes no enthalpy; guard it so its undefined composition cannot
-    # poison the balance.
-    h_in = jnp.sum(
-        jnp.stack(
-            [jnp.where(s.total > 0.0, s.total * molar_enthalpy(s, model=pkg), 0.0) for s in streams]
-        )
-    )
+
+    def enthalpy(s: Stream) -> Array:
+        # An empty inlet brings nothing, but its flow has a derivative, so keep the enthalpy
+        # that the first of it would bring. It's left out if the model has none there.
+        h = molar_enthalpy(s, model=pkg)
+        return s.total * jnp.where((s.total > 0.0) | jnp.isfinite(h), h, 0.0)
+
+    h_in = jnp.sum(jnp.stack([enthalpy(s) for s in streams]))
     target = jnp.where(
         total > 0, h_in / jnp.where(total > 0, total, 1.0), molar_enthalpy(streams[0], model=pkg)
     )
@@ -1128,7 +1132,7 @@ def mix(
         _raise(s.report, f"mixer inlet {i}", _STREAM_CHECKS)
     lowest = smallest(jnp.stack([jnp.asarray(s.p, dtype=float) for s in streams]))
     p_out = lowest if p is None else jnp.asarray(p, dtype=float)
-    limits.require_state("mixer", t=t, p=p)
+    limits.require_state("mixer", streams[0].components, t=t, p=p)
     ok = limits.require(
         limits.pressure_not_raised(lowest, p_out), "mixer: " + limits.NO_PRESSURE_RISE
     )

@@ -403,14 +403,18 @@ def test_a_large_side_draw_leaves_a_column_to_start_from(
     # rounded the constants of the equation of state.
     rounded = replace(PR, omega_a=0.45724, omega_b=0.07780)
     names = ("propane", "n-butane", "n-pentane")
-    feed = Stream.from_fractions(names, jnp.array([0.4, 0.35, 0.25]), 10.0, t_feed, 7e5)
+    model = default_package(names, eos=rounded, use_database_kij=False)
+    z = jnp.array([0.4, 0.35, 0.25])
+    # That solver took a feed at 7 bar into the column at 8 bar. This one has its enthalpy.
+    state = model.flash_ph(8e5, model.mixture_enthalpy(t_feed, 7e5, z), z)
+    feed = Stream(10.0 * z, state.t, 8e5, names, 10.0 * state.beta * state.y)
     column = rigorous_column(
         [ColumnFeed(feed, 4)],
         8,
         p=8e5,
         specs=[reflux_ratio(reflux), boilup_ratio(boilup)],
         side_draws=[SideDraw(6, "liquid", ratio=draw)],
-        model=default_package(names, eos=rounded, use_database_kij=False),
+        model=model,
     )
     taken = column.side_draws[0].total
     total = column.distillate.total + column.bottoms.total + taken
@@ -756,3 +760,37 @@ def test_a_column_with_two_liquids_gives_a_warning() -> None:
 def test_a_column_says_what_a_request_lacks(changes, message) -> None:
     with pytest.raises(ValueError, match=message):
         _short_column(**changes)
+
+
+def test_a_feed_below_the_pressure_of_its_stage_is_rejected() -> None:
+    names = ("propane", "n-butane", "n-pentane")
+    specs = [reflux_ratio(2.0), distillate_rate(30.0)]
+
+    def duty(p_feed):
+        feed = Stream.from_fractions(names, jnp.array([0.3, 0.4, 0.3]), 100.0, 310.0, p_feed)
+        column = rigorous_column([ColumnFeed(feed, 8)], 16, p=16e5, specs=specs)
+        return column.reboiler_duty
+
+    with pytest.raises(ValueError, match=r"the feed on stage 8: .* pump or compress it"):
+        duty(5e5)
+    compiled = jax.jit(duty)
+    assert bool(jnp.isnan(compiled(5e5)))
+    # A rounded pressure is close enough.
+    assert float(compiled(15.99e5)) == pytest.approx(float(duty(16e5)), rel=1e-3)
+
+
+def test_two_specifications_of_a_product_beyond_a_plateau() -> None:
+    # The first column's reflux is so high that the purity doesn't respond to it.
+    names = ("1,2-dichloroethane", "vinyl chloride", "hydrogen chloride")
+    feed = Stream(jnp.array([45.0, 55.0, 0.055]), jnp.asarray(300.0), jnp.asarray(4.8e5), names)
+
+    def column(*specs):
+        return rigorous_column([ColumnFeed(feed, 8)], 16, p=4.8e5, specs=list(specs))
+
+    key = "vinyl chloride"
+    found = column(recovery(key, "distillate", 0.999), purity(key, "distillate", 0.998))
+    assert 0.1 < float(found.reflux_ratio) < 0.2
+    again = column(recovery(key, "distillate", 0.999), reflux_ratio(float(found.reflux_ratio)))
+    assert float(again.distillate.z[1]) == pytest.approx(0.998, abs=1e-6)
+    with pytest.raises(ConvergenceError, match="nearly fix each other"):
+        column(recovery(key, "distillate", 0.999), purity(key, "distillate", 0.95))

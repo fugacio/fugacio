@@ -219,3 +219,13 @@ def test_impossible_sizes_are_nan_with_nan_derivatives() -> None:
         value, slope = jax.value_and_grad(function)(bad)
         assert jnp.isnan(value) and jnp.isnan(slope)
     assert float(ec.lmtd(0.0, 40.0)) == 0.0
+
+
+def test_an_interest_rate_in_percent_is_refused() -> None:
+    for call in (
+        lambda: ec.capital_recovery_factor(10.0, 20.0),
+        lambda: ec.annualized_capital(1e6, interest_rate=10.0),
+        lambda: ec.total_annual_cost(1e6, 2e5, interest_rate=10.0),
+    ):
+        with pytest.raises(ValueError, match=r"0\.1 for 10%"):
+            call()

@@ -85,7 +85,7 @@ Each block is one of the [sequential units](flowsheeting.md#available-units), wi
 | `ReactiveFlash` | `reactions`, `t`, `p`. The outlets are vapor, then liquid |
 | `Column` | `feed_stages`, `n_stages`, `p`, `specs`. The outlets are distillate, then bottoms |
 
-The `HeatExchanger` block treats the exchanger as a single section by default. When a stream boils or condenses, that overstates what a given `ua` can do, so raise `zones`, as in the sequential [`heat_exchanger`](flowsheeting.md#two-sided-heat-exchanger).
+The `HeatExchanger` block divides the exchanger into `zones`, and at each bubble and dew point, as the sequential [`heat_exchanger`](flowsheeting.md#two-sided-heat-exchanger) does.
 
 The reactors also take `t_out` or `duty`, and stay at the feed's temperature with neither. Their `reactions` can be the name of a parameter that holds a `ReactionSet`. You can then differentiate the plant with respect to a rate constant, or fit it:
 

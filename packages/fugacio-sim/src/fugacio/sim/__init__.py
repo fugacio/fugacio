@@ -330,6 +330,7 @@ from fugacio.sim.separations import (
     three_phase_flash_with_info,
 )
 from fugacio.sim.stream import Stream
+from fugacio.sim.unit_limits import UnlikelyStateWarning
 from fugacio.sim.units import (
     FlashDrumResult,
     HeaterResult,
@@ -471,6 +472,7 @@ __all__ = [
     "UnifacModel",
     "UnitRecord",
     "UnitsTarget",
+    "UnlikelyStateWarning",
     "UnscentedKalmanFilter",
     "Utility",
     "UtilityTemperatures",

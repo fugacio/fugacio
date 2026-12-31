@@ -18,7 +18,7 @@ from jax import Array
 
 from fugacio.sim import units
 from fugacio.sim.graph import stream_vector
-from fugacio.sim.heat_exchanger import HeatExchangerResult
+from fugacio.sim.heat_exchanger import ZONES, HeatExchangerResult
 from fugacio.sim.heat_exchanger import heat_exchanger as _heat_exchanger_unit
 from fugacio.sim.properties import Model, resolve_package
 from fugacio.sim.reactive import reactive_flash
@@ -623,7 +623,7 @@ class HeatExchanger(Block):
         dp_hot: Hot-side pressure drop (Pa).
         dp_cold: Cold-side pressure drop (Pa).
         flow: ``"counter"`` or ``"parallel"``.
-        zones: Number of equal-duty zones; use more when a side changes phase.
+        zones: Number of equal-duty zones. Bubble and dew points divide them further.
     """
 
     inlet_ports = ("hot", "cold")
@@ -637,7 +637,7 @@ class HeatExchanger(Block):
     dp_hot: Spec = 0.0
     dp_cold: Spec = 0.0
     flow: str = "counter"
-    zones: int = 1
+    zones: int = ZONES
 
     def __post_init__(self) -> None:
         """Validate that exactly one closing specification is given."""

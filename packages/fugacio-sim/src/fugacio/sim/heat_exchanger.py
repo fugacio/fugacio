@@ -19,16 +19,16 @@ exchanger is differentiable with respect to both inlets, the size, and the
 pressure drops. The root exists for any size, because the driving force falls
 to zero where the two curves pinch.
 
-Counter-current and parallel (co-current) arrangements are supported. With
-``zones > 1`` the temperature-duty curves of both streams are sampled at
-intermediate duties (each through the package's isenthalpic flash, so condensing
-and boiling plateaus are captured) and the log-mean driving force is applied
-zone by zone, the standard treatment for exchangers with a phase change on
-either side.
+Counter-current and parallel (co-current) arrangements are supported. The
+temperature-duty curves of both streams are sampled at intermediate duties, and where
+either stream starts or stops boiling, each through the package's isenthalpic flash.
+The log-mean driving force is applied zone by zone, the standard treatment for
+exchangers with a phase change on either side.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import lru_cache, partial
 from typing import Any, NamedTuple
 
@@ -43,7 +43,9 @@ from fugacio.sim.properties import Model, molar_enthalpy, resolve_package
 from fugacio.sim.stream import Stream
 from fugacio.sim.units import warn_if_unstable
 from fugacio.thermo import PropertyPackage
+from fugacio.thermo._iteration import is_traced
 from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 from fugacio.thermo.constants import R
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -51,6 +53,7 @@ from fugacio.thermo.diagnostics import (
     nan_unless_converged,
     require_converged,
     residual_report,
+    warn_caller,
     with_status,
 )
 from fugacio.thermo.implicit import bracketed_root_with_info
@@ -70,9 +73,10 @@ class HeatExchangerResult(NamedTuple):
         area: Heat-transfer area (m^2) when ``u`` was given, else ``nan``.
         approach_hot_end: Temperature approach at the hot-inlet end (K).
         approach_cold_end: Temperature approach at the hot-outlet end (K).
-        min_approach: Smallest approach anywhere along the exchanger (K).
+        min_approach: Smallest approach at any zone boundary (K).
         hot_curve: Hot-side temperatures at the zone boundaries (K), inlet first.
         cold_curve: Cold-side temperatures at the same positions (K).
+        duty_fraction: Share of the duty that the hot side has given up at each position.
         report: Solve report; failed if the specification couldn't be met.
     """
 
@@ -87,6 +91,7 @@ class HeatExchangerResult(NamedTuple):
     min_approach: Array
     hot_curve: Array
     cold_curve: Array
+    duty_fraction: Array
     report: SolveReport
 
     @property
@@ -107,6 +112,15 @@ class HeatExchangerResult(NamedTuple):
             ("hot energy", "cold energy", "specification", "temperature crossing"),
         )
 
+
+#: Default number of zones. One would miss the pinch where a stream starts to boil.
+ZONES = 4
+
+#: Temperature difference by which two curves cross rather than touch (K).
+_CROSSING = 0.01
+
+#: Positions along the exchanger, at least, where a finished result is checked.
+_CHECKED = 40
 
 _FLOW_FLOOR = 1.0e-12
 """Molar flow below which a side is treated as empty (mol/s)."""
@@ -153,10 +167,10 @@ def _outlet_stream(
     return Stream(stream.n, *state, vapor_n)
 
 
-@partial(compile_kernel, static_argnames=("zones", "flow"))
+@partial(compile_kernel, static_argnames=("flow",))
 def _curves(
     q: Array,
-    zones: int,
+    frac: Array,
     flow: str,
     hot: Stream,
     cold: Stream,
@@ -169,15 +183,14 @@ def _curves(
 ) -> tuple[Array, Array, Array, Array]:
     """Hot and cold temperatures along the exchanger, and the vapor in both outlets.
 
-    There are ``zones + 1`` positions.
-    Position 0 is the hot inlet. The hot stream has given up ``k/zones`` of the
+    Position 0 is the hot inlet. The hot stream has given up ``frac[k]`` of the
     duty at position ``k``; counter-current, the cold stream there has absorbed
-    ``(zones - k)/zones`` of it (it enters at the far end), parallel it has
-    absorbed ``k/zones``. Pressure drops are distributed linearly in each
+    ``1 - frac[k]`` of it (it enters at the far end), parallel it has
+    absorbed ``frac[k]``. Pressure drops are distributed linearly in each
     stream's flow direction; the inlet endpoints retain their supplied states. The vapor
     is that of each component, per mole of the stream.
     """
-    frac = jnp.linspace(0.0, 1.0, zones + 1)
+    zones = frac.size - 1
     cold_frac = (1.0 - frac) if flow == "counter" else frac
     # An empty side (a recycle seeded with zero flow) exchanges no heat; the
     # floor keeps its molar enthalpy finite instead of dividing by zero.
@@ -251,16 +264,46 @@ def _curves(
     return t_h, t_c, hot_vapor[-1], cold_vapor[0 if flow == "counter" else -1]
 
 
-def _driving_force(t_h: Array, t_c: Array) -> Array:
-    """Effective temperature difference over zones of equal duty (K).
+@compile_kernel
+def _bends(pkg: PropertyPackage, stream: Stream, h_in: Array, p: Array) -> Array:
+    """Heat to the bubble point and to the dew point of a stream (J/mol).
 
-    This is the harmonic mean of the zones' log-mean differences, so
-    ``Q = UA * difference``. It falls to zero where the curves pinch, and the size
+    The temperature bends sharply there, so an approach is often smallest there. It's zero
+    where there's no such point, above the critical pressure for example.
+    """
+    heats = []
+    for solve, phase in (
+        (pkg.bubble_temperature_with_info, "liquid"),
+        (pkg.dew_temperature_with_info, "vapor"),
+    ):
+        solved = solve(p, stream.z)
+        found = solved.report.converged
+        t = jnp.where(found, solved.value.value, stream.t)
+        heat = pkg.enthalpy(t, p, stream.z, phase=phase) - h_in
+        heats.append(jnp.where(found & jnp.isfinite(heat), heat, 0.0))
+    return jnp.stack(heats)
+
+
+def _positions(q: Array, zones: int, flow: str, bends: tuple[Array, Array] | None) -> Array:
+    """Zone boundaries, as fractions of the duty that the hot side has given up."""
+    even = jnp.linspace(0.0, 1.0, zones + 1)
+    if bends is None:
+        return even
+    hot, cold = (heat / jnp.where(q > 0.0, q, 1.0) for heat in bends)
+    given = jnp.concatenate((-hot, 1.0 - cold if flow == "counter" else cold))
+    return jnp.sort(jnp.concatenate((even, jnp.clip(given, 0.0, 1.0))))
+
+
+def _driving_force(frac: Array, t_h: Array, t_c: Array) -> Array:
+    """Effective temperature difference over the zones (K).
+
+    This is the harmonic mean of the zones' log-mean differences, weighted by their
+    duties, so ``Q = UA * difference``. It falls to zero where the curves pinch, and the size
     of a crossing continues it below zero.
     """
     dt = t_h - t_c
     safe = jnp.maximum(dt, 1e-12)
-    zones = 1.0 / jnp.mean(1.0 / lmtd(safe[:-1], safe[1:]))
+    zones = 1.0 / jnp.sum(jnp.diff(frac) / lmtd(safe[:-1], safe[1:]))
     closest = jnp.min(dt)
     return jnp.where(closest > 0.0, zones, closest)
 
@@ -342,22 +385,81 @@ def _report(
     return with_status(report, ~report.converged & (outside | ~covered), SolveStatus.OUT_OF_DOMAIN)
 
 
+def closest_approach(
+    hot: Stream,
+    cold: Stream,
+    outlets: Sequence[Stream],
+    duty: Array,
+    *,
+    flow: str,
+    zones: int,
+    model_hot: PropertyPackage,
+    model_cold: PropertyPackage,
+) -> float:
+    """Find the smallest temperature difference between the zone boundaries of a solution.
+
+    Args:
+        hot: Hot inlet.
+        cold: Cold inlet.
+        outlets: Hot and cold outlets.
+        duty: Heat exchanged (W).
+        flow: Flow arrangement.
+        zones: Number of zones that it was solved with.
+        model_hot: Property package of the hot side.
+        model_cold: Property package of the cold side.
+
+    Returns:
+        The difference (K), negative if the curves cross. It's infinite if a side is empty.
+    """
+    if min(float(hot.total), float(cold.total)) <= _FLOW_FLOOR:
+        return float("inf")
+    enthalpies = molar_enthalpy(hot, model=model_hot), molar_enthalpy(cold, model=model_cold)
+    # The same number of positions at a time as in the solve reuses its compiled curves.
+    zones += 4 if zones > 1 else 0
+    grids = -(-_CHECKED // zones)
+    closest = float("inf")
+    for shift in range(1, grids + 1):
+        frac = jnp.minimum((jnp.arange(zones + 1) + shift / grids) / zones, 1.0)
+        ends = (*enthalpies, *(outlet.p for outlet in outlets))
+        t_h, t_c, *_ = _curves(duty, frac, flow, hot, cold, model_hot, model_cold, *ends)
+        closest = min(closest, float(jnp.min(t_h - t_c)))
+    return closest
+
+
+def crossing(closest: float) -> str:
+    """Say that the curves cross between two zone boundaries.
+
+    Args:
+        closest: What `closest_approach` returned (K).
+
+    Returns:
+        The message, or an empty string if they don't cross.
+    """
+    if not closest < -_CROSSING:
+        return ""
+    return (
+        f"the hot side falls {-closest:.3g} K below the cold side between two zone boundaries, so "
+        "no exchanger can have this duty; raise zones"
+    )
+
+
 @lru_cache(maxsize=64)
 def _curve_functions(spec: str, zones: int, flow: str) -> tuple[Any, Any]:
     """Stable callbacks share the same compiled curves at every duty trial."""
 
-    def curves(q: Array, th: Any) -> tuple[Array, Array, Array, Array]:
-        pkg_h, pkg_c, hot, cold, hh, hc, ph, pc = th
-        return _curves(q, zones, flow, hot, cold, pkg_h, pkg_c, hh, hc, ph, pc)
+    def curves(q: Array, th: Any) -> tuple[Array, Array, Array, Array, Array]:
+        bends, pkg_h, pkg_c, hot, cold, hh, hc, ph, pc = th
+        frac = _positions(q, zones, flow, bends)
+        return frac, *_curves(q, frac, flow, hot, cold, pkg_h, pkg_c, hh, hc, ph, pc)
 
     def residual(frac: Array, th: Any) -> Array:
         """Positive while the exchanger can transfer more than ``frac`` of the duty cap."""
         th_curves, q_max, target = th
-        t_h, t_c, *_ = curves(frac * q_max, th_curves)
+        at, t_h, t_c, *_ = curves(frac * q_max, th_curves)
         if spec == "min_approach":
-            inlets = jnp.abs(th_curves[2].t - th_curves[3].t)
+            inlets = jnp.abs(th_curves[3].t - th_curves[4].t)
             return (smallest(t_h - t_c) - target) / jnp.where(inlets > 0.0, inlets, 1.0)
-        return target * _driving_force(t_h, t_c) / q_max - frac
+        return target * _driving_force(at, t_h, t_c) / q_max - frac
 
     return curves, residual
 
@@ -375,7 +477,7 @@ def _solve(
     zones: int,
     flow: str,
     tol: float,
-) -> tuple[Array, tuple[Array, Array, Array, Array], Array, Array, Array, Array]:
+) -> tuple[Array, tuple[Array, Array, Array, Array, Array], Array, Array, Array, Array]:
     """Duty, what `_curves` returns, the outlet pressures, and the missed specification.
 
     The miss is zero when the exchanger meets its specification. Otherwise, the
@@ -397,7 +499,15 @@ def _solve(
     outside = jnp.where(q_hot_max < q_cold_max, hot_ends, cold_ends)
 
     curves, residual = _curve_functions(spec, zones, flow)
-    theta_curves: Any = (pkg_h, pkg_c, hot, cold, h_hot_in, h_cold_in, p_hot_out, p_cold_out)
+    bends = None
+    if zones > 1:
+        # A mean pressure is exact unless the side has a pressure drop.
+        bends = (
+            hot.total * _bends(pkg_h, hot, h_hot_in, 0.5 * (hot.p + p_hot_out)),
+            cold.total * _bends(pkg_c, cold, h_cold_in, 0.5 * (cold.p + p_cold_out)),
+        )
+    states = (hot, cold, h_hot_in, h_cold_in, p_hot_out, p_cold_out)
+    theta_curves: Any = (bends, pkg_h, pkg_c, *states)
 
     if spec in ("ua", "min_approach"):
         # Size or approach spec: a monotone scalar root in the duty fraction.
@@ -458,7 +568,7 @@ def heat_exchanger(
     dp_hot: ArrayLike = 0.0,
     dp_cold: ArrayLike = 0.0,
     flow: str = "counter",
-    zones: int = 1,
+    zones: int = ZONES,
     model: Model = None,
     model_hot: Model = None,
     model_cold: Model = None,
@@ -474,7 +584,7 @@ def heat_exchanger(
     cold inlet.
 
     With ``check=False``, a specification that can't be met gives the closest duty
-    that the second law allows, and ``result.report`` says that it's infeasible. A
+    that the two ends allow, and ``result.report`` says that it's infeasible. A
     flowsheet can use that while a recycle is still far from its solution.
 
     Args:
@@ -493,9 +603,10 @@ def heat_exchanger(
         dp_hot: Hot-side pressure drop (Pa).
         dp_cold: Cold-side pressure drop (Pa).
         flow: ``"counter"`` (default) or ``"parallel"``.
-        zones: Number of equal-duty zones the driving force is integrated over. One
-            zone uses the log-mean difference of the two ends. Use more when either
-            side changes phase.
+        zones: Number of equal-duty zones that the driving force is integrated over. The
+            bubble and dew points of both streams divide them further, because a stream
+            that boils or condenses often pinches there. One zone looks at the two ends
+            alone, which suits streams that keep their phase.
         model: Property package for both sides (see
             `fugacio.sim.models.package_for`); defaults to Peng-Robinson.
         model_hot: Hot-side package overriding ``model``.
@@ -512,6 +623,10 @@ def heat_exchanger(
         ValueError: if the specification is missing or ambiguous, or ``flow`` /
             ``zones`` are invalid; or if ``check`` is true and a pressure drop is negative.
         ConvergenceError: if a concrete exchanger fails and ``check`` is true.
+
+    Warns:
+        PhysicalAcceptanceWarning: If the curves of a concrete exchanger cross between
+            two zone boundaries, so that no real one can have this duty.
     """
     if flow not in ("counter", "parallel"):
         raise ValueError(f"flow must be 'counter' or 'parallel', got {flow!r}")
@@ -537,8 +652,8 @@ def heat_exchanger(
     if area is not None and u is None:
         raise ValueError("an area specification needs the coefficient u as well")
     if check:
-        limits.require_state("heat exchanger", t=t_hot_out)
-        limits.require_state("heat exchanger", t=t_cold_out)
+        limits.require_state("heat exchanger", hot.components, t=t_hot_out)
+        limits.require_state("heat exchanger", cold.components, t=t_cold_out)
         for dp in (dp_hot, dp_cold):
             limits.require(
                 jnp.asarray(dp) >= 0.0, "heat exchanger: a pressure drop can't be negative"
@@ -560,7 +675,7 @@ def heat_exchanger(
     else:
         spec, value = "ua", jnp.asarray(area, dtype=float) * jnp.asarray(u, dtype=float)
 
-    q, (t_h, t_c, hot_vapor, cold_vapor), p_hot_out, p_cold_out, miss, outside = _solve(
+    q, (frac, t_h, t_c, hot_vapor, cold_vapor), p_hot_out, p_cold_out, miss, outside = _solve(
         pkg_h,
         pkg_c,
         _nonempty(hot),
@@ -577,7 +692,7 @@ def heat_exchanger(
     hot_out = _outlet_stream(pkg_h, hot, t_h[-1], p_hot_out, hot_vapor)
     cold_out = _outlet_stream(pkg_c, cold, t_cold_end, p_cold_out, cold_vapor)
     dt = t_h - t_c
-    force = _driving_force(t_h, t_c)
+    force = _driving_force(frac, t_h, t_c)
     open_ = force > 0.0
     size = jnp.where(open_, q / jnp.where(open_, force, 1.0), jnp.where(q > 0.0, jnp.inf, 0.0))
     if spec == "ua":
@@ -597,11 +712,27 @@ def heat_exchanger(
         min_approach=smallest(dt),
         hot_curve=t_h,
         cold_curve=t_c,
+        duty_fraction=frac,
         report=report,
     )
+    if check:
+        result.check()
+    known = (hot, cold, pkg_h, pkg_c, result)
+    if not is_traced(known) and bool(report.converged):
+        closest = closest_approach(
+            hot,
+            cold,
+            result.outlets,
+            q,
+            flow=flow,
+            zones=zones,
+            model_hot=pkg_h,
+            model_cold=pkg_c,
+        )
+        if found := crossing(closest):
+            warn_caller(PhysicalAcceptanceWarning(f"heat exchanger: {found}"))
     if not check:
         return result
-    result.check()
     solved = nan_unless_converged(tuple(result[:-1]), result.report)
     return result._replace(**dict(zip(result._fields, solved, strict=False)))
 

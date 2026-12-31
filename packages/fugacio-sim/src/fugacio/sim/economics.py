@@ -46,6 +46,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim.numerics import clamp, only_if
+from fugacio.thermo._iteration import is_traced
 from fugacio.thermo.constants import R
 from fugacio.thermo.implicit import gate_tree
 
@@ -582,6 +583,9 @@ def _priced(kind: str | Utility) -> Utility:
 #: Interest rate below which the formulas switch to their expansion around zero.
 _SMALL_RATE = 1e-7
 
+#: What to say about an interest rate that looks like a percentage.
+PERCENT_RATE = "an interest rate is a fraction per year, at most 1; give 0.1 for 10%, not {:g}"
+
 
 def capital_recovery_factor(interest_rate: ArrayLike, years: ArrayLike) -> Array:
     """Capital-recovery factor ``i(1+i)^n / ((1+i)^n - 1)`` for interest ``i`` over ``n`` years.
@@ -594,9 +598,14 @@ def capital_recovery_factor(interest_rate: ArrayLike, years: ArrayLike) -> Array
 
     Returns:
         The factor (1/yr), or NaN if ``years`` isn't above zero.
+
+    Raises:
+        ValueError: If a concrete rate is above 1, which is 100% per year.
     """
     i = jnp.asarray(interest_rate, dtype=float)
     n = jnp.asarray(years, dtype=float)
+    if not is_traced(i) and bool(jnp.any(i > 1.0)):
+        raise ValueError(PERCENT_RATE.format(float(jnp.max(i))))
     small = jnp.abs(i) < _SMALL_RATE
     gain = jnp.expm1(n * jnp.log1p(jnp.where(small, 0.1, i)))
     series = (1.0 + i * (n + 1.0) / 2.0 + i**2 * (n**2 - 1.0) / 12.0) / n

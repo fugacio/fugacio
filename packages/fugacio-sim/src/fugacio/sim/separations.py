@@ -195,15 +195,42 @@ def _decanter_impl(
     )
 
 
+def _boils_impl(liquid_i: Stream, liquid_ii: Stream, pkg: Any) -> Array:
+    """Whether a product is really a vapor.
+
+    A stability test starts from the most stable phase of a composition. It finds nothing
+    wrong with a liquid that would boil away whole.
+    """
+
+    def boils(stream: Stream) -> Array:
+        x = _composition(stream.n)
+        liquid, vapor = (
+            jnp.sum(x * pkg.ln_phi(stream.t, stream.p, x, phase=phase))
+            for phase in ("liquid", "vapor")
+        )
+        return (stream.total > 0) & (liquid - vapor > _STABILITY_TOLERANCE)
+
+    return boils(liquid_i) | boils(liquid_ii)
+
+
+_boils_kernel = compile_kernel(_boils_impl)
+
+
 def _three_phase_impl(
     feed: Stream, t: Array, p: Array, pkg: Any, *, duty: bool, tol: float, max_iter: int
 ) -> ThreePhaseFlashResult:
-    z = _composition(feed.n)
+    # An empty feed splits into nothing, whether or not the flash has a derivative.
+    def held(value: Any) -> Any:
+        return jax.tree_util.tree_map(
+            lambda v: jnp.where(feed.total > 0.0, v, jax.lax.stop_gradient(v)), value
+        )
+
+    at_t, at_p, z = held((t, p, _composition(feed.n)))
     if isinstance(pkg, GammaPhiPackage):
         solved = flash_vlle_with_info(
             pkg.activity,
-            t,
-            p,
+            at_t,
+            at_p,
             z,
             pkg.tc,
             pkg.pc,
@@ -218,8 +245,8 @@ def _three_phase_impl(
             max_iter=max_iter,
         )
     else:
-        solved = flash_vlle_package_with_info(pkg, t, p, z, tol=tol, max_iter=max_iter)
-    split, total = solved.value, feed.total
+        solved = flash_vlle_package_with_info(pkg, at_t, at_p, z, tol=tol, max_iter=max_iter)
+    total, split = feed.total, held(solved.value)
     flows = (
         split.y * split.beta_v * total,
         split.x_i * split.beta_l1 * total,
@@ -252,7 +279,7 @@ def _split_liquids(
     check: bool,
 ) -> DecanterResult:
     if check:
-        limits.require_state("decanter", t=t)
+        limits.require_state("decanter", feed.components, t=t)
     pkg = resolve_package(feed.components, model)
     temperature = feed.t if t is None else _f(t)
     result: DecanterResult = _run(
@@ -274,7 +301,8 @@ def _split_liquids(
         # Detached, so that the check also has a concrete result while something differentiates.
         outlets, package = _detached((result.outlets, pkg))
         tpd, _ = _run(_outlet_stability_kernel, _outlet_stability_impl, package, *outlets)
-        if float(tpd) < -_STABILITY_TOLERANCE:
+        boils = _run(_boils_kernel, _boils_impl, package, *outlets)
+        if float(tpd) < -_STABILITY_TOLERANCE or bool(boils):
             warn_caller(PhysicalAcceptanceWarning(_BOILING))
     if not check:
         return result
@@ -358,7 +386,7 @@ def _split_three_phases(
 ) -> ThreePhaseFlashResult:
     pkg = resolve_package(feed.components, model)
     if check:
-        limits.require_state("three-phase flash", t=t, p=p)
+        limits.require_state("three-phase flash", feed.components, t=t, p=p)
     limits.require(
         limits.pressure_not_raised(feed.p, p), "three-phase flash: " + limits.NO_PRESSURE_RISE
     )

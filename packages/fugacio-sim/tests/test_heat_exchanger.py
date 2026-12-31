@@ -9,6 +9,7 @@ every size when both sides change phase, and (6) the
 implicit gradient of the ``UA``-specified duty against a finite difference.
 """
 
+import warnings
 from dataclasses import dataclass, replace
 from functools import partial
 from importlib import import_module
@@ -22,6 +23,7 @@ import pytest
 from fugacio.sim import Stream, heat_exchanger, heater, package_for
 from fugacio.sim.heat_exchanger import _curves
 from fugacio.sim.properties import enthalpy_flow, molar_enthalpy, vapor_fraction
+from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 from fugacio.thermo.diagnostics import ConvergenceError, SolveStatus
 
 C = ("methane", "ethane", "propane")
@@ -39,6 +41,7 @@ def test_energy_audit_never_differentiates_its_property_calls(monkeypatch, compi
         return (
             q,
             (
+                jnp.array([0.0, 1.0]),
                 jnp.array([hot.t, hot.t - q]),
                 jnp.array([cold.t + q, cold.t]),
                 jnp.zeros(1),
@@ -102,7 +105,17 @@ def test_compatible_curve_models_share_a_flash_body_and_keep_both_parameter_deri
 
     def curves(x):
         h, c, *_ = _curves(
-            x[4], 3, flow, hot, cold, Package(x[0]), Package(x[1]), x[2], x[3], x[5], x[6]
+            x[4],
+            jnp.linspace(0.0, 1.0, 4),
+            flow,
+            hot,
+            cold,
+            Package(x[0]),
+            Package(x[1]),
+            x[2],
+            x[3],
+            x[5],
+            x[6],
         )
         return jnp.concatenate((h, c))
 
@@ -195,9 +208,46 @@ def test_ua_spec_reproduces_the_duty_of_a_temperature_spec() -> None:
 def test_min_approach_spec_lands_on_the_pinch() -> None:
     res = heat_exchanger(_hot(), _cold(), min_approach=10.0)
     assert float(res.min_approach) == pytest.approx(10.0, abs=1e-6)
-    assert min(float(res.approach_hot_end), float(res.approach_cold_end)) == pytest.approx(
-        10.0, abs=1e-6
-    )
+    # The pinch is inside the exchanger, where the hot stream starts to condense.
+    assert min(float(res.approach_hot_end), float(res.approach_cold_end)) > 10.1
+    finely = heat_exchanger(_hot(), _cold(), duty=res.duty, zones=50)
+    assert float(finely.min_approach) == pytest.approx(10.0, abs=1e-3)
+
+
+def _steam_generator(ua=None, zones=4, t_hot=600.0, p_cold=1e5, check=True):
+    """Hot nitrogen that boils water, with the pinch where the boiling starts."""
+    hot = Stream(jnp.array([100.0]), t_hot, 2e5, ("nitrogen",))
+    cold = Stream(jnp.array([20.0]), 300.0, p_cold, ("water",))
+    spec = {"min_approach": 10.0} if ua is None else {"ua": ua}
+    return heat_exchanger(hot, cold, zones=zones, check=check, **spec)
+
+
+def test_the_pinch_where_a_stream_starts_to_boil_is_a_zone_boundary() -> None:
+    coarse, fine = _steam_generator(), _steam_generator(zones=40)
+    assert float(coarse.min_approach) == pytest.approx(10.0, abs=1e-6)
+    assert float(coarse.approach_cold_end) > 30.0 and float(coarse.approach_hot_end) > 30.0
+    assert float(coarse.duty) == pytest.approx(float(fine.duty), rel=1e-6)
+    assert float(coarse.ua) == pytest.approx(float(fine.ua), rel=5e-3)
+    rated = _steam_generator(ua=coarse.ua)
+    assert float(rated.duty) == pytest.approx(float(coarse.duty), rel=1e-6)
+    at_end = float(coarse.duty_fraction[0]), float(coarse.duty_fraction[-1])
+    assert at_end == (0.0, 1.0)
+
+
+@pytest.mark.parametrize("name", ["t_hot", "p_cold"])
+def test_the_derivative_follows_a_pinch_inside_the_exchanger(name: str) -> None:
+    def duty(x):
+        return _steam_generator(**{name: x}).duty
+
+    x = {"t_hot": 600.0, "p_cold": 1e5}[name]
+    step = 1e-5 * x
+    slope = (duty(x + step) - duty(x - step)) / (2 * step)
+    assert float(jax.grad(duty)(x)) == pytest.approx(float(slope), rel=1e-4)
+
+
+def test_curves_that_cross_between_the_ends_give_a_warning() -> None:
+    with pytest.warns(PhysicalAcceptanceWarning, match=r"falls 20\.\d K below .* raise zones"):
+        _steam_generator(zones=1)
 
 
 def test_infeasible_temperature_spec_raises_or_is_capped_by_the_second_law() -> None:
@@ -208,7 +258,7 @@ def test_infeasible_temperature_spec_raises_or_is_capped_by_the_second_law() -> 
     assert int(res.report.status) == SolveStatus.INFEASIBLE
     assert float(res.cold_out.t) <= 400.0 + 1e-6
     assert float(res.cold_out.t) > 390.0
-    assert float(res.min_approach) >= -1e-6
+    assert min(float(res.approach_hot_end), float(res.approach_cold_end)) >= -1e-6
     assert not jnp.isfinite(res.ua) or float(res.ua) > 0.0
     # Compiled code can't raise, so a failure gives NaN with a report.
     compiled = jax.jit(lambda t: heat_exchanger(_hot(), _cold(), t_cold_out=t))(450.0)
@@ -406,3 +456,13 @@ def test_a_size_at_equal_inlet_temperatures_moves_no_heat():
     result = heat_exchanger(feed, feed, ua=100.0)
     assert float(result.duty) == 0.0
     assert float(result.hot_out.t) == pytest.approx(330.0, abs=1e-6)
+
+
+def test_roundoff_of_an_absent_phase_is_not_called_unstable() -> None:
+    names = ("nitrogen", "methane", "ethane", "propane", "n-butane", "n-pentane")
+    gas = Stream(jnp.array([1.0, 84.0, 8.0, 4.0, 2.0, 1.0]), 303.15, 60e5, names)
+    lean = jnp.array([0.0113, 0.9126, 0.0631, 0.0120, 0.0009, 0.0001])
+    cold = Stream.from_fractions(names, lean, 30.1, 212.0, 20e5, phase="vapor")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        heat_exchanger(gas, cold, min_approach=5.0)

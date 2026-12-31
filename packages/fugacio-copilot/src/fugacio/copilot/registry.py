@@ -20,6 +20,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim import METHODS, Stream, package_for
+from fugacio.sim.unit_limits import unlikely_state
 from fugacio.thermo import get
 
 JsonDict = dict[str, Any]
@@ -170,17 +171,10 @@ def check_arguments(spec: ToolSpec, arguments: JsonDict) -> JsonDict:
         raise ValueError(f"{spec.name}: {exc}") from None
 
 
-#: Below this pressure (Pa), a value in bar, kPa, or atm is the likelier explanation.
-_LOW_PRESSURE = 1000.0
-#: Below this reduced temperature, nearly every substance is a solid.
-_LOW_REDUCED_TEMPERATURE = 0.35
-
-
 def unit_notes(spec: ToolSpec, arguments: JsonDict) -> list[str]:
     """Point out temperatures and pressures that look like another unit.
 
-    A number carries no unit, so a pressure in bar passes every check and gives a sound
-    answer to the wrong question. Such states do exist, so this is advice, not an error.
+    `fugacio.sim.unit_limits.unlikely_state` has the rules.
 
     Args:
         spec: The tool.
@@ -190,11 +184,8 @@ def unit_notes(spec: ToolSpec, arguments: JsonDict) -> list[str]:
         One sentence for each suspicious value.
     """
     notes: list[str] = []
-    coldest = [100.0 / _LOW_REDUCED_TEMPERATURE]
-    names = arguments.get("components")
-    if isinstance(names, list):
-        coldest = [get(name).tc for name in names if _is_known(name)] or coldest
-    limit = _LOW_REDUCED_TEMPERATURE * min(coldest)
+    components = arguments.get("components")
+    names = [n for n in components if isinstance(n, str)] if isinstance(components, list) else []
 
     def visit(value: Any, schema: Mapping[str, Any], path: str) -> None:
         if isinstance(value, dict):
@@ -206,17 +197,13 @@ def unit_notes(spec: ToolSpec, arguments: JsonDict) -> list[str]:
                 visit(item, {**schema, **schema.get("items", {})}, f"{path}[{i}]")
         elif isinstance(value, int | float) and not isinstance(value, bool):
             meaning = schema.get("description", "")
-            if meaning.endswith("(Pa, absolute)") and value < _LOW_PRESSURE:
-                notes.append(
-                    f"{path} is {value:g} Pa, a deep vacuum. Pressures are in Pa: "
-                    "1 bar is 100000, and 1 kPa is 1000."
-                )
-            elif _is_temperature(meaning) and value < limit:
-                notes.append(
-                    f"{path} is {value:g} K, or {value - 273.15:.4g} °C, where everything here "
-                    f"is likely to be solid. Temperatures are in K: {value:g} °C is "
-                    f"{value + 273.15:g}."
-                )
+            if meaning.endswith("(Pa, absolute)"):
+                found = unlikely_state(names, p=value)
+            elif _is_temperature(meaning):
+                found = unlikely_state(names, t=value)
+            else:
+                return
+            notes.extend(f"{path} is {phrase}." for phrase in found)
 
     visit(arguments, spec.parameters, "")
     return notes
@@ -225,14 +212,6 @@ def unit_notes(spec: ToolSpec, arguments: JsonDict) -> list[str]:
 def _is_temperature(meaning: str) -> bool:
     relative = "difference" in meaning or "approach" in meaning
     return "emperature" in meaning and meaning.endswith("(K)") and not relative
-
-
-def _is_known(name: Any) -> bool:
-    try:
-        get(name)
-    except (KeyError, AttributeError, ValueError):
-        return False
-    return True
 
 
 # --------------------------------------------------------------------------- #

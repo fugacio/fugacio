@@ -1,10 +1,22 @@
 """Differentiable unit operations: stream pytree, flash drum, and mixer balances."""
 
+import warnings
+
 import jax
 import jax.numpy as jnp
 import pytest
 
-from fugacio.sim import Stream, enthalpy_flow, flash_drum, mix, package_for, pump
+from fugacio.sim import (
+    Stream,
+    UnlikelyStateWarning,
+    adiabatic_flash,
+    enthalpy_flow,
+    flash_drum,
+    heater,
+    mix,
+    package_for,
+    pump,
+)
 from fugacio.thermo.acceptance import PhysicalAcceptanceWarning
 from fugacio.thermo.diagnostics import ConvergenceError
 
@@ -109,3 +121,41 @@ def test_a_dense_mixture_does_not_pass_for_the_vapor(p: float) -> None:
     assert bool(solved.report.converged)
     assert 0.5 < float(solved.value.beta) < 0.54
     assert float(solved.value.y[2]) > 0.99
+
+
+@pytest.mark.parametrize("drum", ["flash_drum", "adiabatic_flash"])
+def test_a_compiled_drum_cannot_raise_the_pressure_either(drum: str) -> None:
+    feed = Stream.from_fractions(("methane", "propane"), jnp.array([0.5, 0.5]), 10.0, 300.0, 20e5)
+
+    def vapor(p):
+        if drum == "flash_drum":
+            return flash_drum(feed, 300.0, p)[0].n
+        return adiabatic_flash(feed, p).vapor.n
+
+    compiled = jax.jit(vapor)
+    assert jnp.allclose(compiled(20e5), vapor(20e5))
+    assert bool(jnp.all(jnp.isnan(compiled(25e5))))
+    with pytest.raises(ValueError, match="can't raise pressure"):
+        vapor(25e5)
+
+
+def test_values_in_another_unit_are_pointed_out() -> None:
+    names, z = ("water", "ethanol"), jnp.array([0.5, 0.5])
+    with pytest.warns(UnlikelyStateWarning, match=r"25 °C is 298\.15"):
+        Stream.from_fractions(names, z, 1.0, 25.0, 1e5)
+    with pytest.warns(UnlikelyStateWarning, match="1 bar is 100000"):
+        Stream.from_fractions(names, z, 1.0, 350.0, 1.013)
+    with pytest.warns(UnlikelyStateWarning, match="far above any process"):
+        Stream.from_fractions(names, z, 1.0, 350.0, 2e9)
+    with pytest.raises(ValueError, match="temperatures are in K, and pressures in Pa"):
+        Stream.from_fractions(names, z, 1.0, 101325.0, 350.0)
+    feed = Stream.from_fractions(names, z, 1.0, 350.0, 1e5)
+    with pytest.warns(UnlikelyStateWarning, match="heater: the temperature is 60 K"):
+        heater(feed, t_out=60.0)
+    with pytest.raises(ConvergenceError, match="no molecule lasts"):
+        heater(feed, t_out=1e5)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        # Liquid air and liquid hydrogen are this cold.
+        Stream.from_fractions(("nitrogen", "oxygen"), z, 1.0, 78.0, 1.2e5)
+        Stream.from_fractions(("hydrogen",), jnp.ones(1), 1.0, 20.0, 1.2e5)

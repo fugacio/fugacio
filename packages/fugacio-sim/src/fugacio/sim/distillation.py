@@ -59,7 +59,12 @@ from fugacio.sim.compilation import make_room, share_kernels
 from fugacio.sim.properties import Model, _composition, molar_enthalpy, resolve_package
 from fugacio.sim.reaction_units import reaction_parameter_validity
 from fugacio.sim.stream import Stream, component_index
-from fugacio.sim.unit_limits import COLUMN_PRESSURE_FALLS
+from fugacio.sim.unit_limits import (
+    COLUMN_PRESSURE_FALLS,
+    FEED_BELOW_STAGE,
+    feed_enters,
+    require,
+)
 from fugacio.sim.units import warn_of_two_liquids
 from fugacio.thermo import PropertyPackage
 from fugacio.thermo._iteration import primal_call
@@ -98,6 +103,9 @@ _UNREACTED = 0.01
 _FIRST_LEAP = 0.1
 #: How far from its first column a search goes.
 _SCAN_REACH = 7.0
+#: Factors on the estimated reflux ratio for more first columns, if both specifications are of
+#: products. With too much reflux, a purity no longer responds to it.
+_OTHER_REFLUX = (0.1, 4.0, 0.3, 0.03)
 #: Every kind of column specification.
 COLUMN_SPECS = (
     "reflux_ratio",
@@ -503,6 +511,18 @@ class _Structure:
         if direct.count(True) != 1 or "reflux_rate" in self.spec_kinds:
             return None
         return direct.index(False)
+
+    @property
+    def restarts(self) -> bool:
+        """Whether to try other reflux ratios for the first column."""
+        products = all(kind in _PRODUCT_SPECS for kind in self.spec_kinds)
+        return (
+            len(self.spec_kinds) == 2
+            and products
+            and self.has_condenser
+            and self.has_reboiler
+            and not self.reacting
+        )
 
     @property
     def n_unknowns(self) -> int:
@@ -1535,6 +1555,7 @@ class _March(NamedTuple):
     low: Array  # largest rate known to be too small for the specification, and its value
     high: Array  # smallest rate known to be too large for the specification, and its value
     scan: _Scan
+    shift: Array  # how many other reflux ratios have been tried
     done: Array
     failed: Array
 
@@ -1762,6 +1783,9 @@ def _solve(
                 "reflux_ratio": ratio,
                 "distillate_rate": top,
             }
+        if st.restarts:
+            ratio = fixed["traffic"]["reflux_ratio"] * reflux_factors[m.shift]
+            changed["traffic"] = {**fixed["traffic"], "reflux_ratio": ratio}
         if st.reacting:
             # A fast reaction reaches equilibrium long before the full volume, so equal
             # steps in the logarithm of the volume are about equally hard.
@@ -1777,6 +1801,28 @@ def _solve(
                 partial(jnp.where, m.hot), converted["traffic"], fixed["traffic"]
             )
         return {**fixed, **changed}
+
+    def restart(m: _March) -> _March:
+        """Start again from a column with another reflux ratio, and keep the closest one."""
+        miss = jnp.max(jnp.abs(measures(m.accepted, fixed) - targets))
+        nearer = m.relaxed & (miss < m.scan.miss)
+        closest = jnp.where(nearer, m.accepted, m.scan.closest)
+        least = jnp.where(nearer, miss, m.scan.miss)
+        last = m.shift + 1 >= reflux_factors.size
+        return m._replace(
+            u=closest,
+            accepted=closest,
+            relaxing=jnp.asarray(True),
+            restarted=jnp.asarray(True),
+            rate=jnp.asarray(1e-2),
+            reached=zero,
+            goal=one,
+            stride=one,
+            tries=jnp.asarray(0),
+            shift=jnp.minimum(m.shift + 1, reflux_factors.size - 1),
+            failed=last,
+            scan=m.scan._replace(closest=closest, miss=least),
+        )
 
     def arrive(m: _March, th: dict[str, Any]) -> _March:
         """Go on from a converged column: to the specifications, or closer to them."""
@@ -1806,6 +1852,7 @@ def _solve(
         return after if st.scans is None else survey(m, after, measures(m.u, th)[sought])
 
     by_rate = "reflux_ratio" in st.spec_kinds
+    reflux_factors = jnp.asarray((1.0, *_OTHER_REFLUX))
     sought = st.scans or 0
     target = zero if st.scans is None else targets[sought]
 
@@ -2036,6 +2083,9 @@ def _solve(
             if st.scans is not None:
                 lost = m.scan.calm & ((rate > 1e3) | (m.scan.spent >= 25))
                 after = jax.tree_util.tree_map(partial(jnp.where, lost), look(m), after)
+            if st.restarts:
+                lost = after.failed & m.relaxed
+                after = jax.tree_util.tree_map(partial(jnp.where, lost), restart(m), after)
             return after
 
         def track(_: None) -> _March:
@@ -2087,6 +2137,8 @@ def _solve(
                 # the path ends. A column with a set rate and ratio still converges, though.
                 search = (m.scan.side > 0) | (m.relaxed & (stride < 0.1))
                 retry = jax.tree_util.tree_map(partial(jnp.where, search), look(m), retry)
+            if st.restarts:
+                retry = jax.tree_util.tree_map(partial(jnp.where, retry.failed), restart(m), retry)
             return jax.tree_util.tree_map(
                 partial(jnp.where, good), m._replace(u=u, tries=tries), retry
             )
@@ -2142,6 +2194,7 @@ def _solve(
             kept=rate,
             low=jnp.stack([fixed["f_total"] - _liquid_fed(pkg, feeds), jnp.asarray(jnp.nan)]),
             high=jnp.stack([fixed["f_total"], jnp.asarray(jnp.nan)]),
+            shift=jnp.asarray(0),
             scan=_Scan(
                 side=jnp.asarray(0),
                 place=zero,
@@ -2449,7 +2502,10 @@ def rigorous_column(
     }
 
     _check_request(theta, st)
-
+    enters = jnp.asarray(True)
+    for stream, j in zip(feed_streams, st.feed_stages, strict=True):
+        ok = feed_enters(stream.p, p_prof[j]) | (stream.total <= 0.0)
+        enters &= require(ok, f"the feed on stage {j + 1}: {FEED_BELOW_STAGE}")
     raw_volumes = jnp.asarray(reaction_volumes, dtype=float)
     volumes = raw_volumes
     if volumes.ndim == 0:
@@ -2486,7 +2542,7 @@ def rigorous_column(
     solver = partial(_solve, st=st, tol=tol, max_iter=max_iter, linear_solver=linear_solver)
     u_star, solve_report = primal_call(solver, (theta, canon, hints))
     u_star = _attach_derivative(u_star, theta, solve_report.converged, st, linear_solver)
-    valid = jnp.all(jnp.isfinite(raw_volumes)) & jnp.all(raw_volumes >= 0)
+    valid = enters & jnp.all(jnp.isfinite(raw_volumes)) & jnp.all(raw_volumes >= 0)
     if reactions is not None:
         valid &= reaction_parameter_validity(reactions)
         if reactions.phase == "vapor" and condenser == "total":
@@ -2634,7 +2690,10 @@ def _closest_column(u: Array, theta: dict[str, Any], st: _Structure) -> str:
             measure = jax.nn.sigmoid(measure)
         elif kind in ("recovery", "component_flow"):
             measure = jnp.exp(measure)
-        made.append(f"{kind} {float(measure):.6g} instead of {float(target):.6g}")
+        digits = 6
+        while digits < 12 and f"{float(measure):.{digits}g}" == f"{float(target):.{digits}g}":
+            digits += 1
+        made.append(f"{kind} {float(measure):.{digits}g} instead of {float(target):.{digits}g}")
     ratio = float(jnp.sum(liq[0]) / jnp.sum(v[0]))
     reflux = f", at a reflux ratio of {ratio:.3g}" if st.has_condenser else ""
     closest = f"The closest column makes {' and '.join(made)}{reflux}."
@@ -2642,6 +2701,12 @@ def _closest_column(u: Array, theta: dict[str, Any], st: _Structure) -> str:
         closest += (
             " The energy balance nearly fixes one duty from the other, so set only one of them, "
             "with a reflux ratio or a product rate."
+        )
+    elif st.restarts and len(set(st.spec_products)) == 1:
+        closest += (
+            f" If little else gets into the {st.spec_products[0]}, its recovery and its purity "
+            "nearly fix each other. Then set only one of them, with a reflux ratio or a product "
+            "rate."
         )
     return closest
 

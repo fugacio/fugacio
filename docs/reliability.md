@@ -57,9 +57,9 @@ valve(feed, 30e5)
 jax.jit(lambda p: valve(feed, p).t)(30e5)  # nan
 ```
 
-The operating limits are the ones you'd expect. A valve, mixer, drum, or turbine can't raise the pressure, and a pump or compressor can't lower it. A pump can't take in vapor, and split fractions must lie between 0 and 1 and add up to 1.
+The operating limits are the ones you'd expect. A valve, mixer, drum, or turbine can't raise the pressure, and a pump or compressor can't lower it. A column feed needs at least the pressure of its stage. A pump can't take in vapor, and split fractions must lie between 0 and 1 and add up to 1.
 
-Some results are right as far as they go, but come with a caveat, such as a liquid that would split again or a time step that's too long. Those give a warning, and every warning from Fugacio is a `FugacioWarning`. To treat them all as errors, call `warnings.simplefilter("error", FugacioWarning)`.
+Some results are right as far as they go, but come with a caveat, such as a liquid that would split again, a time step that's too long, or a temperature of 25 K that was probably meant in °C. Those give a warning, and every warning from Fugacio is a `FugacioWarning`. To treat them all as errors, call `warnings.simplefilter("error", FugacioWarning)`.
 
 Columns, reactors, and heat exchangers follow the same contract. Where a unit accepts `check=False`, it returns its best attempt for you to diagnose, so look at its `report` before you use the numbers.
 

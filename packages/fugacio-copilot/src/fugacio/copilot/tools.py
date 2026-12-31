@@ -31,6 +31,7 @@ from fugacio.copilot.registry import JsonDict, ToolSpec, check_arguments, unit_n
 from fugacio.copilot.saft_tools import saft_tool_specs
 from fugacio.copilot.steam_tools import steam_tool_specs
 from fugacio.copilot.unit_tools import unit_tool_specs
+from fugacio.sim import UnlikelyStateWarning
 from fugacio.thermo.diagnostics import FugacioWarning
 
 
@@ -123,6 +124,8 @@ def call_tool(
         result = {**result, "check_units": notes}
     cautions = []
     for w in caught:
+        if notes and issubclass(w.category, UnlikelyStateWarning):
+            continue  # The notes say the same, and name the argument.
         if issubclass(w.category, FugacioWarning):
             cautions.append(str(w.message))
         else:

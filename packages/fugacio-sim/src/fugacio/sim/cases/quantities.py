@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import json
 import math
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -356,6 +357,18 @@ def expected_unit(dimension: Dimension, *, difference: bool = False) -> str:
     return f"expected {name}" + (f" in {', '.join(symbols)}" if symbols else "")
 
 
+def _basis_hint(symbol: Any, dimension: Dimension) -> str:
+    """Explain a unit whose likeliest substitute would change what the number means."""
+    text = symbol.lower().replace(" ", "") if isinstance(symbol, str) else ""
+    if dimension == PRESSURE and re.search(r"g\)?$|gauge", text) and not text.endswith("kg"):
+        return "; pressures are absolute, so add the atmospheric pressure to a gauge one"
+    if dimension == FLOW and re.match(r"(k|m)?g/|t/|tonnes?/|lbm?/", text):
+        return "; flows are molar, so divide a mass flow by the molar mass"
+    if dimension == FLOW and re.match(r"n?m3/|l/|s?cf|gpm|bbl/", text):
+        return "; flows are molar, so convert a volume flow with the molar volume"
+    return ""
+
+
 def quantity(
     value: Any,
     dimension: Dimension,
@@ -387,7 +400,7 @@ def quantity(
     data = object_fields(value, path, allowed=("value", "unit"), required=("value", "unit"))
     suitable = _suitable_units(dimension, difference=difference)
     if not isinstance(data["unit"], str) or data["unit"] not in suitable:
-        hint = closest(data["unit"], suitable).rstrip(".")
+        hint = _basis_hint(data["unit"], dimension) or closest(data["unit"], suitable).rstrip(".")
         raise CaseValidationError(path + ".unit", f"{wanted}, not {shown(data['unit'])}{hint}")
     unit = UNITS[data["unit"]]
     return number(

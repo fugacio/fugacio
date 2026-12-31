@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from fugacio.sim.cases import CaseValidationError, ProcessCase
+from fugacio.sim.cases import CaseRunner, CaseValidationError, ProcessCase
 from fugacio.sim.cases.examples import EXAMPLES, example_case
 from fugacio.sim.cases.jsonio import loads
 from fugacio.sim.cases.quantities import FLOW, TEMPERATURE, quantity
@@ -236,7 +236,19 @@ def test_every_damaged_field_gives_an_error_that_names_it(name):
             ("feeds", "feed", "pressure", "unit"),
             "barg",
             "feeds.feed.pressure.unit: expected a pressure in Pa, kPa, MPa, bar, atm, psi, "
-            'not "barg"; did you mean "bar"?',
+            'not "barg"; pressures are absolute, so add the atmospheric pressure to a gauge one',
+        ),
+        (
+            ("feeds", "feed", "flow", "unit"),
+            "kg/h",
+            "feeds.feed.flow.unit: expected a molar flow in mol/s, mol/h, kmol/s, kmol/h, "
+            'not "kg/h"; flows are molar, so divide a mass flow by the molar mass',
+        ),
+        (
+            ("feeds", "feed", "flow", "unit"),
+            "kmol/hr",
+            "feeds.feed.flow.unit: expected a molar flow in mol/s, mol/h, kmol/s, kmol/h, "
+            'not "kmol/hr"; did you mean',
         ),
         (
             ("units", 0, "kind"),
@@ -286,3 +298,11 @@ def test_messages_name_the_place_and_the_accepted_values(path, value, message):
     with pytest.raises(CaseValidationError) as error:
         ProcessCase.from_dict(document)
     assert str(error.value).startswith(message)
+
+
+def test_a_report_points_out_states_in_another_unit():
+    document = example_case().to_dict()
+    document["feeds"]["feed"]["pressure"] = {"value": 1.5, "unit": "Pa"}
+    text = CaseRunner(ProcessCase.from_dict(document)).run().markdown()
+    assert "These states are unlikely. Check the units of the inputs:" in text
+    assert "unlikely" not in CaseRunner(example_case()).run().markdown()

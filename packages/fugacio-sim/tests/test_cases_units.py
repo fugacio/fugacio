@@ -141,9 +141,9 @@ def test_draw_ratio_above_one_and_a_feed_below_its_stage_pressure():
             "side_draws": [{"stage": 6, "phase": "liquid", "ratio": 1.5}],
         },
     }
+    assert solve(case(LIGHT, unit, t=320, p=8e5, z=[0.4, 0.35, 0.25]))["accepted"]
     run = solve(case(LIGHT, unit, t=320, p=7e5, z=[0.4, 0.35, 0.25]))
     limits = run["checks"]["unit_operating_limits"]
-    assert run["checks"]["numerical"]["accepted"], run["checks"]
     assert not run["accepted"] and not limits["accepted"]
     assert "pressure of its stage" in limits["units"]["unit"]["issues"][0]
 
@@ -326,3 +326,23 @@ def test_gamma_phi_options_reach_the_package():
     options["eos"] = "pr78"
     with pytest.raises(CaseValidationError, match=r'options\.eos: unknown value "pr78"'):
         ProcessCase.from_dict(document)
+
+
+def test_an_exchanger_whose_curves_cross_between_its_ends_breaks_a_limit():
+    def settings(**extra):
+        return {"min_approach": q(10, "delta_degC"), **extra}
+
+    unit = {"kind": "heat_exchanger", "outlets": ["cooled", "steam"], "settings": settings()}
+    document = case(["water"], unit, t=300, p=1e5, z=[1.0])
+    document["feeds"]["gas"] = {
+        "flow": q(40, "mol/s"),
+        "z": [1.0],
+        "temperature": q(600, "K"),
+        "pressure": q(0.2, "bar"),
+    }
+    document["units"][0]["inlets"] = ["gas", "feed"]
+    assert solve(document)["accepted"]
+    document["units"][0]["settings"] = settings(zones=1)
+    run = solve(document)
+    (issue,) = run["checks"]["unit_operating_limits"]["units"]["unit"]["issues"]
+    assert "K below the cold side" in issue and not run["accepted"]

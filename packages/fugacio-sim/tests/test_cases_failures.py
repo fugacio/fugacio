@@ -178,3 +178,13 @@ def test_the_unit_that_fails_first_is_named_with_its_limit():
     assert "heater" not in reason
     reports = run.to_dict()["checks"]["numerical"]["reports"]
     assert all(r["converged"] == (r["status"] == "converged") for r in reports.values())
+
+
+def test_a_comparison_names_what_else_differs():
+    case = example_case().to_dict()
+    first = CaseRunner(ProcessCase.from_dict(case)).run()
+    assert "The runs differ" not in render_artifact(compare_runs(first, first))
+    case["property_package"] = {"method": "srk"}
+    second = CaseRunner(ProcessCase.from_dict(case)).run()
+    report = render_artifact(compare_runs(first, second))
+    assert "The runs differ in their property package." in report
