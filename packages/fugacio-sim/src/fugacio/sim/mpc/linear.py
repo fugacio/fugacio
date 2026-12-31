@@ -41,6 +41,7 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 from jax.scipy.linalg import expm
 
@@ -97,7 +98,9 @@ def c2d(ss: StateSpace, dt: ArrayLike, *, method: str = "zoh") -> StateSpace:
     upper = jnp.concatenate([a, b], axis=1)
     lower = jnp.zeros((m, n + m))
     block = jnp.concatenate([upper, lower], axis=0)
-    phi = expm(block * jnp.asarray(dt, dtype=float))
+    # The default of 16 squarings gives NaN once a time constant is a few hundred thousand
+    # times shorter than the sample time.
+    phi = expm(block * jnp.asarray(dt, dtype=float), max_squarings=60)
     ad = phi[:n, :n]
     bd = phi[:n, n:]
     return StateSpace(
@@ -554,6 +557,11 @@ def linear_mpc(
             "the model needs matrices of shapes (n, n), (n, m), (p, n), and (p, m), "
             f"got {a.shape}, {b.shape}, {c.shape}, and {d.shape}"
         )
+    for matrix in (a, b, c, d):
+        if _is_concrete(matrix) and not np.all(np.isfinite(np.asarray(matrix))):
+            raise ValueError(
+                "the discrete model isn't finite; check the model's matrices and the sample time"
+            )
     nc = horizon if control_horizon is None else int(control_horizon)
     if not 1 <= nc <= horizon:
         raise ValueError("control_horizon must be between 1 and horizon")

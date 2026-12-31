@@ -9,6 +9,7 @@ differences, including the active-set case where a bound switches a sensitivity 
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from fugacio.sim.dynamics import integrate
@@ -415,3 +416,51 @@ def test_a_start_that_is_not_finite_is_named():
     result = minimize(lambda x, _: jnp.sum(jnp.log(x) ** 2), jnp.array([-1.0]))
     with pytest.raises(ConvergenceError, match="isn't finite at the starting point"):
         result.check()
+
+
+@pytest.mark.parametrize("method", ["bfgs", "newton"])
+@pytest.mark.parametrize("start", [(0.0, 0.0), (1e5, 0.0), (1e5, 1.0)])
+def test_variables_of_unknown_scale_are_all_optimized(method, start):
+    # The curvature along y is 1e18 times that along q, so a model with one curvature for
+    # both stops q where it starts, with a step that looks converged.
+    def cost(x, theta):
+        q, y = x["q"] / 1e6 - 3.0, x["y"] / 1e-3 - 2.0
+        return q**2 + y**2 + q * y
+
+    x0 = {"q": jnp.asarray(start[0]), "y": jnp.asarray(start[1])}
+    result = minimize(cost, x0, method=method)
+    assert bool(result.report.converged)
+    assert float(result.x["q"]) == pytest.approx(3e6, rel=1e-3)
+    assert float(result.x["y"]) == pytest.approx(2e-3, rel=1e-3)
+
+
+@pytest.mark.parametrize("constrained", [False, True])
+def test_badly_scaled_problems_never_converge_falsely(constrained):
+    rng = np.random.default_rng(3)
+
+    def cost(x, theta):
+        hessian, center, size, _, _ = theta
+        z = x / size - center
+        return 0.5 * z @ hessian @ z + 0.1 * jnp.sum(z**4)
+
+    def balance(x, theta):
+        _, _, size, row, total = theta
+        return jnp.atleast_1d(row @ (x / size) - total)
+
+    kwargs = {"eq_constraints": balance} if constrained else {}
+    rough = jax.jit(lambda x, theta: minimize(cost, x, theta, **kwargs))
+    exact = jax.jit(lambda x, theta: minimize(cost, x, theta, method="newton", **kwargs))
+    converged = 0
+    for _ in range(40):
+        root = rng.normal(size=(4, 4))
+        center, size = 2.0 * rng.normal(size=4), 10.0 ** rng.uniform(-6.0, 6.0, 4)
+        row = rng.normal(size=4)
+        theta = (root @ root.T + 0.3 * np.eye(4), center, size, row, row @ center + rng.normal())
+        far = size * rng.normal(size=4) * 10.0 ** rng.uniform(-1.0, 2.0, 4)
+        x0 = jnp.asarray(np.where(rng.random(4) < 0.6, 0.0, far))
+        first, second = rough(x0, theta), exact(x0, theta)
+        assert bool(second.report.converged)
+        if bool(first.report.converged):
+            converged += 1
+            assert float(first.fun) == pytest.approx(float(second.fun), abs=1e-4)
+    assert converged >= 36

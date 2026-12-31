@@ -37,6 +37,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim import unit_limits as limits
 from fugacio.sim.numerics import clamp
 from fugacio.sim.properties import (
     Model,
@@ -57,6 +58,11 @@ Controls = Mapping[str, Array]
 
 #: Weir constant of Francis' formula, ``Q = 1.84 L h^1.5`` (m^0.5/s).
 _WEIR = 1.84
+
+#: Shortest time (s) in which a pump can empty a holdup. An empty tank then passes on what
+#: flows in. A pump that stopped at exactly zero holdup would leave an implicit method without a
+#: solution, because the tank would neither keep the inflow nor pump it away.
+_EMPTYING = 1e-3
 
 
 class UnitStep(NamedTuple):
@@ -112,7 +118,28 @@ def _initial(value: ArrayLike | None, components: tuple[str, ...], default: Arra
     v = jnp.asarray(value, dtype=float)
     if v.shape != (size,):
         raise ValueError(f"the initial state must have shape ({size},), got shape {v.shape}")
-    return v
+    ok = limits.require(jnp.all(v >= 0.0), "an initial amount can't be negative")
+    return jnp.where(ok, v, jnp.nan)
+
+
+def _sizes(unit: Any, positive: tuple[str, ...], not_negative: tuple[str, ...] = ()) -> None:
+    """Raise a `ValueError` for a concrete size of ``unit`` that can't exist."""
+    for field_name in (*positive, *not_negative):
+        value = getattr(unit, field_name)
+        if value is None:
+            continue
+        value = jnp.asarray(value, dtype=float)
+        zero_too = field_name in not_negative
+        limits.require(
+            jnp.all(value >= 0.0) if zero_too else jnp.all(value > 0.0),
+            f"{field_name} of unit {unit.name!r} "
+            + ("can't be negative" if zero_too else "must be positive"),
+        )
+
+
+def _pumped(wanted: Array, holdup: Array) -> Array:
+    """Flow that a pump draws, which can't empty the holdup faster than in ``_EMPTYING``."""
+    return clamp(jnp.minimum(wanted, holdup / _EMPTYING), 0.0)
 
 
 def _root(x: Array) -> Array:
@@ -194,9 +221,10 @@ class LevelTank(DynamicUnit):
     inferred from the holdup volume and the tank cross-sectional ``area`` using the
     real liquid density.
 
-    An empty tank has no level, and nothing leaves it until more flows in. The integration
-    step in which a pump runs it dry can overdraw it by up to that step's flow, which
-    leaves a slightly negative state. The material balance still closes.
+    An empty tank has no level, and only what flows in can leave it. With an explicit method,
+    the integration step in which a pump runs it dry can overdraw it by up to that step's flow,
+    which leaves a slightly negative state. The material balance still closes. The implicit
+    methods don't overdraw it.
 
     A tank with a ``height`` (m) overflows above it, over a weir of ``weir_length`` (m), and
     then has a second outlet for the overflow. The head over the weir settles within
@@ -224,6 +252,7 @@ class LevelTank(DynamicUnit):
 
     def __post_init__(self) -> None:
         _one_of("outlet", self.outlet, ("pump", "valve"))
+        _sizes(self, ("area", "t", "p", "height", "weir_length"), ("valve_cv",))
         _warm_components(self.components)
 
     @property
@@ -271,7 +300,7 @@ class LevelTank(DynamicUnit):
         level = volume / jnp.asarray(self.area)
 
         if self.outlet == "pump":
-            f_out = _control(controls, "flow", self.flow_setpoint)
+            f_out = _pumped(_control(controls, "flow", self.flow_setpoint), total)
         else:
             opening = clamp(_control(controls, "opening", 0.0), 0.0, 1.0)
             f_out = jnp.asarray(self.valve_cv) * opening * _root(level) / v_molar
@@ -322,9 +351,17 @@ class MixingTank(DynamicUnit):
     p: ArrayLike = 101325.0
     x0: Array | None = field(default=None)
 
+    def __post_init__(self) -> None:
+        _sizes(self, ("holdup", "t", "p"))
+
     def initial_state(self) -> Array:
         """Return ``x0``, or equal mole fractions."""
-        return _initial(self.x0, self.components, 1.0 / len(self.components))
+        x = _initial(self.x0, self.components, 1.0 / len(self.components))
+        ok = limits.require(
+            jnp.abs(jnp.sum(x) - 1.0) <= 1e-6,
+            f"x0 of unit {self.name!r} must be mole fractions that sum to one",
+        )
+        return jnp.where(ok, x, jnp.nan)
 
     def measured(self, state: Array) -> dict[str, Array]:
         """Return the measurements that controllers can read."""
@@ -388,6 +425,7 @@ class ThermalMass(DynamicUnit):
 
     def __post_init__(self) -> None:
         _one_of("phase", self.phase, ("liquid", "vapor"))
+        _sizes(self, ("holdup", "p", "t0", "t_ambient"), ("ua",))
         _warm_components(self.components)
 
     @property
@@ -476,6 +514,9 @@ class DynamicCSTR(DynamicUnit):
     c0: Array | None = field(default=None)
     t0: ArrayLike = 298.15
     feedthrough: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _sizes(self, ("volume", "rho_cp", "t0", "jacket_t", "p"), ("q", "ua"))
 
     @property
     def manipulated(self) -> tuple[str, ...]:
@@ -582,6 +623,7 @@ class GasReceiver(DynamicUnit):
 
     def __post_init__(self) -> None:
         _one_of("outlet", self.outlet, ("valve", "flow"))
+        _sizes(self, ("volume", "t"), ("valve_cv", "p_down"))
 
     @property
     def manipulated(self) -> tuple[str, ...]:
@@ -615,7 +657,7 @@ class GasReceiver(DynamicUnit):
         pressure = total * R * jnp.asarray(self.t) / jnp.asarray(self.volume)
 
         if self.outlet == "flow":
-            f_out = _control(controls, "flow", self.flow_setpoint)
+            f_out = _pumped(_control(controls, "flow", self.flow_setpoint), total)
         else:
             opening = clamp(_control(controls, "opening", 0.0), 0.0, 1.0)
             f_out = jnp.asarray(self.valve_cv) * opening * _root(pressure - self.p_down)
@@ -669,6 +711,7 @@ class DynamicFlash(DynamicUnit):
     feedthrough: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        _sizes(self, ("t", "p"))
         _warm_components(self.components)
 
     @property
@@ -703,8 +746,10 @@ class DynamicFlash(DynamicUnit):
         y = pkg.flash_pt(jnp.asarray(self.t), jnp.asarray(self.p), x).y
         v_draw = clamp(_control(controls, "vapor_draw", self.vapor_draw), 0.0)
         l_draw = clamp(_control(controls, "liquid_draw", self.liquid_draw), 0.0)
-        holds = jnp.where(total > 0.0, 1.0, 0.0)  # nothing leaves an empty drum
-        v_draw, l_draw = holds * v_draw, holds * l_draw
+        # Nothing leaves an empty drum, and both draws fall off together as it empties.
+        drawn = v_draw + l_draw
+        share = _pumped(drawn, total) / jnp.where(drawn > 0.0, drawn, 1.0)
+        v_draw, l_draw = share * v_draw, share * l_draw
         # A vapor that isn't drawn can't affect the balance, even if it doesn't exist.
         boiled = jnp.where(v_draw > 0.0, v_draw * y, 0.0)
         dm = _sum_inlets(inlets, self.components) - boiled - l_draw * x

@@ -226,11 +226,27 @@ def _outward(size: Array) -> Array:
 # --------------------------------------------------------------------------- #
 # Sequential quadratic programming
 # --------------------------------------------------------------------------- #
+# Smallest curvature that's told from zero, relative to the largest one.
+_FLATTEST = 1e-20
+# Longest step that measures a curvature, relative to the size of the variable.
+_PROBE = 1e-3
+# A slope that has fallen this far, relative to its largest value, has vanished.
+_VANISHED = 1e-5
+# Largest slope, relative to the constraint forces, that counts as balanced by them.
+_BALANCED = 1e-3
+
+
 class _State(NamedTuple):
     y: Array  # scaled variables
     at: _Point
     hessian: Array  # quasi-Newton model of the Lagrangian's Hessian
     fresh: Array  # whether that model is still the initial multiple of the identity
+    restarted: Array  # whether the model was reduced to its diagonal, after a failed search
+    doubtful: Array  # whether the search failed from here, with steep variables left
+    peak: Array  # largest slope of the Lagrangian seen along each variable
+    queue: Array  # variables along which the curvature remains to be measured here
+    probe: Array  # length of the step that measures it, or 0 before the first one
+    checked: Array  # whether that has been done here
     lam: Array  # multipliers of the scaled constraints
     penalty: Array  # weight of each constraint in the merit function
     relax: Array  # price of relaxing the linearized constraints
@@ -281,10 +297,18 @@ def _quadratic_step(
     # A model without curvature would otherwise send the step to infinity.
     reach = 10.0 * jnp.maximum(jnp.abs(y), 1.0)
     below, above = jnp.maximum(lower - y, -reach), jnp.minimum(upper - y, reach)
+    # Curvatures many orders of magnitude apart are more than the solver can resolve, so
+    # give every variable about the same one.
+    curvature = jnp.diag(hessian)
+    size = 1.0 / jnp.sqrt(jnp.maximum(curvature, _FLATTEST * jnp.max(curvature)))
+    size = size / jnp.min(size)
+    p = p.at[:n, :n].set(hessian * jnp.outer(size, size))
+    rows = rows.at[:m, :n].set(at.jac * size)
+    below, above = below / size, above / size
     low = jnp.concatenate([jnp.where(equality, -at.c, -jnp.inf), below, jnp.zeros(1)])
     high = jnp.concatenate([-at.c, above, jnp.ones(1)])
-    solved = solve_qp_canonical(p, jnp.append(at.g, relax), rows, low, high, tol=1e-9)
-    step = jnp.clip(solved.x[:n], lower - y, upper - y)
+    solved = solve_qp_canonical(p, jnp.append(at.g * size, relax), rows, low, high, tol=1e-9)
+    step = jnp.clip(solved.x[:n] * size, lower - y, upper - y)
     # A solution that's merely good still makes a good step.
     usable = solved.report.converged | (solved.report.residual_norm <= 1e-5)
     return step, solved.multipliers[:m], jnp.clip(solved.x[n], 0.0, 1.0), usable
@@ -319,11 +343,26 @@ def _quasi_newton(hessian: Array, fresh: Array, s: Array, change: Array) -> Arra
 
 
 @jax.jit
+def _measured(hessian: Array, j: Array, column: Array, last: Array) -> Array:
+    """The model with a measured row and column ``j``, made convex after the ``last`` one."""
+    updated = hessian.at[:, j].set(column).at[j, :].set(column)
+    return jnp.where(last, _convexify(updated), updated)
+
+
+@jax.jit
 def _convexify(hessian: Array) -> Array:
-    """The nearest matrix with the same eigenvectors and usefully positive curvature."""
-    values, vectors = jnp.linalg.eigh(0.5 * (hessian + hessian.T))
+    """A similar matrix with usefully positive curvature in every direction."""
+    hessian = 0.5 * (hessian + hessian.T)
+    # Make the largest entry of each row 1 first, so that the floor doesn't depend on the
+    # units of the variables.
+    size = jnp.ones(hessian.shape[0])
+    for _ in range(8):
+        largest = jnp.max(jnp.abs(hessian) / jnp.outer(size, size), axis=1)
+        size = size * jnp.sqrt(jnp.where(largest > 0.0, largest, 1.0))
+    values, vectors = jnp.linalg.eigh(hessian / jnp.outer(size, size))
     floor = 1e-8 * jnp.maximum(jnp.max(jnp.abs(values)), 1e-8)
-    return (vectors * jnp.maximum(jnp.abs(values), floor)) @ vectors.T
+    model = (vectors * jnp.maximum(jnp.abs(values), floor)) @ vectors.T
+    return model * jnp.outer(size, size)
 
 
 def _sqp(
@@ -345,9 +384,9 @@ def _sqp(
         """A model that sends the first step about a tenth of a characteristic size."""
         return jnp.eye(n) * jnp.maximum(10.0 * jnp.max(jnp.abs(g)), 1e-8)
 
-    def begin(state: _State) -> tuple[Array, Array, Array, _State]:
+    def begin(state: _State) -> tuple[Array, Array, Array, Array, _State]:
         """Solve the quadratic model, and test the current point with its multipliers."""
-        y, at = state.y, state.at
+        y, at, before = state.y, state.at, state
         model = state.hessian if exact is None else _convexify(exact(y, state.lam))
         step, lam, relax, usable = _quadratic_step(
             y, at, model, lower, upper, equality, state.relax
@@ -363,6 +402,19 @@ def _sqp(
         resolved = jnp.abs(gain) <= 1e-13 * (1.0 + jnp.abs(at.f))
         settled = (jnp.max(jnp.abs(step)) <= tol) | resolved
         done = usable & (feasibility <= tol) & (stationarity <= np.sqrt(tol)) & settled
+        # A step can also be short because the model takes the curvature of one variable for
+        # that of another. That shows in a slope that never fell, or in one that isn't small
+        # next to the constraint forces that should balance it.
+        pinned = ((y <= lower) & (slope > 0.0)) | ((y >= upper) & (slope < 0.0))
+        peak = jnp.maximum(state.peak, jnp.abs(slope))
+        forces = jnp.abs(at.jac.T) @ jnp.abs(lam)
+        unbalanced = (forces > 0.0) & (jnp.abs(slope) > _BALANCED * forces)
+        steep = ~pinned & ((jnp.abs(slope) > _VANISHED * peak) | unbalanced)
+        unsure = jnp.any(steep) & ~state.checked & (exact is None)
+        measuring = jnp.any(state.queue)
+        queue = jnp.where((done | state.doubtful) & unsure, steep, False)
+        queue = jnp.where(measuring, state.queue, queue)
+        done = done & ~jnp.any(queue)
         hopeless = settled & (feasibility > tol) & (relax > 1e-3) & (state.relax >= 1e6)
         penalty = jnp.maximum(jnp.abs(lam), 0.5 * (state.penalty + jnp.abs(lam)))
         descent = jnp.vdot(at.g, step) - (1.0 - relax) * jnp.vdot(penalty, short)
@@ -372,6 +424,7 @@ def _sqp(
             # Relaxing is a last resort, so raise its price until it stops.
             relax=jnp.where(relax > 1e-3, jnp.minimum(10.0 * state.relax, 1e10), state.relax),
             hopeless=usable & hopeless,
+            peak=jnp.where(usable, peak, state.peak),
             errors=jnp.stack([stationarity, feasibility]),
             step=jnp.max(jnp.abs(step)),
         )
@@ -379,10 +432,45 @@ def _sqp(
         plain = jnp.clip(y - at.g / initial_model(at.g)[0, 0], lower, upper) - y
         step = jnp.where(usable, step, plain)
         descent = jnp.where(usable, descent, jnp.vdot(at.g, plain))
-        return step, descent, done, state
+        # Nothing but the queue changes until the last curvature is known.
+        state = jax.tree_util.tree_map(
+            lambda new, old: jnp.where(measuring, old, new), state, before
+        )
+        j = jnp.argmax(queue)
+        slope = (at.g + at.jac.T @ state.lam)[j]
+        first = jnp.minimum(jnp.abs(slope) / model[j, j], _PROBE * jnp.maximum(jnp.abs(y[j]), 1.0))
+        length = jnp.where(state.probe > 0.0, state.probe, first)
+        probe = jnp.zeros(n).at[j].set(jnp.where(slope > 0.0, -length, length))
+        step = jnp.where(jnp.any(queue), probe, step)
+        return step, descent, done, unsure, state._replace(queue=queue, probe=length)
 
-    def search(step: Array, descent: Array, done: Array, state: _State) -> _Trial:
-        """Back off from the full step until the merit function falls enough."""
+    def measure(state: _State, change: Array) -> _State:
+        """Put the change of the slopes over a probe into the model."""
+        j = jnp.argmax(state.queue)
+        slope = (state.at.g + state.at.jac.T @ state.lam)[j]
+        longest = _PROBE * jnp.maximum(jnp.abs(state.y[j]), 1.0)
+        finite = jnp.all(jnp.isfinite(change))
+        # A change that's lost in the roundoff of the slope says nothing.
+        clear = jnp.abs(change[j]) > 1e-6 * jnp.abs(slope)
+        settled = ~finite | clear | (state.probe >= longest)
+        queue = state.queue.at[j].set(~settled)
+        last = ~jnp.any(queue)
+        signed = jnp.where(slope > 0.0, -state.probe, state.probe)
+        known = _measured(state.hessian, j, change / signed, last)
+        use = settled & finite & jnp.all(jnp.isfinite(known))
+        return state._replace(
+            hessian=jnp.where(use, known, state.hessian),
+            queue=queue,
+            probe=jnp.where(settled, 0.0, jnp.minimum(1e4 * state.probe, longest)),
+            checked=last,
+            doubtful=jnp.asarray(False),
+        )
+
+    def search(step: Array, descent: Array, whole: Array, state: _State) -> _Trial:
+        """Back off from the full step until the merit function falls enough.
+
+        ``whole`` takes the step as it is.
+        """
 
         def merit(at: _Point) -> Array:
             return at.f + jnp.vdot(state.penalty, _violation(at.c, equality))
@@ -396,7 +484,7 @@ def _sqp(
             return _Trial(y, at, alpha, finite & enough, tries + 1)
 
         def unfinished(trial: _Trial) -> Array:
-            return ~trial.accepted & (trial.tries < _STEPS) & ~done
+            return ~trial.accepted & (trial.tries < _STEPS) & ~whole
 
         def shorten(trial: _Trial) -> _Trial:
             correct = (trial.tries == 1) & jnp.all(jnp.isfinite(trial.at.c)) if m else False
@@ -428,7 +516,7 @@ def _sqp(
             return attempt(trial.y, at, trial.alpha, trial.tries)
 
         # Most full steps are accepted, so find their slopes along with the value.
-        y = jnp.clip(jnp.where(done, state.y, state.y + step), lower, upper)
+        y = jnp.clip(state.y + step, lower, upper)
         first = attempt(y, evaluate(y), jnp.asarray(1.0), jnp.asarray(0))
         trial = while_loop(unfinished, shorten, first)
         shortened = trial.accepted & (trial.tries > 1)
@@ -440,23 +528,28 @@ def _sqp(
         return state.status == _RUNNING
 
     def advance(state: _State) -> _State:
-        step, descent, done, state = begin(state)
+        step, descent, done, unsure, state = begin(state)
+        probing = jnp.any(state.queue)
         if not is_traced(done) and bool(done):
             return state._replace(status=jnp.asarray(int(SolveStatus.CONVERGED)))
-        trial = search(step, descent, done, state)
-        moved = trial.accepted & ~done
+        trial = search(jnp.where(done, 0.0, step), descent, done | probing, state)
+        moved = trial.accepted & ~done & ~probing
         s = trial.y - state.y
         slope_change = (trial.at.g + trial.at.jac.T @ state.lam) - (
             state.at.g + state.at.jac.T @ state.lam
         )
+        measured = measure(state, slope_change)
         safe = jnp.where(moved, slope_change, 0.0)
         hessian = _quasi_newton(state.hessian, state.fresh, jnp.where(moved, s, 0.0), safe)
-        # A failed search means a poor model: start it over once before giving up. So does
-        # one from a feasible point that has to back off to within the tolerance, as at a kink.
+        # A failed search means a poor model: keep only its diagonal, and then measure what's
+        # in doubt, before giving up. So does a search from a feasible point that has to back
+        # off to within the tolerance, as at a kink.
         creeping = moved & (trial.alpha < 1.0) & (jnp.max(jnp.abs(s)) <= tol)
         creeping &= state.errors[1] <= tol
-        failed = ~moved | creeping
-        stuck = failed & (state.fresh | (exact is not None))
+        failed = (~moved | creeping) & ~probing
+        stuck = failed & (state.fresh | state.restarted | (exact is not None))
+        doubtful = stuck & unsure
+        stuck &= ~doubtful
         near = (state.errors[0] <= np.sqrt(tol)) & (state.errors[1] <= tol)
         i = state.iterations + 1
         status = jnp.where(i >= max_iter, int(SolveStatus.MAX_ITERATIONS), _RUNNING)
@@ -466,13 +559,19 @@ def _sqp(
         status = jnp.where(state.hopeless, int(SolveStatus.INFEASIBLE), status)
         status = jnp.where(done, int(SolveStatus.CONVERGED), status)
         at = jax.tree_util.tree_map(lambda new, old: jnp.where(moved, new, old), trial.at, state.at)
-        return state._replace(
+        following = state._replace(
             y=jnp.where(moved, trial.y, state.y),
             at=at,
-            hessian=jnp.where(failed, initial_model(at.g), hessian),
-            fresh=failed,
+            hessian=jnp.where(failed, jnp.diag(jnp.diag(state.hessian)), hessian),
+            fresh=state.fresh & ~moved,
+            restarted=failed,
+            doubtful=doubtful,
+            checked=state.checked & ~moved,
             status=status,
             iterations=jnp.where(done, state.iterations, i),
+        )
+        return jax.tree_util.tree_map(
+            lambda new, old: jnp.where(probing, new, old), measured, following
         )
 
     at = evaluate(y0)
@@ -486,6 +585,12 @@ def _sqp(
         at,
         initial_model(at.g),
         jnp.asarray(True),
+        jnp.asarray(False),
+        jnp.asarray(False),
+        jnp.zeros(n),
+        jnp.zeros(n, dtype=bool),
+        jnp.asarray(0.0),
+        jnp.asarray(False),
         jnp.zeros(m),
         jnp.zeros(m),
         jnp.asarray(1e3),

@@ -6,13 +6,13 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from fugacio.sim import Stream, heater, mix, splitter
+from fugacio.sim import Stream, continuation_solve, heater, mix, splitter
 from fugacio.sim.eo import EOFlowsheet, Heater
 from fugacio.sim.flowsheet import Flowsheet, tear_solve, tear_solve_with_info
 from fugacio.sim.models import package_for
 from fugacio.sim.optimize import argmin, minimize
 from fugacio.sim.properties import enthalpy_flow, molar_enthalpy, resolve_package, vapor_fraction
-from fugacio.thermo.diagnostics import ConvergenceError
+from fugacio.thermo.diagnostics import ConvergenceError, residual_report
 
 
 def test_accelerated_oscillatory_recycle_has_correct_sensitivity():
@@ -157,8 +157,6 @@ def test_single_phase_flash_drum_has_zero_temperature_sensitivity():
 
 
 def test_continuation_rejects_failed_trials_without_replacing_the_seed():
-    from fugacio.sim import continuation_solve
-    from fugacio.thermo.diagnostics import residual_report
 
     used = []
 
@@ -178,8 +176,6 @@ def test_continuation_rejects_failed_trials_without_replacing_the_seed():
 
 
 def test_continuation_never_labels_a_partial_path_as_success():
-    from fugacio.sim import continuation_solve
-    from fugacio.thermo.diagnostics import residual_report
 
     result = continuation_solve(
         lambda p, _: (p, residual_report(jnp.zeros(1))), 0.0, 1.0, max_steps=1, check=False
@@ -262,3 +258,16 @@ def test_stoichiometric_reactor_can_share_the_flowsheet_energy_reference():
     after = enthalpy_flow(result.outlet, model=pkg) + result.outlet.n @ hf
     assert float(after - before) == pytest.approx(0.0, abs=1e-3)
     assert result.outlet.t > feed.t
+
+
+def test_continuation_ends_at_the_target_itself():
+    seen = []
+
+    def solve(params, guess):
+        seen.append(params)
+        return guess, residual_report(jnp.zeros(1))
+
+    target = {"n": 1e-20, "p": 0.1}
+    continuation_solve(solve, {"n": 1.0, "p": 2e5}, target, guess=0.0)
+    assert float(seen[-1]["n"]) == 1e-20
+    assert float(seen[-1]["p"]) == 0.1

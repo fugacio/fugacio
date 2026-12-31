@@ -35,6 +35,7 @@ import jax
 import jax.numpy as jnp
 import jax.scipy.linalg
 from jax import Array
+from jax.scipy.linalg import expm
 
 from fugacio.sim.qp import _vector
 from fugacio.thermo._kernel import compile_function
@@ -125,7 +126,12 @@ def dare(
     (_, x), _ = jax.lax.scan(evaluate, (a - b @ gain, stage), None, length=_DOUBLINGS)
     # The doubled transition matrix vanishes only if the closed loop is stable.
     stable = jnp.max(jnp.abs(decay)) < 1e-6
-    return _nan_unless_solved(x, riccati_residual_discrete(a, b, q, r, x), (a, b, q, r), stable)
+    ok = stable & _positive_definite(r)
+    return _nan_unless_solved(x, riccati_residual_discrete(a, b, q, r, x), (a, b, q, r), ok)
+
+
+def _positive_definite(r: Array) -> Array:
+    return jnp.all(jnp.isfinite(jnp.linalg.cholesky(_symm(jax.lax.stop_gradient(r)))))
 
 
 def _nan_unless_solved(
@@ -230,7 +236,14 @@ def care(
     # identical states that don't interact have.
     basis, upper = jnp.linalg.qr(lhs)
     x = _symm(jax.scipy.linalg.solve_triangular(upper, basis.T @ rhs))
-    return _nan_unless_solved(x, riccati_residual_continuous(a, b, q, r, x), (a, b, q, r))
+    # Integrate the closed loop over the time that its fastest mode sets, and double it: the
+    # result vanishes only if every mode decays.
+    loop = jax.lax.stop_gradient(a - g @ x)
+    size = jnp.max(jnp.sum(jnp.abs(loop), axis=1))
+    decay = expm(loop / jnp.where(size > 0.0, size, 1.0))
+    decay, _ = jax.lax.scan(lambda f, _: (f @ f, None), decay, None, length=_DOUBLINGS)
+    ok = (jnp.max(jnp.abs(decay)) < 1e-6) & _positive_definite(r)
+    return _nan_unless_solved(x, riccati_residual_continuous(a, b, q, r, x), (a, b, q, r), ok)
 
 
 def lqr(

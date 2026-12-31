@@ -398,3 +398,11 @@ def test_streams_of_whole_numbers_exchange_heat() -> None:
         duty=5e3,
     )
     assert float(result.ua) == pytest.approx(float(exact.ua))
+
+
+def test_a_size_at_equal_inlet_temperatures_moves_no_heat():
+    names = ("propane", "n-pentane")
+    feed = Stream(jnp.array([5.0, 5.0]), jnp.asarray(330.0), jnp.asarray(8e5), names)
+    result = heat_exchanger(feed, feed, ua=100.0)
+    assert float(result.duty) == 0.0
+    assert float(result.hot_out.t) == pytest.approx(330.0, abs=1e-6)

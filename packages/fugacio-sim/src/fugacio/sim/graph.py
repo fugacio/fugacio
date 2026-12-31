@@ -103,8 +103,20 @@ def connection_edges(
                 )
             producer[name] = i
     edges = []
+    consumer: dict[str, str] = {}
     for i, (unit, inputs, _) in enumerate(connections):
         for name in inputs:
+            if name in consumer:
+                both = (
+                    f"unit {unit!r} twice"
+                    if consumer[name] == unit
+                    else (f"both units {consumer[name]!r} and {unit!r}")
+                )
+                raise ValueError(
+                    f"stream {name!r} feeds {both}, which would use its material twice; "
+                    "divide it with a splitter"
+                )
+            consumer[name] = unit
             if name in producer:
                 edges.append((producer[name], i, name))
             elif name not in feeds:

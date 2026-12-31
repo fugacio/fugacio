@@ -279,7 +279,9 @@ class EOFlowsheet:
         graph = ProcessGraph(
             tuple(self.feeds),
             tuple(
-                ProcessUnit(str(i), block.forward, block.inlets, block.outlets)
+                ProcessUnit(
+                    f"{type(block).__name__} {i + 1}", block.forward, block.inlets, block.outlets
+                )
                 for i, block in enumerate(self.blocks)
             ),
         )

@@ -26,8 +26,8 @@ system explicit and cheap.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
 
 import jax
@@ -37,6 +37,7 @@ from jax import Array
 from fugacio.sim.control.pid import PID
 from fugacio.sim.dynamics.integrate import odeint
 from fugacio.sim.dynamics.units import DynamicUnit
+from fugacio.sim.numerics import is_traced
 from fugacio.sim.stream import Stream
 
 ArrayLike = Array | float
@@ -94,7 +95,8 @@ class DynamicResult(NamedTuple):
 
 
 def _eval_feed(spec: FeedSpec, t: Array, theta: Any) -> Stream:
-    return spec(t, theta) if callable(spec) else spec
+    feed = spec(t, theta) if callable(spec) else spec
+    return replace(feed, n=jnp.asarray(feed.n))
 
 
 def _eval_setpoint(spec: SetpointSpec, t: Array, theta: Any) -> Array:
@@ -110,8 +112,32 @@ def _read_measurement(spec: MeasurementSpec, meas: dict[str, dict[str, Array]]) 
         raise ValueError(f"no controller can read {(unit, key)!r}; available: {known}")
     value = meas[unit][key]
     if rest:
-        return value[rest[0]]
+        index, count = int(rest[0]), value.shape[0] if value.ndim else 0
+        if not -count <= index < count:
+            raise ValueError(
+                f"{(unit, key)!r} has {count} entries, so a controller can't read index {index}"
+            )
+        value = value[index]
     return value
+
+
+def _scalar(value: Array, what: str) -> Array:
+    """``value`` with no dimensions, or an error if it has more than one entry."""
+    if value.size != 1:
+        raise ValueError(f"{what} must be a single number, but it has shape {value.shape}")
+    return jnp.reshape(value, ())
+
+
+def _check_feeds(feeds: Mapping[str, FeedSpec], ts: Array, theta: Any) -> None:
+    """Raise a `ValueError` for a concrete feed with a negative flow at an output time."""
+    for name, spec in feeds.items():
+        flows = jax.vmap(lambda t, spec=spec: _eval_feed(spec, t, theta).n)(ts)
+        if not is_traced(flows) and bool(jnp.any(flows < 0.0)):
+            when = float(ts[int(jnp.argmax(jnp.any(flows < 0.0, axis=1)))])
+            raise ValueError(
+                f"feed {name!r} has a negative flow at t = {when:.4g}; to withdraw material, use "
+                "an outlet of a unit"
+            )
 
 
 @dataclass
@@ -210,6 +236,7 @@ class DynamicFlowsheet:
         inlets are known.
         """
         needs = {name: self._upstream(name, u.inputs) for name, u in self.units.items()}
+        self._check_sharing()
         self._check_actuators()
         order: list[str] = []
         early: list[str] = []
@@ -250,6 +277,19 @@ class DynamicFlowsheet:
             found.add(unit)
         return found
 
+    def _check_sharing(self) -> None:
+        """Check that no stream goes to two inlets, which would use its material twice."""
+        used: dict[str, str] = {}
+        for name, unit in self.units.items():
+            for source in unit.inputs:
+                key = source if source in self.feeds or "." in source else f"{source}.0"
+                if key in used:
+                    raise ValueError(
+                        f"{source!r} feeds {used[key]!r} and {name!r}, which would use its "
+                        "material twice; give each its own feed or outlet"
+                    )
+                used[key] = name
+
     @staticmethod
     def _loop(start: str, needs: dict[str, set[str]]) -> list[str]:
         """Units along one closed loop, each feeding the next."""
@@ -278,9 +318,17 @@ class DynamicFlowsheet:
         state: dict[str, Any] = {name: u.unit.initial_state() for name, u in self.units.items()}
         meas = self._measure(state)
         for i, loop in enumerate(self.loops):
-            pv0 = _read_measurement(loop.measurement, meas)
+            pv0 = _scalar(_read_measurement(loop.measurement, meas), self._reads(loop))
             state[f"__ctrl_{i}"] = loop.pid.init_state(pv0, loop.u0)
         return state
+
+    @staticmethod
+    def _reads(loop: _Loop) -> str:
+        """Name of what a controller reads, for an error message."""
+        return (
+            f"the measurement for the controller of {'.'.join(loop.actuator)}, which can have an "
+            "index as in ('tank', 'frac', 0),"
+        )
 
     def _measure(self, state: dict[str, Any]) -> dict[str, dict[str, Array]]:
         return {name: u.unit.measured(state[name]) for name, u in self.units.items()}
@@ -308,15 +356,18 @@ class DynamicFlowsheet:
         ctrl_deriv: dict[str, Any] = {}
         for i, loop in enumerate(self.loops):
             pid_state = state[f"__ctrl_{i}"]
-            pv = _read_measurement(loop.measurement, meas)
-            sp = _eval_setpoint(loop.setpoint, t, theta)
+            pv = _scalar(_read_measurement(loop.measurement, meas), self._reads(loop))
+            sp = _scalar(
+                _eval_setpoint(loop.setpoint, t, theta),
+                f"the setpoint of the controller of {'.'.join(loop.actuator)}",
+            )
             u = loop.pid.output(pid_state, sp, pv)
             unit_name, mv = loop.actuator
             controls_by_unit[unit_name][mv] = u
             control_outputs[f"{unit_name}.{mv}"] = u
             ctrl_deriv[f"__ctrl_{i}"] = loop.pid.derivative(pid_state, sp, pv)
         for m in self.manips:
-            val = jnp.asarray(m.fn(t, theta))
+            val = _scalar(jnp.asarray(m.fn(t, theta)), f"the value of {m.unit}.{m.mv}")
             controls_by_unit[m.unit][m.mv] = val
             control_outputs[f"{m.unit}.{m.mv}"] = val
 
@@ -376,8 +427,9 @@ class DynamicFlowsheet:
 
         Raises:
             ValueError: If a source, an actuator, or a measurement doesn't exist, an
-                actuator has two drivers, a recycle has no holdup to break it, or ``y0``
-                doesn't match the plant.
+                actuator has two drivers, a stream goes to two inlets, a recycle has no holdup
+                to break it, a controller reads a vector, a feed is negative, or ``y0`` doesn't
+                match the plant.
         """
         ts = jnp.asarray(ts, dtype=float)
         state0 = self.initial_state(ts[0], theta)
@@ -385,6 +437,7 @@ class DynamicFlowsheet:
             if set(y0) != set(state0):
                 raise ValueError(f"y0 must have the keys {sorted(state0)}, got {sorted(y0)}")
             state0 = y0
+        _check_feeds(self.feeds, ts, theta)
         traj = odeint(self.rhs, state0, ts, theta, method=method, substeps=substeps)
 
         def snapshot(

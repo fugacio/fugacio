@@ -8,7 +8,13 @@ import numpy as np
 import pytest
 
 from fugacio.sim import Flowsheet, Stream
-from fugacio.sim.graph import ProcessGraph, ProcessUnit, ResidualGraph, SpecifiedGraph
+from fugacio.sim.graph import (
+    ProcessGraph,
+    ProcessUnit,
+    ResidualGraph,
+    SpecifiedGraph,
+    connection_edges,
+)
 from fugacio.sim.numerics import SparseJacobian, clear_factor_cache, newton_iterations
 from fugacio.thermo.diagnostics import SolveStatus
 
@@ -32,7 +38,7 @@ def stream(flow=2.0, vapor=None):
     )
 
 
-def recycle():
+def recycle(divided="mixed"):
     flow = Flowsheet().feed("feed", stream())
     flow.unit(
         "mix",
@@ -43,7 +49,7 @@ def recycle():
     flow.unit(
         "split",
         lambda a, p: (a.scaled(p), a.scaled(1 - p)),
-        inputs=("mixed",),
+        inputs=(divided,),
         outputs=("recycle", "product"),
     )
     return flow
@@ -327,7 +333,7 @@ def test_retained_unit_duties_follow_the_implicit_connection_state():
         work: object
         report: object
 
-    flow = recycle()
+    flow = recycle(divided="measured")
 
     def duty(feed, p):
         return Result((feed,), feed.total * p**2, jnp.asarray(0.0), residual_report(jnp.zeros(1)))
@@ -402,3 +408,12 @@ def test_singular_newton_step_reports_linear_failure():
     )
     assert result.report.status == SolveStatus.SINGULAR
     assert result.report.iterations == 1
+
+
+def test_a_stream_feeds_only_one_unit():
+    # Two consumers would each get all of the stream, and make material.
+    connections = [("a", ("f",), ("a1",)), ("b", ("f",), ("b1",))]
+    with pytest.raises(ValueError, match="stream 'f' feeds both units 'a' and 'b'"):
+        connection_edges(["f"], connections)
+    with pytest.raises(ValueError, match="stream 'f' feeds unit 'a' twice"):
+        connection_edges(["f"], [("a", ("f", "f"), ("a1",))])

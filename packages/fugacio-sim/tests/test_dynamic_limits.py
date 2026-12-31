@@ -241,3 +241,39 @@ def test_a_pressure_loop_recovers_from_a_long_saturation() -> None:
     settle = settling_time(ts[ts >= 3600.0] - 3600.0, after, 3e5)
     assert float(settle) < 3000.0
     assert float(jnp.min(after)) > 2.4e5
+
+
+@pytest.mark.parametrize("method", ["tr_bdf2", "implicit_euler", "trapezoidal"])
+def test_an_implicit_method_runs_a_tank_dry(method):
+    feed = Stream(jnp.array([0.5, 0.5]), jnp.asarray(300.0), jnp.asarray(1e5), LIQUID)
+    fs = DynamicFlowsheet()
+    fs.feed("in", feed)
+    fs.add(LevelTank("T", LIQUID, flow_setpoint=5.0, n0=jnp.array([50.0, 50.0])), inputs=["in"])
+    fs.add(LevelTank("U", LIQUID, n0=jnp.zeros(2)), inputs=["T"])
+    result = fs.simulate(jnp.linspace(0.0, 100.0, 51), method=method)
+    left, right = result.states["T"][-1], result.states["U"][-1]
+    assert jnp.all(left >= 0.0)
+    assert float(jnp.sum(left)) == pytest.approx(0.0, abs=0.01)
+    # The empty tank passes the feed on.
+    assert float(result.measurement("T", "outlet_flow")[-1]) == pytest.approx(1.0, rel=0.02)
+    assert float(jnp.sum(left + right)) == pytest.approx(200.0, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("build", "message"),
+    [
+        (lambda: MixingTank("M", LIQUID, holdup=-5.0), "holdup of unit 'M' must be positive"),
+        (lambda: LevelTank("M", LIQUID, area=0.0), "area of unit 'M' must be positive"),
+        (
+            lambda: MixingTank("M", LIQUID, x0=jnp.array([50.0, 50.0])).initial_state(),
+            "mole fractions that sum to one",
+        ),
+        (
+            lambda: LevelTank("M", LIQUID, n0=jnp.array([-50.0, 50.0])).initial_state(),
+            "can't be negative",
+        ),
+    ],
+)
+def test_impossible_tanks_are_refused(build, message):
+    with pytest.raises(ValueError, match=message):
+        build()

@@ -422,6 +422,8 @@ def _solve(
         # a size whose root is out of reach differs from the cap by roundoff only. The
         # limit of a property model isn't a pinch.
         capped = (room & ~outside) | empty
+        # A size at equal inlet temperatures moves nothing, and that's exact.
+        capped = capped | ((spec == "ua") & (inlets == 0.0))
         miss = jnp.where(found | (capped & (value >= 0.0)), 0.0, 1.0)
     else:
         if spec == "duty":

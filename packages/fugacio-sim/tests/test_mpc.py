@@ -829,3 +829,29 @@ def test_kalman_filter_with_a_feedthrough_needs_the_input_of_each_measurement() 
     assert jnp.allclose(belief.mean, states[1:], atol=1e-12)
     with pytest.raises(ValueError, match="pass it as u_now"):
         kf.step(start, us[0], ys[1])
+
+
+def test_lqr_needs_a_stabilizing_solution_and_a_positive_weight():
+    # An undamped mode that the cost can't see leaves no feedback that's both optimal and
+    # stable. Mixing the states hides it from a check of the residual alone.
+    turn = np.array([[1.0, 2.0, 0.0], [0.0, 1.0, 3.0], [1.0, 0.0, 1.0]])
+    back = np.linalg.inv(turn)
+    a = turn @ np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]) @ back
+    b = turn @ np.array([[0.0], [1.0], [1.0]])
+    q = back.T @ np.diag([0.0, 0.0, 1.0]) @ back
+    assert np.all(np.isnan(lqr(jnp.asarray(a), jnp.asarray(b), jnp.asarray(q), 1.0)[0]))
+    one = jnp.ones((1, 1))
+    assert np.isnan(care(one, one, 1.0, -10.0)).all()
+    assert np.isnan(dare(1.2 * one, one, 1.0, -10.0)).all()
+
+
+def test_c2d_of_a_very_fast_mode():
+    model = StateSpace(
+        jnp.array([[-1 / 3600, 1 / 3600], [0.0, -10.0]]),
+        jnp.array([[0.0], [10.0]]),
+        jnp.array([[1.0, 0.0]]),
+        jnp.zeros((1, 1)),
+    )
+    discrete = c2d(model, 1e5)
+    assert jnp.allclose(discrete.a, 0.0, atol=1e-11)
+    assert jnp.allclose(discrete.b, 1.0)

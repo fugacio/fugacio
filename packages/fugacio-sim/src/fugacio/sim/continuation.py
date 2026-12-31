@@ -94,7 +94,10 @@ def continuation_solve(
     for _ in range(max_steps):
         params = jax.tree_util.tree_map(
             lambda a, b, progress=trial_progress: (
-                jnp.asarray(a) + progress * (jnp.asarray(b) - jnp.asarray(a))
+                # The end is the target itself, without the roundoff of getting there.
+                jnp.asarray(b)
+                if progress == 1.0
+                else jnp.asarray(a) + progress * (jnp.asarray(b) - jnp.asarray(a))
             ),
             start,
             target,

@@ -13,6 +13,7 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.sim import Stream, pi
+from fugacio.sim.control import PID
 from fugacio.sim.dynamics import (
     DynamicFlowsheet,
     DynamicResult,
@@ -210,3 +211,37 @@ def test_a_tank_that_runs_dry_conserves_material() -> None:
     assert jnp.allclose(res.states["T"] + res.states["U"], jnp.array([10.0, 5.0]))
     assert float(res.measurement("T", "level")[-1]) == 0.0
     assert float(res.measurement("U", "holdup")[-1]) == pytest.approx(15.0, abs=0.25)
+
+
+def _controlled(measurement, setpoint=0.5, source="mix", flows=(1.0, 1.0)):
+    names = ("n-hexane", "n-heptane")
+    fs = DynamicFlowsheet()
+    fs.feed("f", Stream(jnp.array(flows), jnp.asarray(300.0), jnp.asarray(1e5), names))
+    fs.add(MixingTank(name="mix", components=names, holdup=10.0), inputs=["f"])
+    fs.add(LevelTank(name="tank", components=names), inputs=[source])
+    fs.control(
+        PID(kc=5.0, u_bias=2.0, u_min=0.0, u_max=5.0),
+        measurement=measurement,
+        setpoint=setpoint,
+        actuator=("tank", "flow"),
+    )
+    return fs.simulate(jnp.linspace(0.0, 10.0, 5))
+
+
+def test_a_controller_reads_and_drives_single_numbers():
+    with pytest.raises(ValueError, match="must be a single number, but it has shape"):
+        _controlled(("mix", "frac"))
+    with pytest.raises(ValueError, match="the setpoint of the controller"):
+        _controlled(("mix", "frac", 0), setpoint=jnp.ones(2))
+    # JAX would read the last entry for any index that's too large.
+    with pytest.raises(ValueError, match="has 2 entries, so a controller can't read index 7"):
+        _controlled(("mix", "frac", 7))
+    last, second = _controlled(("mix", "frac", -1)), _controlled(("mix", "frac", 1))
+    assert jnp.array_equal(last.states["tank"], second.states["tank"])
+
+
+def test_a_stream_feeds_one_unit_and_never_backward():
+    with pytest.raises(ValueError, match="'f' feeds 'mix' and 'tank'"):
+        _controlled(("mix", "frac", 0), source="f")
+    with pytest.raises(ValueError, match="feed 'f' has a negative flow at t = 0"):
+        _controlled(("mix", "frac", 0), flows=(-1.0, 1.0))
