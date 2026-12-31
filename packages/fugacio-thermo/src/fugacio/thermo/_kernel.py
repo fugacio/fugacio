@@ -21,7 +21,7 @@ from jax import Array
 from jax.custom_derivatives import SymbolicZero, zero_from_primal
 
 from fugacio.thermo._iteration import beneath, is_traced, known
-from fugacio.thermo._shapes import check_fractions
+from fugacio.thermo._shapes import as_arrays, check_fractions
 from fugacio.thermo.diagnostics import SolveReport
 
 P = ParamSpec("P")
@@ -257,7 +257,9 @@ def compile_function(
         @wraps(function)
         def call(*args: P.args, **kwargs: P.kwargs) -> T:
             bound = signature.bind(*args, **kwargs)
+            as_arrays(bound.arguments)
             check_fractions(bound.arguments)
+            args, kwargs = bound.args, bound.kwargs  # type: ignore[assignment]
             if is_traced((args, kwargs)) and not known((args, kwargs)):
                 return function(*args, **kwargs)
             if prepare is not None:

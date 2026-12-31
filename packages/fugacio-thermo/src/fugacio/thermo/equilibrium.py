@@ -180,7 +180,7 @@ def _bisect_rachford_rice(z: Array, k: Array) -> Array:
         body,
         (jnp.asarray(0.0), jnp.asarray(1.0), jnp.asarray(0)),
     )
-    beta_interior = 0.5 * (lo + hi)
+    beta_interior = jnp.where(jnp.any(jnp.isnan(z) | jnp.isnan(k)), jnp.nan, 0.5 * (lo + hi))
     return jnp.where(f0 <= 0.0, 0.0, jnp.where(f1 >= 0.0, 1.0, beta_interior))
 
 

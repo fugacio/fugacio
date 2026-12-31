@@ -151,3 +151,8 @@ def test_flash_converges_close_to_a_critical_point() -> None:
     assert bool(solved.report.converged)
     assert int(solved.report.iterations) < 200
     assert 0.0 < float(solved.value.beta) < 1.0
+
+
+def test_a_vapor_fraction_needs_every_k_value() -> None:
+    beta = eq.rachford_rice(jnp.array([0.5, 0.5]), jnp.array([2.0, jnp.nan]))
+    assert jnp.isnan(beta)

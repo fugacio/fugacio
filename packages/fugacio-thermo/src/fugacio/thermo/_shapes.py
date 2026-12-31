@@ -14,6 +14,8 @@ T = TypeVar("T")
 
 #: Arguments that hold one fraction for each component.
 _FRACTIONS = ("x", "y", "z", "w")
+#: Arguments that hold one number for each component and aren't fractions.
+_CONSTANTS = ("k", "tc", "pc", "omega")
 #: Arguments that hold one number for the whole state.
 _SCALARS = ("t", "p", "h", "s", "q")
 
@@ -59,6 +61,13 @@ def _count(arguments: Mapping[str, Any]) -> int | None:
     return None if params is None else jnp.shape(params.m)[0]
 
 
+def as_arrays(arguments: dict[str, Any]) -> None:
+    """Turn lists of fractions, K-values, and critical constants into arrays, in place."""
+    for name in (*_FRACTIONS, *_CONSTANTS):
+        if isinstance(arguments.get(name), list):
+            arguments[name] = jnp.asarray(arguments[name], dtype=float)
+
+
 def check_fractions(arguments: Mapping[str, Any]) -> None:
     """Check the shape of a mixture's state among the arguments of a call by their names."""
     given = [name for name in _FRACTIONS if arguments.get(name) is not None]
@@ -74,8 +83,10 @@ def _checks(check: Callable[[Mapping[str, Any]], None], function: Callable[P, T]
 
     @wraps(function)
     def call(*args: P.args, **kwargs: P.kwargs) -> T:
-        check(signature.bind(*args, **kwargs).arguments)
-        return function(*args, **kwargs)
+        bound = signature.bind(*args, **kwargs)
+        as_arrays(bound.arguments)
+        check(bound.arguments)
+        return function(*bound.args, **bound.kwargs)
 
     return call
 

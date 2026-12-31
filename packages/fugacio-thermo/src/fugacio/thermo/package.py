@@ -1301,7 +1301,12 @@ class _PackageBase:
             SolveStatus.INFEASIBLE,
         )
         p_star = nan_unless_converged(jnp.exp(solved.value), found)
-        return p_star, self.flash_pt(t, p_star, z)
+        flash = self.flash_pt(t, p_star, z)
+        # Any higher pressure gives an incompressible liquid the same volume.
+        now, compressed = (self.volume(t, p, z, phase="liquid") for p in (p_star, 1.01 * p_star))
+        rigid = (flash.beta <= 1e-8) & (jnp.abs(now - compressed) <= 1e-13 * now)
+        fixed = with_status(found, rigid, SolveStatus.INFEASIBLE)
+        return nan_unless_converged((p_star, flash), fixed)
 
 
 for _name in _COMPILED_METHODS:

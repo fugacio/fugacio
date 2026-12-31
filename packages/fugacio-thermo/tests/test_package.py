@@ -9,7 +9,7 @@ generic isochoric flash inverts the volume, and the Wilson seed lets a staged
 solver start from a phi-phi package where ``K = 1`` would otherwise be returned.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import jax
 import jax.numpy as jnp
@@ -144,6 +144,14 @@ def test_gamma_phi_volume_blends_its_phases_and_sets_the_pressure(t: float) -> N
     else:
         # An incompressible liquid has this volume at any pressure.
         assert jnp.isnan(found)
+
+
+def test_the_volume_of_a_corrected_liquid_does_not_set_its_pressure() -> None:
+    """The bubble pressure, where the volume starts to differ, passed for the answer."""
+    pkg = replace(_ethanol_water(), vapor="eos", poynting=True, phi_saturation=True)
+    z = jnp.array([0.4, 0.6])
+    found, flash = pkg.flash_tv(350.0, pkg.mixture_volume(350.0, 1e6, z), z)
+    assert jnp.isnan(found) and jnp.isnan(flash.beta)
 
 
 @pytest.mark.parametrize("model", ["cubic", "gamma-phi", "saft", "helmholtz"])
