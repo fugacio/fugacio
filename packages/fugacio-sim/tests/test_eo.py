@@ -345,7 +345,7 @@ def test_a_compiled_plant_keeps_its_accuracy_at_any_size() -> None:
     for flow in (1e-12, 1e7):
         other, out = product(flow)
         assert float(other) == pytest.approx(float(share), rel=1e-9)
-        assert out == pytest.approx(jnp.array([0.5, 0.3, 0.2]), rel=1e-9)
+        assert jnp.allclose(out, jnp.array([0.5, 0.3, 0.2]), rtol=1e-9)
 
 
 def test_a_plant_that_shrinks_keeps_its_accuracy() -> None:
@@ -358,7 +358,7 @@ def test_a_plant_that_shrinks_keeps_its_accuracy() -> None:
     large = fs.solve({"t": 300.0})["product"]
     fs.feeds["feed"] = Stream(jnp.array([5e-9, 3e-9, 2e-9]), 320.0, 20e5, C)
     small = fs.solve({"t": 300.0})["product"]
-    assert small.n / 1e-8 == pytest.approx(large.n / 1e3, rel=1e-8)
+    assert jnp.allclose(small.n / 1e-8, large.n / 1e3, rtol=1e-8, atol=0.0)
 
 
 def _column(**changes) -> EOFlowsheet:

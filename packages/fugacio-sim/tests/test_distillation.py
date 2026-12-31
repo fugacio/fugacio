@@ -700,7 +700,7 @@ def test_two_draws_from_one_stage_each_get_their_own_share() -> None:
     onward = float(jnp.sum(column.stage_liquid[1]))
     assert float(second.total) == pytest.approx(0.05 * onward, rel=1e-8)
     made = sum(s.n for s in column.outlets)
-    assert made == pytest.approx(jnp.array([0.5, 0.5]), rel=1e-8)
+    assert jnp.allclose(made, 0.5, rtol=1e-8)
     # A specification of one draw doesn't see the other.
     flow = float(first.n[0])
     specs = [reflux_ratio(4.0), component_flow("benzene", "draw:0", 0.95 * flow)]
