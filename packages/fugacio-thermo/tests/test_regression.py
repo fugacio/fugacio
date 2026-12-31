@@ -4,15 +4,19 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo.activity.models import nrtl
+from fugacio.thermo.components import component_arrays
 from fugacio.thermo.diagnostics import FugacioWarning
 from fugacio.thermo.groupcontrib.unifac import unifac_activity
 from fugacio.thermo.regression import (
     activity_residuals,
+    bubble_pressure_residuals,
+    fit_nrtl_binary,
     levenberg_marquardt,
     predict_nrtl_from_unifac,
     predict_uniquac_from_unifac,
     unifac_ln_gamma_grid,
 )
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 ALPHA = jnp.array([[0.0, 0.3], [0.3, 0.0]])
 
@@ -111,3 +115,26 @@ def test_an_integer_in_the_first_estimate_can_change() -> None:
 
     theta, _ = levenberg_marquardt(residual, {"a": 1, "b": 2.0})
     assert float(theta["a"]) == pytest.approx(1.5)
+
+
+def test_a_binary_fit_leaves_a_poor_minimum() -> None:
+    # From zero, the fit used to stop at (387, -483) K with pressures 7% off.
+    names, t = ["ethanol", "water"], jnp.full(10, 330.0)
+    x1 = jnp.linspace(0.05, 0.95, 10)
+    x = jnp.stack([x1, 1.0 - x1], axis=1)
+    b = jnp.array([[0.0, -600.0], [2500.0, 0.0]])
+    arrays = component_arrays(names)
+    residual = bubble_pressure_residuals(
+        lambda b: nrtl(a=jnp.zeros((2, 2)), b=b, alpha=ALPHA),
+        t,
+        x,
+        jnp.full(10, 1e5),
+        arrays["tc"],
+        arrays["pc"],
+        arrays["omega"],
+        vapor_pressure=vapor_pressures_for(names),
+        p_scale=1.0,
+    )
+    model, cost = fit_nrtl_binary(names, t, x, residual(b) + 1e5)
+    assert float(cost) < 1e-12
+    assert jnp.allclose(model.b, b, rtol=1e-3)

@@ -50,6 +50,11 @@ ResidualFn = Callable[[Any], Array]
 ModelFactory = Callable[[Any], ActivityModel]
 
 
+#: Pairs of interaction coefficients (K) to try after the caller's own. A cost with a
+#: second minimum usually has it where one coefficient is large and the other negative.
+_OTHER_STARTS = ((-500.0, 2000.0), (2000.0, -500.0))
+
+
 def levenberg_marquardt(
     residual: ResidualFn,
     theta0: Any,
@@ -58,6 +63,7 @@ def levenberg_marquardt(
     lambda0: float = 1e-2,
     factor: float = 5.0,
     tol: float = 1e-12,
+    others: Sequence[Any] = (),
 ) -> tuple[Any, Array]:
     """Minimize ``0.5 * sum(residual(theta)**2)`` by Levenberg-Marquardt.
 
@@ -73,6 +79,8 @@ def levenberg_marquardt(
         lambda0: First damping factor.
         factor: Factor by which the damping grows or shrinks.
         tol: Decrease of the cost that ends the fit.
+        others: Other first estimates. A fit can have several minima, so each estimate
+            that gives finite residuals is improved too, and the lowest cost wins.
 
     Returns:
         ``(theta, cost)``: the fitted parameter pytree and the final
@@ -95,44 +103,60 @@ def levenberg_marquardt(
         r = r_of_vec(v)
         return 0.5 * float(jnp.sum(r * r))
 
-    v = flat0
-    lam = lambda0
-    cost = cost_of(v)
+    def descend(v: Array, cost: float) -> tuple[Array, float, bool]:
+        lam = lambda0
+        for _ in range(max_iter):
+            r = r_of_vec(v)
+            jac = jac_of_vec(v)
+            if not bool(jnp.all(jnp.isfinite(jac))):
+                raise ValueError(
+                    f"the residual Jacobian isn't finite at the parameters {unravel(v)}"
+                )
+            g = jac.T @ r
+            h = jac.T @ jac
+            diag = jnp.diag(jnp.clip(jnp.diag(h), 1e-12, None))
+            step = jnp.linalg.solve(h + lam * diag, -g)
+            v_new = v + step
+            cost_new = cost_of(v_new)
+            if cost_new < cost:
+                improvement = cost - cost_new
+                v, cost = v_new, cost_new
+                lam = lam / factor
+                if improvement < tol:
+                    return v, cost, True
+            else:
+                lam = lam * factor
+                if lam > 1e12:
+                    return v, cost, True
+        return v, cost, max_iter == 0
+
+    cost = cost_of(flat0)
     if not math.isfinite(cost):
-        bad = jnp.flatnonzero(~jnp.isfinite(r_of_vec(v))).tolist()
+        bad = jnp.flatnonzero(~jnp.isfinite(r_of_vec(flat0))).tolist()
         raise ValueError(
             f"the residuals aren't finite at the starting parameters (entries {bad}); check those "
             "data points, or start from other parameters"
         )
-    for _ in range(max_iter):
-        r = r_of_vec(v)
-        jac = jac_of_vec(v)
-        if not bool(jnp.all(jnp.isfinite(jac))):
-            raise ValueError(f"the residual Jacobian isn't finite at the parameters {unravel(v)}")
-        g = jac.T @ r
-        h = jac.T @ jac
-        diag = jnp.diag(jnp.clip(jnp.diag(h), 1e-12, None))
-        step = jnp.linalg.solve(h + lam * diag, -g)
-        v_new = v + step
-        cost_new = cost_of(v_new)
-        if cost_new < cost:
-            improvement = cost - cost_new
-            v, cost = v_new, cost_new
-            lam = lam / factor
-            if improvement < tol:
-                break
-        else:
-            lam = lam * factor
-            if lam > 1e12:
-                break
-    else:
-        if max_iter > 0:
-            warn_caller(
-                FugacioWarning(
-                    f"the fit stopped after {max_iter} iterations with the cost still falling"
-                )
+    best, least, finished = descend(flat0, cost)
+    for other in others:
+        # An estimate that isn't the caller's may leave the model's domain.
+        start = ravel_floats(other)[0]
+        cost = cost_of(start)
+        if least <= tol or not math.isfinite(cost):
+            continue
+        try:
+            v, cost, done = descend(start, cost)
+        except ValueError:
+            continue
+        if cost < least * (1.0 - 1e-6) - tol:
+            best, least, finished = v, cost, done
+    if not finished:
+        warn_caller(
+            FugacioWarning(
+                f"the fit stopped after {max_iter} iterations with the cost still falling"
             )
-    return unravel(v), jnp.asarray(cost)
+        )
+    return unravel(best), jnp.asarray(least)
 
 
 def bubble_pressure_residuals(
@@ -321,7 +345,8 @@ def fit_nrtl_binary(
     residual = bubble_pressure_residuals(
         make_model, t, x, p_exp, *constants, y_exp=y_exp, vapor_pressure=curves, **opts
     )
-    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter)
+    others = [jnp.asarray(start) for start in _OTHER_STARTS]
+    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter, others=others)
     return make_model(theta), cost
 
 
@@ -413,7 +438,8 @@ def predict_nrtl_from_unifac(
         return NRTL(a=zeros, b=b, alpha=alpha_m, e=zeros)
 
     residual = activity_residuals(make_model, t_grid, x_grid, ln_gamma)
-    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter)
+    others = [jnp.asarray(start) for start in _OTHER_STARTS]
+    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter, others=others)
     return make_model(theta), cost
 
 
@@ -463,7 +489,8 @@ def predict_uniquac_from_unifac(
         return UNIQUAC(r=r, q=q, a=jnp.zeros((2, 2)), b=b)
 
     residual = activity_residuals(make_model, t_grid, x_grid, ln_gamma)
-    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter)
+    others = [jnp.asarray(start) for start in _OTHER_STARTS]
+    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter, others=others)
     return make_model(theta), cost
 
 
@@ -519,5 +546,6 @@ def fit_uniquac_binary(
     residual = bubble_pressure_residuals(
         make_model, t, x, p_exp, *constants, y_exp=y_exp, vapor_pressure=curves, **opts
     )
-    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter)
+    others = [jnp.asarray(start) for start in _OTHER_STARTS]
+    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter, others=others)
     return make_model(theta), cost
