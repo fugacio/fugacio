@@ -134,7 +134,14 @@ class OptimizeResult(NamedTuple):
 
     def check(self) -> None:
         """Raise when optimization didn't reach a finite feasible stationary point."""
-        require_converged(self.report, "optimization", ("optimality", "feasibility"))
+        status = self.report.status
+        starts_badly = not is_traced(status) and bool(jnp.any(status == SolveStatus.NONFINITE))
+        hint = (
+            "the objective, a constraint, or a derivative isn't finite at the starting point"
+            if starts_badly
+            else ""
+        )
+        require_converged(self.report, "optimization", ("optimality", "feasibility"), hint=hint)
 
 
 # --------------------------------------------------------------------------- #

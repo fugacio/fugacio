@@ -409,3 +409,9 @@ def test_an_integer_in_the_first_estimate_can_change() -> None:
 def test_argmin_has_the_signs_of_minimize() -> None:
     x = argmin(lambda x, _: x**2, 3.0, ineq_constraints=lambda x, _: 1.0 - x)
     assert float(x) == pytest.approx(1.0)
+
+
+def test_a_start_that_is_not_finite_is_named():
+    result = minimize(lambda x, _: jnp.sum(jnp.log(x) ** 2), jnp.array([-1.0]))
+    with pytest.raises(ConvergenceError, match="isn't finite at the starting point"):
+        result.check()

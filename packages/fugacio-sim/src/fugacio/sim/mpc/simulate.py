@@ -282,7 +282,7 @@ def nonlinear_feedback(
     m = mpc.n_input
     nc = mpc.n_ctrl
     u_init = jnp.zeros((m,)) if u0 is None else jnp.broadcast_to(jnp.asarray(u0, dtype=float), (m,))
-    warm0 = jnp.zeros((nc, m))
+    warm0 = jnp.broadcast_to(u_init, (nc, m))
     base: dict[str, Any] = {} if theta is None else dict(theta)
 
     def step(

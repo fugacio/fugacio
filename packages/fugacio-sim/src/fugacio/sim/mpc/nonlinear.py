@@ -234,7 +234,8 @@ class NonlinearMPC:
         Args:
             x0: Current state ``(n,)``.
             theta: Parameters forwarded to the model and cost (e.g., the setpoint).
-            u_init: Optional warm-start move sequence ``(Nc, m)``.
+            u_init: Move sequence ``(Nc, m)`` to start from. Defaults to holding
+                ``u_prev``, or to zero without one.
             u_prev: Input in effect now ``(m,)``, which the first move is limited against.
                 It's required when ``du_max`` is set.
 
@@ -249,11 +250,10 @@ class NonlinearMPC:
         """
         x0 = jnp.asarray(x0, dtype=float)
         m, nc = self.n_input, self.n_ctrl
-        u0 = (
-            jnp.zeros((nc, m))
-            if u_init is None
-            else jnp.asarray(u_init, dtype=float).reshape(nc, m)
-        )
+        if u_init is not None:
+            u0 = jnp.asarray(u_init, dtype=float).reshape(nc, m)
+        else:
+            u0 = jnp.broadcast_to(jnp.asarray(0.0 if u_prev is None else u_prev, float), (nc, m))
 
         parameters: dict[str, Any] = {"x0": x0, "theta": theta, "u_prev": None}
 

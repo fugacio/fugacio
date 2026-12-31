@@ -94,7 +94,7 @@ def optimal_control(
 
     Returns:
         An `OptimalControlResult`. A failed optimization doesn't raise, so check
-        ``result.converged``.
+        that its ``result`` has ``converged``.
 
     Raises:
         ValueError: If ``u_init`` doesn't have one entry per interval.
@@ -196,7 +196,7 @@ def estimate_dynamics(
 
     Returns:
         A `DynamicEstimateResult`. A failed fit doesn't raise, so check
-        ``result.converged``.
+        that its ``result`` has ``converged``.
 
     Raises:
         ValueError: If the prediction and ``data`` have different shapes.
