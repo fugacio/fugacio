@@ -46,10 +46,11 @@ from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array, lax
 
 from fugacio.thermo._kernel import compile_function
-from fugacio.thermo._saturation import mole_fractions
+from fugacio.thermo._saturation import SaturationSeed, mole_fractions, solve_saturation
 from fugacio.thermo._shapes import checks_fractions
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, nan_unless_converged, with_status
@@ -68,16 +69,8 @@ from fugacio.thermo.vapor_pressure import VaporPressure, given_or_estimated, set
 
 ArrayLike = Array | float
 
-#: Arguments of the functions here that are part of a compiled program.
-GAMMA_OPTIONS = (
-    "eos",
-    "vapor",
-    "poynting",
-    "phi_saturation",
-    "tol",
-    "max_iter",
-    "inner_iter",
-)
+#: Stands for the compressibility factor of a liquid, which only has to be below a vapor's.
+_LIQUID_Z = 1e-3
 
 
 def vapor_pressure_limit(
@@ -234,6 +227,70 @@ def _phase_fugacities(
     return model.ln_gamma(x, t) + ln_f_ref - jnp.log(p), ln_phi_v, z_v
 
 
+def _dew_point(
+    model: ActivityModel,
+    given: Array,
+    y: Array,
+    tc: Array,
+    pc: Array,
+    omega: Array,
+    source: VaporPressure,
+    bracket: tuple[Array, Array] | None,
+    eos: CubicEOS,
+    kij: Array | None,
+    vapor: str,
+    poynting: bool,
+    phi_saturation: bool,
+) -> SaturationSolveResult:
+    """A dew pressure at a temperature, or with a temperature ``bracket``, a dew temperature.
+
+    The starting point is that of an ideal liquid.
+    """
+
+    def fugacity(
+        params: Any, t: Array, p: Array, rows: Array, is_vapor: np.ndarray
+    ) -> tuple[Array, Array]:
+        model_, tc_, pc_, omega_, kij_, source_ = params
+        ln_f = ln_liquid_reference_fugacity(
+            source_, t, p, omega_, eos=eos, poynting=poynting, phi_saturation=phi_saturation
+        )
+
+        def liquid(x: Array) -> tuple[Array, Array]:
+            return model_.ln_gamma(x, t) + ln_f - jnp.log(p), jnp.asarray(_LIQUID_Z)
+
+        def gas(w: Array) -> tuple[Array, Array]:
+            return _vapor_phase(eos, t, p, w, tc_, pc_, omega_, kij_, vapor, source_.condensable)
+
+        ln_phi, z = jnp.zeros_like(rows), jnp.zeros(rows.shape[0])
+        for phase, which in ((gas, is_vapor), (liquid, ~is_vapor)):
+            chosen = np.flatnonzero(which)
+            if chosen.size:
+                values = jax.vmap(phase)(rows[chosen])
+                ln_phi, z = ln_phi.at[chosen].set(values[0]), z.at[chosen].set(values[1])
+        return ln_phi, z
+
+    def ideal_pressure(t: Array) -> Array:
+        return 1.0 / jnp.sum(y / source.pressure(t))
+
+    if bracket is None:
+        t0, p0 = given, ideal_pressure(given)
+        seed = SaturationSeed(p0, source.pressure(t0) / p0, 1e-3 * p0, 1e4 * p0)
+    else:
+
+        def halve(_: int, ends: tuple[Array, Array]) -> tuple[Array, Array]:
+            middle = 0.5 * (ends[0] + ends[1])
+            above = ideal_pressure(middle) > given
+            return jnp.where(above, ends[0], middle), jnp.where(above, middle, ends[1])
+
+        t0 = 0.5 * sum(lax.fori_loop(0, 40, halve, bracket))
+        seed = SaturationSeed(t0, source.pressure(t0) / given, *bracket)
+    params = (model, tc, pc, omega, kij, source)
+    found, x, report = solve_saturation(
+        fugacity, params, given, y, seed, bubble=False, pressure=bracket is None, distinct=True
+    )
+    return SaturationSolveResult(SaturationResult(found, x), report)
+
+
 def _domain_report(
     report: SolveReport, t: ArrayLike, composition: Array, vapor_pressure: VaporPressure
 ) -> SolveReport:
@@ -347,9 +404,7 @@ def bubble_pressure_gamma(
     return nan_unless_converged(solved.value, solved.report)
 
 
-@compile_function(
-    "eos", "vapor", "poynting", "phi_saturation", "tol", "max_iter", prepare=settle_vapor_pressure
-)
+@compile_function("eos", "vapor", "poynting", "phi_saturation", prepare=settle_vapor_pressure)
 def dew_pressure_gamma_with_info(
     model: ActivityModel,
     t: ArrayLike,
@@ -364,14 +419,12 @@ def dew_pressure_gamma_with_info(
     poynting: bool = False,
     phi_saturation: bool = False,
     vapor_pressure: VaporPressure | None = None,
-    tol: float = 1e-12,
-    max_iter: int = 200,
 ) -> SaturationSolveResult:
     """Dew-point pressure and incipient liquid composition at fixed ``T``, ``y``.
 
-    Coupled fixed point in ``(ln P, x)``: with ``x_i = y_i / K_i`` (and the
-    activity coefficients re-evaluated at the updated ``x``), the pressure is
-    scaled until the liquid sums to one.
+    Newton's method on ``(ln P, x)`` from the dew point of an ideal liquid. A
+    tangent-plane search then looks for a liquid that condenses at a lower pressure,
+    because a vapor over partly miscible liquids can have several roots.
 
     Args:
         model: Liquid activity model.
@@ -388,49 +441,19 @@ def dew_pressure_gamma_with_info(
         phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
         vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
             critical constants, with a warning.
-        tol: Convergence tolerance.
-        max_iter: Largest number of iterations.
 
     Returns:
         The pressure (Pa) and the incipient composition, with a report.
     """
     y, given = mole_fractions(jnp.asarray(y, dtype=float)), y
     source = given_or_estimated(vapor_pressure, tc, pc, omega)
-    psat = source.pressure(t)
-    p0 = 1.0 / jnp.sum(y / psat)
-    x0 = y * p0 / psat
-    x0 = x0 / jnp.sum(x0)
-    state0 = jnp.concatenate([jnp.log(p0)[None], x0])
-    theta = (model, jnp.asarray(t, dtype=float), y, tc, pc, omega, source)
-
-    def g(state: Array, theta: Any) -> Array:
-        model_, t_, y_, tc_, pc_, omega_, source_ = theta
-        p = jnp.exp(state[0])
-        x = state[1:]
-        k = gamma_phi_k_values(
-            model_,
-            t_,
-            p,
-            x,
-            y_,
-            tc_,
-            pc_,
-            omega_,
-            eos=eos,
-            kij=kij,
-            vapor=vapor,
-            poynting=poynting,
-            phi_saturation=phi_saturation,
-            vapor_pressure=source_,
-        )
-        x_unnorm = y_ / k
-        s = jnp.sum(x_unnorm)
-        return jnp.concatenate([(state[0] - jnp.log(s))[None], x_unnorm / s])
-
-    solved = fixed_point_with_info(g, theta, state0, tol, max_iter)
-    report = _domain_report(solved.report, t, y, source)
+    t = jnp.asarray(t, dtype=float)
+    value, report = _dew_point(
+        model, t, y, tc, pc, omega, source, None, eos, kij, vapor, poynting, phi_saturation
+    )
+    report = _domain_report(report, t, y, source)
     report = with_status(report, ~input_report(t, 1.0, given), SolveStatus.INVALID_INPUT)
-    value = SaturationResult(jnp.exp(solved.value[0]), solved.value[1:])
+    theta = (model, t, y, tc, pc, omega, kij, source)
     return SaturationSolveResult(gate_tree(value, report.converged, theta), report)
 
 
@@ -640,16 +663,7 @@ def bubble_temperature_gamma(
     return nan_unless_converged(solved.value, solved.report)
 
 
-@compile_function(
-    "eos",
-    "vapor",
-    "poynting",
-    "phi_saturation",
-    "tol",
-    "max_iter",
-    "inner_iter",
-    prepare=settle_vapor_pressure,
-)
+@compile_function("eos", "vapor", "poynting", "phi_saturation", prepare=settle_vapor_pressure)
 def dew_temperature_gamma_with_info(
     model: ActivityModel,
     p: ArrayLike,
@@ -666,16 +680,11 @@ def dew_temperature_gamma_with_info(
     vapor_pressure: VaporPressure | None = None,
     t_min: ArrayLike | None = None,
     t_max: ArrayLike | None = None,
-    tol: float = 1e-9,
-    max_iter: int = 200,
-    inner_iter: int = 30,
 ) -> SaturationSolveResult:
     """Dew-point temperature and incipient liquid at fixed ``P``, ``y``.
 
-    Root of ``sum_i (y_i / K_i(T)) = 1`` in ``T`` with an inner sweep that settles
-    the incipient liquid ``x`` (on which the activity coefficients depend) at each
-    trial temperature, on a scanned bracket (see
-    `bubble_temperature_gamma_with_info`).
+    Solved like `dew_pressure_gamma_with_info`, with the temperature as the unknown,
+    on ``[t_min, t_max]``.
 
     Args:
         model: Liquid activity model.
@@ -694,59 +703,26 @@ def dew_temperature_gamma_with_info(
             critical constants, with a warning.
         t_min: Lower end of the search (K). Defaults to `reference_temperature_bracket`.
         t_max: Upper end of the search (K).
-        tol: Convergence tolerance.
-        max_iter: Largest number of iterations.
-        inner_iter: Sweeps that settle an EOS vapor's composition at each trial temperature.
 
     Returns:
         The temperature (K) and the incipient composition, with a report.
     """
     y, given = mole_fractions(jnp.asarray(y, dtype=float)), y
     source = given_or_estimated(vapor_pressure, tc, pc, omega)
-    options: dict[str, Any] = {
-        "eos": eos,
-        "kij": kij,
-        "vapor": vapor,
-        "poynting": poynting,
-        "phi_saturation": phi_saturation,
-    }
     lo, hi = reference_temperature_bracket(source, y)
     lo = lo if t_min is None else jnp.asarray(t_min, dtype=float)
     hi = hi if t_max is None else jnp.asarray(t_max, dtype=float)
-
-    def liquid_at(t: Array, params: Any) -> Array:
-        model_, p_, y_, tc_, pc_, omega_, source_ = params
-        psat = source_.pressure(t)
-        x = y_ * (1.0 / jnp.sum(y_ / psat)) / psat
-        x = x / jnp.sum(x)
-
-        def step(_: int, x_cur: Array) -> Array:
-            k = gamma_phi_k_values(
-                model_, t, p_, x_cur, y_, tc_, pc_, omega_, vapor_pressure=source_, **options
-            )
-            xn = y_ / k
-            return xn / jnp.sum(xn)
-
-        return jax.lax.fori_loop(0, inner_iter, step, x)
-
-    def residual(t: Array, params: Any) -> Array:
-        model_, p_, y_, tc_, pc_, omega_, source_ = params
-        x = liquid_at(t, params)
-        k = gamma_phi_k_values(
-            model_, t, p_, x, y_, tc_, pc_, omega_, vapor_pressure=source_, **options
-        )
-        valid = reference_domain(t, y_, source_)
-        # ln(sum y/K) decreases with T; negate it so the root is a rising crossing.
-        return jnp.where(valid, -jnp.log(jnp.sum(y_ / k)), jnp.nan)
-
-    params = (model, jnp.asarray(p, dtype=float), y, tc, pc, omega, source)
-    solved = scanned_root_with_info(residual, params, lo, hi, tol, max_iter)
-    t_star = solved.value
-    x = liquid_at(t_star, params)
-    report = _domain_report(_search_report(solved.report, t_max), t_star, y, source)
+    p = jnp.asarray(p, dtype=float)
+    value, report = _dew_point(
+        model, p, y, tc, pc, omega, source, (lo, hi), eos, kij, vapor, poynting, phi_saturation
+    )
+    # The search ends where the model does, or at the limit that the caller chose.
+    end = SolveStatus.OUT_OF_DOMAIN if t_max is None else SolveStatus.INFEASIBLE
+    report = with_status(report, ~report.converged, end)
+    report = _domain_report(report, value.value, y, source)
     report = with_status(report, ~input_report(1.0, p, given), SolveStatus.INVALID_INPUT)
-    value = SaturationResult(t_star, x)
-    return SaturationSolveResult(gate_tree(value, report.converged, params), report)
+    theta = (model, p, y, tc, pc, omega, kij, source)
+    return SaturationSolveResult(gate_tree(value, report.converged, theta), report)
 
 
 def dew_temperature_gamma(

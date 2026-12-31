@@ -91,6 +91,7 @@ Some results change too:
 | Before | After |
 | --- | --- |
 | `bubble_pressure_eos(..., tol=, max_iter=)`, and the same for `dew_pressure_eos`, the PC-SAFT saturation functions, and their `*_with_info` twins | Remove the arguments |
+| `dew_pressure_gamma(..., tol=, max_iter=)`, `dew_temperature_gamma(..., tol=, max_iter=, inner_iter=)`, and their `*_with_info` twins | Remove the arguments |
 | `psat_seeds` | `psat_eos_with_info` for one component; the saturation functions seed themselves |
 | `fit_nrtl_binary(t, x, p_exp, tc, pc, omega, vapor_pressure=vapor_pressures_for(names))` | `fit_nrtl_binary(names, t, x, p_exp)`. It takes measured vapor pressures by itself |
 | `fit_uniquac_binary(t, x, p_exp, tc, pc, omega, r, q)` | `fit_uniquac_binary(names, t, x, p_exp)`; `r` and `q` are optional keywords |
@@ -135,6 +136,10 @@ Some results change too:
 - A pure liquid property above the critical temperature is NaN. In a mixture, a dissolved gas counts as its own liquid at a lower temperature.
 - Vapor-liquid flashes find splits that they used to miss. For an immiscible pair, such as water and hexane, up to 10% of the two-phase states came back as one phase.
 - Bubble temperatures from an equation of state are found when the envelope has another edge below the first boiling point, and saturation points no longer shift if the fractions don't add up to exactly one.
+- A dew point is where the first liquid condenses. For a wet gas, or for water and a hydrocarbon, it could be the point where the hydrocarbons condense, although the water condenses long before. A natural gas at 69 bar gave 276 K instead of 332 K.
+- Dew temperatures from an activity model solve all of the equations. For pairs that hardly mix, such as water and tetrahydrofuran, up to 11% of them were off by a few tenths of a kelvin, with a liquid that was far off.
+- A bubble point fails where a liquid only splits into two liquids, instead of returning the pressure or temperature of that boundary.
+- `heterogeneous_azeotrope` finds azeotropes close to the end of the miscibility gap. It and `binary_binodal` always return the liquid with less of component 1 first.
 - Functions that you call directly, such as `flash_lle`, `bubble_temperature_gamma`, `equilibrium`, `solve_qp`, and `dare`, compile once. They used to compile on every call, so a loop over temperatures runs hundreds of times faster.
 - A composition needs one fraction for each component, or you get a `ValueError`. A single number used to count for all of them in some functions, such as `liquid_density`.
 - A temperature, pressure, enthalpy, entropy, or vapor fraction must be one number. An array raises `ValueError`, because an array with as many temperatures as there are components used to be mixed up with them silently. Use `jax.vmap` to calculate many states.

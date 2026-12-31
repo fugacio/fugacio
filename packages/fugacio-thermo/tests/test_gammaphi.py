@@ -10,6 +10,7 @@ from fugacio.thermo import gamma_phi_package, ideal_gas_coeffs
 from fugacio.thermo import gammaphi as gp
 from fugacio.thermo.activity.models import nrtl
 from fugacio.thermo.constants import R
+from fugacio.thermo.data import nrtl_from_database
 from fugacio.thermo.eos import PR, RK, SRK, VDW, CubicEOS, alpha, b_pure, vapor_limit_pressure
 from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
@@ -150,3 +151,72 @@ def test_a_compressed_liquid_does_not_flash_to_a_vapor_with_a_liquid_root(water:
         for prop in ("enthalpy", "entropy", "volume"):
             value = getattr(package, prop)
             assert value(t, p, z, phase="vapor") > value(t, p, z, phase="liquid")
+
+
+def _on(names: list[str]) -> tuple[object, dict[str, object], dict[str, object]]:
+    return (
+        nrtl_from_database(names),
+        comp.component_arrays(names),
+        {"vapor_pressure": vapor_pressures_for(names)},
+    )
+
+
+def test_a_dew_point_over_partly_miscible_liquids_solves_every_equation() -> None:
+    """Substitution alone stopped at 338.6991 K, with x1 = 0.643, and called it converged."""
+    m, a, curves = _on(["water", "tetrahydrofuran"])
+    constants = a["tc"], a["pc"], a["omega"]
+    y = jnp.array([0.2436, 0.7564])
+
+    def dew_t(p: jax.Array) -> gp.SaturationSolveResult:
+        return gp.dew_temperature_gamma_with_info(m, p, y, *constants, **curves)
+
+    solved = dew_t(101325.0)
+    assert bool(solved.report.converged)
+    t, x = solved.value
+    assert float(t) == pytest.approx(338.8236, abs=1e-3)
+    assert float(x[0]) == pytest.approx(0.91285, abs=1e-4)
+    k = gp.gamma_phi_k_values(m, t, 101325.0, x, y, *constants, **curves)
+    np.testing.assert_allclose(k * x, y, atol=1e-9)
+    # The temperature and pressure solves agree, and so do their slopes.
+    dew_p = gp.dew_pressure_gamma(m, t, y, *constants, **curves)
+    assert float(dew_p.value) == pytest.approx(101325.0, rel=1e-9)
+    slope = jax.grad(lambda p: dew_t(p).value.value)(101325.0)
+    inverse = jax.grad(lambda q: gp.dew_pressure_gamma(m, q, y, *constants, **curves).value)(t)
+    assert float(slope * inverse) == pytest.approx(1.0, rel=1e-6)
+
+
+@pytest.mark.parametrize("names", [["water", "2-butanone"], ["methanol", "n-hexane"]])
+def test_no_liquid_condenses_before_a_dew_point(names: list[str]) -> None:
+    m, a, curves = _on(names)
+    constants = a["tc"], a["pc"], a["omega"]
+    grid = jnp.linspace(0.02, 0.98, 25)
+
+    @jax.jit
+    @jax.vmap
+    def check(y1: jax.Array) -> tuple[jax.Array, jax.Array]:
+        y = jnp.stack([y1, 1.0 - y1])
+        solved = gp.dew_temperature_gamma_with_info(m, 101325.0, y, *constants, **curves)
+        t = solved.value.value
+        # The pressure that each liquid would need to condense from this vapor.
+        first = jnp.linspace(1e-4, 1.0 - 1e-4, 999)
+        x = jnp.stack([first, 1.0 - first], axis=1)
+        fugacity = jax.vmap(lambda row: m.ln_gamma(row, t))(x) + jnp.log(
+            curves["vapor_pressure"].pressure(t)
+        )
+        needed = jnp.sum(x * (jnp.log(x) + fugacity - jnp.log(y)), axis=1)
+        return solved.report.converged, jnp.min(needed) - jnp.log(101325.0)
+
+    converged, margin = check(grid)
+    assert bool(jnp.all(converged))
+    assert float(jnp.min(margin)) > -1e-9
+
+
+def test_lists_of_constants_and_fractions_work() -> None:
+    lists = [[float(v) for v in ARR[key]] for key in ("tc", "pc", "omega")]
+    arrays = ARR["tc"], ARR["pc"], ARR["omega"]
+    for function in (gp.bubble_pressure_gamma, gp.dew_pressure_gamma):
+        listed = function(_ethanol_water(), 350.0, [0.3, 0.7], *lists, vapor_pressure=CURVES)
+        plain = function(
+            _ethanol_water(), 350.0, jnp.array([0.3, 0.7]), *arrays, vapor_pressure=CURVES
+        )
+        assert float(listed.value) == float(plain.value)

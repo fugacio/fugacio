@@ -20,6 +20,12 @@ The solver therefore works in two stages:
    unstable range is found on a grid with short tangent-plane searches, the
    wanted edge of it is refined, and Newton's method runs again from there.
 
+A root of the equations has to pass two more tests. The feed has to become unstable on
+the proper side of it: below a bubble pressure, for example. And a vapor at its dew point
+has to be stable toward every liquid. If water condenses from a gas before the
+hydrocarbons do, their dew point is a root too, but the gas has already lost its water
+there. The solver then starts again from the liquid that shows the instability.
+
 The converged point is differentiated by the implicit function theorem.
 """
 
@@ -35,6 +41,7 @@ from jax import Array, lax
 
 from fugacio.thermo.diagnostics import SolveReport, SolveStatus, residual_report, with_status
 from fugacio.thermo.implicit import implicit_solution
+from fugacio.thermo.stability import enrichment_starts, tpd_search
 
 #: ``(params, t, p, compositions, vapor) -> (ln phi, Z)`` of several phases, one per row, with
 #: whether each one is a vapor.
@@ -53,6 +60,13 @@ _LEAVING = 3
 _TRIAL_SWEEPS = 12
 #: A tangent-plane distance below this proves that a phase is unstable.
 _UNSTABLE = -1e-10
+#: The same at a dew point, where the distance of the incipient liquid is zero but for roundoff.
+_EARLIER = -1e-8
+#: Steepest ``d ln p / d ln T`` of a liquid that stops boiling as it's heated. The boundary
+#: between two liquids hardly depends on pressure, so it's far steeper.
+_STEEPEST = 50.0
+#: How many times a dew point gives way to an earlier one.
+_RESTARTS = 4
 #: Phases closer than this in density and composition count as one. Near ``w = z``
 #: the equations hold to third order in the difference, so a residual at
 #: roundoff level can't tell a closer pair from the trivial solution.
@@ -81,8 +95,18 @@ class _Point(NamedTuple):
     state: Array
     residual: Array
     jacobian: Array
+    pressure_slope: Array  # of the first residual, at the bubble point of a given pressure
     z: Array
+    ln_phi: Array  # of the feed
     iterations: Array
+
+
+def _blank(state: Array, iterations: int) -> _Point:
+    """A point that hasn't been evaluated."""
+    n = state.size
+    unsolved, count = jnp.full(n, jnp.inf), jnp.asarray(iterations)
+    slope = jnp.asarray(0.0)
+    return _Point(state, unsolved, jnp.eye(n), slope, jnp.zeros(2), jnp.zeros(n - 1), count)
 
 
 def _norm(r: Array) -> Array:
@@ -104,6 +128,7 @@ def solve_saturation(
     *,
     bubble: bool,
     pressure: bool,
+    distinct: bool = False,
     tol: float = 1e-11,
 ) -> tuple[Array, Array, SolveReport]:
     """Solve for a saturation pressure or temperature and the incipient phase.
@@ -117,6 +142,8 @@ def solve_saturation(
         bubble: Whether ``feed`` is a liquid at its bubble point, rather than a
             vapor at its dew point.
         pressure: Whether to solve for the pressure, rather than the temperature.
+        distinct: Whether the liquid and the vapor have separate models, so that they
+            can't become identical. A dew point then needs no search for the envelope.
         tol: Tolerance on the equilibrium equations.
 
     Returns:
@@ -133,7 +160,7 @@ def solve_saturation(
     def conditions(s: Array, given_: Array) -> tuple[Array, Array]:
         return (given_, jnp.exp(s)) if pressure else (jnp.exp(s), given_)
 
-    def equations(state: Array, theta_: Any) -> tuple[Array, Array]:
+    def equations(state: Array, theta_: Any) -> tuple[Array, Array, Array]:
         params_, given_, feed_ = theta_
         t, p = conditions(state[0], given_)
         w = state[1:]
@@ -141,7 +168,7 @@ def solve_saturation(
         target = feed_ * jnp.exp(ln_phi[0] - ln_phi[1])
         total = jnp.sum(target)
         residual = jnp.concatenate([jnp.log(total)[None], w - target / total])
-        return residual, z
+        return residual, z, ln_phi[0]
 
     frozen = lax.stop_gradient(theta)
     bounds = jnp.log(jnp.stack([seed.lower, seed.upper]))
@@ -151,10 +178,21 @@ def solve_saturation(
     # Newton's method only needs the direction. The result's own derivative is exact.
     offsets = jnp.concatenate([jnp.zeros((1, size)), _DIFFERENCE * jnp.eye(size)])
 
+    # At a bubble temperature, one more state tells how the pressure acts.
+    boiling = bubble and not pressure
+    pressures = given * jnp.exp(_DIFFERENCE * (jnp.arange(size + 2) == size + 1))
+    if boiling:
+        offsets = jnp.concatenate([offsets, jnp.zeros((1, size))])
+
     def evaluate(state: Array, iterations: Array) -> _Point:
-        residuals, z = jax.vmap(equations, in_axes=(0, None))(state + offsets, frozen)
-        jacobian = (residuals[1:] - residuals[0]).T / _DIFFERENCE
-        return _Point(state, residuals[0], jacobian, z[0], iterations)
+        if boiling:
+            by_row = jax.vmap(lambda row, p: equations(row, (frozen[0], p, frozen[2])))
+            residuals, z, ln_phi = by_row(state + offsets, pressures)
+        else:
+            residuals, z, ln_phi = jax.vmap(equations, (0, None))(state + offsets, frozen)
+        slopes = (residuals[1:] - residuals[0]) / _DIFFERENCE
+        slope = slopes[-1, 0] if boiling else jnp.asarray(0.0)
+        return _Point(state, residuals[0], slopes[:size].T, slope, z[0], ln_phi[0], iterations)
 
     def refine(start: Array, substitutions: Array) -> _Point:
         """Substitute until Newton's method can take over, then converge."""
@@ -198,9 +236,22 @@ def solve_saturation(
             kept = kept._replace(iterations=point.iterations)
             return kept, newton, jnp.where(better, 1.0, 0.25 * damping)
 
-        blank = jnp.zeros(size)
-        first = _Point(start, blank, jnp.eye(size), jnp.zeros(2), jnp.asarray(-1))
+        first = _blank(start, -1)
         return lax.while_loop(cond, body, (first, jnp.asarray(False), jnp.asarray(1.0)))[0]
+
+    def misplaced(point: _Point) -> Array:
+        """Whether the feed is stable on the side of the root where it should split.
+
+        The first entry of the Jacobian is the slope of ``ln sum w``, which is minus the
+        slope of the tangent-plane distance of the incipient phase.
+        """
+        slope = point.jacobian[0, 0]
+        wrong = (slope if bubble == pressure else -slope) >= 0.0
+        if not boiling:
+            return wrong
+        # A liquid with a light gas can boil when it's cooled, but not when it's compressed.
+        expands = -point.pressure_slope
+        return wrong & ~((expands > 0.0) & (jnp.abs(slope) < _STEEPEST * expands))
 
     def verdict(point: _Point) -> tuple[Array, Array, Array]:
         w = point.state[1:]
@@ -217,7 +268,8 @@ def solve_saturation(
             jnp.max(jnp.abs(difference)) > _SAME_PHASE
         )
         solved = _norm(point.residual) <= tol
-        return solved, same, jnp.where(ambiguous, volatile, gap) <= 0.0
+        reversed_ = jnp.where(ambiguous, volatile, gap) <= 0.0
+        return solved, same, reversed_ | misplaced(point)
 
     def accepted(point: _Point) -> Array:
         solved, same, reversed_ = verdict(point)
@@ -232,31 +284,56 @@ def solve_saturation(
     w0 = frozen[2] * (k0 if bubble else 1.0 / k0)
     estimate = jnp.concatenate([jnp.log(seed.value)[None], w0 / jnp.sum(w0)])
 
-    def attempt(carry: tuple[_Point, Array]) -> tuple[_Point, Array]:
-        previous, i = carry
-        start = lax.cond(i == 0, lambda _: estimate, search, i)
-        point = refine(start, jnp.where(i == 0, _SUBSTITUTIONS, 0))
-        return point._replace(iterations=previous.iterations + point.iterations), i + 1
+    def first_liquid(point: _Point) -> tuple[Array, Array]:
+        """The stablest liquid beside a vapor feed, and its tangent-plane distance."""
+        t, p = conditions(point.state[0], given)
+        support = frozen[2] > 0.0
 
-    empty = _Point(
-        estimate,
-        jnp.full(size, jnp.inf),
-        jnp.zeros((size, size)),
-        jnp.zeros(2),
-        jnp.asarray(0),
-    )
+        def ln_phi(w: Array) -> Array:
+            return fugacity(frozen[0], t, p, w[None], np.array([False]))[0][0]
+
+        potentials = jnp.log(jnp.where(support, frozen[2], 1.0)) + point.ln_phi
+        found = tpd_search([ln_phi], potentials, support, enrichment_starts(frozen[2])[1:])
+        return found.tpd, jnp.concatenate([point.state[:1], found.trial])
+
     # Heating a liquid can pass a range where it splits in two before it boils, and a
     # liquid with a light gas can stop boiling as it's heated. So a bubble temperature
     # has two more places to look.
-    attempts = 4 if bubble and not pressure else 2
-    point, _ = lax.while_loop(
-        lambda carry: (carry[1] < attempts) & ~accepted(carry[0]),
-        attempt,
-        (empty, jnp.asarray(0)),
-    )
-    _, same, reversed_ = verdict(point)
+    attempts = 4 if boiling else 1 if distinct else 2
+
+    def attempt(carry: tuple) -> tuple:
+        previous, tried, restarts, restart, liquid = carry
+        kind = jnp.where(restart, 2, jnp.minimum(tried, 1))
+        if attempts == 1:
+            start = jnp.where(restart, liquid, estimate)
+        else:
+            start = lax.switch(kind, (lambda _: estimate, search, lambda _: liquid), tried)
+        point = refine(start, jnp.where(kind == 1, 0, _SUBSTITUTIONS))
+        point = point._replace(iterations=previous.iterations + point.iterations)
+        tried, restarts = tried + ~restart, restarts + restart
+        if bubble:
+            return point, tried, restarts, restart, liquid
+        distance, liquid = first_liquid(point)
+        # A point that isn't a solution can still be close enough to show the right liquid.
+        close = ~restart & jnp.isfinite(distance)
+        return (
+            point,
+            tried,
+            restarts,
+            jnp.where(accepted(point), distance < _EARLIER, close),
+            liquid,
+        )
+
+    def unfinished(carry: tuple) -> Array:
+        point, tried, restarts, restart, _ = carry
+        return (restart & (restarts < _RESTARTS)) | ((tried < attempts) & ~accepted(point))
+
+    begin = (_blank(estimate, 0), jnp.asarray(0), jnp.asarray(0), jnp.asarray(False), estimate)
+    point, _, _, unstable, _ = lax.while_loop(unfinished, attempt, begin)
+    _, same, wrong_side = verdict(point)
     report = residual_report(point.residual, tol, iterations=point.iterations)
-    report = with_status(report, report.converged & reversed_, SolveStatus.INFEASIBLE)
+    report = with_status(report, report.converged & unstable, SolveStatus.STALLED)
+    report = with_status(report, report.converged & wrong_side, SolveStatus.INFEASIBLE)
     report = with_status(report, same, SolveStatus.TRIVIAL)
     root = implicit_solution(
         lambda state, theta_: equations(state, theta_)[0],

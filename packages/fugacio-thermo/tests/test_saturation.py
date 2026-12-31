@@ -15,13 +15,18 @@ from fugacio.thermo import (
     saft_package,
     saft_parameters_for,
 )
+from fugacio.thermo.data import kij_from_database
 from fugacio.thermo.diagnostics import SolveStatus
 
 
-def _package(names, build=cubic_package, *params):
+def _package(names, build=cubic_package, *params, **options):
     a = component_arrays(list(names))
     cp = ideal_gas_coeffs([get(c) for c in names])
-    return build(*params, a["tc"], a["pc"], a["omega"], cp)
+    return build(*params, a["tc"], a["pc"], a["omega"], cp, **options)
+
+
+def _interacting(names):
+    return _package(names, kij=kij_from_database(list(names)))
 
 
 METHANE_BUTANE = _package(("methane", "n-butane"))
@@ -199,3 +204,51 @@ def test_pcsaft_bubble_point_of_an_asymmetric_mixture():
     assert bool(solved.report.converged)
     assert _imbalance(pkg, 330.0, solved.value.value, x, solved.value.composition) < 1e-8
     assert float(solved.value.value) == pytest.approx(107e5, rel=0.1)
+
+
+@pytest.mark.parametrize(
+    ("names", "solve", "given", "y", "expected"),
+    # Each of these also has a dew point where the hydrocarbons condense, after the water.
+    [
+        (
+            ("methane", "ethane", "propane", "n-butane", "water"),
+            "dew_temperature",
+            69e5,
+            [0.85, 0.07, 0.05, 0.025, 0.005],
+            332.14,
+        ),
+        (("water", "n-hexane"), "dew_pressure", 340.0, [0.45, 0.55], 55000.3),
+    ],
+)
+def test_a_dew_point_is_where_the_first_liquid_condenses(names, solve, given, y, expected):
+    pkg, y = _interacting(names), jnp.array(y)
+    solved = getattr(pkg, f"{solve}_with_info")(given, y)
+    assert bool(solved.report.converged)
+    point, x = solved.value
+    assert float(point) == pytest.approx(expected, rel=1e-5)
+    assert float(x[names.index("water")]) > 0.999
+    t, p = (point, given) if solve == "dew_temperature" else (given, point)
+    assert float(pkg.stability(t, p, y).tpd) > -1e-8
+
+
+@pytest.mark.parametrize(
+    ("names", "solve", "given", "x"),
+    [
+        (("carbon dioxide", "n-decane"), "bubble_pressure", 323.0, [0.94, 0.06]),
+        (("nitrogen", "methane"), "bubble_temperature", 6e6, [0.3, 0.7]),
+    ],
+)
+def test_the_boundary_between_two_liquids_is_not_a_bubble_point(names, solve, given, x):
+    """The liquid is stable below the first of these pressures, and above the temperature."""
+    solved = getattr(_interacting(names), f"{solve}_with_info")(given, jnp.array(x))
+    assert int(solved.report.status) == SolveStatus.INFEASIBLE
+
+
+def test_a_bubble_temperature_beyond_a_liquid_split_is_found():
+    pkg, x = _interacting(("methane", "propane", "n-hexane")), jnp.array([0.63, 0.35, 0.02])
+    solved = pkg.bubble_temperature_with_info(9.5e6, x)
+    assert bool(solved.report.converged)
+    t = float(solved.value.value)
+    assert t == pytest.approx(265.935, abs=1e-3)  # It gave 45.6 K.
+    assert float(pkg.stability(t - 0.5, 9.5e6, x).tpd) > -1e-8
+    assert float(pkg.stability(t + 0.5, 9.5e6, x).tpd) < 0.0
