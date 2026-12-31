@@ -251,3 +251,12 @@ def test_splits_work_without_an_ideal_gas_heat_capacity() -> None:
     for model in (package, None):
         with pytest.raises(ValueError, match=r"needs an enthalpy or entropy.*mibk"):
             heater(feed, t_out=320.0, model=model)
+
+
+def test_a_decanter_says_when_it_needs_another_phase() -> None:
+    # One of the two liquids, mostly propane, would boil here.
+    names = ("propane", "n-hexane", "water")
+    z = jnp.array([0.20977204633893887, 0.12712548688830053, 0.6631024667727606])
+    feed = Stream.from_fractions(names, z, 1.0, 403.5487503342599, 3.1798849242552356e6)
+    with pytest.raises(ConvergenceError, match="three_phase_flash"):
+        decanter(feed)

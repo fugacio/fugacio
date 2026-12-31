@@ -61,6 +61,10 @@ from fugacio.thermo.vlle import flash_vlle_package_with_info, flash_vlle_with_in
 
 ArrayLike = Array | float
 
+_MORE_PHASES = (
+    "Either the feed forms three liquids, or one of the two would boil at this pressure. "
+    "For a boiling one, use three_phase_flash."
+)
 _BOILING = (
     "a decanter product is unstable at the feed pressure, so it would boil or split again. "
     "Cool the feed, raise its pressure, or use three_phase_flash."
@@ -262,7 +266,10 @@ def _split_liquids(
         max_iter=int(max_iter),
     )
     if check:
-        require_converged(result.report, "decanter liquid-liquid split")
+        status, hint = result.report.status, ""
+        if not isinstance(status, jax.core.Tracer) and int(status) == int(SolveStatus.INFEASIBLE):
+            hint = _MORE_PHASES
+        require_converged(result.report, "decanter liquid-liquid split", hint=hint)
     if not isinstance(result.report.status, jax.core.Tracer) and bool(result.report.converged):
         # Detached, so that the check also has a concrete result while something differentiates.
         outlets, package = _detached((result.outlets, pkg))
