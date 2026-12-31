@@ -715,6 +715,39 @@ class Flowsheet:
                 records[u.name] = _record(result, failure)
         return streams
 
+    def _run_from_feeds(
+        self, block: Partition, streams: dict[str, Stream], wanted: Sequence[str], theta: Any
+    ) -> Stream:
+        """Run a block's units into ``streams`` until each ``wanted`` one is there.
+
+        The pass goes forward from the streams that are known. An inlet that isn't known yet
+        is empty, at the state of another inlet of the same unit, so that it enters at a
+        pressure that the unit expects. Returns the last empty stream.
+        """
+
+        def empty_at(stream: Stream) -> Stream:
+            return Stream(jnp.zeros_like(stream.n), stream.t, stream.p, stream.components)
+
+        empty = empty_at(next(iter(streams.values())))
+        pending = [u for u in self.units if u.name in block.units]
+        while pending and not all(name in streams for name in wanted):
+            unknown = [sum(name not in streams for name in u.inputs) for u in pending]
+            # Units that know all of their inlets come first, then those that know the most.
+            started = [
+                (missing, i)
+                for i, (u, missing) in enumerate(zip(pending, unknown, strict=True))
+                if missing < len(u.inputs)
+            ]
+            unit = pending.pop(min(started)[1] if started else 0)
+            known = [streams[name] for name in unit.inputs if name in streams]
+            sound = [s for s in known if is_traced(s) or bool(s.report.converged)]
+            if sound:
+                empty = empty_at(sound[0])
+            local = {**{name: empty for name in unit.inputs}, **streams}
+            self._run_units((unit.name,), local, theta)
+            streams.update({name: local[name] for name in unit.outputs})
+        return empty
+
     def _seed_tears(
         self, block: Partition, streams: dict[str, Stream], theta: Any
     ) -> tuple[Stream, ...]:
@@ -727,20 +760,8 @@ class Flowsheet:
                     f"recycle block {', '.join(block.units)} has no upstream stream to seed "
                     f"its tear(s) {', '.join(missing)}; supply a guess with Flowsheet.tear"
                 )
-            template = next(iter(streams.values()))
-            trial = dict(streams)
-            empty = Stream(
-                n=jnp.zeros_like(template.n),
-                t=template.t,
-                p=template.p,
-                components=template.components,
-            )
-            for t in missing:
-                trial[t] = empty
-            for t in block.tears:
-                if t in self.tears:
-                    trial[t] = self.tears[t]
-            trial = self._run_units(block.units, trial, theta)
+            trial = {**streams, **{t: self.tears[t] for t in block.tears if t in self.tears}}
+            empty = self._run_from_feeds(block, trial, missing, theta)
             for t in missing:
                 # If a unit fails on the empty recycle, start there anyway: the solve then
                 # stops at the point that shows which unit it was.

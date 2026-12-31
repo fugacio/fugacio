@@ -82,6 +82,7 @@ Some results change too:
 - A failed solve in compiled code has NaN derivatives everywhere. Some, such as those of a flowsheet or a column, used to be zero.
 - Where two cases meet, such as a valve that's exactly shut, a component that's absent, or two equal temperatures, a derivative is that of one side. It used to be the average of both in many places, which is right for neither.
 - `nonlinear_mpc` computes exact curvature by default. Pass `method="bfgs"` if you can't differentiate the model twice.
+- A recycle that's torn behind a compressor starts by itself. The first pass began with an empty stream at the feed's pressure there, and failed with an error about raising the pressure.
 - A second feed with the same name raises `ValueError` in `EOFlowsheet` and `DynamicFlowsheet` too. The second one used to replace the first.
 - A recycle that grows without limit, because something that enters can't leave, fails with the status `INFEASIBLE` and a message that says so. Such a plant could pass for converged at an enormous flow.
 - `heat_exchanger` raises `ValueError` for a negative `dp_hot` or `dp_cold`.

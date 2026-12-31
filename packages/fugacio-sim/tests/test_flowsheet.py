@@ -11,7 +11,16 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from fugacio.sim import Flowsheet, Stream, flash_drum, heater, mix, splitter, tear_solve
+from fugacio.sim import (
+    Flowsheet,
+    Stream,
+    compressor,
+    flash_drum,
+    heater,
+    mix,
+    splitter,
+    tear_solve,
+)
 
 COMPONENTS = ("methane", "propane", "n-pentane")
 
@@ -332,3 +341,19 @@ def test_traced_isothermal_mix_checks_its_pressure() -> None:
     assert bool(jnp.all(jnp.isfinite(outlet(10e5))))
     # A mixer can't raise the pressure of its inlets.
     assert bool(jnp.all(jnp.isnan(outlet(30e5))))
+
+
+def test_a_torn_stream_behind_a_compressor_starts_at_its_pressure() -> None:
+    # One tear in the middle of two loops breaks both, and an empty stream at the feed's
+    # pressure can't enter the second drum.
+    fs = Flowsheet().feed("feed", _fresh())
+    fs.unit("mixer", lambda a, b, c, th: mix([a, b, c]), inputs=("feed", "gas", "oil"), outputs="m")
+    fs.unit("low", lambda m, th: flash_drum(m, 330.0, 20e5), inputs="m", outputs=("v1", "l1"))
+    fs.unit("compressor", lambda v, th: compressor(v, 50e5).outlet, inputs="v1", outputs="hot")
+    fs.unit("high", lambda v, th: flash_drum(v, 300.0, 50e5), inputs="hot", outputs=("v2", "oil"))
+    fs.unit("purge", lambda v, th: splitter(v, [0.4, 0.6]), inputs="v2", outputs=("gas", "out"))
+    (block,) = fs.partition()
+    assert len(block.tears) == 1
+    streams = fs.solve()
+    total = streams["l1"].n + streams["out"].n
+    assert jnp.allclose(total, streams["feed"].n, rtol=1e-6)
