@@ -36,6 +36,9 @@ from fugacio.sim.optimize import minimize
 from fugacio.thermo.diagnostics import SolveStatus
 from fugacio.thermo.sensitivity import derivative_strategy, linearize
 
+#: Something that takes a line of text, such as `print`.
+Progress = Callable[[str], None]
+
 #: Distance that an optimum keeps from a pressure limit, relative to the highest pressure.
 #: It's far above the roundoff of a step, and far below anything that matters.
 _WALL_CLEARANCE = 1e-8
@@ -115,7 +118,7 @@ def study_request(study: Callable[..., StudyResult], request: Any) -> dict[str, 
     arguments = {
         k: p
         for k, p in inspect.signature(study).parameters.items()
-        if k not in ("runner", "workspace", "recorder")
+        if k not in ("runner", "workspace", "recorder", "progress")
     }
     return object_fields(
         request,
@@ -147,6 +150,7 @@ def sweep(
     *,
     workspace: CaseWorkspace | None = None,
     max_points: int = 100,
+    progress: Progress | None = None,
 ) -> StudyResult:
     """Run a deterministic Cartesian sweep of explicit parameter quantities.
 
@@ -159,6 +163,7 @@ def sweep(
         grid: A list of quantities for each parameter, by name.
         workspace: Where to save the runs and the study. Nothing is saved without one.
         max_points: Largest number of points to accept, up to 1000.
+        progress: Called with a line of text whenever a point is done.
 
     Returns:
         The study, with every run it made.
@@ -208,6 +213,9 @@ def sweep(
                     "error_type": type(exc).__name__,
                 }
             )
+        if progress is not None:
+            outcome = "passed" if points[-1]["accepted"] else "failed"
+            progress(f"Point {len(points)} of {count} {outcome}.")
     result = StudyResult(
         sealed(
             "sweep",
@@ -317,6 +325,7 @@ def sensitivities(
     derivative_batch_size: int = 1,
     workspace: CaseWorkspace | None = None,
     recorder: PerformanceRecorder | None = None,
+    progress: Progress | None = None,
 ) -> StudyResult:
     """Compare implicit JAX derivatives with centered differences of accepted runs.
 
@@ -343,6 +352,7 @@ def sensitivities(
         derivative_batch_size: Number of derivative directions to compute at once.
         workspace: Where to save the runs and the study. Nothing is saved without one.
         recorder: Timer that observes the phases of the study.
+        progress: Called with a line of text whenever a part of the study is done.
 
     Returns:
         The study, with every run it made.
@@ -423,6 +433,8 @@ def sensitivities(
             continue
         pair = []
         error = None
+        if progress is not None:
+            progress(f"Checking the derivatives by {name}, {col + 1} of {len(names)}.")
         for sign in (-1, 1):
             try:
                 run = runner.run(_overrides(runner, {**values, name: center + sign * step}))
@@ -555,6 +567,7 @@ def optimize(
     derivative_batch_size: int = 1,
     workspace: CaseWorkspace | None = None,
     recorder: PerformanceRecorder | None = None,
+    progress: Progress | None = None,
 ) -> StudyResult:
     """Find a constrained local optimum with `fugacio.sim.minimize` and exact derivatives.
 
@@ -585,6 +598,7 @@ def optimize(
         derivative_batch_size: Number of derivative directions to compute at once.
         workspace: Where to save the runs and the study. Nothing is saved without one.
         recorder: Timer that observes the phases of the study.
+        progress: Called with a line of text whenever a part of the study is done.
 
     Returns:
         The study, with every run it made.
@@ -707,6 +721,15 @@ def optimize(
                 # clearing JAX's caches here forces expensive recompilation at
                 # the next point and can increase its compiler memory peak.
                 gc.collect()
+        if progress is not None:
+            unit = runner.document["metrics"][objective]["unit"]
+            found = display_value(sign * float(v[0]) * float(scales[0]), unit) if valid else None
+            outcome = (
+                "failed"
+                if found is None
+                else f"{objective} is {found:.6g} {unit}".removesuffix(" 1")
+            )
+            progress(f"Design {len(history) + 1}: {outcome}.")
         history.append(
             {
                 "normalized_variables": x.tolist(),

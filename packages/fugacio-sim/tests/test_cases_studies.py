@@ -561,6 +561,17 @@ def test_an_optimum_at_a_limit_of_a_unit_says_what_stopped_it():
     assert "at a limit of drum: a unit without shaft work can't raise pressure" in study.markdown()
 
 
+def test_a_study_reports_its_progress():
+    runner, told = CaseRunner(example_case("heater")), []
+    grid = {"temperature": [quantity_of(350, "K"), quantity_of(360, "K")]}
+    sweep(runner, grid, progress=told.append)
+    assert told == ["Point 1 of 2 passed.", "Point 2 of 2 passed."]
+    told.clear()
+    study = optimize(runner, ["temperature"], "duty", max_iterations=2, progress=told.append)
+    assert len(told) == len(study.artifact["history"])
+    assert told[0].startswith("Design 1: duty is ") and told[0].endswith(" kW.")
+
+
 def test_an_optimizer_that_runs_into_a_failure_says_what_stopped_it():
     q = quantity_of
     case = {

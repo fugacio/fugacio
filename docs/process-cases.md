@@ -234,7 +234,7 @@ design = optimize(
 design.accepted  # True
 ```
 
-From the command line, put the same arguments in a JSON file. The command prints tables of the results, which `study.markdown()` returns in Python.
+From the command line, put the same arguments in a JSON file. The command prints each design or point as it finishes, and then tables of the results, which `study.markdown()` returns in Python. To follow a study in Python, pass `progress=print`.
 
 ```bash
 fugacio sweep jt-separator.json sweep-request.json

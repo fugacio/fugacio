@@ -246,7 +246,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 study = _STUDIES[args.command]
                 request = study_request(study, read_json(args.request))
-                result = study(runner, workspace=workspace, **request).artifact
+                told = {} if args.command == "profile" else {"progress": _note}
+                result = study(runner, workspace=workspace, **told, **request).artifact
             _note(f"Saved as {result['artifact_id'][:8]} in {args.workspace}.")
             if args.output:
                 write_json(args.output, result)
