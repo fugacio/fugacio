@@ -499,6 +499,8 @@
       
         
       
+        
+      
     
     
     
@@ -770,6 +772,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -3772,10 +3802,10 @@
 </span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="p">)</span>
 </span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="n">vapor</span><span class="p">,</span> <span class="n">liquid</span> <span class="o">=</span> <span class="n">flash_drum</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="mf">320.0</span><span class="p">,</span> <span class="mf">20e5</span><span class="p">)</span>
 </span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>
-</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="n">vapor</span><span class="o">.</span><span class="n">total</span>   <span class="c1"># 74.742 mol/s</span>
-</span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="n">vapor</span><span class="o">.</span><span class="n">z</span>       <span class="c1"># [0.644, 0.286, 0.070]</span>
-</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="n">liquid</span><span class="o">.</span><span class="n">total</span>  <span class="c1"># 25.258 mol/s</span>
-</span><span id="__span-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="n">liquid</span><span class="o">.</span><span class="n">z</span>      <span class="c1"># [0.073, 0.342, 0.586]</span>
+</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="n">vapor</span><span class="o">.</span><span class="n">total</span>   <span class="c1"># 76.574 mol/s</span>
+</span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="n">vapor</span><span class="o">.</span><span class="n">z</span>       <span class="c1"># [0.632, 0.294, 0.074]</span>
+</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="n">liquid</span><span class="o">.</span><span class="n">total</span>  <span class="c1"># 23.426 mol/s</span>
+</span><span id="__span-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="n">liquid</span><span class="o">.</span><span class="n">z</span>      <span class="c1"># [0.069, 0.319, 0.612]</span>
 </span></code></pre></div>
 <p>The drum splits the feed into two streams in phase equilibrium. Methane leaves mostly in the vapor, and pentane mostly in the liquid.</p>
 <h2 id="take-a-derivative">Take a derivative<a class="headerlink" href="#take-a-derivative" title="Permanent link">&para;</a></h2>
@@ -3784,8 +3814,8 @@
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    <span class="n">vapor</span><span class="p">,</span> <span class="n">liquid</span> <span class="o">=</span> <span class="n">flash_drum</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="mf">20e5</span><span class="p">)</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>    <span class="k">return</span> <span class="n">liquid</span><span class="o">.</span><span class="n">n</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">/</span> <span class="n">feed</span><span class="o">.</span><span class="n">n</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">propane_recovery</span><span class="p">(</span><span class="mf">280.0</span><span class="p">)</span>            <span class="c1"># 0.6885</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">propane_recovery</span><span class="p">)(</span><span class="mf">280.0</span><span class="p">)</span>  <span class="c1"># -0.00873 per K</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">propane_recovery</span><span class="p">(</span><span class="mf">280.0</span><span class="p">)</span>            <span class="c1"># 0.6591</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">propane_recovery</span><span class="p">)(</span><span class="mf">280.0</span><span class="p">)</span>  <span class="c1"># -0.00946 per K</span>
 </span></code></pre></div>
 <p>A stream's <code>n</code> holds the flow of each component. Python counts from 0, so <code>n[1]</code> is propane. At 280 K, each extra kelvin loses about 0.9% of the propane to the vapor. That's the exact derivative of the converged equilibrium, not a finite difference, and it costs about as much as one more solve. <a href="../differentiability/">Differentiability</a> explains why.</p>
 <h2 id="solve-for-a-condition">Solve for a condition<a class="headerlink" href="#solve-for-a-condition" title="Permanent link">&para;</a></h2>
@@ -3801,13 +3831,13 @@
 </span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>        <span class="n">recovery</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="mf">0.90</span><span class="p">,</span> <span class="n">u0</span><span class="o">=</span><span class="mf">280.0</span><span class="p">,</span> <span class="n">theta</span><span class="o">=</span><span class="n">p</span><span class="p">,</span> <span class="n">lo</span><span class="o">=</span><span class="mf">230.0</span><span class="p">,</span> <span class="n">hi</span><span class="o">=</span><span class="mf">320.0</span>
 </span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>    <span class="p">)</span>
 </span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>
-</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">required_temperature</span><span class="p">(</span><span class="mf">20e5</span><span class="p">)</span>                  <span class="c1"># 246.56 K</span>
-</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">required_temperature</span><span class="p">)(</span><span class="mf">20e5</span><span class="p">)</span> <span class="o">*</span> <span class="mf">1e5</span>  <span class="c1"># 1.29 K per bar</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">required_temperature</span><span class="p">(</span><span class="mf">20e5</span><span class="p">)</span>                  <span class="c1"># 244.14 K</span>
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">required_temperature</span><span class="p">)(</span><span class="mf">20e5</span><span class="p">)</span> <span class="o">*</span> <span class="mf">1e5</span>  <span class="c1"># 1.28 K per bar</span>
 </span></code></pre></div>
 <p>Here, <code>u0</code> is the first guess, and <code>lo</code> and <code>hi</code> bound the search. <code>theta</code> carries anything else the function needs, which is the pressure.</p>
 <p>The answer is differentiable too. Raising the pressure by 1 bar lets the drum run about 1.3 K warmer for the same recovery, which is the number you need to weigh compression against refrigeration.</p>
 <h2 id="choose-a-property-package">Choose a property package<a class="headerlink" href="#choose-a-property-package" title="Permanent link">&para;</a></h2>
-<p>Those calculations used the Peng-Robinson equation of state, the default. It suits hydrocarbons, but not mixtures of polar molecules. Here is the bubble point of 10% ethanol in water at atmospheric pressure, with three methods:</p>
+<p>Those calculations used the Peng-Robinson equation of state, the default, with interaction parameters fitted to pairs of these hydrocarbons. It suits hydrocarbons and light gases, but not most mixtures of polar molecules. Here is the bubble point of 10% ethanol in water at atmospheric pressure, with three methods:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">package_for</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">x</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.9</span><span class="p">])</span>
@@ -3816,23 +3846,22 @@
 </span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="n">t</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="n">pkg</span><span class="o">.</span><span class="n">bubble_temperature</span><span class="p">(</span><span class="mf">101325.0</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span>
 </span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">method</span><span class="si">:</span><span class="s2">7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">t</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> K, </span><span class="si">{</span><span class="n">y</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">.0%</span><span class="si">}</span><span class="s2"> ethanol in the vapor&quot;</span><span class="p">)</span>
 </span></code></pre></div>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>nrtl    360.4 K, 46% ethanol in the vapor
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>unifac  359.7 K, 47% ethanol in the vapor
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>pr      326.4 K, 87% ethanol in the vapor
+<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>nrtl    359.7 K, 44% ethanol in the vapor
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>unifac  358.9 K, 45% ethanol in the vapor
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>pr      328.1 K, 86% ethanol in the vapor
 </span></code></pre></div>
-<p><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson without a fitted interaction parameter is wrong by 34 K. Any unit operation that needs properties takes a package through its <code>model</code> argument:</p>
+<p><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson has no fitted parameter for this pair, and it's wrong by 32 K. Any unit operation that needs properties takes a method name or a package through its <code>model</code> argument:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">heater</span>
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">nrtl</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">),</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">)</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">beer</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_fractions</span><span class="p">(</span>
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="p">(</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">),</span> <span class="n">x</span><span class="p">,</span> <span class="n">flow</span><span class="o">=</span><span class="mf">100.0</span><span class="p">,</span> <span class="n">t</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="mf">101325.0</span>
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="p">)</span>
-</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="n">heater</span><span class="p">(</span><span class="n">beer</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">350.0</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">nrtl</span><span class="p">)</span><span class="o">.</span><span class="n">duty</span>  <span class="c1"># 445,600 W</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">beer</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_fractions</span><span class="p">(</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="p">(</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">),</span> <span class="n">x</span><span class="p">,</span> <span class="n">flow</span><span class="o">=</span><span class="mf">100.0</span><span class="p">,</span> <span class="n">t</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="mf">101325.0</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="p">)</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="n">heater</span><span class="p">(</span><span class="n">beer</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">350.0</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="s2">&quot;nrtl&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">duty</span>  <span class="c1"># 385,500 W</span>
 </span></code></pre></div>
 <p><a href="../property-packages/">Property packages</a> helps you choose one.</p>
 <h2 id="close-a-recycle-loop">Close a recycle loop<a class="headerlink" href="#close-a-recycle-loop" title="Permanent link">&para;</a></h2>
 <p>Dropping the pressure on a liquid releases dissolved gas that still contains valuable product. Plants compress that gas and send it back to the feed:</p>
-<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 300" role="img" aria-label="Two drums in series, with the flash gas compressed and recycled."><path class="pipe" d="M6 97L76 97"/><path class="head" d="M83 97L74 101.5L74 92.5Z"/><path class="pipe" d="M110 90L183 90"/><path class="head" d="M190 90L181 94.5L181 85.5Z"/><path class="pipe vapor" d="M210 48L210 18L541 18"/><path class="head vapor" d="M548 18L539 22.5L539 13.5Z"/><path class="pipe liquid" d="M210 132L210 200L343 200"/><path class="head liquid" d="M350 200L341 204.5L341 195.5Z"/><path class="pipe vapor" d="M370 158L370 90L318 90"/><path class="head vapor" d="M311 90L320 85.5L320 94.5Z"/><path class="pipe vapor tear" d="M289 90L262 90L262 262L52 262L52 83L76 83"/><path class="head vapor" d="M83 83L74 87.5L74 78.5Z"/><path class="pipe liquid" d="M370 242L370 276L541 276"/><path class="head liquid" d="M548 276L539 280.5L539 271.5Z"/><path class="vessel" d="M84 77L110 90L84 103Z"/><path class="vessel" d="M190 59.2A20 11.2 0 0 1 230 59.2V120.8A20 11.2 0 0 1 190 120.8Z"/><path class="pipe liquid" d="M194 104L226 104"/><path class="vessel" d="M350 169.2A20 11.2 0 0 1 390 169.2V230.8A20 11.2 0 0 1 350 230.8Z"/><path class="pipe liquid" d="M354 214L386 214"/><path class="vessel" d="M311.1 73L311.1 107L288.9 98.5L288.9 81.5Z"/><text x="6" y="122" class="strong">feed</text><text x="97" y="124" text-anchor="middle">mixer</text><text x="172" y="146" text-anchor="middle">hp_drum</text><text x="300" y="62" text-anchor="middle">compressor</text><text x="400" y="196">lp_drum</text><text x="400" y="213">at p_low</text><text x="500" y="38" class="strong">gas</text><text x="384" y="124" class="strong">flash_gas</text><text x="282" y="192" class="strong">hp_liquid</text><text x="66" y="254" class="strong">recycle, the tear stream</text><text x="484" y="268" class="strong">product</text></svg></div><figcaption>Two-stage separation. The gas flashed from the low-pressure drum is compressed and returned to the feed, and Fugacio tears the loop at that recycle.</figcaption></figure>
+<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 300" role="img" aria-label="Two drums in series, with the flash gas compressed and recycled."><path class="pipe" d="M6 97L76 97"/><path class="head" d="M83 97L74 101.5L74 92.5Z"/><path class="pipe" d="M110 90L183 90"/><path class="head" d="M190 90L181 94.5L181 85.5Z"/><path class="pipe vapor" d="M210 48L210 18L541 18"/><path class="head vapor" d="M548 18L539 22.5L539 13.5Z"/><path class="pipe liquid" d="M210 132L210 200L383 200"/><path class="head liquid" d="M390 200L381 204.5L381 195.5Z"/><path class="pipe vapor" d="M410 158L410 90L348 90"/><path class="head vapor" d="M341 90L350 85.5L350 94.5Z"/><path class="pipe vapor tear" d="M319 90L250 90L250 262L52 262L52 83L76 83"/><path class="head vapor" d="M83 83L74 87.5L74 78.5Z"/><path class="pipe liquid" d="M410 242L410 276L541 276"/><path class="head liquid" d="M548 276L539 280.5L539 271.5Z"/><path class="vessel" d="M84 77L110 90L84 103Z"/><path class="vessel" d="M190 59.2A20 11.2 0 0 1 230 59.2V120.8A20 11.2 0 0 1 190 120.8Z"/><path class="pipe liquid" d="M194 104L226 104"/><path class="vessel" d="M390 169.2A20 11.2 0 0 1 430 169.2V230.8A20 11.2 0 0 1 390 230.8Z"/><path class="pipe liquid" d="M394 214L426 214"/><path class="vessel" d="M341.1 73L341.1 107L318.9 98.5L318.9 81.5Z"/><text x="6" y="122" class="strong">feed</text><text x="97" y="124" text-anchor="middle">mixer</text><text x="198" y="156" text-anchor="end">hp_drum</text><text x="330" y="62" text-anchor="middle">compressor</text><text x="440" y="192">lp_drum</text><text x="440" y="216">at p_low</text><text x="548" y="42" class="strong" text-anchor="end">gas</text><text x="422" y="124" class="strong">flash_gas</text><text x="264" y="224" class="strong">hp_liquid</text><text x="66" y="254" class="strong">recycle (tear)</text><text x="548" y="266" class="strong" text-anchor="end">product</text></svg></div><figcaption>Two-stage separation. The gas flashed from the low-pressure drum is compressed and returned to the feed, and Fugacio tears the loop at that recycle.</figcaption></figure>
 
 <p>Declare each unit as a function of its inlet streams and a dictionary of parameters. Order doesn't matter, because <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.flowsheet.Flowsheet" href="../api/sim/flowsheet/#fugacio.sim.flowsheet.Flowsheet"><code>Flowsheet</code></a> finds the loop and decides how to solve it.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flowsheet</span><span class="p">,</span> <span class="n">compressor</span><span class="p">,</span> <span class="n">mix</span>
@@ -3858,18 +3887,18 @@
 </span><span id="__span-7-21"><a id="__codelineno-7-21" name="__codelineno-7-21" href="#__codelineno-7-21"></a>
 </span><span id="__span-7-22"><a id="__codelineno-7-22" name="__codelineno-7-22" href="#__codelineno-7-22"></a><span class="n">result</span> <span class="o">=</span> <span class="n">plant</span><span class="o">.</span><span class="n">solve_with_info</span><span class="p">({</span><span class="s2">&quot;p_low&quot;</span><span class="p">:</span> <span class="mf">5e5</span><span class="p">})</span>
 </span><span id="__span-7-23"><a id="__codelineno-7-23" name="__codelineno-7-23" href="#__codelineno-7-23"></a><span class="n">result</span><span class="o">.</span><span class="n">converged</span>                        <span class="c1"># True</span>
-</span><span id="__span-7-24"><a id="__codelineno-7-24" name="__codelineno-7-24" href="#__codelineno-7-24"></a><span class="n">result</span><span class="o">.</span><span class="n">streams</span><span class="p">[</span><span class="s2">&quot;product&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">total</span>         <span class="c1"># 28.483 mol/s</span>
-</span><span id="__span-7-25"><a id="__codelineno-7-25" name="__codelineno-7-25" href="#__codelineno-7-25"></a><span class="n">result</span><span class="o">.</span><span class="n">streams</span><span class="p">[</span><span class="s2">&quot;recycle&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">total</span>         <span class="c1"># 16.363 mol/s</span>
-</span><span id="__span-7-26"><a id="__codelineno-7-26" name="__codelineno-7-26" href="#__codelineno-7-26"></a><span class="n">result</span><span class="o">.</span><span class="n">units</span><span class="p">[</span><span class="s2">&quot;compressor&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">work</span> <span class="o">/</span> <span class="mi">1000</span>  <span class="c1"># 72.6 kW</span>
+</span><span id="__span-7-24"><a id="__codelineno-7-24" name="__codelineno-7-24" href="#__codelineno-7-24"></a><span class="n">result</span><span class="o">.</span><span class="n">streams</span><span class="p">[</span><span class="s2">&quot;product&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">total</span>         <span class="c1"># 26.610 mol/s</span>
+</span><span id="__span-7-25"><a id="__codelineno-7-25" name="__codelineno-7-25" href="#__codelineno-7-25"></a><span class="n">result</span><span class="o">.</span><span class="n">streams</span><span class="p">[</span><span class="s2">&quot;recycle&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">total</span>         <span class="c1"># 16.901 mol/s</span>
+</span><span id="__span-7-26"><a id="__codelineno-7-26" name="__codelineno-7-26" href="#__codelineno-7-26"></a><span class="n">result</span><span class="o">.</span><span class="n">units</span><span class="p">[</span><span class="s2">&quot;compressor&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">work</span> <span class="o">/</span> <span class="mi">1000</span>  <span class="c1"># 74.7 kW</span>
 </span></code></pre></div>
 <p>Each <code>lambda</code> is a small function. Its last argument, <code>th</code>, is the dictionary of parameters.</p>
 <p><code>solve_with_info</code> returns every stream, the heat and work of every unit, and a report on every solve. <code>plant.solve(...)</code> returns just the streams, and it raises an error if anything failed.</p>
-<p>You can differentiate a converged plant in the same way as a single drum. The first gradient through a recycle can take minutes to compile, so read <a href="../performance/">Performance</a> before you optimize one.</p>
+<p>You can differentiate a converged plant in the same way as a single drum. The first gradient through a recycle can take a minute or more to compile, so read <a href="../performance/">Performance</a> before you optimize one.</p>
 <h2 id="save-and-share-a-process">Save and share a process<a class="headerlink" href="#save-and-share-a-process" title="Permanent link">&para;</a></h2>
 <p>A <a href="../process-cases/">process case</a> holds a complete process in one JSON file, with its units of measure, bounds, and economics. Export an example, and solve it. Type these commands in a terminal, not in Python:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>fugacio<span class="w"> </span>example<span class="w"> </span>heater<span class="w"> </span>heater.json
 </span></code></pre></div>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>fugacio<span class="w"> </span>run<span class="w"> </span>heater.json<span class="w"> </span>--report<span class="w"> </span>report.md
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>fugacio<span class="w"> </span>run<span class="w"> </span>heater.json
 </span></code></pre></div>
 <p>Each run gets an ID and a set of checks, and the report shows what passed:</p>
 <table>
@@ -3883,12 +3912,12 @@
 <tbody>
 <tr>
 <td><code>annual_<wbr>cost</code></td>
-<td style="text-align: right;">470.31547</td>
+<td style="text-align: right;">469.16912</td>
 <td>USD/yr</td>
 </tr>
 <tr>
 <td><code>duty</code></td>
-<td style="text-align: right;">2.0412998</td>
+<td style="text-align: right;">2.0363243</td>
 <td>kW</td>
 </tr>
 <tr>
@@ -3901,6 +3930,7 @@
 <h2 id="where-to-go-next">Where to go next<a class="headerlink" href="#where-to-go-next" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../concepts/">Core concepts</a> explains the handful of ideas behind the interface.</li>
+<li><a href="../coming-from-aspen/">Coming from Aspen Plus</a> finds the function for each block you know.</li>
 <li><a href="../distillation/">Distillation</a> and <a href="../flowsheeting/">Flowsheets and recycles</a> build larger processes.</li>
 <li><a href="../optimization/">Optimization and economics</a> puts the derivatives to work.</li>
 <li><a href="../guides/">Guides</a> lists everything else by task.</li>

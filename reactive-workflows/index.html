@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -3858,9 +3888,9 @@
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">feed</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_fractions</span><span class="p">(</span><span class="n">components</span><span class="p">,</span> <span class="p">[</span><span class="mf">0.7</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">],</span> <span class="mf">10.0</span><span class="p">,</span> <span class="mf">400.0</span><span class="p">,</span> <span class="mf">1e6</span><span class="p">)</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">result</span> <span class="o">=</span> <span class="n">reaction_reactor</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">kinetics</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;cstr&quot;</span><span class="p">,</span> <span class="n">volume</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">400.0</span><span class="p">)</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">result</span><span class="o">.</span><span class="n">extent</span>    <span class="c1"># [2.174] mol/s</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">result</span><span class="o">.</span><span class="n">outlet</span><span class="o">.</span><span class="n">z</span>  <span class="c1"># [0.4826, 0.5174]</span>
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">result</span><span class="o">.</span><span class="n">duty</span>      <span class="c1"># -19763 W, the heat to remove</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">result</span><span class="o">.</span><span class="n">extent</span>    <span class="c1"># [2.169] mol/s</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">result</span><span class="o">.</span><span class="n">outlet</span><span class="o">.</span><span class="n">z</span>  <span class="c1"># [0.4831, 0.5169]</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">result</span><span class="o">.</span><span class="n">duty</span>      <span class="c1"># -19937 W, the heat to remove</span>
 </span></code></pre></div>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reaction_units.reaction_reactor" href="../api/sim/reactors/#fugacio.sim.reaction_units.reaction_reactor"><code>reaction_reactor</code></a> is the function behind <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactors.equilibrium_reactor" href="../api/sim/reactors/#fugacio.sim.reactors.equilibrium_reactor"><code>equilibrium_reactor</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactors.cstr" href="../api/sim/reactors/#fugacio.sim.reactors.cstr"><code>cstr</code></a>, and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactors.pfr" href="../api/sim/reactors/#fugacio.sim.reactors.pfr"><code>pfr</code></a>, which you choose with <code>kind</code>. A few details to know:</p>
 <ul>
@@ -3869,7 +3899,7 @@
 <li>A failed solve raises <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.diagnostics.ConvergenceError" href="../api/thermo/solvers/#fugacio.thermo.diagnostics.ConvergenceError"><code>ConvergenceError</code></a>. Use <code>check=False</code> to get the failed result back, and <a href="../reliability/#read-a-solve-report">read its report</a>.</li>
 <li>The contents must stay in the phase that the set declares. If they'd split, use a flash or a column.</li>
 </ul>
-<p>The result also holds the balance errors and the profiles of composition, temperature, pressure, and rate. A stirred tank has two points, the inlet and the outlet. A plug-flow reactor has one at each step along its length, and it solves the tube twice, at two step sizes, to estimate its own error. If that error is too large, increase <code>steps</code>.</p>
+<p>The result also holds the balance errors and the profiles of composition, temperature, pressure, and rate. A stirred tank has two points, the inlet and the outlet. A plug-flow reactor has <code>2 * steps + 1</code> of them, packed where the profile is steep, and it solves the tube twice, at two step sizes, to estimate its own error. If that error is too large, increase <code>steps</code>.</p>
 <h2 id="choose-rate-units">Choose rate units<a class="headerlink" href="#choose-rate-units" title="Permanent link">&para;</a></h2>
 <p>The inputs to a rate law decide the units of its coefficients:</p>
 <table>
@@ -3900,7 +3930,7 @@
 </table>
 <p>The first two are for <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.reaction_system.ReferenceRate" href="../api/thermo/reactions/#fugacio.thermo.reaction_system.ReferenceRate"><code>ReferenceRate</code></a>. The third is for <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.kinetics.PowerLaw" href="../api/thermo/reactions/#fugacio.thermo.kinetics.PowerLaw"><code>PowerLaw</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.kinetics.MassActionReversible" href="../api/thermo/reactions/#fugacio.thermo.kinetics.MassActionReversible"><code>MassActionReversible</code></a>, and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.kinetics.LHHW" href="../api/thermo/reactions/#fugacio.thermo.kinetics.LHHW"><code>LHHW</code></a>, and it's available only in Python. Saved cases accept only the first two, so a coefficient's units are never in doubt.</p>
 <h3 id="keep-the-reverse-rate-consistent">Keep the reverse rate consistent<a class="headerlink" href="#keep-the-reverse-rate-consistent" title="Permanent link">&para;</a></h3>
-<p>With <code>detailed_balance=True</code>, the reverse rate is computed from the equilibrium constant, so the reaction stops at true equilibrium. It needs the activity basis, and reaction orders equal to the stoichiometric coefficients.</p>
+<p>With <code>detailed_balance=True</code>, the reverse rate is computed from the equilibrium constant, so the reaction stops at true equilibrium. It works with both bases of <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.reaction_system.ReferenceRate" href="../api/thermo/reactions/#fugacio.thermo.reaction_system.ReferenceRate"><code>ReferenceRate</code></a>, and needs reaction orders equal to the stoichiometric coefficients.</p>
 <p>If you supply your own reverse coefficient instead, nothing ties it to thermodynamics. That's fine for an empirical fit inside its range, but don't extrapolate it.</p>
 <h3 id="what-an-activity-means-here">What an activity means here<a class="headerlink" href="#what-an-activity-means-here" title="Permanent link">&para;</a></h3>
 <p>The reference is the ideal gas at 1 bar:</p>
@@ -3911,7 +3941,7 @@
 <p>For a liquid, this isn't the familiar <span class="arithmatex">\(x_i \gamma_i\)</span>, because it includes the fugacity of the pure liquid. Keep that in mind if you bring in coefficients from a paper.</p>
 <p>The energy balance adds each component's heat of formation. <a href="../reference-fluids/">Reference fluids</a> measure energy from a different zero, so they can't be used for reactions.</p>
 <h2 id="react-and-separate-together">React and separate together<a class="headerlink" href="#react-and-separate-together" title="Permanent link">&para;</a></h2>
-<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactive.reactive_flash" href="../api/sim/reactors/#fugacio.sim.reactive.reactive_flash"><code>reactive_flash</code></a> solves chemical and phase equilibrium together in one drum.</p>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactive.reactive_flash" href="../api/sim/reactors/#fugacio.sim.reactive.reactive_flash"><code>reactive_flash</code></a> solves chemical and phase equilibrium together in one drum. It takes one reaction, several, or a <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.reaction_system.ReactionSet" href="../api/thermo/reactions/#fugacio.thermo.reaction_system.ReactionSet"><code>ReactionSet</code></a>, and its pressure can't be higher than the feed's.</p>
 <p>For a column, pass the reaction set and the reacting volumes to <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.rigorous_column" href="../api/sim/distillation/#fugacio.sim.distillation.rigorous_column"><code>rigorous_column</code></a>, or use its shortcut, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.reactive.reactive_column" href="../api/sim/reactors/#fugacio.sim.reactive.reactive_column"><code>reactive_column</code></a>. A single volume applies to every stage except the two ends. To make a reboiler or a condenser react, give one volume per stage, from top to bottom. The <a href="../distillation/">column solver</a> needs no assumption of constant flow, so reactions that change the number of moles are fine.</p>
 <h2 id="save-a-reactive-process">Save a reactive process<a class="headerlink" href="#save-a-reactive-process" title="Permanent link">&para;</a></h2>
 <p>A <a href="../process-cases/">saved case</a> can hold reaction sets too. The <code>reactive-recycle</code> example sends unreacted butane back to a stirred reactor:</p>
@@ -3919,7 +3949,7 @@
 
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>fugacio<span class="w"> </span>example<span class="w"> </span>reactive-recycle<span class="w"> </span>reactive-recycle.json
 </span></code></pre></div>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>fugacio<span class="w"> </span>run<span class="w"> </span>reactive-recycle.json<span class="w"> </span>--report<span class="w"> </span>recycle.md
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>fugacio<span class="w"> </span>run<span class="w"> </span>reactive-recycle.json
 </span></code></pre></div>
 <p>A second example, <code>reactive-separation</code>, carries out the same reaction in the liquid on the stages of a six-stage column. Both use made-up kinetics, so they show the method and not the performance of a real catalyst.</p>
 <p>Here the reactor volume is swept in Python:</p>

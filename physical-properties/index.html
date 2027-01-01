@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -1013,6 +1043,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" role="none">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#dissolved-gases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dissolved gases
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -3608,6 +3655,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" role="none">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#dissolved-gases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dissolved gases
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3767,42 +3831,44 @@
 </span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="p">)</span>
 </span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="n">vapor</span><span class="p">,</span> <span class="n">liquid</span> <span class="o">=</span> <span class="n">flash_drum</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="mf">320.0</span><span class="p">,</span> <span class="mf">8e5</span><span class="p">)</span>
 </span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">vapor_density</span><span class="p">(</span><span class="n">vapor</span><span class="p">)</span>      <span class="c1"># 17.08 kg/m^3</span>
-</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="n">liquid_density</span><span class="p">(</span><span class="n">liquid</span><span class="p">)</span>    <span class="c1"># 525.3 kg/m^3</span>
-</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="n">liquid_viscosity</span><span class="p">(</span><span class="n">liquid</span><span class="p">)</span>  <span class="c1"># 0.0001129 Pa*s</span>
-</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="n">surface_tension</span><span class="p">(</span><span class="n">liquid</span><span class="p">)</span>   <span class="c1"># 0.008195 N/m</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">vapor_density</span><span class="p">(</span><span class="n">vapor</span><span class="p">)</span>      <span class="c1"># 17.24 kg/m^3</span>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="n">liquid_density</span><span class="p">(</span><span class="n">liquid</span><span class="p">)</span>    <span class="c1"># 528.1 kg/m^3</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="n">liquid_viscosity</span><span class="p">(</span><span class="n">liquid</span><span class="p">)</span>  <span class="c1"># 0.0001148 Pa*s</span>
+</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="n">surface_tension</span><span class="p">(</span><span class="n">liquid</span><span class="p">)</span>   <span class="c1"># 0.008357 N/m</span>
 </span></code></pre></div>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.column_diameter_for" href="../api/sim/streams/#fugacio.sim.properties.column_diameter_for"><code>column_diameter_for</code></a> combines the flows and densities into a Souders-Brown diameter for a drum or a column. It assumes a capacity factor of 0.07 m/s and a design at 80% of flooding, which you can change with <code>k_drum</code> and <code>flooding</code>:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">column_diameter_for</span><span class="p">(</span><span class="n">vapor</span><span class="p">,</span> <span class="n">liquid</span><span class="p">)</span>  <span class="c1"># 0.554 m</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">column_diameter_for</span><span class="p">(</span><span class="n">vapor</span><span class="p">,</span> <span class="n">liquid</span><span class="p">)</span>  <span class="c1"># 0.619 m</span>
 </span></code></pre></div>
 <p>Like everything else, the diameter is differentiable with respect to the feed, through both the flash and the correlations.</p>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.volumetric.vapor_density" href="../api/thermo/transport/#fugacio.thermo.volumetric.vapor_density"><code>vapor_density</code></a> uses the vapor branch of a <a href="../property-packages/">property package</a>, which is Peng-Robinson unless you pass <code>model=</code>. The liquid and transport properties use the correlations below. <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.vapor_viscosity" href="../api/sim/streams/#fugacio.sim.properties.vapor_viscosity"><code>vapor_viscosity</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.liquid_thermal_conductivity" href="../api/sim/streams/#fugacio.sim.properties.liquid_thermal_conductivity"><code>liquid_thermal_conductivity</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.vapor_thermal_conductivity" href="../api/sim/streams/#fugacio.sim.properties.vapor_thermal_conductivity"><code>vapor_thermal_conductivity</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.mass_flow" href="../api/sim/streams/#fugacio.sim.properties.mass_flow"><code>mass_flow</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.liquid_volumetric_flow" href="../api/sim/streams/#fugacio.sim.properties.liquid_volumetric_flow"><code>liquid_volumetric_flow</code></a>, and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.vapor_volumetric_flow" href="../api/sim/streams/#fugacio.sim.properties.vapor_volumetric_flow"><code>vapor_volumetric_flow</code></a> take a stream too.</p>
-<div class="admonition warning">
-<p class="admonition-title">Dissolved gases</p>
-<p>The liquid correlations describe each component as a saturated liquid. None exists above a component's critical temperature, so <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.volumetric.liquid_density" href="../api/thermo/transport/#fugacio.thermo.volumetric.liquid_density"><code>liquid_density</code></a> returns NaN for a liquid that holds dissolved methane or hydrogen, and so does <code>column_diameter_for</code>. <a href="https://github.com/fugacio/fugacio/issues/31">Issue 31</a> tracks this. The liquid viscosity, thermal conductivity, and heat capacity are worse. They return <a href="https://github.com/fugacio/fugacio/issues/45">a finite number that's badly wrong</a>, with no warning.</p>
-<p>For the density, use the liquid volume of the property package instead. Peng-Robinson is about 5% high here:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">molar_mass</span><span class="p">,</span> <span class="n">package_for</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">pkg</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">(</span><span class="n">liquid</span><span class="o">.</span><span class="n">components</span><span class="p">)</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">volume</span> <span class="o">=</span> <span class="n">pkg</span><span class="o">.</span><span class="n">volume</span><span class="p">(</span><span class="n">liquid</span><span class="o">.</span><span class="n">t</span><span class="p">,</span> <span class="n">liquid</span><span class="o">.</span><span class="n">p</span><span class="p">,</span> <span class="n">liquid</span><span class="o">.</span><span class="n">z</span><span class="p">,</span> <span class="n">phase</span><span class="o">=</span><span class="s2">&quot;liquid&quot;</span><span class="p">)</span>  <span class="c1"># m^3/mol</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">molar_mass</span><span class="p">(</span><span class="n">liquid</span><span class="p">)</span> <span class="o">/</span> <span class="mi">1000</span> <span class="o">/</span> <span class="n">volume</span>  <span class="c1"># 552.4 kg/m^3</span>
+<h3 id="dissolved-gases">Dissolved gases<a class="headerlink" href="#dissolved-gases" title="Permanent link">&para;</a></h3>
+<p>The liquid correlations describe each component as a saturated liquid, and none exists above a component's critical temperature. A pure-component function returns NaN there. In a mixture, a dissolved gas counts as its own liquid at a lower temperature: 0.9 times its critical temperature, or the same fraction of it that the mixture has reached, whichever is higher.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">gassy</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_fractions</span><span class="p">(</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    <span class="p">(</span><span class="s2">&quot;methane&quot;</span><span class="p">,</span> <span class="s2">&quot;propane&quot;</span><span class="p">,</span> <span class="s2">&quot;n-pentane&quot;</span><span class="p">),</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>    <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">]),</span> <span class="n">flow</span><span class="o">=</span><span class="mf">100.0</span><span class="p">,</span> <span class="n">t</span><span class="o">=</span><span class="mf">320.0</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="mf">20e5</span><span class="p">,</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="p">)</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">vapor</span><span class="p">,</span> <span class="n">liquid</span> <span class="o">=</span> <span class="n">flash_drum</span><span class="p">(</span><span class="n">gassy</span><span class="p">,</span> <span class="mf">320.0</span><span class="p">,</span> <span class="mf">20e5</span><span class="p">)</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">liquid</span><span class="o">.</span><span class="n">z</span>                            <span class="c1"># [0.0688, 0.3189, 0.6122]</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">liquid_density</span><span class="p">(</span><span class="n">liquid</span><span class="p">)</span>              <span class="c1"># 547.5 kg/m^3</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">column_diameter_for</span><span class="p">(</span><span class="n">vapor</span><span class="p">,</span> <span class="n">liquid</span><span class="p">)</span>  <span class="c1"># 0.664 m</span>
 </span></code></pre></div>
-</div>
+<p>The GERG-2008 equation, a reference for natural gas, gives 543.5 kg/m³ for this liquid. Expect errors of 1% to 5% with a small amount of dissolved gas, and more as the mixture comes close to its own critical temperature. Above that temperature there's no liquid, and the results are NaN. The viscosity, conductivity, and surface tension of a gassy liquid follow the same rule, but treat them as rough estimates.</p>
 <h2 id="properties-by-component-name">Properties by component name<a class="headerlink" href="#properties-by-component-name" title="Permanent link">&para;</a></h2>
-<p>The functions in <code>fugacio.thermo</code> take component names. Most use a fitted curve if the database has one, and otherwise an estimate:</p>
+<p>The functions in <code>fugacio.thermo</code> take component names. Most use a fitted curve if the database has one, and otherwise an estimate. The liquid properties are NaN at or above a component's critical temperature:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
 </span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="n">gas_diffusivity</span><span class="p">,</span> <span class="n">heat_of_vaporization</span><span class="p">,</span> <span class="n">liquid_heat_capacity</span><span class="p">,</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="n">liquid_mixture_viscosity</span><span class="p">,</span> <span class="n">mixture_surface_tension</span><span class="p">,</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="n">liquid_mixture_viscosity</span><span class="p">,</span> <span class="n">liquid_mixture_surface_tension</span><span class="p">,</span>
 </span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="p">)</span>
 </span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>
 </span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">heat_of_vaporization</span><span class="p">([</span><span class="s2">&quot;water&quot;</span><span class="p">,</span> <span class="s2">&quot;ethanol&quot;</span><span class="p">],</span> <span class="mf">298.15</span><span class="p">)</span>  <span class="c1"># [43869, 42542] J/mol</span>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">liquid_heat_capacity</span><span class="p">([</span><span class="s2">&quot;water&quot;</span><span class="p">,</span> <span class="s2">&quot;ethanol&quot;</span><span class="p">],</span> <span class="mf">298.15</span><span class="p">)</span>  <span class="c1"># [99.1, 167.9] J/(mol K)</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">liquid_heat_capacity</span><span class="p">([</span><span class="s2">&quot;water&quot;</span><span class="p">,</span> <span class="s2">&quot;ethanol&quot;</span><span class="p">],</span> <span class="mf">298.15</span><span class="p">)</span>  <span class="c1"># [75.4, 112.3] J/(mol K)</span>
 </span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>
 </span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="n">x</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">])</span>
 </span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">liquid_mixture_viscosity</span><span class="p">([</span><span class="s2">&quot;benzene&quot;</span><span class="p">,</span> <span class="s2">&quot;toluene&quot;</span><span class="p">],</span> <span class="mf">298.15</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span>  <span class="c1"># 0.000577 Pa*s</span>
-</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="n">mixture_surface_tension</span><span class="p">([</span><span class="s2">&quot;benzene&quot;</span><span class="p">,</span> <span class="s2">&quot;toluene&quot;</span><span class="p">],</span> <span class="mf">298.15</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span>   <span class="c1"># 0.02804 N/m</span>
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="n">liquid_mixture_surface_tension</span><span class="p">([</span><span class="s2">&quot;benzene&quot;</span><span class="p">,</span> <span class="s2">&quot;toluene&quot;</span><span class="p">],</span> <span class="mf">298.15</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span>  <span class="c1"># 0.02804 N/m</span>
 </span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="n">gas_diffusivity</span><span class="p">(</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;nitrogen&quot;</span><span class="p">,</span> <span class="mf">313.15</span><span class="p">,</span> <span class="mf">101325.0</span><span class="p">)</span>     <span class="c1"># 1.373e-05 m^2/s</span>
 </span><span id="__span-3-15"><a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a>
 </span><span id="__span-3-16"><a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a><span class="c1"># How fast does water&#39;s heat of vaporization fall as it warms?</span>
@@ -3829,7 +3895,7 @@
 <tr>
 <td>Liquid heat capacity</td>
 <td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.correlations.liquid_heat_capacity" href="../api/thermo/energy/#fugacio.thermo.correlations.liquid_heat_capacity"><code>liquid_<wbr>heat_<wbr>capacity</code></a></td>
-<td>None</td>
+<td>DIPPR 100</td>
 <td>Rowlinson-Bondi</td>
 </tr>
 <tr>
@@ -3882,7 +3948,7 @@
 <tbody>
 <tr>
 <td>Liquid volume</td>
-<td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.volumetric.mixture_liquid_volume" href="../api/thermo/transport/#fugacio.thermo.volumetric.mixture_liquid_volume"><code>mixture_<wbr>liquid_<wbr>volume</code></a></td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.volumetric.liquid_mixture_volume" href="../api/thermo/transport/#fugacio.thermo.volumetric.liquid_mixture_volume"><code>liquid_<wbr>mixture_<wbr>volume</code></a></td>
 <td>Ideal mixing, or COSTALD on request</td>
 </tr>
 <tr>
@@ -3907,7 +3973,7 @@
 </tr>
 <tr>
 <td>Surface tension</td>
-<td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.transport.surface_tension.mixture_surface_tension" href="../api/thermo/transport/#fugacio.thermo.transport.surface_tension.mixture_surface_tension"><code>mixture_<wbr>surface_<wbr>tension</code></a></td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.transport.surface_tension.liquid_mixture_surface_tension" href="../api/thermo/transport/#fugacio.thermo.transport.surface_tension.liquid_mixture_surface_tension"><code>liquid_<wbr>mixture_<wbr>surface_<wbr>tension</code></a></td>
 <td>Winterfeld-Scriven-Davis</td>
 </tr>
 </tbody>

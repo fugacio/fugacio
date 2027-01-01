@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -1773,6 +1803,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-several-studies-at-once" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run several studies at once
+      
+    </span>
+  </a>
   
 </li>
       
@@ -3669,6 +3710,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#run-several-studies-at-once" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run several studies at once
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#choose-solver-options" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3832,6 +3884,11 @@
 <td>State and model parameters</td>
 </tr>
 <tr>
+<td>Function that you call directly, such as <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.lle.flash_lle" href="../api/thermo/lle/#fugacio.thermo.lle.flash_lle"><code>flash_<wbr>lle</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.reaction_equilibrium.equilibrium" href="../api/thermo/reactions/#fugacio.thermo.reaction_equilibrium.equilibrium"><code>equilibrium</code></a>, or <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.qp.solve_qp" href="../api/sim/optimization/#fugacio.sim.qp.solve_qp"><code>solve_qp</code></a></td>
+<td>Array shapes, the kind of model, and options such as <code>tol</code></td>
+<td>States, compositions, matrices, and model parameters</td>
+</tr>
+<tr>
 <td>Rigorous column</td>
 <td>Stage count, components, condenser and reboiler types, kinds of specification, and the stages of feeds, side draws, and duties</td>
 <td>Feed streams and specification values</td>
@@ -3843,24 +3900,30 @@
 </tr>
 </tbody>
 </table>
+<p>A gradient compiles two more programs for each kernel, the first time you ask for it. They're the same ones whichever inputs you vary, so a second gradient with respect to something else is quick. The parameters of a property package are the exception: the first gradient with respect to one of them compiles its own.</p>
+<p>An activity model of your own has to be a JAX pytree to be compiled. The functions accept any other model too, but they compile their loops again on every call.</p>
 <p>A new structure compiles again. For example, a heater on <code>duty</code> is a different program from a heater on <code>t_out</code>, and so is a package with another component. Adding a unit or a tear to a <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.flowsheet.Flowsheet" href="../api/sim/flowsheet/#fugacio.sim.flowsheet.Flowsheet"><code>Flowsheet</code></a> rebuilds its graph but keeps the compiled units.</p>
 <h3 id="keep-compiled-code-on-disk">Keep compiled code on disk<a class="headerlink" href="#keep-compiled-code-on-disk" title="Permanent link">&para;</a></h3>
 <p>A new Python process starts with nothing compiled. To reuse programs across processes, notebooks, and command-line runs, turn on the persistent cache before the first calculation:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">enable_compilation_cache</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">enable_compilation_cache</span><span class="p">(</span><span class="s2">&quot;.jax_cache&quot;</span><span class="p">)</span>  <span class="c1"># returns the resolved path</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">enable_compilation_cache</span><span class="p">()</span>  <span class="c1"># returns the directory</span>
 </span></code></pre></div>
-<p>The <a href="../cli/">command line</a> does the same with <code>--jax-cache DIR</code>, or with an environment variable that covers every command:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">FUGACIO_JAX_CACHE</span><span class="o">=</span><span class="s2">&quot;</span><span class="nv">$PWD</span><span class="s2">/.jax_cache&quot;</span>
-</span></code></pre></div>
-<p>The cache is keyed by the JAX version, the backend, and the exact program, so it can't return a stale result. It stores every program and grows over time, which is why it's off by default. Pass <code>min_compile_time_s</code> to store only the slow ones. A warm cache saves time, but each compilation that still happens needs as much memory as before.</p>
+<p>The cache goes in your user cache directory, unless you pass another one. The <a href="../cli/">command line</a> uses the same cache on its own. Move the command line's cache with <code>--jax-cache DIR</code>, or with the environment variable <code>FUGACIO_JAX_CACHE</code>, which covers every command. Either one can also be <code>off</code>.</p>
+<p>The cache is keyed by the JAX version, the backend, and the exact program, so it can't return a stale result. It stores every program and grows over time, and you can delete it whenever you like. XLA may log a long message about machine features for each program that it reads back. The message is harmless on the machine that wrote the cache, and setting <code>TF_CPP_MIN_LOG_LEVEL=3</code> before you start Python hides it. Pass <code>min_compile_time_s</code> to store only the slow ones. A warm cache saves time, but each compilation that still happens needs as much memory as before.</p>
 <h3 id="habits-that-avoid-recompiling">Habits that avoid recompiling<a class="headerlink" href="#habits-that-avoid-recompiling" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Pass numbers as arguments.</strong> A value captured in a new lambda looks like a new program to <code>jax.jit</code>.</li>
 <li><strong>Don't wrap a whole plant in <code>jax.jit</code>.</strong> That fuses every unit into one large program. Fugacio already compiles the pieces, so call <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.flowsheet.Flowsheet.solve" href="../api/sim/flowsheet/#fugacio.sim.flowsheet.Flowsheet.solve"><code>Flowsheet.solve</code></a> or a <a href="../process-cases/">case study</a> directly.</li>
 <li><strong>Keep the structure fixed in a loop.</strong> Sweep operating values where you can. Each new stage count, feed stage, or component list compiles a new column.</li>
+<li><strong>Compile a tight loop.</strong> An eager gradient of a single unit takes about 40 ms once it's compiled, and most of that is JAX's bookkeeping. If you need thousands of them, put <code>jax.jit</code> around the gradient.</li>
 <li><strong>Reuse the objects.</strong> One <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.flowsheet.Flowsheet" href="../api/sim/flowsheet/#fugacio.sim.flowsheet.Flowsheet"><code>Flowsheet</code></a> or <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.runtime.CaseRunner" href="../api/sim/cases/#fugacio.sim.cases.runtime.CaseRunner"><code>CaseRunner</code></a> keeps its caches for as long as it lives.</li>
 </ul>
+<h2 id="run-several-studies-at-once">Run several studies at once<a class="headerlink" href="#run-several-studies-at-once" title="Permanent link">&para;</a></h2>
+<p>JAX's dense linear algebra comes from OpenBLAS, through SciPy. It starts more threads for matrices with a few dozen rows. If all cores are already busy, the threads wait for each other, and a solve that takes microseconds can take milliseconds. Before you start several processes on one machine, limit each of them to one thread:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">OPENBLAS_NUM_THREADS</span><span class="o">=</span><span class="m">1</span>
+</span></code></pre></div>
+<p>Columns and sparse flowsheets rarely need it, because they work with small blocks. Predictive controllers and dense optimizations benefit most.</p>
 <h2 id="choose-solver-options">Choose solver options<a class="headerlink" href="#choose-solver-options" title="Permanent link">&para;</a></h2>
 <p>The defaults suit almost every case. Saved cases take their options through <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.runtime.SolverOptions" href="../api/sim/cases/#fugacio.sim.cases.runtime.SolverOptions"><code>SolverOptions</code></a>, which each run records:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases</span><span class="w"> </span><span class="kn">import</span> <span class="n">CaseRunner</span><span class="p">,</span> <span class="n">SolverOptions</span>
@@ -3869,7 +3932,7 @@
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">runner</span> <span class="o">=</span> <span class="n">CaseRunner</span><span class="p">(</span>
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    <span class="n">example_case</span><span class="p">(</span><span class="s2">&quot;depropanizer&quot;</span><span class="p">),</span>
 </span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="n">options</span><span class="o">=</span><span class="n">SolverOptions</span><span class="p">(</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>        <span class="n">recycle_method</span><span class="o">=</span><span class="s2">&quot;broyden&quot;</span><span class="p">,</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>        <span class="n">recycle_method</span><span class="o">=</span><span class="s2">&quot;anderson&quot;</span><span class="p">,</span>
 </span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>        <span class="n">column_solver</span><span class="o">=</span><span class="s2">&quot;block&quot;</span><span class="p">,</span>
 </span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>        <span class="n">plant_solver</span><span class="o">=</span><span class="s2">&quot;sparse&quot;</span><span class="p">,</span>
 </span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="p">),</span>
@@ -3890,7 +3953,7 @@
 <td><code>column_<wbr>solver</code> (<code>linear_<wbr>solver</code> in <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.rigorous_column" href="../api/sim/distillation/#fugacio.sim.distillation.rigorous_column"><code>rigorous_<wbr>column</code></a>)</td>
 <td><code>"block"</code></td>
 <td><code>"dense"</code></td>
-<td>Cross-check a column, or <a href="../benchmarks/#columns">solve one just once</a></td>
+<td>Cross-check a column</td>
 </tr>
 <tr>
 <td><code>plant_<wbr>solver</code> (<code>linear_<wbr>solver</code> in <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.eo.flowsheet.EOFlowsheet" href="../api/sim/eo/#fugacio.sim.eo.flowsheet.EOFlowsheet"><code>EOFlowsheet</code></a>)</td>
@@ -3900,7 +3963,7 @@
 </tr>
 <tr>
 <td><code>recycle_<wbr>method</code></td>
-<td><code>"broyden"</code></td>
+<td><code>"anderson"</code></td>
 <td><code>"wegstein"</code>, <code>"newton"</code></td>
 <td>Handle an <a href="../flowsheeting/#tear-methods">unusual recycle</a></td>
 </tr>
@@ -3911,7 +3974,7 @@
 <p>In a column with <span class="arithmatex">\(C\)</span> components, each stage has <span class="arithmatex">\(b = 2C + 1\)</span> unknowns, and its equations involve only that stage and its neighbors. The condenser and reboiler specifications add a border of at most <span class="arithmatex">\(k = 2\)</span> unknowns. The block solver uses this structure in two ways:</p>
 <ul>
 <li><strong>Assembly.</strong> Stages that don't interact are differentiated together, so the Jacobian needs at most <span class="arithmatex">\(3b + k\)</span> forward directions and <span class="arithmatex">\(k\)</span> reverse directions, however many stages there are.</li>
-<li><strong>Elimination.</strong> Storage grows linearly with the number of stages.</li>
+<li><strong>Elimination.</strong> Orthogonal elimination goes through the stages once, so time and storage grow linearly with their number. It's as stable as a dense QR factorization, even in a tall column that makes nearly pure products.</li>
 </ul>
 <table>
 <thead>
@@ -3937,13 +4000,13 @@
 </tr>
 </tbody>
 </table>
-<p>Every linear solve is checked against the original matrix, by its backward error and by its residual relative to each right-hand side. If the block result fails either check, Fugacio tries a pivoted dense solve and checks that too. If both fail, the sensitivities are nonfinite. The dense fallback needs quadratic storage, so a badly conditioned column can use far more memory than its size suggests.</p>
+<p>Every linear solve is checked against the original matrix, by its backward error and by its residual relative to each right-hand side. If a solve fails either check, its result is nonfinite, and the column reports a failure.</p>
 <p><code>result.solver_info()</code> describes the strategy and the direction counts.</p>
 <h2 id="whole-flowsheets">Whole flowsheets<a class="headerlink" href="#whole-flowsheets" title="Permanent link">&para;</a></h2>
 <p>A process Jacobian is sparse, because each unit depends only on its own inlets. Fugacio differentiates each unit once, assembles the small blocks, and factors the result with SciPy's SuperLU on the CPU. Factors are cached and reused for repeated right-hand sides and for the transposed system that reverse mode needs. <a href="../process-runtime/">Process runtime</a> has the details.</p>
 <p>A column's internal stages stay inside its own solver and don't enlarge the process matrix.</p>
 <h2 id="derivative-studies">Derivative studies<a class="headerlink" href="#derivative-studies" title="Permanent link">&para;</a></h2>
-<p>A sensitivity study or an optimization linearizes the plant once at each operating point, then applies that linearization in as many directions as it needs. With <code>derivative_mode="auto"</code>, it goes forward when there are no more inputs than outputs, and backward otherwise. Here, 24 inputs and one output take a single direction:</p>
+<p>A sensitivity study or an optimization linearizes the plant once at each operating point, then applies that linearization in as many directions as it needs. With <code>derivative_mode="auto"</code>, it goes forward unless there are more than eight inputs for each output, because a backward pass through a plant takes several times as long as a forward one. Here, 24 inputs and one output take a single direction:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases</span><span class="w"> </span><span class="kn">import</span> <span class="n">sensitivities</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases.examples</span><span class="w"> </span><span class="kn">import</span> <span class="n">heater_bank_case</span>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
@@ -3966,7 +4029,8 @@
 </span></code></pre></div>
 <p>The object belongs to one point and keeps the intermediate results for it. Delete it when you move on, to free that memory.</p>
 <h2 id="limit-memory-use">Limit memory use<a class="headerlink" href="#limit-memory-use" title="Permanent link">&para;</a></h2>
-<p>Compiling the derivative of a large plant can take several gigabytes. If a study runs out of memory:</p>
+<p>Compiling the derivative of a large plant can take several gigabytes. The <a href="../reference-fluids/">reference equations</a> for steam and other pure fluids are longer than a cubic, so their gradients take longer to compile too. The first gradient through one <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.units.turbine" href="../api/sim/units/#fugacio.sim.units.turbine"><code>turbine</code></a> with <code>"iapws"</code> takes about 30 seconds and 1.5 GB, and through a steam cycle with reheat about 50 seconds and 2 GB. <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.utilities.steam_turbine" href="../api/sim/utilities/#fugacio.sim.utilities.steam_turbine"><code>steam_turbine</code></a> takes about 10 seconds. To optimize a single variable, a search without gradients, such as SciPy's <code>minimize_scalar</code>, avoids the cost.</p>
+<p>If a study runs out of memory:</p>
 <ol>
 <li>Keep <code>derivative_batch_size</code> at 1.</li>
 <li>Pass <code>release_caches=True</code> to <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.studies.sensitivities" href="../api/sim/cases/#fugacio.sim.cases.studies.sensitivities"><code>sensitivities</code></a> or <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.studies.optimize" href="../api/sim/cases/#fugacio.sim.cases.studies.optimize"><code>optimize</code></a>. It clears JAX's in-memory caches between the baseline, the derivatives, and the final audit. Later phases may compile again, unless the persistent cache is on.</li>
@@ -3979,6 +4043,7 @@
 </li>
 </ol>
 <p>None of these changes the equations or the acceptance checks. The single largest compilation still sets the floor. The <a href="../benchmarks/">benchmarks</a> give an idea of where that is.</p>
+<p>JAX keeps every kernel it compiles until the process ends. A column with a new number of stages, set of components, or kind of specification adds about 300 MB. Columns, flowsheets, and optimizers release the old kernels if the process gets close to the number of memory maps that Linux allows, because XLA would otherwise stop the program. Anything you use again then compiles again, or loads from the <a href="#keep-compiled-code-on-disk">cache on disk</a>. A plant with several columns can need more maps than the default limit of 65,530, and then it compiles again at each design point. If a long study doesn't get faster after its second point, raise the limit with <code>sudo sysctl vm.max_map_count=262144</code>. To free the memory earlier, call <code>jax.clear_caches()</code>.</p>
 <h2 id="profile-a-case">Profile a case<a class="headerlink" href="#profile-a-case" title="Permanent link">&para;</a></h2>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.profiling.profile" href="../api/sim/cases/#fugacio.sim.cases.profiling.profile"><code>profile</code></a> measures a run and its derivatives, and saves the result as its own artifact:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases</span><span class="w"> </span><span class="kn">import</span> <span class="n">CaseWorkspace</span><span class="p">,</span> <span class="n">profile</span>

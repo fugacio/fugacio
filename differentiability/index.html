@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -3776,8 +3806,8 @@ F(x, \theta) = 0
 </span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="k">return</span> <span class="n">package</span><span class="o">.</span><span class="n">bubble_pressure</span><span class="p">(</span><span class="mf">320.0</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">value</span>
 </span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>
 </span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="n">slopes</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">bubble_pressure</span><span class="p">)(</span><span class="n">pkg</span><span class="p">)</span>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="n">slopes</span><span class="o">.</span><span class="n">tc</span>  <span class="c1"># [-13300, -5273] Pa per K of critical temperature</span>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">slopes</span><span class="o">.</span><span class="n">pc</span>  <span class="c1"># [0.156, 0.084] Pa per Pa of critical pressure</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="n">slopes</span><span class="o">.</span><span class="n">tc</span>  <span class="c1"># [-13390, -5292] Pa per K of critical temperature</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">slopes</span><span class="o">.</span><span class="n">pc</span>  <span class="c1"># [0.158, 0.085] Pa per Pa of critical pressure</span>
 </span></code></pre></div>
 <p>One reverse pass answers every question of the form "how much does this uncertain constant matter?" An error of 1 K in propane's critical temperature shifts this bubble pressure by about 13 kPa. The same mechanism drives <a href="../phase-equilibrium/#fit-parameters-to-data">parameter regression</a>, where the derivatives steer a fit to measured data.</p>
 <h2 id="differentiate-an-optimum">Differentiate an optimum<a class="headerlink" href="#differentiate-an-optimum" title="Permanent link">&para;</a></h2>
@@ -3823,44 +3853,73 @@ F(x, \theta) = 0
 </tr>
 </tbody>
 </table>
-<p><a href="../process-cases/#sweeps-sensitivities-and-optimization">Case studies</a> choose for you, and they reuse one linearization for every direction.</p>
+<p>In a plant or a column, a reverse pass costs several times as much as a forward one, so go forward for a handful of inputs. <a href="../process-cases/#sweeps-sensitivities-and-optimization">Case studies</a> choose for you, and they reuse one linearization for every direction.</p>
 <h2 id="when-theres-no-derivative">When there's no derivative<a class="headerlink" href="#when-theres-no-derivative" title="Permanent link">&para;</a></h2>
 <p>An exact derivative is only as good as the point it's taken at. Watch for these cases.</p>
-<p><strong>The solve failed.</strong> A failed solve has no derivative, so Fugacio returns NaN instead of a number that looks usable. This stops an optimizer from walking off on bad information. A single-phase result is <a href="https://github.com/fugacio/fugacio/issues/42">an exception for now</a>: its gradient can be exactly zero, so check the solve's report if you see one.</p>
+<p><strong>The solve failed.</strong> A failed solve has no derivative, so Fugacio returns NaN instead of a number that looks usable. This stops an optimizer from walking off on bad information.</p>
 <p><strong>A phase appears or disappears.</strong> At a bubble or dew point, the vapor fraction has a kink: its slope is different on each side. Fugacio gives you the slope of the side you're on.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">vapor_fraction</span><span class="p">(</span><span class="n">p</span><span class="p">):</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    <span class="k">return</span> <span class="n">pkg</span><span class="o">.</span><span class="n">flash_pt</span><span class="p">(</span><span class="mf">320.0</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">beta</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">vapor_fraction</span><span class="p">)(</span><span class="mf">8e5</span><span class="p">)</span> <span class="o">*</span> <span class="mf">1e5</span>   <span class="c1"># -0.390 per bar, in the two-phase region</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">vapor_fraction</span><span class="p">)(</span><span class="mf">8e5</span><span class="p">)</span> <span class="o">*</span> <span class="mf">1e5</span>   <span class="c1"># -0.386 per bar, in the two-phase region</span>
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">vapor_fraction</span><span class="p">)(</span><span class="mf">12e5</span><span class="p">)</span> <span class="o">*</span> <span class="mf">1e5</span>  <span class="c1"># 0.0, all liquid</span>
 </span></code></pre></div>
 <p>An optimizer that starts where the drum is all liquid sees a slope of zero and can't tell which way to move. Start it inside the two-phase region, or set bounds that keep it there.</p>
+<p><strong>A round number sits on a corner.</strong> A valve that's exactly shut, a cost at the end of its range, and two streams at the same temperature all have a different slope on each side. You get the slope of one side, never the average of both. At a limit, it's the side inside the range:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">bare_module_cost</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="k">def</span><span class="w"> </span><span class="nf">cost</span><span class="p">(</span><span class="n">area</span><span class="p">):</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="k">return</span> <span class="n">bare_module_cost</span><span class="p">(</span><span class="s2">&quot;heat_exchanger&quot;</span><span class="p">,</span> <span class="n">area</span><span class="p">)</span><span class="o">.</span><span class="n">bare_module</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">cost</span><span class="p">)(</span><span class="mf">1000.0</span><span class="p">)</span>  <span class="c1"># $743 for each m^2, just inside the range</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">cost</span><span class="p">)(</span><span class="mf">1001.0</span><span class="p">)</span>  <span class="c1"># 0.0, because the cost stays flat outside it</span>
+</span></code></pre></div>
 <p><strong>A constraint switches on or off.</strong> The derivative of an optimum jumps when the set of active constraints changes.</p>
-<p><strong>You vary the target of a specification.</strong> For now, the gradient with respect to <code>target</code> is wrongly zero. <a href="../optimization/#meet-a-design-specification">Pass the target through <code>theta</code></a> instead.</p>
+<p><strong>A component is absent.</strong> Most derivatives with respect to its flow are exact, so you can ask what adding some of it would do. There are two exceptions, where the true slope is infinite:</p>
+<ul>
+<li>The entropy of a mixture contains <span class="arithmatex">\(x \ln x\)</span>. Fugacio leaves out the infinite part, so the entropy, the Gibbs energy, and an isentropic flash report a finite slope that isn't the real one.</li>
+<li>A reaction order below 1 makes the rate rise infinitely fast from zero. The reported slope is 0.</li>
+</ul>
+<p>If you need one of those, start from a trace of the component, such as a mole fraction of 1e-6. Derivatives with respect to the components that are present aren't affected.</p>
+<p><strong>A stream is empty.</strong> It has no composition, so units assume equal amounts of every component, and derivatives with respect to its flows are rough. All the others are exact.</p>
+<p><strong>A correlation reaches the critical point.</strong> The heat of vaporization and the surface tension fall to zero there with an infinite slope. At the critical temperature and above, Fugacio reports the value and slope of the far side: zero.</p>
 <p><strong>The solution isn't unique.</strong> A pure fluid at its boiling point can have any vapor fraction at the same temperature and pressure. Specify enthalpy or vapor fraction instead. <a href="../reliability/#keep-a-streams-phase-state">Reliability</a> explains how.</p>
 <h2 id="check-a-derivative">Check a derivative<a class="headerlink" href="#check-a-derivative" title="Permanent link">&para;</a></h2>
 <p>If a derivative surprises you, compare it with a centered difference:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">step</span> <span class="o">=</span> <span class="mf">100.0</span>  <span class="c1"># Pa</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">exact</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">vapor_fraction</span><span class="p">)(</span><span class="mf">8e5</span><span class="p">)</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">change</span> <span class="o">=</span> <span class="n">vapor_fraction</span><span class="p">(</span><span class="mf">8e5</span> <span class="o">+</span> <span class="n">step</span><span class="p">)</span> <span class="o">-</span> <span class="n">vapor_fraction</span><span class="p">(</span><span class="mf">8e5</span> <span class="o">-</span> <span class="n">step</span><span class="p">)</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">estimate</span> <span class="o">=</span> <span class="n">change</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">step</span><span class="p">)</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="nb">abs</span><span class="p">(</span><span class="n">estimate</span> <span class="o">/</span> <span class="n">exact</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>  <span class="c1"># below 1e-6</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">step</span> <span class="o">=</span> <span class="mf">100.0</span>  <span class="c1"># Pa</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">exact</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">vapor_fraction</span><span class="p">)(</span><span class="mf">8e5</span><span class="p">)</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">change</span> <span class="o">=</span> <span class="n">vapor_fraction</span><span class="p">(</span><span class="mf">8e5</span> <span class="o">+</span> <span class="n">step</span><span class="p">)</span> <span class="o">-</span> <span class="n">vapor_fraction</span><span class="p">(</span><span class="mf">8e5</span> <span class="o">-</span> <span class="n">step</span><span class="p">)</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">estimate</span> <span class="o">=</span> <span class="n">change</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">step</span><span class="p">)</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="nb">abs</span><span class="p">(</span><span class="n">estimate</span> <span class="o">/</span> <span class="n">exact</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>  <span class="c1"># below 1e-6</span>
 </span></code></pre></div>
 <p>Fugacio's test suite makes this comparison for every solver, and a <a href="../process-cases/#sweeps-sensitivities-and-optimization">sensitivity study</a> repeats it for your own case before it reports a result.</p>
 <h2 id="add-your-own-solver">Add your own solver<a class="headerlink" href="#add-your-own-solver" title="Permanent link">&para;</a></h2>
 <p>To give a custom equation the same behavior, write its residual and call <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.implicit.newton_system_with_info" href="../api/thermo/solvers/#fugacio.thermo.implicit.newton_system_with_info"><code>newton_system_with_info</code></a>. The initial guess doesn't affect the derivative, and a failed solve is gated automatically:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">newton_system_with_info</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="k">def</span><span class="w"> </span><span class="nf">square_root</span><span class="p">(</span><span class="n">a</span><span class="p">):</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    <span class="n">solved</span> <span class="o">=</span> <span class="n">newton_system_with_info</span><span class="p">(</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>        <span class="k">lambda</span> <span class="n">x</span><span class="p">,</span> <span class="n">a</span><span class="p">:</span> <span class="n">x</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">a</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">]),</span> <span class="n">a</span><span class="p">,</span> <span class="n">lower</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.0</span><span class="p">])</span>
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="p">)</span>
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="k">return</span> <span class="n">solved</span><span class="o">.</span><span class="n">value</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>
-</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="n">square_root</span><span class="p">(</span><span class="mf">4.0</span><span class="p">)</span>            <span class="c1"># 2.0</span>
-</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">square_root</span><span class="p">)(</span><span class="mf">4.0</span><span class="p">)</span>  <span class="c1"># 0.25</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">newton_system_with_info</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="k">def</span><span class="w"> </span><span class="nf">square_root</span><span class="p">(</span><span class="n">a</span><span class="p">):</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="n">solved</span> <span class="o">=</span> <span class="n">newton_system_with_info</span><span class="p">(</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>        <span class="k">lambda</span> <span class="n">x</span><span class="p">,</span> <span class="n">a</span><span class="p">:</span> <span class="n">x</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">a</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">]),</span> <span class="n">lower</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.0</span><span class="p">])</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    <span class="p">)</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="k">return</span> <span class="n">solved</span><span class="o">.</span><span class="n">value</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="n">square_root</span><span class="p">(</span><span class="mf">4.0</span><span class="p">)</span>            <span class="c1"># 2.0</span>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">square_root</span><span class="p">)(</span><span class="mf">4.0</span><span class="p">)</span>  <span class="c1"># 0.25</span>
 </span></code></pre></div>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.implicit.fixed_point_with_info" href="../api/thermo/solvers/#fugacio.thermo.implicit.fixed_point_with_info"><code>fixed_point_with_info</code></a> does the same for <span class="arithmatex">\(x = g(x, \theta)\)</span>, and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.implicit.bracketed_root_with_info" href="../api/thermo/solvers/#fugacio.thermo.implicit.bracketed_root_with_info"><code>bracketed_root_with_info</code></a> for a scalar root inside known bounds. The <a href="../api/thermo/solvers/">solver reference</a> covers their options.</p>
+<p>These solvers can be differentiated twice as well. If you have a solver that isn't written in this form, pass its detached answer to <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.implicit.implicit_solution" href="../api/thermo/solvers/#fugacio.thermo.implicit.implicit_solution"><code>implicit_solution</code></a> rather than writing a <code>jax.custom_jvp</code> that returns it. JAX drops such a rule inside a loop when you ask for a second derivative in reverse mode, and it treats the answer as a constant from then on:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.implicit</span><span class="w"> </span><span class="kn">import</span> <span class="n">implicit_solution</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="k">def</span><span class="w"> </span><span class="nf">square_root</span><span class="p">(</span><span class="n">a</span><span class="p">):</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="n">root</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">lax</span><span class="o">.</span><span class="n">stop_gradient</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">a</span><span class="p">))</span>  <span class="c1"># any solver</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="k">return</span> <span class="n">implicit_solution</span><span class="p">(</span><span class="k">lambda</span> <span class="n">x</span><span class="p">,</span> <span class="n">a</span><span class="p">:</span> <span class="n">x</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">a</span><span class="p">,</span> <span class="n">root</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="kc">True</span><span class="p">))</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>
+</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="k">def</span><span class="w"> </span><span class="nf">total</span><span class="p">(</span><span class="n">a</span><span class="p">):</span>
+</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>    <span class="n">add</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">carry</span><span class="p">,</span> <span class="n">share</span><span class="p">:</span> <span class="p">(</span><span class="n">carry</span> <span class="o">+</span> <span class="n">square_root</span><span class="p">(</span><span class="n">share</span> <span class="o">*</span> <span class="n">a</span><span class="p">),</span> <span class="kc">None</span><span class="p">)</span>
+</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>    <span class="k">return</span> <span class="n">jax</span><span class="o">.</span><span class="n">lax</span><span class="o">.</span><span class="n">scan</span><span class="p">(</span><span class="n">add</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.25</span><span class="p">,</span> <span class="mf">0.75</span><span class="p">]))[</span><span class="mi">0</span><span class="p">]</span>
+</span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>
+</span><span id="__span-6-11"><a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">grad</span><span class="p">(</span><span class="n">total</span><span class="p">))(</span><span class="mf">4.0</span><span class="p">)</span>  <span class="c1"># -0.0427</span>
+</span></code></pre></div>
 
 
 

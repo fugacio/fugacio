@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -3673,7 +3703,15 @@
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">propane</span><span class="o">.</span><span class="n">tc</span><span class="p">,</span> <span class="n">propane</span><span class="o">.</span><span class="n">pc</span><span class="p">,</span> <span class="n">propane</span><span class="o">.</span><span class="n">omega</span>  <span class="c1"># K, Pa, and dimensionless</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">propane</span><span class="o">.</span><span class="n">cp_ig</span>                          <span class="c1"># ideal-gas heat capacity, or None</span>
 </span></code></pre></div>
-<p>Names aren't case sensitive. Not every record is complete. Heat capacities, vapor-pressure coefficients, and formation properties are missing for some components, and a calculation that needs a missing value raises an error instead of guessing. To estimate missing values from the groups in a molecule, use <a href="../api/thermo/activity/"><code>joback_estimate</code></a>.</p>
+<p>Names aren't case sensitive, and common synonyms work too. So does a formula that stands for one substance:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">get</span><span class="p">(</span><span class="s2">&quot;CO2&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">name</span>            <span class="c1"># &quot;carbon dioxide&quot;</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">get</span><span class="p">(</span><span class="s2">&quot;CH3OH&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">name</span>          <span class="c1"># &quot;methanol&quot;</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">get</span><span class="p">(</span><span class="s2">&quot;isopropanol&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">name</span>    <span class="c1"># &quot;2-propanol&quot;</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">get</span><span class="p">(</span><span class="s2">&quot;butane&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">name</span>         <span class="c1"># &quot;n-butane&quot;</span>
+</span></code></pre></div>
+<p>A formula with isomers, such as <code>"C4H10"</code>, raises an error that lists the components with that formula. A misspelled name raises one that suggests the closest matches. The parameter tables and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.reactions.Reaction.parse" href="../api/thermo/reactions/#fugacio.thermo.reactions.Reaction.parse"><code>Reaction.parse</code></a> accept the same spellings.</p>
+<p>Not every record is complete. Heat capacities, Antoine coefficients, and formation properties are missing for some components, and a calculation that needs a missing value raises an error instead of guessing. To estimate missing values from the groups in a molecule, use <a href="../api/thermo/activity/"><code>joback_estimate</code></a>.</p>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.vapor_pressure.vapor_pressures_for" href="../api/thermo/data/#fugacio.thermo.vapor_pressure.vapor_pressures_for"><code>vapor_pressures_for</code></a> returns vapor-pressure curves for a list of components. Most are fitted to published correlations, and the rest are estimated from the critical constants and the boiling point. <a href="../phase-equilibrium/#how-the-gamma-phi-method-works">Phase equilibrium</a> explains how activity models use them.</p>
 <h2 id="component-database">Component database<a class="headerlink" href="#component-database" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

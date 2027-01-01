@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -1766,10 +1796,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#current-results" class="md-nav__link">
+  <a href="#plants" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Current results
+        Plants
       
     </span>
   </a>
@@ -3569,10 +3599,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#current-results" class="md-nav__link">
+  <a href="#plants" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Current results
+        Plants
       
     </span>
   </a>
@@ -3687,89 +3717,87 @@
 
 <h1 id="benchmarks">Benchmarks<a class="headerlink" href="#benchmarks" title="Permanent link">&para;</a></h1>
 <p class="fg-lede">These are records of particular runs on particular machines, not promises. Every row comes from a fresh process with an empty compilation cache, and every run had to pass its physical and derivative checks to count.</p>
-<p>The raw records for version 0.10, including the failed attempts, are in the repository's <a href="https://github.com/fugacio/fugacio/tree/main/benchmarks"><code>benchmarks</code> directory</a>. Here, 1 GB is <span class="arithmatex">\(10^9\)</span> bytes, and peak memory is the largest resident size of the process.</p>
-<h2 id="current-results">Current results<a class="headerlink" href="#current-results" title="Permanent link">&para;</a></h2>
-<p>Recorded in September 2026 on Linux, with four CPUs and JAX 0.10.1, under a hard limit of 8 GB.</p>
+<p>The raw records, including the failed attempts of earlier versions, are in the repository's <a href="https://github.com/fugacio/fugacio/tree/main/benchmarks"><code>benchmarks</code> directory</a>. Here, 1 GB is a billion bytes, and peak memory is the largest resident size of the process.</p>
+<p>All the current results come from one revision, on December 30, 2026. The studies ran one after another in a cloud Linux machine with four CPUs and JAX 0.10.1.</p>
+<h2 id="plants">Plants<a class="headerlink" href="#plants" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
 <tr>
 <th>Study</th>
-<th style="text-align: right;">Time, s</th>
-<th style="text-align: right;">Memory, GB</th>
+<th style="text-align: right;">Time,&nbsp;s</th>
+<th style="text-align: right;">Memory,&nbsp;GB</th>
 <th>Evidence</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Depropanizer with heat recovery, 16 stages: optimize annual cost</td>
-<td style="text-align: right;">367.8</td>
-<td style="text-align: right;">4.795</td>
-<td>Six optimizer iterations, and a final cold-start audit</td>
+<td style="text-align: right;">125.8</td>
+<td style="text-align: right;">2.425</td>
+<td>Four optimizer iterations, and a final cold-start audit</td>
 </tr>
 <tr>
 <td>Ethanol-water <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> train, 12 stages: sensitivities</td>
-<td style="text-align: right;">1,096.2</td>
-<td style="text-align: right;">7.920</td>
+<td style="text-align: right;">103.8</td>
+<td style="text-align: right;">2.082</td>
 <td>Seven audited runs and six finite-difference checks</td>
-</tr>
-</tbody>
-</table>
-<p>Compilation dominates both. In the depropanizer study, the first linearization of the plant took 229.4 s, the second took 9.5 s, and the rest took about 3.1 s each. In the ethanol train, compiling the first linearization took 712.0 s and applying it took 66.1 s. The largest relative error against finite differences was <span class="arithmatex">\(9.1 \times 10^{-6}\)</span>.</p>
-<p>The ethanol train barely fits. On a hosted CI runner, the same study first exceeded the limit, at 8.067 GB. Fixing the C library's memory thresholds barely helped there: CI still reached 8.030 GB, although a local run finished at 7.883 GB. The study passed on CI once heat exchangers stopped differentiating values that only their reports used. Expect a larger plant to need more memory than this.</p>
-<h2 id="columns">Columns<a class="headerlink" href="#columns" title="Permanent link">&para;</a></h2>
-<p>Recorded on Linux on September 9, 2026, with four CPUs and JAX 0.10.1. Another study was running on the same machine, so compare these times only loosely.</p>
-<table>
-<thead>
-<tr>
-<th>Workload</th>
-<th style="text-align: right;">Time, s</th>
-<th style="text-align: right;">Memory, GB</th>
-<th>Evidence</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Binary column, 32 stages, block solver</td>
-<td style="text-align: right;">114.8</td>
-<td style="text-align: right;">1.392</td>
-<td>Balances and finite differences</td>
-</tr>
-<tr>
-<td>Binary column, 32 stages, dense solver</td>
-<td style="text-align: right;">94.5</td>
-<td style="text-align: right;">1.109</td>
-<td>Balances and finite differences</td>
-</tr>
-<tr>
-<td>Binary column, 64 stages, block solver</td>
-<td style="text-align: right;">110.7</td>
-<td style="text-align: right;">1.408</td>
-<td>Balances and finite differences</td>
-</tr>
-<tr>
-<td>Binary column, 64 stages, dense solver</td>
-<td style="text-align: right;">96.1</td>
-<td style="text-align: right;">1.142</td>
-<td>Balances and finite differences</td>
 </tr>
 <tr>
 <td>24 heaters, one derivative of total duty</td>
-<td style="text-align: right;">43.5</td>
-<td style="text-align: right;">0.861</td>
+<td style="text-align: right;">41.9</td>
+<td style="text-align: right;">0.958</td>
 <td>Audited runs and repeated derivatives</td>
 </tr>
 </tbody>
 </table>
-<p>The two solvers agree at 32 stages. The block solver uses the same 17 forward and two reverse directions at 64 stages as at 32, so its cost to compile stays flat while the column doubles.</p>
-<p>Once compiled, a derivative of the 32-stage column took 14 to 15 ms with the block solver and 25 to 26 ms with the dense one. At 64 stages, it took 105 to 106 ms with the block solver and 405 to 473 ms with the dense one. But the dense solver compiles faster, so it won overall at both sizes. Choose it for a column that you solve once, and the block solver for one that you solve many times.</p>
+<p>Compilation dominates all three. In the depropanizer study, the first linearization of the plant took 58.9 s. After that, each new design point took 2 to 4 s, and each of its two directions took 0.04 s. In the ethanol train, the only linearization took 57.7 s. The derivatives agreed with finite differences within <span class="arithmatex">\(6.4 \times 10^{-5}\)</span>. Most of that is the error of the finite differences: 10 Pa more pressure changes the duty by only 2 W out of several megawatts.</p>
+<h2 id="columns">Columns<a class="headerlink" href="#columns" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Workload</th>
+<th style="text-align: right;">Time,&nbsp;s</th>
+<th style="text-align: right;">Memory,&nbsp;GB</th>
+<th style="text-align: right;">One derivative once compiled, ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>32 stages, block solver</td>
+<td style="text-align: right;">86.4</td>
+<td style="text-align: right;">1.713</td>
+<td style="text-align: right;">10 to 11</td>
+</tr>
+<tr>
+<td>32 stages, dense solver</td>
+<td style="text-align: right;">81.6</td>
+<td style="text-align: right;">1.854</td>
+<td style="text-align: right;">21 to 22</td>
+</tr>
+<tr>
+<td>64 stages, block solver</td>
+<td style="text-align: right;">85.4</td>
+<td style="text-align: right;">1.735</td>
+<td style="text-align: right;">18</td>
+</tr>
+<tr>
+<td>64 stages, dense solver</td>
+<td style="text-align: right;">84.9</td>
+<td style="text-align: right;">1.874</td>
+<td style="text-align: right;">81 to 82</td>
+</tr>
+</tbody>
+</table>
+<p>Every column is binary, and passed checks of its balances and finite differences. The time covers everything from starting Python to the last check.</p>
+<p>The block solver uses the same 17 forward and two reverse directions at 64 stages as at 32, so its cost to compile hardly grows, and its derivative takes less than twice as long for twice the stages. The dense one takes about four times as long. In total time, the two are close, because nearly all of it is compilation.</p>
 <h2 id="what-changed-over-time">What changed over time<a class="headerlink" href="#what-changed-over-time" title="Permanent link">&para;</a></h2>
-<p>Fugacio 0.9 made every solve report its own failure, which enlarged the compiled programs. The shared process graph in 0.10 won it back and more.</p>
 <table>
 <thead>
 <tr>
 <th>Study</th>
 <th>0.9</th>
 <th>0.10</th>
+<th>Now</th>
 </tr>
 </thead>
 <tbody>
@@ -3777,16 +3805,18 @@
 <td>Depropanizer optimization</td>
 <td>639 s at 8.043 GB</td>
 <td>367.8 s at 4.795 GB</td>
+<td>125.8 s at 2.425 GB</td>
 </tr>
 <tr>
 <td>Ethanol train sensitivities</td>
 <td>Didn't fit in 16 GB</td>
 <td>1,096.2 s at 7.920 GB</td>
+<td>103.8 s at 2.082 GB</td>
 </tr>
 </tbody>
 </table>
-<p>These runs used different machines, so compare them only roughly. The figures for 0.9 come from that release's documentation and have no raw record.</p>
-<p>In the depropanizer optimization, the modeled annual cost fell by 7.9% and the reboiler duty by 10.6%, with purity held at 95% and recovery at 98%. Those numbers describe the example's assumed prices and correlations. They aren't measured savings.</p>
+<p>These runs used different machines, so compare them only roughly. The figures for 0.9 come from that release's documentation and have no raw record. The optimizer changed too, and now needs fewer steps for the depropanizer.</p>
+<p>In the depropanizer optimization, the modeled annual cost fell by 7.8% and the reboiler duty by 10.5%, with purity held at 95% and recovery at 98%. Those numbers describe the example's assumed prices and correlations. They aren't measured savings.</p>
 <h2 id="run-them-yourself">Run them yourself<a class="headerlink" href="#run-them-yourself" title="Permanent link">&para;</a></h2>
 <p>The benchmark script runs one scenario in a fresh process, samples its memory every 0.2 s, and stops it if it exceeds a limit. It then writes a report, a log, and any saved runs to an empty directory that you choose.</p>
 <p>Set the memory variables first on Linux:</p>

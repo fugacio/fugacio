@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -3324,6 +3354,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#fugacio.copilot.agent.stopped_early" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;stopped_early
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#fugacio.copilot.agent.run_agent" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3880,6 +3921,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#fugacio.copilot.agent.stopped_early" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;stopped_early
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#fugacio.copilot.agent.run_agent" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4308,6 +4360,14 @@ offline use.</p>
       </thead>
       <tbody>
             <tr class="doc-section-item">
+              <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.stopped_early" href="#fugacio.copilot.agent.stopped_early">stopped_early</a></code></td>
+              <td>
+                <div class="doc-md-description">
+                  <p>Whether a reply with this stop reason must not be used.</p>
+                </div>
+              </td>
+            </tr>
+            <tr class="doc-section-item">
               <td><code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.run_agent" href="#fugacio.copilot.agent.run_agent">run_agent</a></code></td>
               <td>
                 <div class="doc-md-description">
@@ -4509,8 +4569,9 @@ offline use.</p>
             <td>
               <div class="doc-md-description">
                 <p>Why the loop ended: <code>"answer"</code>, <code>"budget"</code>,
-<code>"refusal"</code> (the model declined, so there's no answer), or
-<code>"max_tokens"</code> (a reply hit the token cap before it finished).</p>
+<code>"refusal"</code> (the model declined, so there's no answer),
+<code>"max_tokens"</code> (a reply hit the token cap before it finished), or
+another reason of the provider's for stopping early.</p>
               </div>
             </td>
           </tr>
@@ -4566,6 +4627,82 @@ offline use.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="fugacio.copilot.agent.stopped_early" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">stopped_early</span>
+
+
+<a href="#fugacio.copilot.agent.stopped_early" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">stopped_early</span><span class="p">(</span><span class="n">reason</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Whether a reply with this stop reason must not be used.</p>
+<p>Anything but a known way to finish (or pause) counts, because a provider can add
+reasons, such as a full context window, that leave a reply cut off.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>reason</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The reply's stop reason, if it has one.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Whether it must not.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="fugacio.copilot.agent.run_agent" class="doc doc-heading">
 <code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">run_agent</span>
 
@@ -4575,7 +4712,7 @@ offline use.</p>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">goal</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">planner</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.Planner" href="#fugacio.copilot.agent.Planner">Planner</a></span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">registry</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">registry</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.registry.ToolSpec">ToolSpec</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">max_steps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">6</span><span class="p">,</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.AgentResult" href="#fugacio.copilot.agent.AgentResult">AgentResult</a></span>
 </span></code></pre></div>
@@ -4583,6 +4720,8 @@ offline use.</p>
     <div class="doc doc-contents ">
 
         <p>Run the plan/act loop until the planner returns a final answer.</p>
+<p>A failed tool call doesn't raise. Its result in the transcript is
+<code>{"error": message}</code>, so the planner can correct the call.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -4635,7 +4774,7 @@ decision's optional <code>"stop_reason"</code> becomes the result's.</p>
                 <code>registry</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a>] | None</code>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.registry.ToolSpec">ToolSpec</a>] | None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -4705,7 +4844,7 @@ decision's optional <code>"stop_reason"</code> becomes the result's.</p>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">goal</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">provider</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.llm.base.LLMProvider" href="../providers/#fugacio.copilot.llm.base.LLMProvider">LLMProvider</a></span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">registry</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">registry</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.registry.ToolSpec">ToolSpec</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">system</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT" href="#fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT">DEFAULT_SYSTEM_PROMPT</a></span><span class="p">,</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">max_steps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">8</span><span class="p">,</span>
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">max_tokens</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">16000</span><span class="p">,</span>
@@ -4719,10 +4858,11 @@ decision's optional <code>"stop_reason"</code> becomes the result's.</p>
 executes each requested tool (validating arguments and turning errors into a
 JSON error result, flagged as an error, that the model can recover from),
 and loops until the model replies with plain text or the step budget is
-exhausted. A <code>"refusal"</code> or <code>"max_tokens"</code> reply ends the loop with that
-stop reason: its content never becomes the answer, and its tool calls never
-run. A <code>"pause_turn"</code> reply is resent so the model can resume it. No
-temperature is sent, so the provider's sampling defaults apply.</p>
+exhausted. A <code>"refusal"</code> or <code>"max_tokens"</code> reply, or one that stops early for
+another reason, ends the loop with that stop reason: its content never becomes the
+answer, and its tool calls never run. A <code>"pause_turn"</code> reply is resent so the
+model can resume it. No temperature is sent, so the provider's sampling defaults
+apply.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -4773,7 +4913,7 @@ temperature is sent, so the provider's sampling defaults apply.</p>
                 <code>registry</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.tools.ToolSpec">ToolSpec</a>] | None</code>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <a class="autorefs autorefs-internal" title="fugacio.copilot.tools.ToolSpec" href="../tools/#fugacio.copilot.registry.ToolSpec">ToolSpec</a>] | None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -4891,6 +5031,92 @@ that explains the stop, with its <code>stop_reason</code>. No temperature is sen
 the provider's sampling defaults apply.</p>
 
 
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>provider</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.copilot.llm.base.LLMProvider" href="../providers/#fugacio.copilot.llm.base.LLMProvider">LLMProvider</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The language model.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>system</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>System prompt.</p>
+              </div>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT" href="#fugacio.copilot.agent.DEFAULT_SYSTEM_PROMPT">DEFAULT_SYSTEM_PROMPT</a></code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>max_<wbr>tokens</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Cap on the length of each reply.</p>
+              </div>
+            </td>
+            <td>
+                  <code>16000</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.Planner" href="#fugacio.copilot.agent.Planner">Planner</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The planner.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
     </div>
 
 </div>
@@ -4917,6 +5143,76 @@ the provider's sampling defaults apply.</p>
 (case-insensitive) triggers its <code>decision</code> once. After its tool runs (or if
 no rule matches), the planner returns <code>default_answer</code>. Useful for offline
 demos and tests without an LLM.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>rules</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple">tuple</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <span title="fugacio.copilot.agent.JsonDict">JsonDict</span>]]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pairs of a keyword and a decision, in order.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>default_<wbr>answer</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The planner's final answer.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.copilot.agent.Planner" href="#fugacio.copilot.agent.Planner">Planner</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The planner.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5093,7 +5389,8 @@ as an answer.</p>
             <td>
               <div class="doc-md-description">
                 <p><code>"submitted"</code>, <code>"budget"</code>, <code>"refusal"</code> (the model
-declined), or <code>"max_tokens"</code> (a reply hit the token cap).</p>
+declined), <code>"max_tokens"</code> (a reply hit the token cap), or another
+reason of the provider's for stopping early.</p>
               </div>
             </td>
           </tr>
@@ -5822,6 +6119,29 @@ The report is generated deterministically from the stored artifact.</p>
         <p>Return units, registry capabilities, and a complete editable example.</p>
 
 
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <a class="autorefs autorefs-external" title="&lt;code&gt;typing.Any&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Any">Any</a>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The format, as plain data.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
     </div>
 
 </div>
@@ -5834,12 +6154,35 @@ The report is generated deterministically from the stored artifact.</p>
 
 
 <a href="#fugacio.copilot.case_tools.case_tool_specs" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">case_tool_specs</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#list">list</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Any&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Any">Any</a></span><span class="p">]</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">case_tool_specs</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#list">list</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-internal" title="fugacio.copilot.registry.ToolSpec" href="../tools/#fugacio.copilot.registry.ToolSpec">ToolSpec</a></span><span class="p">]</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Stateless schema, validation, and audited solve tools for the general copilot.</p>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#list">list</a>[<a class="autorefs autorefs-internal" title="fugacio.copilot.registry.ToolSpec" href="../tools/#fugacio.copilot.registry.ToolSpec">ToolSpec</a>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The tools.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>

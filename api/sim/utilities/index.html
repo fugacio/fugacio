@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -3933,6 +3963,8 @@ temperatures.</p>
 <p>Sign conventions match <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.units.heater" href="../units/#fugacio.sim.units.heater"><code>fugacio.sim.units.heater</code></a>: duties are signed
 heat <em>added to the process</em> (so a condenser's duty is negative); utility
 functions accept either sign and size on the magnitude.</p>
+<p>A request that no equipment can meet, such as a turbine that exhausts above its inlet
+pressure, gives NaN.</p>
 
 
 
@@ -4019,7 +4051,7 @@ functions accept either sign and size on the magnitude.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.utilities.saturated_steam_temperature" href="#fugacio.sim.utilities.saturated_steam_temperature">saturated_steam_temperature</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Saturation temperature (K) of steam at <code>pressure</code> (Pa) from IAPWS-95.</p>
+                  <p>Saturation temperature (K) of steam at <code>p</code> (Pa) from IAPWS-95.</p>
                 </div>
               </td>
             </tr>
@@ -4582,7 +4614,7 @@ functions accept either sign and size on the magnitude.</p>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">steam_heating</span><span class="p">(</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">duty</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">pressure</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.utilities.STEAM_LEVELS" href="#fugacio.sim.utilities.STEAM_LEVELS">STEAM_LEVELS</a></span><span class="p">[</span><span class="s2">&quot;lp&quot;</span><span class="p">],</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.utilities.STEAM_LEVELS" href="#fugacio.sim.utilities.STEAM_LEVELS">STEAM_LEVELS</a></span><span class="p">[</span><span class="s2">&quot;lp&quot;</span><span class="p">],</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">superheat</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">condensate_subcooling</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.utilities.SteamHeatingResult" href="#fugacio.sim.utilities.SteamHeatingResult">SteamHeatingResult</a></span>
@@ -4591,7 +4623,7 @@ functions accept either sign and size on the magnitude.</p>
     <div class="doc doc-contents ">
 
         <p>Steam flow required to deliver a heating duty from a saturated header.</p>
-<p>Steam arrives at <code>pressure</code> with optional <code>superheat</code> (K above
+<p>Steam arrives at <code>p</code> with optional <code>superheat</code> (K above
 saturation) and leaves as condensate <code>condensate_subcooling</code> K below
 saturation; the released enthalpy is evaluated from IAPWS-95, so the
 latent heat shrinks correctly as the header pressure rises toward the
@@ -4627,7 +4659,7 @@ critical point.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>pressure</code>
+                <code>p</code>
             </td>
             <td>
                   <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></code>
@@ -4692,7 +4724,27 @@ critical point.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.utilities.SteamHeatingResult" href="#fugacio.sim.utilities.SteamHeatingResult"><code>SteamHeatingResult</code></a>; differentiable in every argument.</p>
+                <p>A <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.utilities.SteamHeatingResult" href="#fugacio.sim.utilities.SteamHeatingResult"><code>SteamHeatingResult</code></a>; differentiable in every argument. It's NaN if water</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.utilities.SteamHeatingResult" href="#fugacio.sim.utilities.SteamHeatingResult">SteamHeatingResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>can't condense at <code>p</code>, or if <code>superheat</code> or <code>condensate_<wbr>subcooling</code></p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.utilities.SteamHeatingResult" href="#fugacio.sim.utilities.SteamHeatingResult">SteamHeatingResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>is negative.</p>
               </div>
             </td>
           </tr>
@@ -4717,7 +4769,7 @@ critical point.</p>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="o">*</span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">t_supply</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">303.15</span><span class="p">,</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">t_return</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">318.15</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">pressure</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">400000.0</span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">400000.0</span><span class="p">,</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.utilities.CoolingWaterResult" href="#fugacio.sim.utilities.CoolingWaterResult">CoolingWaterResult</a></span>
 </span></code></pre></div>
 
@@ -4789,7 +4841,7 @@ pressure (no constant-<code>cp</code> approximation, however small the differenc
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>pressure</code>
+                <code>p</code>
             </td>
             <td>
                   <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></code>
@@ -4822,7 +4874,17 @@ pressure (no constant-<code>cp</code> approximation, however small the differenc
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.utilities.CoolingWaterResult" href="#fugacio.sim.utilities.CoolingWaterResult"><code>CoolingWaterResult</code></a>; differentiable in every argument.</p>
+                <p>A <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.utilities.CoolingWaterResult" href="#fugacio.sim.utilities.CoolingWaterResult"><code>CoolingWaterResult</code></a>; differentiable in every argument. The flows are NaN if</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.utilities.CoolingWaterResult" href="#fugacio.sim.utilities.CoolingWaterResult">CoolingWaterResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>the return isn't warmer than the supply, or if the water would boil.</p>
               </div>
             </td>
           </tr>
@@ -4848,7 +4910,7 @@ pressure (no constant-<code>cp</code> approximation, however small the differenc
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">p_in</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span><span class="p">,</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">t_in</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">p_out</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">isentropic_efficiency</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">0.75</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">efficiency</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">0.75</span><span class="p">,</span>
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.utilities.SteamTurbineResult" href="#fugacio.sim.utilities.SteamTurbineResult">SteamTurbineResult</a></span>
 </span></code></pre></div>
 
@@ -4940,14 +5002,14 @@ inlet superheat, or backpressure: the classic Rankine design knobs.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>isentropic_<wbr>efficiency</code>
+                <code>efficiency</code>
             </td>
             <td>
                   <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Fraction of the ideal enthalpy drop extracted.</p>
+                <p>Fraction of the ideal enthalpy drop extracted, above 0 and up to 1.</p>
               </div>
             </td>
             <td>
@@ -4973,7 +5035,27 @@ inlet superheat, or backpressure: the classic Rankine design knobs.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.utilities.SteamTurbineResult" href="#fugacio.sim.utilities.SteamTurbineResult"><code>SteamTurbineResult</code></a>; differentiable in every argument.</p>
+                <p>A <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.utilities.SteamTurbineResult" href="#fugacio.sim.utilities.SteamTurbineResult"><code>SteamTurbineResult</code></a>; differentiable in every argument. The power and the</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.utilities.SteamTurbineResult" href="#fugacio.sim.utilities.SteamTurbineResult">SteamTurbineResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>outlet are NaN if <code>p_out</code> isn't below <code>p_in</code>, the inlet isn't superheated, or</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.utilities.SteamTurbineResult" href="#fugacio.sim.utilities.SteamTurbineResult">SteamTurbineResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>efficiency</code> is out of range.</p>
               </div>
             </td>
           </tr>
@@ -4993,14 +5075,69 @@ inlet superheat, or backpressure: the classic Rankine design knobs.</p>
 
 
 <a href="#fugacio.sim.utilities.saturated_steam_temperature" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">saturated_steam_temperature</span><span class="p">(</span><span class="n">pressure</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="jax.Array">Array</span></span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">saturated_steam_temperature</span><span class="p">(</span><span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="jax.Array">Array</span></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Saturation temperature (K) of steam at <code>pressure</code> (Pa) from IAPWS-95.</p>
+        <p>Saturation temperature (K) of steam at <code>p</code> (Pa) from IAPWS-95.</p>
 <p>The driving-force side of reboiler design: pinch margins against a
-header's condensing temperature, differentiable in the pressure.</p>
+header's condensing temperature, differentiable in the pressure. It's NaN outside
+the triple-point and critical pressures.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>p</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure (Pa).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Temperature (K).</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5033,6 +5170,92 @@ or from 11 to 5 bar superheats it. Only a high supply pressure leaves the outle
 such as 100 to 42 bar, which gives 0.956.</p>
 
 
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>p_supply</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure of the supply (Pa).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p_use</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure after the valve (Pa).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>superheat</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Temperature of the supply above saturation (K).</p>
+              </div>
+            </td>
+            <td>
+                  <code>0.0</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Vapor quality, or NaN for a superheated outlet or a <code>p_use</code> above <code>p_supply</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
     </div>
 
 </div>
@@ -5057,6 +5280,76 @@ such as 100 to 42 bar, which gives 0.956.</p>
 (a flash-steam recovery drum); returns the vapor fraction.</p>
 
 
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>p_trap</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure of the condensate (Pa).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p_flash</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure of the flash tank (Pa).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Fraction that becomes vapor. It's NaN if <code>p_flash</code> is above <code>p_trap</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
     </div>
 
 </div>
@@ -5070,18 +5363,104 @@ such as 100 to 42 bar, which gives 0.956.</p>
 
 <a href="#fugacio.sim.utilities.steam_enthalpy" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">steam_enthalpy</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">pressure</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span><span class="p">,</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="o">*</span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">quality</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">temperature</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">t</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="jax.Array">Array</span></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Molar enthalpy (J/mol) of steam/water at a header condition.</p>
-<p>Provide <code>quality</code> for a state on the dome or <code>temperature</code> for a
+<p>Provide <code>quality</code> for a state on the dome or <code>t</code> for a
 single-phase state (exactly one of the two).</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>p</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure (Pa).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>quality</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Mass fraction of vapor, for a wet state.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>t</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.utilities.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Temperature (K), for a single-phase state.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Enthalpy (J/mol).</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>

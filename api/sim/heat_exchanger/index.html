@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -2785,6 +2815,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#fugacio.sim.heat_exchanger.ZONES" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;ZONES
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#fugacio.sim.heat_exchanger.HeatExchangerResult" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2831,6 +2872,28 @@
         
       </ul>
     </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fugacio.sim.heat_exchanger.closest_approach" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;closest_approach
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fugacio.sim.heat_exchanger.crossing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;crossing
+      
+    </span>
+  </a>
   
 </li>
         
@@ -3626,6 +3689,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#fugacio.sim.heat_exchanger.ZONES" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;ZONES
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#fugacio.sim.heat_exchanger.HeatExchangerResult" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3672,6 +3746,28 @@
         
       </ul>
     </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fugacio.sim.heat_exchanger.closest_approach" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;closest_approach
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fugacio.sim.heat_exchanger.crossing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;crossing
+      
+    </span>
+  </a>
   
 </li>
         
@@ -3812,16 +3908,16 @@ by integrating the duty in zones.</p>
 <p>One specification closes the model. It can be the duty, either outlet
 temperature, a minimum approach temperature (the pinch specification of heat
 integration), or the exchanger size <code>UA</code> (or <code>area</code> with a coefficient
-<code>u</code>), in which case the duty is the root of <code>UA_required(Q) - UA = 0</code>. That
-root is found by the bracketed solver of <a class="autorefs autorefs-internal fg-api" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;fugacio.thermo.implicit&lt;/span&gt;" href="../../thermo/solvers/#fugacio.thermo.implicit"><code>fugacio.thermo.implicit</code></a>, so the whole
+<code>u</code>), in which case the duty is the root of <code>UA * LMTD(Q) = Q</code>. The
+bracketed solver of <a class="autorefs autorefs-internal fg-api" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;fugacio.thermo.implicit&lt;/span&gt;" href="../../thermo/solvers/#fugacio.thermo.implicit"><code>fugacio.thermo.implicit</code></a> finds that root, so the whole
 exchanger is differentiable with respect to both inlets, the size, and the
-pressure drops.</p>
-<p>Counter-current and parallel (co-current) arrangements are supported. With
-<code>zones &gt; 1</code> the temperature-duty curves of both streams are sampled at
-intermediate duties (each through the package's isenthalpic flash, so condensing
-and boiling plateaus are captured) and the log-mean driving force is applied
-zone by zone, the standard treatment for exchangers with a phase change on
-either side.</p>
+pressure drops. The root exists for any size, because the driving force falls
+to zero where the two curves pinch.</p>
+<p>Counter-current and parallel (co-current) arrangements are supported. The
+temperature-duty curves of both streams are sampled at intermediate duties, and where
+either stream starts or stops boiling, each through the package's isenthalpic flash.
+The log-mean driving force is applied zone by zone, the standard treatment for
+exchangers with a phase change on either side.</p>
 
 
 
@@ -3886,6 +3982,30 @@ either side.</p>
 
 
 
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="fugacio.sim.heat_exchanger.ZONES" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">ZONES</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#fugacio.sim.heat_exchanger.ZONES" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">ZONES</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Default number of zones. One would miss the pinch where a stream starts to boil.</p>
+
+    </div>
+
+</div>
 
 
 
@@ -4014,7 +4134,7 @@ either side.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Smallest approach anywhere along the exchanger (K).</p>
+                <p>Smallest approach at any zone boundary (K).</p>
               </div>
             </td>
           </tr>
@@ -4037,6 +4157,17 @@ either side.</p>
             <td>
               <div class="doc-md-description">
                 <p>Cold-side temperatures at the same positions (K).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="fugacio.sim.heat_exchanger.HeatExchangerResult.duty_fraction">duty_fraction</span></code></td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Share of the duty that the hot side has given up at each position.</p>
               </div>
             </td>
           </tr>
@@ -4181,6 +4312,276 @@ either side.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="fugacio.sim.heat_exchanger.closest_approach" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">closest_approach</span>
+
+
+<a href="#fugacio.sim.heat_exchanger.closest_approach" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">closest_approach</span><span class="p">(</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">hot</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">cold</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">outlets</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></span><span class="p">],</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">duty</span><span class="p">:</span> <span class="n"><span title="jax.Array">Array</span></span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">flow</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">zones</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">model_hot</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></span><span class="p">,</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">model_cold</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></span><span class="p">,</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Find the smallest temperature difference between the zone boundaries of a solution.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>hot</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Hot inlet.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>cold</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Cold inlet.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>outlets</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a>[<a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Hot and cold outlets.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>duty</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Heat exchanged (W).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>flow</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Flow arrangement.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>zones</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Number of zones that it was solved with.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>model_<wbr>hot</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Property package of the hot side.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>model_<wbr>cold</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Property package of the cold side.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The difference (K), negative if the curves cross. It's infinite if a side is empty.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="fugacio.sim.heat_exchanger.crossing" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">crossing</span>
+
+
+<a href="#fugacio.sim.heat_exchanger.crossing" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">crossing</span><span class="p">(</span><span class="n">closest</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Say that the curves cross between two zone boundaries.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <span title="fugacio.sim.cases.quantities.closest"><code>closest</code></span>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>What <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.heat_exchanger.closest_approach" href="#fugacio.sim.heat_exchanger.closest_approach"><code>closest_<wbr>approach</code></a> returned (K).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The message, or an empty string if they don't cross.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="fugacio.sim.heat_exchanger.heat_exchanger" class="doc doc-heading">
 <code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">heat_exchanger</span>
 
@@ -4200,12 +4601,12 @@ either side.</p>
 </span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">dp_hot</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.heat_exchanger.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
 </span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">dp_cold</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.heat_exchanger.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
 </span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">flow</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">=</span> <span class="s2">&quot;counter&quot;</span><span class="p">,</span>
-</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">zones</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">zones</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.heat_exchanger.ZONES" href="#fugacio.sim.heat_exchanger.ZONES">ZONES</a></span><span class="p">,</span>
 </span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.properties.Model" href="../streams/#fugacio.sim.properties.Model">Model</a></span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    <span class="n">model_hot</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.properties.Model" href="../streams/#fugacio.sim.properties.Model">Model</a></span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    <span class="n">model_cold</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.properties.Model" href="../streams/#fugacio.sim.properties.Model">Model</a></span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    <span class="n">t_init</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">300.0</span><span class="p">,</span>
-</span><span id="__span-0-20"><a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    <span class="n">tol</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1e-09</span><span class="p">,</span>
+</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    <span class="n">tol</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1e-09</span><span class="p">,</span>
+</span><span id="__span-0-20"><a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    <span class="n">check</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 </span><span id="__span-0-21"><a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.heat_exchanger.HeatExchangerResult" href="#fugacio.sim.heat_exchanger.HeatExchangerResult">HeatExchangerResult</a></span>
 </span></code></pre></div>
 
@@ -4217,9 +4618,9 @@ either side.</p>
 (heat flows from <code>hot</code> to <code>cold</code>) and is capped by the second law: the
 cold outlet cannot exceed the hot inlet nor the hot outlet drop below the
 cold inlet.</p>
-<p>A specification that can't be met doesn't raise. The result holds a capped duty,
-and <code>result.report.converged</code> is false, so check the report before you use the
-numbers.</p>
+<p>With <code>check=False</code>, a specification that can't be met gives the closest duty
+that the two ends allow, and <code>result.report</code> says that it's infeasible. A
+flowsheet can use that while a recycle is still far from its solution.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -4437,13 +4838,14 @@ reaches it.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Number of equal-duty zones the driving force is integrated over. One
-zone uses the log-mean difference of the two ends. Use more when either
-side changes phase.</p>
+                <p>Number of equal-duty zones that the driving force is integrated over. The
+bubble and dew points of both streams divide them further, because a stream
+that boils or condenses often pinches there. One zone looks at the two ends
+alone, which suits streams that keep their phase.</p>
               </div>
             </td>
             <td>
-                  <code>1</code>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.heat_exchanger.ZONES" href="#fugacio.sim.heat_exchanger.ZONES">ZONES</a></code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -4497,22 +4899,6 @@ side changes phase.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>t_init</code>
-            </td>
-            <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Seed for the isenthalpic outlet solves.</p>
-              </div>
-            </td>
-            <td>
-                  <code>300.0</code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
                 <code>tol</code>
             </td>
             <td>
@@ -4525,6 +4911,23 @@ side changes phase.</p>
             </td>
             <td>
                   <code>1e-09</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>check</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Raise if a concrete exchanger can't meet its specification. In compiled
+code, a failure gives NaN outlets instead.</p>
+              </div>
+            </td>
+            <td>
+                  <code>True</code>
             </td>
           </tr>
       </tbody>
@@ -4580,7 +4983,41 @@ side changes phase.</p>
             <td>
               <div class="doc-md-description">
                 <p>if the specification is missing or ambiguous, or <code>flow</code> /
-<code>zones</code> are invalid.</p>
+<code>zones</code> are invalid; or if <code>check</code> is true and a pressure drop is negative.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.diagnostics.ConvergenceError" href="../../thermo/solvers/#fugacio.thermo.diagnostics.ConvergenceError">ConvergenceError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>if a concrete exchanger fails and <code>check</code> is true.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Warns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.acceptance.PhysicalAcceptanceWarning" href="../../thermo/acceptance/#fugacio.thermo.acceptance.PhysicalAcceptanceWarning"><code>PhysicalAcceptanceWarning</code></a>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the curves of a concrete exchanger cross between
+two zone boundaries, so that no real one can have this duty.</p>
               </div>
             </td>
           </tr>

@@ -10,6 +10,7 @@
 - [Quickstart](https://fugacio.com/quickstart/): Go from a single flash drum to a converged recycle and a saved, audited process case in about ten minutes.
 - [Core concepts](https://fugacio.com/concepts/): The five ideas behind Fugacio's interface, from streams and property packages to solve reports.
 - [Units and conventions](https://fugacio.com/conventions/): Units, signs, references, and numerical conventions used throughout Fugacio.
+- [Coming from Aspen Plus](https://fugacio.com/coming-from-aspen/): Find the Fugacio function for each Aspen Plus block and property method, and see what works differently.
 
 ## Guides
 

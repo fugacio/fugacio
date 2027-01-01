@@ -499,6 +499,8 @@
       
         
       
+        
+      
     
     
     
@@ -770,6 +772,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -3754,7 +3784,7 @@
 <h1 id="core-concepts">Core concepts<a class="headerlink" href="#core-concepts" title="Permanent link">&para;</a></h1>
 <p class="fg-lede">Fugacio has many functions but few ideas. Once you know what a stream, a property package, a unit, a flowsheet, and a solve report are, the rest of the library reads the same way. The <a href="../glossary/">glossary</a> defines the engineering terms.</p>
 <h2 id="three-packages-one-direction">Three packages, one direction<a class="headerlink" href="#three-packages-one-direction" title="Permanent link">&para;</a></h2>
-<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 250" role="img" aria-label="Fugacio&#x27;s three packages, stacked in dependency order."><rect class="area third" x="0" y="16" width="560" height="58" rx="4"/><path class="line third" d="M0 20v50"/><text x="18" y="41" class="strong">fugacio.copilot</text><text x="18" y="60">Tools, agent loops, and reports for a language model</text><path class="pipe" d="M530 74L530 86"/><path class="head" d="M530 93L525.5 84L534.5 84Z"/><rect class="area liquid" x="0" y="94" width="560" height="58" rx="4"/><path class="line liquid" d="M0 98v50"/><text x="18" y="119" class="strong">fugacio.sim</text><text x="18" y="138">Streams, units, flowsheets, design, dynamics, and control</text><path class="pipe" d="M530 152L530 164"/><path class="head" d="M530 171L525.5 162L534.5 162Z"/><rect class="area vapor" x="0" y="172" width="560" height="58" rx="4"/><path class="line vapor" d="M0 176v50"/><text x="18" y="197" class="strong">fugacio.thermo</text><text x="18" y="216">Properties, phase equilibrium, reactions, and regression</text></svg></div><figcaption>Each package imports only the ones below it, and CI enforces the order.</figcaption></figure>
+<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 266" role="img" aria-label="Fugacio&#x27;s three packages, stacked in dependency order."><rect class="area third" x="0" y="8" width="560" height="68" rx="4"/><path class="line third" d="M0 12v60"/><text x="18" y="35" class="strong">fugacio.copilot</text><text x="18" y="60">Tools, agent loops, and reports for a language model</text><path class="pipe" d="M530 76L530 88"/><path class="head" d="M530 95L525.5 86L534.5 86Z"/><rect class="area liquid" x="0" y="96" width="560" height="68" rx="4"/><path class="line liquid" d="M0 100v60"/><text x="18" y="123" class="strong">fugacio.sim</text><text x="18" y="148">Streams, units, flowsheets, design, dynamics, and control</text><path class="pipe" d="M530 164L530 176"/><path class="head" d="M530 183L525.5 174L534.5 174Z"/><rect class="area vapor" x="0" y="184" width="560" height="68" rx="4"/><path class="line vapor" d="M0 188v60"/><text x="18" y="211" class="strong">fugacio.thermo</text><text x="18" y="236">Properties, phase equilibrium, reactions, and regression</text></svg></div><figcaption>Each package imports only the ones below it, and CI enforces the order.</figcaption></figure>
 
 <p>You can use <code>fugacio.thermo</code> alone as a property library, or <code>fugacio.sim</code> without the copilot. Import public names from the package root, as in <code>from fugacio.sim import flash_drum</code>.</p>
 <h2 id="streams-carry-the-state">Streams carry the state<a class="headerlink" href="#streams-carry-the-state" title="Permanent link">&para;</a></h2>
@@ -3781,7 +3811,7 @@
 </span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">pkg</span><span class="o">.</span><span class="n">flash_pt</span><span class="p">(</span><span class="mf">355.0</span><span class="p">,</span> <span class="mf">101325.0</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">beta</span>             <span class="c1"># vapor fraction</span>
 </span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">pkg</span><span class="o">.</span><span class="n">enthalpy</span><span class="p">(</span><span class="mf">350.0</span><span class="p">,</span> <span class="mf">101325.0</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">phase</span><span class="o">=</span><span class="s2">&quot;liquid&quot;</span><span class="p">)</span>  <span class="c1"># J/mol</span>
 </span></code></pre></div>
-<p>Pass a package as <code>model=</code> to any unit that needs properties. If you don't, the unit uses Peng-Robinson. <a href="../property-packages/">Property packages</a> compares the methods.</p>
+<p>Pass a package, or just the name of a method, as <code>model=</code> to any unit that needs properties. If you don't, the unit uses Peng-Robinson, which suits hydrocarbons and light gases. <a href="../property-packages/">Property packages</a> compares the methods.</p>
 <h2 id="units-are-functions">Units are functions<a class="headerlink" href="#units-are-functions" title="Permanent link">&para;</a></h2>
 <p>A unit operation is a function from streams and settings to a result. There's no hidden state, so a unit gives the same answer every time.</p>
 <p>Units with one obvious answer return streams: <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.units.flash_drum" href="../api/sim/units/#fugacio.sim.units.flash_drum"><code>flash_drum</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.units.valve" href="../api/sim/units/#fugacio.sim.units.valve"><code>valve</code></a>, and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.units.mix" href="../api/sim/units/#fugacio.sim.units.mix"><code>mix</code></a>. Others return a result that names each part, such as <code>heater(...).outlet</code> and <code>heater(...).duty</code>. Because units are functions, you can compose them, put them in a loop, or hand them to <code>jax.grad</code>.</p>

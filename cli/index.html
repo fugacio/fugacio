@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -3988,9 +4018,16 @@
 <h2 id="a-first-run">A first run<a class="headerlink" href="#a-first-run" title="Permanent link">&para;</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>fugacio<span class="w"> </span>example<span class="w"> </span>heater<span class="w"> </span>heater.json
 </span></code></pre></div>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>fugacio<span class="w"> </span>run<span class="w"> </span>heater.json<span class="w"> </span>--report<span class="w"> </span>report.md<span class="w"> </span>--jax-cache<span class="w"> </span>.jax_cache
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>fugacio<span class="w"> </span>run<span class="w"> </span>heater.json
 </span></code></pre></div>
-<p>The first command writes a built-in case. The second solves it, checks it, saves the run in <code>.fugacio-cases</code>, prints the result as JSON, and writes a report you can read. Each command starts a new process, so <code>--jax-cache</code> saves most of the compile time from the second run on.</p>
+<p>The first command writes a built-in case, to <code>heater.json</code> even without the second name. The second command solves it, checks it, saves the run in <code>.fugacio-cases</code>, and prints a report. Compiling the solvers takes most of a first run. Later commands reuse them from your user cache directory, which you can move with <code>--jax-cache</code> or turn off with <code>--jax-cache off</code>.</p>
+<p>To change a parameter for one run, set it by name. The value is in the parameter's own unit unless you add one:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>fugacio<span class="w"> </span>run<span class="w"> </span>heater.json<span class="w"> </span>--set<span class="w"> </span><span class="s2">&quot;temperature=80 degC&quot;</span>
+</span></code></pre></div>
+<p><code>compare</code>, <code>inspect</code>, and <code>replay</code> take the ID at the top of a report. Its first few characters are enough:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>fugacio compare 91f928cb 46ade5cb
+</span></code></pre></div>
+<p>Commands that solve or read a result print its report. Add <code>--json</code> to print the complete record instead, for a script, or write files with <code>--report report.md</code> and <code>--output run.json</code>. For a spreadsheet, <code>--csv</code> writes the streams of a <code>run</code> or the points of a <code>sweep</code>. <code>registry</code> and <code>diagnose</code> always print JSON. With <code>--json</code>, an error is JSON too.</p>
 <p>From a clone of the repository, put <code>uv run</code> in front of each command.</p>
 <h2 id="exit-status">Exit status<a class="headerlink" href="#exit-status" title="Permanent link">&para;</a></h2>
 <table>
@@ -4007,49 +4044,49 @@
 </tr>
 <tr>
 <td style="text-align: right;">1</td>
-<td>The input was invalid, or the command couldn't finish</td>
+<td>The command or a file was invalid, or the command couldn't finish</td>
 </tr>
 <tr>
 <td style="text-align: right;">2</td>
-<td>The run or study finished but failed its checks; it's still saved. A mistyped command also returns 2</td>
+<td>The run or study finished but failed its checks; it's still saved</td>
 </tr>
 </tbody>
 </table>
-<p>After <code>run</code>, <code>replay</code>, or a study, a script can therefore treat status 0 as an accepted result. <code>compare</code> and <code>inspect --report</code> return 0 even for a run that failed its checks.</p>
+<p>After <code>run</code>, <code>replay</code>, or a study, a script can therefore treat status 0 as an accepted result. <code>compare</code> returns 0 even for a run that failed its checks.</p>
 <h2 id="study-requests">Study requests<a class="headerlink" href="#study-requests" title="Permanent link">&para;</a></h2>
-<p><code>sweep</code>, <code>optimize</code>, <code>sensitivities</code>, and <code>profile</code> read their arguments from a JSON file. <code>profile</code> takes the same request as <code>sensitivities</code>, or an empty one, <code>{}</code>, to time only the run.</p>
+<p><code>sweep</code>, <code>optimize</code>, <code>sensitivities</code>, and <code>profile</code> read their arguments from a JSON file. <code>profile</code> takes <code>parameters</code> and <code>metrics</code> like <code>sensitivities</code>, or an empty request, <code>{}</code>, to time only the run.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:3"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Sweep</label><label for="__tabbed_1_2">Optimize</label><label for="__tabbed_1_3">Sensitivities</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
-<div class="language-json highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">&quot;grid&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">&quot;temperature&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">      </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">340</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;K&quot;</span><span class="p">},</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">      </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">360</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;K&quot;</span><span class="p">}</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">    </span><span class="p">]</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">  </span><span class="p">}</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="p">}</span>
-</span></code></pre></div>
-</div>
-<div class="tabbed-block">
-<div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">&quot;variables&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;temperature&quot;</span><span class="p">],</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span><span class="nt">&quot;objective&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;annual_cost&quot;</span><span class="p">,</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">  </span><span class="nt">&quot;constraints&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">    </span><span class="p">{</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">      </span><span class="nt">&quot;metric&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;product_temperature&quot;</span><span class="p">,</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">      </span><span class="nt">&quot;lower&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">360</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;K&quot;</span><span class="p">},</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">      </span><span class="nt">&quot;tolerance&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">1e-5</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;delta_K&quot;</span><span class="p">}</span>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="w">  </span><span class="p">]</span>
-</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="p">}</span>
-</span></code></pre></div>
-</div>
-<div class="tabbed-block">
 <div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nt">&quot;parameters&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;temperature&quot;</span><span class="p">],</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">  </span><span class="nt">&quot;metrics&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;duty&quot;</span><span class="p">]</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="p">}</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nt">&quot;grid&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span><span class="nt">&quot;temperature&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">      </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">340</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;K&quot;</span><span class="p">},</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">      </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">360</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;K&quot;</span><span class="p">}</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">    </span><span class="p">]</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">  </span><span class="p">}</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="p">}</span>
+</span></code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="language-json highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="p">{</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">&quot;variables&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;temperature&quot;</span><span class="p">],</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="nt">&quot;objective&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;annual_cost&quot;</span><span class="p">,</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">  </span><span class="nt">&quot;constraints&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">    </span><span class="p">{</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">      </span><span class="nt">&quot;metric&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;product_temperature&quot;</span><span class="p">,</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="w">      </span><span class="nt">&quot;lower&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">360</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;K&quot;</span><span class="p">},</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="w">      </span><span class="nt">&quot;tolerance&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">1e-5</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;delta_K&quot;</span><span class="p">}</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="w">  </span><span class="p">]</span>
+</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="p">}</span>
+</span></code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span><span class="nt">&quot;parameters&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;temperature&quot;</span><span class="p">],</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">  </span><span class="nt">&quot;metrics&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;duty&quot;</span><span class="p">]</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="p">}</span>
 </span></code></pre></div>
 </div>
 </div>
@@ -4059,7 +4096,7 @@
 <p><code>CASE</code> is a case file, and <code>REQUEST</code> is a JSON file that holds a study's arguments.</p>
 <h3 id="example"><code>example</code><a class="headerlink" href="#example" title="Permanent link">&para;</a></h3>
 <p>Export a built-in case as JSON.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>fugacio<span class="w"> </span>example<span class="w"> </span>NAME<span class="w"> </span>OUTPUT
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>fugacio<span class="w"> </span>example<span class="w"> </span>NAME<span class="w"> </span>OUTPUT<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -4075,25 +4112,27 @@
 </tr>
 <tr>
 <td><code>OUTPUT</code></td>
-<td>The file to write.</td>
+<td>The file to write, NAME.json by default.</td>
 </tr>
 </tbody>
 </table>
+<p>It also takes <code>--json</code> from the <a href="#shared-options">shared options</a>.</p>
 <h3 id="registry"><code>registry</code><a class="headerlink" href="#registry" title="Permanent link">&para;</a></h3>
 <p>Print every unit kind a case can use, with its ports and settings.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>fugacio<span class="w"> </span>registry
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>fugacio<span class="w"> </span>registry
 </span></code></pre></div>
 <h3 id="validate"><code>validate</code><a class="headerlink" href="#validate" title="Permanent link">&para;</a></h3>
 <p>Check a case and its property package without solving it.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>fugacio<span class="w"> </span>validate<span class="w"> </span>CASE
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>fugacio<span class="w"> </span>validate<span class="w"> </span>CASE<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
+<p>It takes <code>--json</code> from the <a href="#shared-options">shared options</a>.</p>
 <h3 id="diagnose"><code>diagnose</code><a class="headerlink" href="#diagnose" title="Permanent link">&para;</a></h3>
 <p>Report the process structure (partitions, tears, and matrix sizes) without solving it.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>fugacio<span class="w"> </span>diagnose<span class="w"> </span>CASE
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>fugacio<span class="w"> </span>diagnose<span class="w"> </span>CASE
 </span></code></pre></div>
 <h3 id="run"><code>run</code><a class="headerlink" href="#run" title="Permanent link">&para;</a></h3>
 <p>Solve a case, audit it, and save the run.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>fugacio<span class="w"> </span>run<span class="w"> </span>CASE<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>fugacio<span class="w"> </span>run<span class="w"> </span>CASE<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -4104,39 +4143,57 @@
 </thead>
 <tbody>
 <tr>
+<td><code>--set</code></td>
+<td>Change a parameter for this run, in its own unit or in one that follows the value, as in 'pressure=1.8 MPa'; can be repeated.</td>
+</tr>
+<tr>
 <td><code>--overrides</code></td>
 <td>A JSON file of parameter values for this run.</td>
 </tr>
 <tr>
-<td><code>--report</code></td>
-<td>Also write a report in Markdown to this file.</td>
+<td><code>--csv</code></td>
+<td>Also write the streams to this file, for a spreadsheet.</td>
 </tr>
 </tbody>
 </table>
 <p>It also takes every <a href="#shared-options">shared option</a>.</p>
 <h3 id="sweep"><code>sweep</code><a class="headerlink" href="#sweep" title="Permanent link">&para;</a></h3>
 <p>Run a case at every point of a parameter grid.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>fugacio<span class="w"> </span>sweep<span class="w"> </span>CASE<span class="w"> </span>REQUEST<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>fugacio<span class="w"> </span>sweep<span class="w"> </span>CASE<span class="w"> </span>REQUEST<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
-<p>It takes every <a href="#shared-options">shared option</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--csv</code></td>
+<td>Also write the points to this file, for a spreadsheet.</td>
+</tr>
+</tbody>
+</table>
+<p>It also takes every <a href="#shared-options">shared option</a>.</p>
 <h3 id="optimize"><code>optimize</code><a class="headerlink" href="#optimize" title="Permanent link">&para;</a></h3>
 <p>Minimize or maximize a metric over bounded parameters.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>fugacio<span class="w"> </span>optimize<span class="w"> </span>CASE<span class="w"> </span>REQUEST<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>fugacio<span class="w"> </span>optimize<span class="w"> </span>CASE<span class="w"> </span>REQUEST<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
 <p>It takes every <a href="#shared-options">shared option</a>.</p>
 <h3 id="sensitivities"><code>sensitivities</code><a class="headerlink" href="#sensitivities" title="Permanent link">&para;</a></h3>
 <p>Differentiate metrics with respect to parameters, and check the result against finite differences.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>fugacio<span class="w"> </span>sensitivities<span class="w"> </span>CASE<span class="w"> </span>REQUEST<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>fugacio<span class="w"> </span>sensitivities<span class="w"> </span>CASE<span class="w"> </span>REQUEST<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
 <p>It takes every <a href="#shared-options">shared option</a>.</p>
 <h3 id="profile"><code>profile</code><a class="headerlink" href="#profile" title="Permanent link">&para;</a></h3>
 <p>Record timings and peak memory for a run and its derivatives.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>fugacio<span class="w"> </span>profile<span class="w"> </span>CASE<span class="w"> </span>REQUEST<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>fugacio<span class="w"> </span>profile<span class="w"> </span>CASE<span class="w"> </span>REQUEST<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
 <p>It takes every <a href="#shared-options">shared option</a>.</p>
 <h3 id="inspect"><code>inspect</code><a class="headerlink" href="#inspect" title="Permanent link">&para;</a></h3>
-<p>Verify a saved artifact's hash and print it.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>fugacio<span class="w"> </span>inspect<span class="w"> </span>ARTIFACT_ID<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+<p>Verify a saved artifact's hash and print its report.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>fugacio<span class="w"> </span>inspect<span class="w"> </span>ARTIFACT_ID<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -4148,18 +4205,14 @@
 <tbody>
 <tr>
 <td><code>ARTIFACT_ID</code></td>
-<td>The ID printed when the artifact was saved.</td>
-</tr>
-<tr>
-<td><code>--report</code></td>
-<td>Print a Markdown report instead of JSON.</td>
+<td>Its ID, or the first few characters of it.</td>
 </tr>
 </tbody>
 </table>
-<p>It also takes <code>--workspace</code> from the <a href="#shared-options">shared options</a>.</p>
+<p>It also takes <code>--workspace</code> and <code>--json</code> from the <a href="#shared-options">shared options</a>.</p>
 <h3 id="compare"><code>compare</code><a class="headerlink" href="#compare" title="Permanent link">&para;</a></h3>
 <p>Compare two saved runs, metric by metric.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>fugacio<span class="w"> </span>compare<span class="w"> </span>BASELINE_ID<span class="w"> </span>CANDIDATE_ID<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>fugacio<span class="w"> </span>compare<span class="w"> </span>BASELINE_ID<span class="w"> </span>CANDIDATE_ID<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -4171,18 +4224,18 @@
 <tbody>
 <tr>
 <td><code>BASELINE_ID</code></td>
-<td>The run to compare against.</td>
+<td>The ID of the run to compare against.</td>
 </tr>
 <tr>
 <td><code>CANDIDATE_ID</code></td>
-<td>The run to compare.</td>
+<td>The ID of the run to compare.</td>
 </tr>
 </tbody>
 </table>
-<p>It also takes <code>--workspace</code> from the <a href="#shared-options">shared options</a>.</p>
+<p>It also takes <code>--workspace</code> and <code>--json</code> from the <a href="#shared-options">shared options</a>.</p>
 <h3 id="replay"><code>replay</code><a class="headerlink" href="#replay" title="Permanent link">&para;</a></h3>
 <p>Run a saved case again with its recorded settings.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>fugacio<span class="w"> </span>replay<span class="w"> </span>RUN_ID<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>fugacio<span class="w"> </span>replay<span class="w"> </span>RUN_ID<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -4194,11 +4247,11 @@
 <tbody>
 <tr>
 <td><code>RUN_ID</code></td>
-<td>The run to repeat.</td>
+<td>The ID of the run to repeat.</td>
 </tr>
 </tbody>
 </table>
-<p>It also takes <code>--workspace</code> and <code>--jax-cache</code> from the <a href="#shared-options">shared options</a>.</p>
+<p>It also takes <code>--workspace</code> and <code>--jax-cache</code> and <code>--json</code> from the <a href="#shared-options">shared options</a>.</p>
 <h2 id="shared-options">Shared options<a class="headerlink" href="#shared-options" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -4208,6 +4261,10 @@
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>--json</code></td>
+<td>Print the complete result as JSON.</td>
+</tr>
 <tr>
 <td><code>--backend</code></td>
 <td>How to solve the flowsheet: unit by unit, or as one system of equations. Choose <code>sequential</code> or <code>eo</code>. The default is <code>sequential</code>.</td>
@@ -4222,7 +4279,7 @@
 </tr>
 <tr>
 <td><code>--recycle-method</code></td>
-<td>The method that converges recycle loops. Choose <code>wegstein</code>, <code>broyden</code>, or <code>newton</code>. The default is <code>broyden</code>.</td>
+<td>The method that converges recycle loops. Choose <code>wegstein</code>, <code>anderson</code>, or <code>newton</code>. The default is <code>anderson</code>.</td>
 </tr>
 <tr>
 <td><code>--workspace</code></td>
@@ -4230,11 +4287,15 @@
 </tr>
 <tr>
 <td><code>--jax-cache</code></td>
-<td>Keep compiled kernels in this directory. The <code>FUGACIO_JAX_CACHE</code> environment variable sets the default.</td>
+<td>Keep compiled kernels in this directory, so that later commands skip compilation, or off to keep none; the <code>FUGACIO_JAX_CACHE</code> environment variable sets the default, which is otherwise the user's cache directory.</td>
 </tr>
 <tr>
 <td><code>--output</code></td>
 <td>Also write the result as JSON to this file.</td>
+</tr>
+<tr>
+<td><code>--report</code></td>
+<td>Also write a report in Markdown to this file.</td>
 </tr>
 </tbody>
 </table>

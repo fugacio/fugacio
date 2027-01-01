@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -4310,6 +4340,92 @@ in <code>units</code>.</p>
 this physical audit. Their structural Stream.report remains available.</p>
 
 
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.registry.stream" href="../../copilot/tools/#fugacio.copilot.registry.stream"><code>stream</code></a>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The stream.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.package.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Property package.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>policy</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.acceptance.AcceptancePolicy" href="../../thermo/acceptance/#fugacio.thermo.acceptance.AcceptancePolicy">AcceptancePolicy</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Tolerances, and which checks to make.</p>
+              </div>
+            </td>
+            <td>
+                  <code><span title="fugacio.thermo.acceptance.DEFAULT_POLICY">DEFAULT_POLICY</span></code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.acceptance.PhysicalReport" href="../../thermo/acceptance/#fugacio.thermo.acceptance.PhysicalReport">PhysicalReport</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The outcome of every check.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
     </div>
 
 </div>
@@ -4344,6 +4460,156 @@ enthalpies of formation, so with reactions, also subtract
 package component order.</p>
 
 
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>inputs</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple">tuple</a>[<a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a>, ...]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Streams into the boundary.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>outputs</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple">tuple</a>[<a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a>, ...]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Streams out of it.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.package.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Property package.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>heat</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Heat into the fluid (W).</p>
+              </div>
+            </td>
+            <td>
+                  <code>0.0</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>work</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Shaft work into the fluid (W).</p>
+              </div>
+            </td>
+            <td>
+                  <code>0.0</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>component_<wbr>generation</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Net generation of each component by reactions (mol/s).</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>tolerance</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Largest scaled error that's accepted.</p>
+              </div>
+            </td>
+            <td>
+                  <code>1e-07</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.diagnostics.SolveReport" href="../../thermo/solvers/#fugacio.thermo.diagnostics.SolveReport">SolveReport</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A report whose residual is the largest scaled error.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
     </div>
 
 </div>
@@ -4368,6 +4634,108 @@ package component order.</p>
     <div class="doc doc-contents ">
 
         <p>Run a heater, then verify both states and its component/energy balance.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>feed</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Inlet stream.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.package.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Property package.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>policy</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.acceptance.AcceptancePolicy" href="../../thermo/acceptance/#fugacio.thermo.acceptance.AcceptancePolicy">AcceptancePolicy</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Tolerances, and which checks to make.</p>
+              </div>
+            </td>
+            <td>
+                  <code><span title="fugacio.thermo.acceptance.DEFAULT_POLICY">DEFAULT_POLICY</span></code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>**options</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Any&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Any">Any</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Other arguments of the unit.</p>
+              </div>
+            </td>
+            <td>
+                  <code>{}</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.acceptance.CheckedUnit" href="#fugacio.sim.acceptance.CheckedUnit">CheckedUnit</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The unit's result, with the evidence for each check.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -4395,6 +4763,124 @@ package component order.</p>
     <div class="doc doc-contents ">
 
         <p>Run an isenthalpic valve with independent endpoint and balance checks.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>feed</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Inlet stream.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p_out</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Outlet pressure (Pa).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.package.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Property package.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>policy</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.acceptance.AcceptancePolicy" href="../../thermo/acceptance/#fugacio.thermo.acceptance.AcceptancePolicy">AcceptancePolicy</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Tolerances, and which checks to make.</p>
+              </div>
+            </td>
+            <td>
+                  <code><span title="fugacio.thermo.acceptance.DEFAULT_POLICY">DEFAULT_POLICY</span></code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>**options</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Any&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Any">Any</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Other arguments of the unit.</p>
+              </div>
+            </td>
+            <td>
+                  <code>{}</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.acceptance.CheckedUnit" href="#fugacio.sim.acceptance.CheckedUnit">CheckedUnit</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The unit's result, with the evidence for each check.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -4428,6 +4914,124 @@ liquid), and applicability. Call <code>.check()</code> on the result to raise a
 criterion; the returned values have nonfinite derivatives when rejected.</p>
 
 
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>feed</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Inlet stream.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>t</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Drum temperature (K).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Drum pressure (Pa).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.package.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Property package.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>policy</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.acceptance.AcceptancePolicy" href="../../thermo/acceptance/#fugacio.thermo.acceptance.AcceptancePolicy">AcceptancePolicy</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Tolerances, and which checks to make.</p>
+              </div>
+            </td>
+            <td>
+                  <code><span title="fugacio.thermo.acceptance.DEFAULT_POLICY">DEFAULT_POLICY</span></code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.acceptance.CheckedUnit" href="#fugacio.sim.acceptance.CheckedUnit">CheckedUnit</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The unit's result, with the evidence for each check.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
     </div>
 
 </div>
@@ -4458,6 +5062,108 @@ heat and work come from the solved units a boundary names (retained by the
 flowsheet result) plus its explicit values: a list of endpoints alone can't
 establish energy conservation. Numerical failures are retained, and no
 missing boundary is advertised as checked.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>result</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Any&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Any">Any</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The solved flowsheet.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.package.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Property package.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>boundaries</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <a class="autorefs autorefs-internal" title="fugacio.sim.acceptance.BalanceBoundary" href="#fugacio.sim.acceptance.BalanceBoundary">BalanceBoundary</a>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Process boundaries to check, by name.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>policy</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.acceptance.AcceptancePolicy" href="../../thermo/acceptance/#fugacio.thermo.acceptance.AcceptancePolicy">AcceptancePolicy</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Tolerances, and which checks to make.</p>
+              </div>
+            </td>
+            <td>
+                  <code><span title="fugacio.thermo.acceptance.DEFAULT_POLICY">DEFAULT_POLICY</span></code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a>, <a class="autorefs autorefs-external" title="&lt;code&gt;typing.Any&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Any">Any</a>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The outcome for each stream and boundary, as plain data.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
 <p><span class="doc-section-title">Raises:</span></p>

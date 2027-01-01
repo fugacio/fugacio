@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -3934,11 +3964,11 @@
 <p>Use a case when a calculation has to be shared, repeated, or defended. For quick work in Python, a <a href="../flowsheeting/">flowsheet</a> is simpler. Both run on the same engine.</p>
 <h2 id="run-a-case">Run a case<a class="headerlink" href="#run-a-case" title="Permanent link">&para;</a></h2>
 <p>Fugacio comes with several example cases. This one lets down a rich natural gas from 90 bar to 25 bar and collects the liquid that condenses:</p>
-<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 190" role="img" aria-label="A Joule-Thomson valve followed by an adiabatic drum."><path class="pipe" d="M6 98L140 98"/><path class="head" d="M147 98L138 102.5L138 93.5Z"/><path class="pipe" d="M173 98L323 98"/><path class="head" d="M330 98L321 102.5L321 93.5Z"/><path class="pipe vapor" d="M350 56L350 24L541 24"/><path class="head vapor" d="M548 24L539 28.5L539 19.5Z"/><path class="pipe liquid" d="M350 140L350 172L541 172"/><path class="head liquid" d="M548 172L539 176.5L539 167.5Z"/><path class="vessel" d="M147 89.9L173 106.1L173 89.9L147 106.1Z"/><path class="vessel" d="M330 67.2A20 11.2 0 0 1 370 67.2V128.8A20 11.2 0 0 1 330 128.8Z"/><path class="pipe liquid" d="M334 112L366 112"/><text x="6" y="88" class="strong">feed</text><text x="6" y="118">90 bar, 295 K</text><text x="160" y="128" text-anchor="middle">jt_valve</text><text x="200" y="88" class="strong">letdown</text><text x="200" y="118">25 bar</text><text x="384" y="102">separator, zero duty</text><text x="384" y="16" class="strong">gas</text><text x="384" y="164" class="strong">condensate</text></svg></div></figure>
+<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 190" role="img" aria-label="A Joule-Thomson valve followed by an adiabatic drum."><path class="pipe" d="M6 98L140 98"/><path class="head" d="M147 98L138 102.5L138 93.5Z"/><path class="pipe" d="M173 98L323 98"/><path class="head" d="M330 98L321 102.5L321 93.5Z"/><path class="pipe vapor" d="M350 56L350 28L541 28"/><path class="head vapor" d="M548 28L539 32.5L539 23.5Z"/><path class="pipe liquid" d="M350 140L350 172L541 172"/><path class="head liquid" d="M548 172L539 176.5L539 167.5Z"/><path class="vessel" d="M147 89.9L173 106.1L173 89.9L147 106.1Z"/><path class="vessel" d="M330 67.2A20 11.2 0 0 1 370 67.2V128.8A20 11.2 0 0 1 330 128.8Z"/><path class="pipe liquid" d="M334 112L366 112"/><text x="6" y="88" class="strong">feed</text><text x="6" y="122">90 bar, 295 K</text><text x="160" y="72" text-anchor="middle">jt_valve</text><text x="214" y="88" class="strong">letdown</text><text x="214" y="122">25 bar</text><text x="384" y="92">separator</text><text x="384" y="116">zero duty</text><text x="384" y="20" class="strong">gas</text><text x="384" y="164" class="strong">condensate</text></svg></div></figure>
 
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>fugacio<span class="w"> </span>example<span class="w"> </span>jt-separator<span class="w"> </span>jt-separator.json
 </span></code></pre></div>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>fugacio<span class="w"> </span>run<span class="w"> </span>jt-separator.json<span class="w"> </span>--report<span class="w"> </span>report.md
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>fugacio<span class="w"> </span>run<span class="w"> </span>jt-separator.json
 </span></code></pre></div>
 <p>The report lists every check, then the metrics, a table of the streams, and the heat and work of each unit. The same run in Python:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim.cases</span><span class="w"> </span><span class="kn">import</span> <span class="n">CaseRunner</span><span class="p">,</span> <span class="n">CaseWorkspace</span><span class="p">,</span> <span class="n">ProcessCase</span>
@@ -3951,11 +3981,11 @@
 </span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">baseline</span> <span class="o">=</span> <span class="n">runner</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>
 </span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="n">metrics</span> <span class="o">=</span> <span class="n">baseline</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()[</span><span class="s2">&quot;metrics&quot;</span><span class="p">]</span>
-</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="n">metrics</span><span class="p">[</span><span class="s2">&quot;separator_temperature&quot;</span><span class="p">][</span><span class="s2">&quot;value&quot;</span><span class="p">]</span>  <span class="c1"># 262.37 K</span>
-</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="n">metrics</span><span class="p">[</span><span class="s2">&quot;butane_recovery&quot;</span><span class="p">][</span><span class="s2">&quot;value&quot;</span><span class="p">]</span>        <span class="c1"># 52.64 %</span>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="n">metrics</span><span class="p">[</span><span class="s2">&quot;separator_temperature&quot;</span><span class="p">][</span><span class="s2">&quot;value&quot;</span><span class="p">]</span>  <span class="c1"># 262.61 K</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="n">metrics</span><span class="p">[</span><span class="s2">&quot;butane_recovery&quot;</span><span class="p">][</span><span class="s2">&quot;value&quot;</span><span class="p">]</span>        <span class="c1"># 51.01 %</span>
 </span></code></pre></div>
 <p><code>run(check=True)</code> raises <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.results.CaseAcceptanceError" href="../api/sim/cases/#fugacio.sim.cases.results.CaseAcceptanceError"><code>CaseAcceptanceError</code></a> if any check fails, and the error carries the complete run. Without <code>check=True</code>, a failed run is returned for you to look at.</p>
-<p>To change a parameter for one run, pass it in. The case itself never changes:</p>
+<p>To change a parameter for one run, pass it in, or use <code>--set "letdown_pressure=20 bar"</code> on the command line. The case itself never changes. A parameter that a <a href="#specifications">specification</a> adjusts can't be set this way:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">deeper</span> <span class="o">=</span> <span class="n">runner</span><span class="o">.</span><span class="n">run</span><span class="p">({</span><span class="s2">&quot;letdown_pressure&quot;</span><span class="p">:</span> <span class="p">{</span><span class="s2">&quot;value&quot;</span><span class="p">:</span> <span class="mi">20</span><span class="p">,</span> <span class="s2">&quot;unit&quot;</span><span class="p">:</span> <span class="s2">&quot;bar&quot;</span><span class="p">}})</span>
 </span></code></pre></div>
 <h3 id="keep-the-results">Keep the results<a class="headerlink" href="#keep-the-results" title="Permanent link">&para;</a></h3>
@@ -3974,7 +4004,7 @@
 </thead>
 <tbody>
 <tr>
-<td><code>fugacio inspect RUN_ID --report</code></td>
+<td><code>fugacio inspect ID</code></td>
 <td>Checks that the file is intact, then prints its report</td>
 </tr>
 <tr>
@@ -4011,7 +4041,7 @@
 <td>The <a href="../property-packages/">method</a> and its options</td>
 </tr>
 <tr>
-<td><code>parameters</code></td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.registry.parameters" href="../api/copilot/tools/#fugacio.copilot.registry.parameters"><code>parameters</code></a></td>
 <td>Named values that you can vary, with bounds</td>
 </tr>
 <tr>
@@ -4040,21 +4070,48 @@
 </tr>
 </tbody>
 </table>
-<p>Every quantity with a dimension states its unit, and a setting can refer to a parameter by name. The drum in the example looks like this:</p>
+<p>This is a complete case, which flashes a feed at a pressure that you can vary:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="p">{</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">&quot;name&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;separator&quot;</span><span class="p">,</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="nt">&quot;kind&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;flash&quot;</span><span class="p">,</span>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">  </span><span class="nt">&quot;inlets&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;letdown&quot;</span><span class="p">],</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">  </span><span class="nt">&quot;outlets&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;gas&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;condensate&quot;</span><span class="p">],</span>
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">  </span><span class="nt">&quot;settings&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="w">    </span><span class="nt">&quot;p&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;parameter&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;letdown_pressure&quot;</span><span class="p">},</span>
-</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="w">    </span><span class="nt">&quot;duty&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;W&quot;</span><span class="p">}</span>
-</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="w">  </span><span class="p">}</span>
-</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="p">}</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">&quot;schema_version&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="nt">&quot;name&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;drum&quot;</span><span class="p">,</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">  </span><span class="nt">&quot;components&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;propane&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;n-pentane&quot;</span><span class="p">],</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">  </span><span class="nt">&quot;property_package&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;method&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;pr&quot;</span><span class="p">},</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">  </span><span class="nt">&quot;parameters&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="w">    </span><span class="nt">&quot;pressure&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;bar&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;lower&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;upper&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">9</span><span class="p">}</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="w">  </span><span class="p">},</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="w">  </span><span class="nt">&quot;feeds&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="w">    </span><span class="nt">&quot;feed&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="w">      </span><span class="nt">&quot;flow&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">100</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;kmol/h&quot;</span><span class="p">},</span>
+</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="w">      </span><span class="nt">&quot;z&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mf">0.5</span><span class="p">,</span><span class="w"> </span><span class="mf">0.5</span><span class="p">],</span>
+</span><span id="__span-5-13"><a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a><span class="w">      </span><span class="nt">&quot;pressure&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;bar&quot;</span><span class="p">},</span>
+</span><span id="__span-5-14"><a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="w">      </span><span class="nt">&quot;temperature&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">60</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;degC&quot;</span><span class="p">}</span>
+</span><span id="__span-5-15"><a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="__span-5-16"><a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a><span class="w">  </span><span class="p">},</span>
+</span><span id="__span-5-17"><a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a><span class="w">  </span><span class="nt">&quot;units&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-5-18"><a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a><span class="w">    </span><span class="p">{</span>
+</span><span id="__span-5-19"><a id="__codelineno-5-19" name="__codelineno-5-19" href="#__codelineno-5-19"></a><span class="w">      </span><span class="nt">&quot;name&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;drum&quot;</span><span class="p">,</span>
+</span><span id="__span-5-20"><a id="__codelineno-5-20" name="__codelineno-5-20" href="#__codelineno-5-20"></a><span class="w">      </span><span class="nt">&quot;kind&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;flash&quot;</span><span class="p">,</span>
+</span><span id="__span-5-21"><a id="__codelineno-5-21" name="__codelineno-5-21" href="#__codelineno-5-21"></a><span class="w">      </span><span class="nt">&quot;inlets&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;feed&quot;</span><span class="p">],</span>
+</span><span id="__span-5-22"><a id="__codelineno-5-22" name="__codelineno-5-22" href="#__codelineno-5-22"></a><span class="w">      </span><span class="nt">&quot;outlets&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;vapor&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;liquid&quot;</span><span class="p">],</span>
+</span><span id="__span-5-23"><a id="__codelineno-5-23" name="__codelineno-5-23" href="#__codelineno-5-23"></a><span class="w">      </span><span class="nt">&quot;settings&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-5-24"><a id="__codelineno-5-24" name="__codelineno-5-24" href="#__codelineno-5-24"></a><span class="w">        </span><span class="nt">&quot;p&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;parameter&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;pressure&quot;</span><span class="p">},</span>
+</span><span id="__span-5-25"><a id="__codelineno-5-25" name="__codelineno-5-25" href="#__codelineno-5-25"></a><span class="w">        </span><span class="nt">&quot;duty&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;W&quot;</span><span class="p">}</span>
+</span><span id="__span-5-26"><a id="__codelineno-5-26" name="__codelineno-5-26" href="#__codelineno-5-26"></a><span class="w">      </span><span class="p">}</span>
+</span><span id="__span-5-27"><a id="__codelineno-5-27" name="__codelineno-5-27" href="#__codelineno-5-27"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="__span-5-28"><a id="__codelineno-5-28" name="__codelineno-5-28" href="#__codelineno-5-28"></a><span class="w">  </span><span class="p">],</span>
+</span><span id="__span-5-29"><a id="__codelineno-5-29" name="__codelineno-5-29" href="#__codelineno-5-29"></a><span class="w">  </span><span class="nt">&quot;metrics&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-5-30"><a id="__codelineno-5-30" name="__codelineno-5-30" href="#__codelineno-5-30"></a><span class="w">    </span><span class="nt">&quot;vapor_flow&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-5-31"><a id="__codelineno-5-31" name="__codelineno-5-31" href="#__codelineno-5-31"></a><span class="w">      </span><span class="nt">&quot;expression&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;stream&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;vapor&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;property&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;flow&quot;</span><span class="p">},</span>
+</span><span id="__span-5-32"><a id="__codelineno-5-32" name="__codelineno-5-32" href="#__codelineno-5-32"></a><span class="w">      </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;kmol/h&quot;</span>
+</span><span id="__span-5-33"><a id="__codelineno-5-33" name="__codelineno-5-33" href="#__codelineno-5-33"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="__span-5-34"><a id="__codelineno-5-34" name="__codelineno-5-34" href="#__codelineno-5-34"></a><span class="w">  </span><span class="p">}</span>
+</span><span id="__span-5-35"><a id="__codelineno-5-35" name="__codelineno-5-35" href="#__codelineno-5-35"></a><span class="p">}</span>
 </span></code></pre></div>
+<p>Every quantity with a dimension states its unit, and a setting can refer to a parameter by name. <code>z</code> holds the mole fractions of the feed, in the order of <code>components</code>. The bounds of a parameter are in its own unit.</p>
 <p><a href="../case-units/">Case units and settings</a> lists every kind of unit, its settings, and the accepted units of measure.</p>
 <p>The file is data, not code. Fugacio rejects unknown fields, duplicate keys, values that aren't finite, and anything executable. <code>fugacio validate CASE</code> checks a file without solving it.</p>
 <p>Each stream has one source and at most one destination, so use a splitter to send a stream two ways. Recycles are fine.</p>
+<p>A case has one property package, and each of its streams has at most one liquid phase. For a <a href="../phase-equilibrium/">decanter</a>, a different package on each side of an exchanger, or a unit of your own, write a <a href="../flowsheeting/">flowsheet</a> in Python.</p>
 <h3 id="metrics">Metrics<a class="headerlink" href="#metrics" title="Permanent link">&para;</a></h3>
 <p>A metric is an expression with a display unit. It can refer to a stream, a unit, a column stage, a parameter, or another metric:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span>
@@ -4072,6 +4129,55 @@
 </span><span id="__span-6-13"><a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a><span class="w">  </span><span class="p">}</span>
 </span><span id="__span-6-14"><a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a><span class="p">}</span>
 </span></code></pre></div>
+<p>These are the results to choose from:</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Expression</th>
+<th>Results</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stream</td>
+<td><code>{"stream": NAME, "property": ...}</code></td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.registry.temperature" href="../api/copilot/tools/#fugacio.copilot.registry.temperature"><code>temperature</code></a>, <code>pressure</code>, <code>flow</code>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.mass_flow" href="../api/sim/streams/#fugacio.sim.properties.mass_flow"><code>mass_<wbr>flow</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.vapor_fraction" href="../api/sim/streams/#fugacio.sim.properties.vapor_fraction"><code>vapor_<wbr>fraction</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.enthalpy_flow" href="../api/sim/streams/#fugacio.sim.properties.enthalpy_flow"><code>enthalpy_<wbr>flow</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.properties.molar_enthalpy" href="../api/sim/streams/#fugacio.sim.properties.molar_enthalpy"><code>molar_<wbr>enthalpy</code></a>, and with a <code>component</code>, <code>mole_<wbr>fraction</code> and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.component_flow" href="../api/sim/distillation/#fugacio.sim.distillation.component_flow"><code>component_<wbr>flow</code></a></td>
+</tr>
+<tr>
+<td>Any unit</td>
+<td><code>{"unit": NAME, "property": ...}</code></td>
+<td><code>heat</code>, <code>work</code></td>
+</tr>
+<tr>
+<td>Column</td>
+<td>The same</td>
+<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.condenser_duty" href="../api/sim/distillation/#fugacio.sim.distillation.condenser_duty"><code>condenser_<wbr>duty</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.reboiler_duty" href="../api/sim/distillation/#fugacio.sim.distillation.reboiler_duty"><code>reboiler_<wbr>duty</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.reflux_ratio" href="../api/sim/distillation/#fugacio.sim.distillation.reflux_ratio"><code>reflux_<wbr>ratio</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.boilup_ratio" href="../api/sim/distillation/#fugacio.sim.distillation.boilup_ratio"><code>boilup_<wbr>ratio</code></a></td>
+</tr>
+<tr>
+<td>Heat exchanger</td>
+<td>The same</td>
+<td><code>duty</code>, <code>ua</code>, <code>area</code>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.economics.lmtd" href="../api/sim/economics/#fugacio.sim.economics.lmtd"><code>lmtd</code></a>, <code>min_<wbr>approach</code>, <code>approach_<wbr>hot_<wbr>end</code>, <code>approach_<wbr>cold_<wbr>end</code></td>
+</tr>
+<tr>
+<td>Compressor, turbine</td>
+<td>The same</td>
+<td><code>ideal_<wbr>work</code></td>
+</tr>
+<tr>
+<td>Column stage</td>
+<td><code>{"unit": NAME, "profile": ..., "stage": 1}</code></td>
+<td><code>t</code>, <code>p</code>, <code>liquid_<wbr>flow</code>, <code>vapor_<wbr>flow</code>, and with a <code>component</code>, <code>x</code>, <code>y</code>, and <code>k</code></td>
+</tr>
+<tr>
+<td>Plant</td>
+<td><code>{"plant": ...}</code></td>
+<td><code>heat</code>, <code>work</code>, <code>heating</code>, <code>cooling</code>, <code>electricity</code>, <code>recovered_<wbr>power</code>, and with <code>economics</code>, <code>annual_<wbr>cost</code>, <code>annual_<wbr>utility_<wbr>cost</code>, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.economics.annualized_capital" href="../api/sim/economics/#fugacio.sim.economics.annualized_capital"><code>annualized_<wbr>capital</code></a>, and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.economics.installed_capital" href="../api/sim/economics/#fugacio.sim.economics.installed_capital"><code>installed_<wbr>capital</code></a></td>
+</tr>
+</tbody>
+</table>
+<p>A temperature that you calculate from other quantities, such as a duty over a UA, is a difference, so give it a unit such as <code>delta_K</code>.</p>
+<p>Stage 1 is the condenser, so <code>{"unit": "column", "profile": "t", "stage": 1}</code> is its temperature. Reactors have <a href="../reactive-workflows/">a few more</a>.</p>
 <p>Expressions can also use arithmetic: <code>add</code>, <code>subtract</code>, <code>multiply</code>, <code>divide</code>, <code>negate</code>, <code>abs</code>, <code>square</code>, <code>min</code>, and <code>max</code>. Dimensions are checked, so you can't add a pressure to a flow.</p>
 <h3 id="specifications">Specifications<a class="headerlink" href="#specifications" title="Permanent link">&para;</a></h3>
 <p>A specification adjusts one bounded parameter until one metric reaches its target:</p>
@@ -4095,7 +4201,7 @@
 </span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="p">[</span><span class="nb">round</span><span class="p">(</span><span class="n">m</span><span class="p">[</span><span class="s2">&quot;butane_recovery&quot;</span><span class="p">][</span><span class="s2">&quot;value&quot;</span><span class="p">],</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">results</span><span class="p">]</span>
 </span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="c1"># [52.3, 53.2, 52.6, 46.3]</span>
 </span></code></pre></div>
-<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 300" role="img" aria-label="Separator temperature and butane recovery against pressure." data-plot="[{&quot;box&quot;:[44,40,216,202],&quot;xlim&quot;:[15,60],&quot;ylim&quot;:[240,290],&quot;xname&quot;:&quot;Pressure, bar&quot;,&quot;series&quot;:[{&quot;name&quot;:&quot;Temperature&quot;,&quot;cls&quot;:&quot;ink&quot;,&quot;unit&quot;:&quot;K&quot;,&quot;digits&quot;:1,&quot;x&quot;:[15.0,16.0,17.0,18.0,19.0,20.0,21.0,22.0,23.0,24.0,25.0,26.0,27.0,28.0,29.0,30.0,31.0,32.0,33.0,34.0,35.0,36.0,37.0,38.0,39.0,40.0,41.0,42.0,43.0,44.0,45.0,46.0,47.0,48.0,49.0,50.0,51.0,52.0,53.0,54.0,55.0,56.0,57.0,58.0,59.0,60.0],&quot;y&quot;:[253.09,254.2,255.26,256.27,257.24,258.17,259.07,259.94,260.78,261.59,262.37,263.14,263.88,264.61,265.31,266.0,266.68,267.33,267.98,268.61,269.22,269.83,270.42,271.0,271.58,272.14,272.69,273.23,273.77,274.29,274.81,275.32,275.82,276.32,276.81,277.29,277.77,278.24,278.7,279.16,279.61,280.05,280.5,280.93,281.36,281.79]}]},{&quot;box&quot;:[324,40,216,202],&quot;xlim&quot;:[15,60],&quot;ylim&quot;:[0,60],&quot;xname&quot;:&quot;Pressure, bar&quot;,&quot;series&quot;:[{&quot;name&quot;:&quot;Recovery&quot;,&quot;cls&quot;:&quot;liquid&quot;,&quot;unit&quot;:&quot;%&quot;,&quot;digits&quot;:1,&quot;x&quot;:[15.0,16.0,17.0,18.0,19.0,20.0,21.0,22.0,23.0,24.0,25.0,26.0,27.0,28.0,29.0,30.0,31.0,32.0,33.0,34.0,35.0,36.0,37.0,38.0,39.0,40.0,41.0,42.0,43.0,44.0,45.0,46.0,47.0,48.0,49.0,50.0,51.0,52.0,53.0,54.0,55.0,56.0,57.0,58.0,59.0,60.0],&quot;y&quot;:[52.281,52.607,52.847,53.013,53.114,53.154,53.142,53.081,52.975,52.828,52.643,52.422,52.167,51.88,51.563,51.216,50.842,50.441,50.013,49.56,49.082,48.58,48.053,47.503,46.929,46.331,45.71,45.065,44.397,43.706,42.99,42.25,41.486,40.698,39.884,39.045,38.18,37.288,36.369,35.423,34.448,33.443,32.409,31.343,30.246,29.115]}]}]"><path class="grid" d="M44 242H260"/><text x="36" y="246" class="tick" text-anchor="end">240</text><path class="grid" d="M44 161.2H260"/><text x="36" y="165.2" class="tick" text-anchor="end">260</text><path class="grid" d="M44 80.4H260"/><text x="36" y="84.4" class="tick" text-anchor="end">280</text><path class="axis" d="M44 242H260"/><path class="axis" d="M44 242v5"/><text x="44" y="261" class="tick" text-anchor="middle">15</text><path class="axis" d="M116 242v5"/><text x="116" y="261" class="tick" text-anchor="middle">30</text><path class="axis" d="M188 242v5"/><text x="188" y="261" class="tick" text-anchor="middle">45</text><path class="axis" d="M260 242v5"/><text x="260" y="261" class="tick" text-anchor="middle">60</text><text x="260" y="280" text-anchor="end">Letdown pressure, bar</text><text x="4" y="26">Separator temperature, K</text><path class="line ink" d="M44 189.1L48.8 184.6L53.6 180.4L58.4 176.3L63.2 172.4L68 168.6L72.8 165L77.6 161.5L82.4 158.1L87.2 154.8L92 151.6L96.8 148.5L101.6 145.5L106.4 142.6L111.2 139.7L116 136.9L120.8 134.2L125.6 131.6L130.4 129L135.2 126.4L140 123.9L144.8 121.5L149.6 119.1L154.4 116.7L159.2 114.4L164 112.2L168.8 109.9L173.6 107.7L178.4 105.6L183.2 103.5L188 101.4L192.8 99.3L197.6 97.3L202.4 95.3L207.2 93.3L212 91.3L216.8 89.4L221.6 87.5L226.4 85.7L231.2 83.8L236 82L240.8 80.2L245.6 78.4L250.4 76.6L255.2 74.9L260 73.2"/><circle class="dot ink" cx="92" cy="151.6" r="5"/><path class="grid" d="M324 242H540"/><text x="316" y="246" class="tick" text-anchor="end">0</text><path class="grid" d="M324 174.7H540"/><text x="316" y="178.7" class="tick" text-anchor="end">20</text><path class="grid" d="M324 107.3H540"/><text x="316" y="111.3" class="tick" text-anchor="end">40</text><path class="grid" d="M324 40H540"/><text x="316" y="44" class="tick" text-anchor="end">60</text><path class="axis" d="M324 242H540"/><path class="axis" d="M324 242v5"/><text x="324" y="261" class="tick" text-anchor="middle">15</text><path class="axis" d="M396 242v5"/><text x="396" y="261" class="tick" text-anchor="middle">30</text><path class="axis" d="M468 242v5"/><text x="468" y="261" class="tick" text-anchor="middle">45</text><path class="axis" d="M540 242v5"/><text x="540" y="261" class="tick" text-anchor="middle">60</text><text x="540" y="280" text-anchor="end">Letdown pressure, bar</text><text x="284" y="26">n-Butane recovered, %</text><path class="line liquid" d="M324 66L328.8 64.9L333.6 64.1L338.4 63.5L343.2 63.2L348 63L352.8 63.1L357.6 63.3L362.4 63.7L367.2 64.1L372 64.8L376.8 65.5L381.6 66.4L386.4 67.3L391.2 68.4L396 69.6L400.8 70.8L405.6 72.2L410.4 73.6L415.2 75.1L420 76.8L424.8 78.4L429.6 80.2L434.4 82.1L439.2 84L444 86L448.8 88.1L453.6 90.3L458.4 92.5L463.2 94.9L468 97.3L472.8 99.8L477.6 102.3L482.4 105L487.2 107.7L492 110.5L496.8 113.5L501.6 116.5L506.4 119.6L511.2 122.7L516 126L520.8 129.4L525.6 132.9L530.4 136.5L535.2 140.2L540 144"/><circle class="dot liquid" cx="372" cy="64.8" r="5"/></svg></div><figcaption>The Joule-Thomson separator over a range of letdown pressures. The dots mark the saved case, at 25 bar. A deeper letdown always chills the gas, but butane recovery peaks near 20 bar.</figcaption></figure>
+<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 314" role="img" aria-label="Separator temperature and butane recovery against pressure." data-plot="[{&quot;box&quot;:[44,40,216,202],&quot;xlim&quot;:[15,60],&quot;ylim&quot;:[240,290],&quot;xname&quot;:&quot;Pressure, bar&quot;,&quot;series&quot;:[{&quot;name&quot;:&quot;Temperature&quot;,&quot;cls&quot;:&quot;ink&quot;,&quot;unit&quot;:&quot;K&quot;,&quot;digits&quot;:1,&quot;x&quot;:[15.0,16.0,17.0,18.0,19.0,20.0,21.0,22.0,23.0,24.0,25.0,26.0,27.0,28.0,29.0,30.0,31.0,32.0,33.0,34.0,35.0,36.0,37.0,38.0,39.0,40.0,41.0,42.0,43.0,44.0,45.0,46.0,47.0,48.0,49.0,50.0,51.0,52.0,53.0,54.0,55.0,56.0,57.0,58.0,59.0,60.0],&quot;y&quot;:[253.5,254.59,255.63,256.62,257.57,258.49,259.37,260.22,261.04,261.84,262.61,263.36,264.1,264.81,265.5,266.18,266.84,267.49,268.12,268.74,269.35,269.94,270.53,271.1,271.67,272.22,272.76,273.3,273.83,274.35,274.86,275.36,275.86,276.35,276.83,277.31,277.78,278.24,278.7,279.15,279.6,280.04,280.47,280.9,281.33,281.75]}]},{&quot;box&quot;:[324,40,216,202],&quot;xlim&quot;:[15,60],&quot;ylim&quot;:[0,60],&quot;xname&quot;:&quot;Pressure, bar&quot;,&quot;series&quot;:[{&quot;name&quot;:&quot;Recovery&quot;,&quot;cls&quot;:&quot;liquid&quot;,&quot;unit&quot;:&quot;%&quot;,&quot;digits&quot;:1,&quot;x&quot;:[15.0,16.0,17.0,18.0,19.0,20.0,21.0,22.0,23.0,24.0,25.0,26.0,27.0,28.0,29.0,30.0,31.0,32.0,33.0,34.0,35.0,36.0,37.0,38.0,39.0,40.0,41.0,42.0,43.0,44.0,45.0,46.0,47.0,48.0,49.0,50.0,51.0,52.0,53.0,54.0,55.0,56.0,57.0,58.0,59.0,60.0],&quot;y&quot;:[50.155,50.556,50.865,51.092,51.246,51.336,51.367,51.346,51.276,51.162,51.006,50.812,50.581,50.316,50.019,49.691,49.333,48.947,48.532,48.091,47.624,47.131,46.612,46.069,45.5,44.908,44.291,43.649,42.984,42.293,41.578,40.839,40.074,39.284,38.468,37.626,36.757,35.862,34.938,33.986,33.006,31.995,30.954,29.881,28.775,27.637]}]}]"><path class="grid" d="M44 242H260"/><text x="37" y="247" class="tick" text-anchor="end">240</text><path class="grid" d="M44 161.2H260"/><text x="37" y="166.2" class="tick" text-anchor="end">260</text><path class="grid" d="M44 80.4H260"/><text x="37" y="85.4" class="tick" text-anchor="end">280</text><path class="axis" d="M44 242H260"/><path class="axis" d="M44 242v5"/><text x="44" y="265" class="tick" text-anchor="middle">15</text><path class="axis" d="M116 242v5"/><text x="116" y="265" class="tick" text-anchor="middle">30</text><path class="axis" d="M188 242v5"/><text x="188" y="265" class="tick" text-anchor="middle">45</text><path class="axis" d="M260 242v5"/><text x="260" y="265" class="tick" text-anchor="middle">60</text><text x="260" y="290" text-anchor="end">Letdown pressure, bar</text><text x="0" y="24">Separator temperature, K</text><path class="line ink" d="M44 187.5L48.8 183.1L53.6 178.9L58.4 174.9L63.2 171L68 167.3L72.8 163.8L77.6 160.3L82.4 157L87.2 153.8L92 150.6L96.8 147.6L101.6 144.7L106.4 141.8L111.2 139L116 136.2L120.8 133.6L125.6 130.9L130.4 128.4L135.2 125.9L140 123.4L144.8 121L149.6 118.7L154.4 116.3L159.2 114.1L164 111.8L168.8 109.6L173.6 107.5L178.4 105.3L183.2 103.2L188 101.2L192.8 99.1L197.6 97.1L202.4 95.2L207.2 93.2L212 91.3L216.8 89.4L221.6 87.5L226.4 85.7L231.2 83.8L236 82L240.8 80.2L245.6 78.5L250.4 76.7L255.2 75L260 73.3"/><circle class="dot ink" cx="92" cy="150.6" r="5"/><path class="grid" d="M324 242H540"/><text x="317" y="247" class="tick" text-anchor="end">0</text><path class="grid" d="M324 174.7H540"/><text x="317" y="179.7" class="tick" text-anchor="end">20</text><path class="grid" d="M324 107.3H540"/><text x="317" y="112.3" class="tick" text-anchor="end">40</text><path class="grid" d="M324 40H540"/><text x="317" y="45" class="tick" text-anchor="end">60</text><path class="axis" d="M324 242H540"/><path class="axis" d="M324 242v5"/><text x="324" y="265" class="tick" text-anchor="middle">15</text><path class="axis" d="M396 242v5"/><text x="396" y="265" class="tick" text-anchor="middle">30</text><path class="axis" d="M468 242v5"/><text x="468" y="265" class="tick" text-anchor="middle">45</text><path class="axis" d="M540 242v5"/><text x="540" y="265" class="tick" text-anchor="middle">60</text><text x="540" y="290" text-anchor="end">Letdown pressure, bar</text><text x="280" y="24">n-Butane recovered, %</text><path class="line liquid" d="M324 73.1L328.8 71.8L333.6 70.8L338.4 70L343.2 69.5L348 69.2L352.8 69.1L357.6 69.1L362.4 69.4L367.2 69.8L372 70.3L376.8 70.9L381.6 71.7L386.4 72.6L391.2 73.6L396 74.7L400.8 75.9L405.6 77.2L410.4 78.6L415.2 80.1L420 81.7L424.8 83.3L429.6 85.1L434.4 86.9L439.2 88.8L444 90.8L448.8 92.9L453.6 95L458.4 97.3L463.2 99.6L468 102L472.8 104.5L477.6 107.1L482.4 109.7L487.2 112.5L492 115.3L496.8 118.3L501.6 121.3L506.4 124.4L511.2 127.6L516 130.9L520.8 134.3L525.6 137.8L530.4 141.4L535.2 145.1L540 149"/><circle class="dot liquid" cx="372" cy="70.3" r="5"/></svg></div><figcaption>The Joule-Thomson separator over a range of letdown pressures. The dots mark the saved case, at 25 bar. A deeper letdown always chills the gas, but butane recovery peaks near 20 bar.</figcaption></figure>
 
 <p>The recovery peaks near 20 bar. Below that, the gas gets colder, but the lower pressure keeps more butane in the vapor.</p>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.studies.sensitivities" href="../api/sim/cases/#fugacio.sim.cases.studies.sensitivities"><code>sensitivities</code></a> computes exact derivatives and then checks each one against two independent runs. <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.studies.optimize" href="../api/sim/cases/#fugacio.sim.cases.studies.optimize"><code>optimize</code></a> searches for the best parameters within their bounds, subject to constraints. This one uses the small heater example:</p>
@@ -4117,7 +4223,7 @@
 </span><span id="__span-9-16"><a id="__codelineno-9-16" name="__codelineno-9-16" href="#__codelineno-9-16"></a><span class="p">)</span>
 </span><span id="__span-9-17"><a id="__codelineno-9-17" name="__codelineno-9-17" href="#__codelineno-9-17"></a><span class="n">design</span><span class="o">.</span><span class="n">accepted</span>  <span class="c1"># True</span>
 </span></code></pre></div>
-<p>From the command line, put the same arguments in a JSON file:</p>
+<p>From the command line, put the same arguments in a JSON file. The command prints each design or point as it finishes, and then tables of the results, which <code>study.markdown()</code> returns in Python. To follow a study in Python, pass <code>progress=print</code>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>fugacio<span class="w"> </span>sweep<span class="w"> </span>jt-separator.json<span class="w"> </span>sweep-request.json
 </span></code></pre></div>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="p">{</span>
@@ -4134,7 +4240,7 @@
 <ul>
 <li><strong>A sweep</strong> keeps its failed points and marks them. It never drops them.</li>
 <li><strong>A sensitivity</strong> must agree with its two check runs. It's rejected at a bound, or if a stream changes phase between the two runs.</li>
-<li><strong>An optimum</strong> must satisfy its constraints when it's solved again from a cold start, and the final process must pass every check. The optimizer's own claim of success isn't enough. The result is a local optimum.</li>
+<li><strong>An optimum</strong> must satisfy its constraints when it's solved again from a cold start, and the final process must pass every check. The optimizer's own claim of success isn't enough. The result is a local optimum. Each constraint under <code>feasibility</code>, and each entry of <code>active_bounds</code>, has a shadow price: how fast the best objective changes as you move that limit. The optimizer also keeps every unit within its pressure limits, such as a separator that can't be above the pressure of its feed, and the result names the ones that hold the design back.</li>
 </ul>
 <h2 id="what-a-run-checks">What a run checks<a class="headerlink" href="#what-a-run-checks" title="Permanent link">&para;</a></h2>
 <table>
@@ -4183,7 +4289,7 @@
 </span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">simultaneous</span> <span class="o">=</span> <span class="n">CaseRunner</span><span class="p">(</span><span class="n">case</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">SolverOptions</span><span class="p">(</span><span class="n">backend</span><span class="o">=</span><span class="s2">&quot;eo&quot;</span><span class="p">))</span>
 </span></code></pre></div>
 <p>The default backend, <code>sequential</code>, works through the units and iterates on the recycles. The <code>eo</code> backend solves all the connections together. They reach the same answer, and neither one silently falls back to the other. <a href="../process-runtime/">Process runtime</a> explains the difference.</p>
-<p>Each command starts a new process and compiles its solvers again. To keep the compiled code between commands, set a cache folder once:</p>
+<p>The command line keeps its compiled solvers in your user cache directory, so only the first run of a new kind of case waits for them. To keep them elsewhere, set a folder once, or set <code>off</code> to keep none:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">FUGACIO_JAX_CACHE</span><span class="o">=</span><span class="s2">&quot;</span><span class="nv">$PWD</span><span class="s2">/.jax_cache&quot;</span>
 </span></code></pre></div>
 <p>For a large plant on a machine with little memory, pass <code>release_caches=True</code> to <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.studies.sensitivities" href="../api/sim/cases/#fugacio.sim.cases.studies.sensitivities"><code>sensitivities</code></a> or <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.cases.studies.optimize" href="../api/sim/cases/#fugacio.sim.cases.studies.optimize"><code>optimize</code></a>. It clears compiled code between the phases of the study. <a href="../performance/">Performance</a> has more advice.</p>
@@ -4202,7 +4308,7 @@
 </tr>
 <tr>
 <td><code>measured-heater</code></td>
-<td>Ethanol and water, using a fit that's checked against measurements when it loads</td>
+<td>Ethanol and water, using a fit that's checked against measurements from 307 K to 335 K when it loads</td>
 </tr>
 <tr>
 <td><code>jt-separator</code></td>

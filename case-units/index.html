@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -2112,6 +2142,17 @@
     <span class="md-ellipsis">
       
         Side draws and stage duties
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#equipment-costs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Equipment costs
       
     </span>
   </a>
@@ -3976,6 +4017,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#equipment-costs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Equipment costs
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -4053,7 +4105,7 @@
 <p class="fg-lede">A <a href="../process-cases/">saved process case</a> is a JSON file. This page lists what can go in it: the units of measure for each quantity, and the settings of each kind of unit operation. It's generated from the same registry that validates your file.</p>
 <p><code>fugacio registry</code> prints the unit kinds and their settings as JSON.</p>
 <h2 id="units">Units<a class="headerlink" href="#units" title="Permanent link">&para;</a></h2>
-<p>Write a dimensional number as <code>{"value": 16, "unit": "bar"}</code>. A bare number is allowed only for a dimensionless quantity.</p>
+<p>Write a dimensional number as <code>{"value": 16, "unit": "bar"}</code>. A bare number is allowed only for a dimensionless quantity, or for the <code>lower</code> and <code>upper</code> bounds of a parameter, which take the parameter's own unit.</p>
 <table>
 <thead>
 <tr>
@@ -4146,7 +4198,7 @@
 </table>
 <p>Use a temperature difference unit for an interval, such as an approach temperature or a tolerance. The distinction matters: <code>{"value": 10, "unit": "degC"}</code> is a temperature of 283.15 K, and <code>{"value": 10, "unit": "delta_degC"}</code> is an interval of 10 K.</p>
 <h2 id="unit-kinds">Unit kinds<a class="headerlink" href="#unit-kinds" title="Permanent link">&para;</a></h2>
-<p>Limits are in the SI unit shown, whatever unit your file uses. Any number can also be a parameter of the case, written as <code>{"parameter": "reflux"}</code>.</p>
+<p>Limits are in the SI unit shown, whatever unit your file uses. Any of these numbers can also be a parameter of the case, written as <code>{"parameter": "reflux"}</code>. Counts and positions, such as <code>n_stages</code> and <code>feed_stages</code>, can't, because they change the equations. To compare them, run a copy of the case for each.</p>
 <h3 id="mixer"><code>mixer</code><a class="headerlink" href="#mixer" title="Permanent link">&para;</a></h3>
 <p>Adiabatic or temperature-specified mixer. Inlets: 1 or more. Outlets: 1.</p>
 <table>
@@ -4194,7 +4246,7 @@
 </tbody>
 </table>
 <h3 id="heater"><code>heater</code><a class="headerlink" href="#heater" title="Permanent link">&para;</a></h3>
-<p>Heater or cooler with an outlet temperature, duty, or outlet vapor-fraction specification (any fraction for a pure fluid; 0 or 1 for a mixture). Inlets: 1. Outlets: 1.</p>
+<p>Heater or cooler with an outlet temperature, duty, or outlet vapor-fraction specification, from 0 at the bubble point to 1 at the dew point. Inlets: 1. Outlets: 1.</p>
 <table>
 <thead>
 <tr>
@@ -4273,7 +4325,7 @@
 <td><code>efficiency</code></td>
 <td>Defaults to 0.75</td>
 <td>Dimensionless</td>
-<td>Positive</td>
+<td>Above 0, at most 1</td>
 </tr>
 </tbody>
 </table>
@@ -4299,7 +4351,7 @@
 <td><code>efficiency</code></td>
 <td>Defaults to 0.75</td>
 <td>Dimensionless</td>
-<td>Positive</td>
+<td>Above 0, at most 1</td>
 </tr>
 </tbody>
 </table>
@@ -4325,7 +4377,7 @@
 <td><code>efficiency</code></td>
 <td>Defaults to 0.85</td>
 <td>Dimensionless</td>
-<td>Positive</td>
+<td>Above 0, at most 1</td>
 </tr>
 </tbody>
 </table>
@@ -4400,7 +4452,7 @@
 <tr>
 <td><code>split_<wbr>to_<wbr>top</code></td>
 <td>Required</td>
-<td>A list with a fraction for each component</td>
+<td>A list with the fraction of each component that goes to the first outlet</td>
 <td></td>
 </tr>
 </tbody>
@@ -4474,19 +4526,19 @@
 <tr>
 <td><code>flow</code></td>
 <td>Optional</td>
-<td><code>"counter"</code> (the default) or <code>"co"</code></td>
+<td><code>"counter"</code> (the default) or <code>"parallel"</code></td>
 <td></td>
 </tr>
 <tr>
 <td><code>zones</code></td>
 <td>Optional</td>
-<td>A whole number from 1 to 100; 1 by default</td>
+<td>A whole number from 1 to 100; 4 by default</td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <h3 id="column"><code>column</code><a class="headerlink" href="#column" title="Permanent link">&para;</a></h3>
-<p>Rigorous <abbr title="Material balance, equilibrium, summation, and heat balance: the equations of a column stage">MESH</abbr> column with complete products and stage profiles. Inlets: 1 or more. Outlets: 2 or more.</p>
+<p>Rigorous <abbr title="Material balance, equilibrium, summation, and heat balance: the equations of a column stage">MESH</abbr> column with complete products and stage profiles. Give p for a uniform pressure, or p_top and p_bottom for a linear profile. The efficiency is one number or a list with one per stage. A side draw's ratio is its flow divided by the flow of that phase to the next stage. Inlets: 1 or more. Outlets: 2 or more.</p>
 <table>
 <thead>
 <tr>
@@ -4499,7 +4551,19 @@
 <tbody>
 <tr>
 <td><code>p</code></td>
-<td>Required</td>
+<td>In one of the ways above</td>
+<td><code>Pa</code></td>
+<td>Positive</td>
+</tr>
+<tr>
+<td><code>p_top</code></td>
+<td>In one of the ways above</td>
+<td><code>Pa</code></td>
+<td>Positive</td>
+</tr>
+<tr>
+<td><code>p_bottom</code></td>
+<td>In one of the ways above</td>
 <td><code>Pa</code></td>
 <td>Positive</td>
 </tr>
@@ -4507,7 +4571,7 @@
 <td><code>efficiency</code></td>
 <td>Defaults to 1</td>
 <td>Dimensionless</td>
-<td>Positive</td>
+<td>Above 0, at most 1</td>
 </tr>
 <tr>
 <td><code>reflux_<wbr>temperature</code></td>
@@ -4518,43 +4582,43 @@
 <tr>
 <td><code>n_stages</code></td>
 <td>Required</td>
-<td>A whole number from 2 to 500</td>
+<td>A whole number from 2 to 500, counting the condenser and the reboiler</td>
 <td></td>
 </tr>
 <tr>
 <td><code>feed_<wbr>stages</code></td>
 <td>Required</td>
-<td>A list with a stage number for each inlet</td>
+<td>A list with a stage number for each inlet; stage 1 is the top</td>
 <td></td>
 </tr>
 <tr>
 <td><code>specs</code></td>
 <td>Required</td>
-<td>A list of <a href="#column-specifications">column specifications</a></td>
+<td>A list of column specifications, each with <code>kind</code> and <code>value</code></td>
 <td></td>
 </tr>
 <tr>
 <td><code>condenser</code></td>
 <td>Optional</td>
-<td><code>"total"</code> (the default), <code>"partial"</code>, or <code>null</code></td>
+<td><code>"total"</code> (the default), <code>"partial"</code>, or <code>null</code> for none</td>
 <td></td>
 </tr>
 <tr>
 <td><code>reboiler</code></td>
 <td>Optional</td>
-<td><code>"kettle"</code> (the default) or <code>null</code></td>
+<td><code>"kettle"</code> (the default) or <code>null</code> for none</td>
 <td></td>
 </tr>
 <tr>
 <td><code>side_<wbr>draws</code></td>
 <td>Optional</td>
-<td>A list of <a href="#side-draws-and-stage-duties">side draws</a></td>
+<td>A list of side draws, each with <code>stage</code>, <code>phase</code>, and <code>rate</code> or <code>ratio</code></td>
 <td></td>
 </tr>
 <tr>
 <td><code>stage_<wbr>duties</code></td>
 <td>Optional</td>
-<td>A list of <a href="#side-draws-and-stage-duties">stage duties</a></td>
+<td>A list of stage duties, each with <code>stage</code> and <code>duty</code></td>
 <td></td>
 </tr>
 <tr>
@@ -4566,13 +4630,13 @@
 <tr>
 <td><code>reaction_<wbr>volumes</code></td>
 <td>Optional</td>
-<td>A list with a volume for each stage</td>
+<td>A list with a volume for each stage, or one volume for every stage but the top and the bottom</td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <h3 id="stoichiometric_reactor"><code>stoichiometric_reactor</code><a class="headerlink" href="#stoichiometric_reactor" title="Permanent link">&para;</a></h3>
-<p>One reaction with specified key-reactant conversion and formation-consistent energy. Inlets: 1. Outlets: 1.</p>
+<p>Specified reaction and formation-consistent energy. Give nu, key, and conversion for one reaction with a conversion of its key reactant, or reaction_set and extents, a list of molar flows with one per reaction. Inlets: 1. Outlets: 1.</p>
 <table>
 <thead>
 <tr>
@@ -4585,7 +4649,7 @@
 <tbody>
 <tr>
 <td><code>conversion</code></td>
-<td>Required</td>
+<td>In one of the ways above</td>
 <td>Dimensionless</td>
 <td>0 to 1</td>
 </tr>
@@ -4609,14 +4673,26 @@
 </tr>
 <tr>
 <td><code>nu</code></td>
-<td>Required</td>
+<td>In one of the ways above</td>
 <td>A list with a stoichiometric coefficient for each component</td>
 <td></td>
 </tr>
 <tr>
 <td><code>key</code></td>
-<td>Required</td>
+<td>In one of the ways above</td>
 <td>The name of the reactant that <code>conversion</code> refers to</td>
+<td></td>
+</tr>
+<tr>
+<td><code>reaction_<wbr>set</code></td>
+<td>In one of the ways above</td>
+<td>The name of a set under <code>reaction_<wbr>sets</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>extents</code></td>
+<td>In one of the ways above</td>
+<td>A list with the extent of each reaction in the set, as a molar flow</td>
 <td></td>
 </tr>
 </tbody>
@@ -4786,7 +4862,7 @@
 </tbody>
 </table>
 <h2 id="column-specifications">Column specifications<a class="headerlink" href="#column-specifications" title="Permanent link">&para;</a></h2>
-<p>A column needs one specification for its condenser and one for its reboiler. Each has a <code>kind</code> and a <code>value</code>:</p>
+<p>A column needs one specification for its condenser and one for its reboiler. Without one of them (<code>"condenser": null</code> or <code>"reboiler": null</code>), it needs one less. Each has a <code>kind</code> and a <code>value</code>:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">&quot;kind&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;mole_fraction&quot;</span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span><span class="nt">&quot;component&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;propane&quot;</span><span class="p">,</span>
@@ -4835,14 +4911,67 @@
 </tr>
 </tbody>
 </table>
-<p><code>product</code> is <code>"distillate"</code> or <code>"bottoms"</code>. <a href="../distillation/#choose-specifications">Distillation</a> explains what each one fixes. In Python, <code>mole_fraction</code> is called <code>purity</code>.</p>
+<p><code>product</code> is <code>"distillate"</code>, <code>"bottoms"</code>, or the outlet stream of a side draw. <a href="../distillation/#choose-specifications">Distillation</a> explains what each one fixes. In Python, <code>mole_fraction</code> is called <code>purity</code>.</p>
 <h2 id="side-draws-and-stage-duties">Side draws and stage duties<a class="headerlink" href="#side-draws-and-stage-duties" title="Permanent link">&para;</a></h2>
-<p>A side draw takes liquid or vapor from a stage, and needs its own outlet after the distillate and the bottoms. Its <code>fraction</code> is <a href="../distillation/#build-a-more-complex-column">the ratio of the draw to the flow that continues</a> past the stage. A stage duty adds heat to a stage, or removes it if it's negative:</p>
+<p>A side draw takes liquid or vapor from a stage, and needs its own outlet after the distillate and the bottoms. Give either its <code>rate</code>, a molar flow, or its <code>ratio</code>, which <a href="../distillation/#build-a-more-complex-column">compares the draw with the flow that continues</a> past the stage. A stage duty adds heat to a stage, or removes it if it's negative:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">&quot;side_draws&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">&quot;stage&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;phase&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;liquid&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;fraction&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">0.1</span><span class="p">}],</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">&quot;side_draws&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">&quot;stage&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;phase&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;liquid&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;ratio&quot;</span><span class="p">:</span><span class="w"> </span><span class="mf">0.1</span><span class="p">}],</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">&quot;stage_duties&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">&quot;stage&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">8</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;duty&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">-50</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;kW&quot;</span><span class="p">}}]</span>
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="p">}</span>
 </span></code></pre></div>
+<h2 id="equipment-costs">Equipment costs<a class="headerlink" href="#equipment-costs" title="Permanent link">&para;</a></h2>
+<p>Each item under <code>economics.equipment</code> has a <code>name</code>, a <code>kind</code>, a <code>size</code>, and the plant cost index of its year as <code>cepci</code>. A size can be a number or an <a href="../process-cases/#metrics">expression</a>, such as the area that an exchanger needs:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">&quot;name&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;economizer&quot;</span><span class="p">,</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span><span class="nt">&quot;kind&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;heat_exchanger&quot;</span><span class="p">,</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span><span class="nt">&quot;size&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;economizer&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;property&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;area&quot;</span><span class="p">},</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span><span class="nt">&quot;pressure&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;value&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">16</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;bar&quot;</span><span class="p">},</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">  </span><span class="nt">&quot;material&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;SS&quot;</span><span class="p">,</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">  </span><span class="nt">&quot;cepci&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">800</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="p">}</span>
+</span></code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Size</th>
+<th>Materials</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>heat_<wbr>exchanger</code></td>
+<td>Area</td>
+<td><code>CS</code>, <code>SS</code>, <code>Ni</code>, <code>Ti</code></td>
+</tr>
+<tr>
+<td><code>vessel</code></td>
+<td>Volume</td>
+<td><code>CS</code>, <code>SS</code>, <code>Ni</code>, <code>Ti</code></td>
+</tr>
+<tr>
+<td><code>tray</code></td>
+<td>Area of one tray</td>
+<td><code>CS</code>, <code>SS</code>, <code>Ni</code></td>
+</tr>
+<tr>
+<td><code>pump</code></td>
+<td>Shaft power</td>
+<td><code>CS</code>, <code>SS</code>, <code>Ni</code></td>
+</tr>
+<tr>
+<td><code>compressor</code></td>
+<td>Fluid power</td>
+<td><code>CS</code>, <code>SS</code>, <code>Ni</code></td>
+</tr>
+<tr>
+<td><code>fired_<wbr>heater</code></td>
+<td>Duty</td>
+<td><code>CS</code>, <code>SS</code></td>
+</tr>
+</tbody>
+</table>
+<p>The rest is optional. <code>pressure</code> is absolute and starts at 1 atm, <code>material</code> starts at <code>CS</code>, and <code>quantity</code> counts identical items, such as the trays of a column. A vessel also takes a <code>diameter</code>. The size and the pressure must lie in the <a href="../optimization/">range of the correlation</a>, or the run fails its economics check.</p>
 
 
 

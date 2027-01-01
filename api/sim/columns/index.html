@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -4096,7 +4126,8 @@ differentiable with respect to the design variables, so a shortcut design can
 be embedded in a gradient-based optimization alongside the rest of a flowsheet.</p>
 <p>Component ordering convention: relative volatilities <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.eos.alpha" href="../../thermo/eos/#fugacio.thermo.eos.alpha"><code>alpha</code></a> are given relative
 to a common reference (any component); the <em>light key</em> <code>lk</code> is more volatile
-than the <em>heavy key</em> <code>hk</code> (<code>alpha[lk] &gt; alpha[hk]</code>).</p>
+than the <em>heavy key</em> <code>hk</code> (<code>alpha[lk] &gt; alpha[hk]</code>). Components can have a
+volatility between the keys and distribute to both products.</p>
 
 
 
@@ -4167,7 +4198,7 @@ than the <em>heavy key</em> <code>hk</code> (<code>alpha[lk] &gt; alpha[hk]</cod
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.column.gilliland_stages" href="#fugacio.sim.column.gilliland_stages">gilliland_stages</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Actual equilibrium-stage count from the Gilliland (Eduljee) correlation.</p>
+                  <p>Actual equilibrium-stage count from Molokanov's fit of the Gilliland correlation.</p>
                 </div>
               </td>
             </tr>
@@ -4352,7 +4383,7 @@ than the <em>heavy key</em> <code>hk</code> (<code>alpha[lk] &gt; alpha[hk]</cod
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.column.ArrayLike">ArrayLike</span></span><span class="p">,</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">z</span><span class="p">:</span> <span class="n"><span title="jax.Array">Array</span></span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">ref</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">ref</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span>
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="jax.Array">Array</span></span>
 </span></code></pre></div>
 
@@ -4363,6 +4394,124 @@ than the <em>heavy key</em> <code>hk</code> (<code>alpha[lk] &gt; alpha[hk]</cod
 composition, a standard shortcut estimate that is well defined whether or
 not the feed is two-phase. Differentiable in <code>(T, P, z)</code> and the package
 parameters.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Property package.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>t</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.column.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Temperature (K).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.column.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure (Pa).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>z</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Mole fractions.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>ref</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Reference component, by name or index.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The volatilities, shape <code>(n,)</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -4387,7 +4536,149 @@ parameters.</p>
         <p>Fenske minimum number of equilibrium stages at total reflux.</p>
 <p><code>N_min = ln[(d_LK/d_HK)(b_HK/b_LK)] / ln(alpha_LK/alpha_HK)</code> where <code>d</code> and
 <code>b</code> are the distillate and bottoms component molar flows. Includes the
-reboiler as a stage (the classic Fenske count).</p>
+reboiler as a stage (the classic Fenske count). The count is infinite if a product
+has none of a key.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>d</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Component flows of the distillate (mol/s).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>b</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Component flows of the bottoms (mol/s).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>lk</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Index of the light key component.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>hk</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Index of the heavy key component.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.eos.alpha" href="../../thermo/eos/#fugacio.thermo.eos.alpha"><code>alpha</code></a>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Relative volatility of each component.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Minimum number of stages.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the light key isn't the more volatile one.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -4418,11 +4709,220 @@ reboiler as a stage (the classic Fenske count).</p>
     <div class="doc doc-contents ">
 
         <p>Underwood minimum reflux ratio <code>R_min</code> (constant relative volatility).</p>
-<p>Solves the first Underwood equation <code>sum_i alpha_i z_i / (alpha_i - theta) =
-1 - q</code> for the common root <code>theta</code> between <code>alpha_HK</code> and <code>alpha_LK</code>,
-then evaluates <code>R_min + 1 = sum_i alpha_i x_{i,D} / (alpha_i - theta)</code>.</p>
-<p>Returns <code>(R_min, theta)</code>; both are differentiable in <code>(z, x_d, alpha, q)</code>
-and NaN when no root lies between the key volatilities.</p>
+<p>The first Underwood equation, <code>sum_i alpha_i z_i / (alpha_i - theta) = 1 - q</code>, has
+one root <code>theta</code> between each two neighboring volatilities. The second,
+<code>R_min + 1 = sum_i alpha_i x_{i,D} / (alpha_i - theta)</code>, gives the reflux that each
+root needs. A component between the keys adds a root, and the split needs the largest
+of these refluxes.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>z</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Feed mole fractions.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>x_d</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Distillate mole fractions.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.eos.alpha" href="../../thermo/eos/#fugacio.thermo.eos.alpha"><code>alpha</code></a>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Relative volatilities.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>q</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.column.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Feed thermal quality (1 = saturated liquid, 0 = saturated vapor).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>lk</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Light-key component index.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>hk</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Heavy-key component index.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>tol</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Tolerance on <code>theta</code>, relative to the volatility gap around it.</p>
+              </div>
+            </td>
+            <td>
+                  <code>1e-12</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>max_iter</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Iteration cap.</p>
+              </div>
+            </td>
+            <td>
+                  <code>200</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>(R_min, theta)</code>, with the root that sets <code>R_min</code>. Both are differentiable in</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>(z, x_d, alpha, q)</code>, and NaN if the feed holds none of a key. A negative</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple">tuple</a>[<span title="jax.Array">Array</span>, <span title="jax.Array">Array</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>R_min</code> means that the split needs no reflux.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the light key isn't the more volatile one.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -4444,9 +4944,107 @@ and NaN when no root lies between the key volatilities.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Actual equilibrium-stage count from the Gilliland (Eduljee) correlation.</p>
-<p>With <code>X = (R - R_min)/(R + 1)</code> and <code>Y = 0.75 (1 - X^0.5668)</code>, the stage
-count follows from <code>(N - N_min)/(N + 1) = Y</code>, i.e., <code>N = (N_min + Y)/(1 - Y)</code>.</p>
+        <p>Actual equilibrium-stage count from Molokanov's fit of the Gilliland correlation.</p>
+<p>With <code>X = (R - R_min)/(R + 1)</code>,</p>
+<p><code>Y = (N - N_min)/(N + 1) = 1 - exp[(1 + 54.4 X)/(11 + 117.2 X) (X - 1)/X^0.5]</code></p>
+<p>and <code>N = (N_min + Y)/(1 - Y)</code>. The count grows without limit as <code>R</code> approaches
+<code>R_min</code>, and approaches <code>N_min</code> at total reflux.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>n_min</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.column.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Minimum stages (Fenske).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>r_min</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.column.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Minimum reflux ratio (Underwood).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>r</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.column.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Reflux ratio.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The number of equilibrium stages: infinite at <code>R_min</code>, and NaN below it or for a</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>negative reflux, where the split can't be made.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -4478,6 +5076,172 @@ count follows from <code>(N - N_min)/(N + 1) = Y</code>, i.e., <code>N = (N_min 
         <p>Kirkbride correlation for the number of stages <em>above</em> the feed.</p>
 <p><code>log10(N_R/N_S) = 0.206 log10[(z_HK/z_LK)(x_{LK,B}/x_{HK,D})^2 (B/D)]</code>;
 returns <code>N_R</code> given the total stage count <code>N = N_R + N_S</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>n</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.column.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Total number of stages.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>z</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Mole fractions of the feed.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>x_d</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Mole fractions of the distillate.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>x_b</code>
+            </td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Mole fractions of the bottoms.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>d_total</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.column.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Distillate flow (mol/s).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>b_total</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.column.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Bottoms flow (mol/s).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>lk</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Index of the light key component.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>hk</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Index of the heavy key component.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Number of stages above the feed.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -4685,7 +5449,41 @@ returns <code>N_R</code> given the total stage count <code>N = N_R + N_S</code>.
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.column.ShortcutResult" href="#fugacio.sim.column.ShortcutResult"><code>ShortcutResult</code></a>; every field is differentiable in the inputs.</p>
+                <p>A <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.column.ShortcutResult" href="#fugacio.sim.column.ShortcutResult"><code>ShortcutResult</code></a>; every field is differentiable in the inputs. The stage counts</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.column.ShortcutResult" href="#fugacio.sim.column.ShortcutResult">ShortcutResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>are infinite at the minimum reflux and NaN below it.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>d</code> and <code>b</code> don't add up to a feed of composition <code>z</code>, or if
+the light key isn't the more volatile one.</p>
               </div>
             </td>
           </tr>
@@ -4717,22 +5515,26 @@ returns <code>N_R</code> given the total stage count <code>N = N_R + N_S</code>.
 
     <div class="doc doc-contents first">
 
-        <p>Binary phase-diagram data and azeotrope finding for a property package.</p>
+        <p>Binary phase diagrams, azeotropes, and residue curves for a property package.</p>
 <p>Conceptual design and column screening lean on the binary picture: the P-x-y and
 T-x-y envelopes and, above all, <em>where the azeotrope is</em> (it bounds what ordinary
-distillation can reach). These helpers turn any binary property package (see
+distillation can reach). These helpers turn any property package (see
 <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.package_for" href="../models/#fugacio.sim.models.package_for"><code>fugacio.sim.package_for</code></a>) into:</p>
 <ul>
 <li><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.pxy_diagram" href="#fugacio.sim.diagrams.pxy_diagram"><code>pxy_diagram</code></a> / <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.txy_diagram" href="#fugacio.sim.diagrams.txy_diagram"><code>txy_diagram</code></a>: the bubble (liquid) and the
-  equilibrium-vapor curves on a composition grid, from one bubble sweep each; and</li>
+  equilibrium-vapor curves on a composition grid, from one bubble sweep each;</li>
 <li><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.azeotrope_pressure" href="#fugacio.sim.diagrams.azeotrope_pressure"><code>azeotrope_pressure</code></a> / <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.azeotrope_temperature" href="#fugacio.sim.diagrams.azeotrope_temperature"><code>azeotrope_temperature</code></a>: the azeotropic
   composition (where <code>y_1 = x_1</code>) at fixed <code>T</code> or <code>P</code>, returned with an
-  <code>exists</code> flag and a NaN locus for a non-azeotropic system, so none is faked.</li>
+  <code>exists</code> flag and a NaN locus for a non-azeotropic system, so none is faked; and</li>
+<li><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.residue_curve" href="#fugacio.sim.diagrams.residue_curve"><code>residue_curve</code></a> / <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.residue_curve_map" href="#fugacio.sim.diagrams.residue_curve_map"><code>residue_curve_map</code></a>: the paths of a boiling liquid.</li>
 </ul>
-<p>All outputs are differentiable: the diagram arrays through the bubble solves, and
-the azeotrope locus through the bracketed root's implicit derivative, so an
-azeotrope's pressure sensitivity to a model parameter is a single
-<code>jax.grad</code> away.</p>
+<p>A liquid that splits in two boils like either of its two liquids. With an
+activity-coefficient package, every function here finds that split, so the liquid line
+of a diagram is flat across a miscibility gap and a heterogeneous azeotrope is found
+like any other. An equation-of-state package has no liquid-liquid flash; a point where
+its single liquid is unstable is NaN.</p>
+<p>All outputs are differentiable, so an azeotrope's sensitivity to a model parameter is a
+single <code>jax.grad</code> away.</p>
 
 
 
@@ -4772,7 +5574,7 @@ azeotrope's pressure sensitivity to a model parameter is a single
             <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.AzeotropeResult" href="#fugacio.sim.diagrams.AzeotropeResult">AzeotropeResult</a></code></td>
             <td>
               <div class="doc-md-description">
-                <p>A binary azeotrope locus.</p>
+                <p>A binary azeotrope.</p>
               </div>
             </td>
           </tr>
@@ -4901,7 +5703,8 @@ azeotrope's pressure sensitivity to a model parameter is a single
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Liquid mole fraction of component 1 (the grid).</p>
+                <p>Liquid mole fraction of component 1 (the grid); of both liquids together
+where the liquid splits.</p>
               </div>
             </td>
           </tr>
@@ -5012,7 +5815,8 @@ azeotrope's pressure sensitivity to a model parameter is a single
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Liquid mole fraction of component 1 (the grid).</p>
+                <p>Liquid mole fraction of component 1 (the grid); of both liquids together
+where the liquid splits.</p>
               </div>
             </td>
           </tr>
@@ -5103,7 +5907,7 @@ azeotrope's pressure sensitivity to a model parameter is a single
 
 
 
-        <p>A binary azeotrope locus.</p>
+        <p>A binary azeotrope.</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>
@@ -5123,8 +5927,7 @@ azeotrope's pressure sensitivity to a model parameter is a single
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>True</code> if <code>y_1 - x_1</code> changes sign on the search bracket and
-the root converged (a genuine azeotrope).</p>
+                <p>Whether an azeotrope was found.</p>
               </div>
             </td>
           </tr>
@@ -5158,6 +5961,18 @@ the root converged (a genuine azeotrope).</p>
             <td>
               <div class="doc-md-description">
                 <p>Pressure (Pa); NaN unless <code>exists</code> (for a fixed-temperature search).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="fugacio.sim.diagrams.AzeotropeResult.heterogeneous">heterogeneous</span></code></td>
+            <td>
+                  <code><span title="jax.Array">Array</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Whether the liquid at the azeotrope is two liquids, with <code>x1</code>
+their overall composition. <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.decanter" href="../units/#fugacio.sim.separations.decanter"><code>fugacio.sim.decanter</code></a> separates them.</p>
               </div>
             </td>
           </tr>
@@ -5309,154 +6124,20 @@ mole-fraction vector on the composition simplex).</p>
 
 <a href="#fugacio.sim.diagrams.pxy_diagram" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">pxy_diagram</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams._BinaryModel">_BinaryModel</span></span><span class="p">,</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">t</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">n</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">51</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">eps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">0.001</span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">eps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.PxyDiagram" href="#fugacio.sim.diagrams.PxyDiagram">PxyDiagram</a></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Isothermal P-x-y curves for a binary on an <code>n</code>-point composition grid.</p>
-<p>The grid is clipped to <code>[eps, 1 - eps]</code> to avoid the pure-component limits.
-Both curves come from a single bubble-pressure sweep: plot <code>(x1, p)</code> for the
-liquid line and <code>(y1, p)</code> for the vapor line.</p>
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="fugacio.sim.diagrams.txy_diagram" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">txy_diagram</span>
-
-
-<a href="#fugacio.sim.diagrams.txy_diagram" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">txy_diagram</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams._BinaryModel">_BinaryModel</span></span><span class="p">,</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">n</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">51</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">eps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">0.001</span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">t_min</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">200.0</span><span class="p">,</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">t_max</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">600.0</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.TxyDiagram" href="#fugacio.sim.diagrams.TxyDiagram">TxyDiagram</a></span>
-</span></code></pre></div>
-
-    <div class="doc doc-contents ">
-
-        <p>Isobaric T-x-y curves for a binary on an <code>n</code>-point composition grid.</p>
-<p>Each grid point solves a bubble <em>temperature</em> (bracketed in <code>[t_min, t_max]</code>)
-and returns the equilibrium vapor, giving both the liquid line <code>(x1, t)</code> and
-the vapor line <code>(y1, t)</code> from one sweep. Widen the bracket for very light or
-very heavy pairs.</p>
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="fugacio.sim.diagrams.azeotrope_pressure" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">azeotrope_pressure</span>
-
-
-<a href="#fugacio.sim.diagrams.azeotrope_pressure" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">azeotrope_pressure</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams._BinaryModel">_BinaryModel</span></span><span class="p">,</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">t</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">x_lo</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">0.001</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">x_hi</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="mf">0.001</span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">tol</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1e-10</span><span class="p">,</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">max_iter</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">200</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.AzeotropeResult" href="#fugacio.sim.diagrams.AzeotropeResult">AzeotropeResult</a></span>
-</span></code></pre></div>
-
-    <div class="doc doc-contents ">
-
-        <p>Find the binary azeotrope at fixed temperature <code>t</code> (where <code>y_1 = x_1</code>).</p>
-<p>Brackets the root of <code>y_1(x_1) - x_1</code> from the bubble-pressure relation. The
-returned <code>x1</code> and <code>p</code> are differentiable with respect to the model
-parameters, and NaN when the bracket holds no azeotrope.</p>
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="fugacio.sim.diagrams.azeotrope_temperature" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">azeotrope_temperature</span>
-
-
-<a href="#fugacio.sim.diagrams.azeotrope_temperature" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">azeotrope_temperature</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams._BinaryModel">_BinaryModel</span></span><span class="p">,</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">x_lo</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">0.001</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">x_hi</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="mf">0.001</span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">t_min</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">200.0</span><span class="p">,</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">t_max</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">600.0</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">tol</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1e-10</span><span class="p">,</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">max_iter</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">200</span><span class="p">,</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.AzeotropeResult" href="#fugacio.sim.diagrams.AzeotropeResult">AzeotropeResult</a></span>
-</span></code></pre></div>
-
-    <div class="doc doc-contents ">
-
-        <p>Find the binary azeotrope at fixed pressure <code>p</code> (where <code>y_1 = x_1</code>).</p>
-<p>As <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.azeotrope_pressure" href="#fugacio.sim.diagrams.azeotrope_pressure"><code>azeotrope_pressure</code></a> but at constant pressure: each residual
-evaluation solves a bubble temperature (bracketed in <code>[t_min, t_max]</code>).</p>
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="fugacio.sim.diagrams.residue_curve" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">residue_curve</span>
-
-
-<a href="#fugacio.sim.diagrams.residue_curve" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">residue_curve</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams._BubbleTemperatureModel">_BubbleTemperatureModel</span></span><span class="p">,</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">x0</span><span class="p">:</span> <span class="n"><span title="jax.Array">Array</span></span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="o">*</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">steps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">200</span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">ds</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">0.05</span><span class="p">,</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">direction</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1.0</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">t_min</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">150.0</span><span class="p">,</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">t_max</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">700.0</span><span class="p">,</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.ResidueCurve" href="#fugacio.sim.diagrams.ResidueCurve">ResidueCurve</a></span>
-</span></code></pre></div>
-
-    <div class="doc doc-contents ">
-
-        <p>Integrate one residue curve of open (Rayleigh) distillation at fixed <code>P</code>.</p>
-<p>Solves the residue-curve ODE <code>dx_i/dtau = x_i - y_i(x)</code>, where <code>y(x)</code> is the
-bubble-point vapor in equilibrium with the still liquid <code>x</code>. With
-<code>direction = +1</code> the curve advances toward the high-boiling stable node
-(the still-pot residue enriches in heavy components); <code>direction = -1</code> traces
-it back toward the low-boiling node.</p>
-<p>Integration is an explicit Euler march with the composition re-projected onto
-the simplex each step, so the path stays a valid composition. The expensive part,
-the bubble-point <code>(T, y)</code> at each point, is one compiled, differentiable
-solve (<code>_bubble_ty</code>) reused across every step and every curve.</p>
+<p>Both curves come from a single bubble-pressure sweep: plot <code>(x1, p)</code> for the
+liquid line and <code>(y1, p)</code> for the vapor line. The curves end, in NaN, at the
+mixture's critical point if a component is above its critical temperature.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -5475,12 +6156,747 @@ solve (<code>_bubble_ty</code>) reused across every step and every curve.</p>
                 <code>model</code>
             </td>
             <td>
-                  <code><span title="fugacio.sim.diagrams._BubbleTemperatureModel">_BubbleTemperatureModel</span></code>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A property package (see <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.package_for" href="../models/#fugacio.sim.models.package_for"><code>fugacio.sim.package_<wbr>for</code></a>), or any
-object with a <code>bubble_temperature(p, x)</code> method.</p>
+                <p>Binary property package.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>t</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Temperature (K).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>n</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Number of compositions.</p>
+              </div>
+            </td>
+            <td>
+                  <code>51</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>eps</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Mole fraction that the grid stays away from each pure component.</p>
+              </div>
+            </td>
+            <td>
+                  <code>0.0</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.PxyDiagram" href="#fugacio.sim.diagrams.PxyDiagram">PxyDiagram</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The compositions, and the bubble and dew pressures (Pa).</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#TypeError">TypeError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>model</code> isn't a property package.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>model</code> isn't binary or uses Henry's law, or for an unusable grid.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="fugacio.sim.diagrams.txy_diagram" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">txy_diagram</span>
+
+
+<a href="#fugacio.sim.diagrams.txy_diagram" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">txy_diagram</span><span class="p">(</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">n</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">51</span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">eps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">t_min</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">t_max</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.TxyDiagram" href="#fugacio.sim.diagrams.TxyDiagram">TxyDiagram</a></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Isobaric T-x-y curves for a binary on an <code>n</code>-point composition grid.</p>
+<p>Each grid point solves a bubble temperature and returns the equilibrium vapor, giving
+both the liquid line <code>(x1, t)</code> and the vapor line <code>(y1, t)</code> from one sweep. The
+curves end, in NaN, at the mixture's critical point if <code>p</code> is above a component's
+critical pressure.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Binary property package.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure (Pa).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>n</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Number of compositions.</p>
+              </div>
+            </td>
+            <td>
+                  <code>51</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>eps</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Mole fraction that the grid stays away from each pure component.</p>
+              </div>
+            </td>
+            <td>
+                  <code>0.0</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>t_min</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Lower temperature (K) of the search; defaults to the package's.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>t_max</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Upper temperature (K) of the search; defaults to the package's.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.TxyDiagram" href="#fugacio.sim.diagrams.TxyDiagram">TxyDiagram</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The compositions, and the bubble and dew temperatures (K).</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#TypeError">TypeError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>model</code> isn't a property package.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>model</code> isn't binary or uses Henry's law, or for an unusable grid.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="fugacio.sim.diagrams.azeotrope_pressure" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">azeotrope_pressure</span>
+
+
+<a href="#fugacio.sim.diagrams.azeotrope_pressure" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">azeotrope_pressure</span><span class="p">(</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">t</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">x_lo</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="n"><span title="fugacio.sim.diagrams._DILUTE">_DILUTE</span></span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">x_hi</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n"><span title="fugacio.sim.diagrams._DILUTE">_DILUTE</span></span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.AzeotropeResult" href="#fugacio.sim.diagrams.AzeotropeResult">AzeotropeResult</a></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Find the binary azeotrope at fixed temperature <code>t</code> (where <code>y_1 = x_1</code>).</p>
+<p>Scans the composition range for a change of sign in <code>y_1 - x_1</code> and solves for the
+root. A pair can have two azeotropes: this returns the one with the smaller <code>x1</code>,
+and a narrower range finds the other. The result is differentiable in <code>t</code> and in the
+model's parameters.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Binary property package.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>t</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Temperature (K).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>x_lo</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Lower end of the search, as a mole fraction of component 1.</p>
+              </div>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.diagrams._DILUTE">_DILUTE</span></code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>x_hi</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Upper end of the search.</p>
+              </div>
+            </td>
+            <td>
+                  <code>1.0 - <span title="fugacio.sim.diagrams._DILUTE">_DILUTE</span></code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.AzeotropeResult" href="#fugacio.sim.diagrams.AzeotropeResult">AzeotropeResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The composition, the pressure (Pa), and a report.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#TypeError">TypeError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>model</code> isn't a property package.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>model</code> isn't binary or uses Henry's law, or for a range outside
+<code>(0, 1)</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="fugacio.sim.diagrams.azeotrope_temperature" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">azeotrope_temperature</span>
+
+
+<a href="#fugacio.sim.diagrams.azeotrope_temperature" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">azeotrope_temperature</span><span class="p">(</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">x_lo</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="n"><span title="fugacio.sim.diagrams._DILUTE">_DILUTE</span></span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">x_hi</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n"><span title="fugacio.sim.diagrams._DILUTE">_DILUTE</span></span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">t_min</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">t_max</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.AzeotropeResult" href="#fugacio.sim.diagrams.AzeotropeResult">AzeotropeResult</a></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Find the binary azeotrope at fixed pressure <code>p</code> (where <code>y_1 = x_1</code>).</p>
+<p>As <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.azeotrope_pressure" href="#fugacio.sim.diagrams.azeotrope_pressure"><code>azeotrope_pressure</code></a>, but at constant pressure.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Binary property package.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure (Pa).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>x_lo</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Lower end of the search, as a mole fraction of component 1.</p>
+              </div>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.diagrams._DILUTE">_DILUTE</span></code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>x_hi</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Upper end of the search.</p>
+              </div>
+            </td>
+            <td>
+                  <code>1.0 - <span title="fugacio.sim.diagrams._DILUTE">_DILUTE</span></code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>t_min</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Lower temperature (K) of the bubble search; defaults to the package's.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>t_max</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Upper temperature (K) of the bubble search; defaults to the package's.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.AzeotropeResult" href="#fugacio.sim.diagrams.AzeotropeResult">AzeotropeResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The composition, the temperature (K), and a report.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#TypeError">TypeError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>model</code> isn't a property package.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>model</code> isn't binary or uses Henry's law, or for a range outside
+<code>(0, 1)</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="fugacio.sim.diagrams.residue_curve" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">residue_curve</span>
+
+
+<a href="#fugacio.sim.diagrams.residue_curve" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">residue_curve</span><span class="p">(</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">x0</span><span class="p">:</span> <span class="n"><span title="jax.Array">Array</span></span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">steps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">200</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">ds</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">0.05</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">direction</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1.0</span><span class="p">,</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">t_min</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">t_max</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.ResidueCurve" href="#fugacio.sim.diagrams.ResidueCurve">ResidueCurve</a></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Integrate one residue curve of open (Rayleigh) distillation at fixed <code>P</code>.</p>
+<p>Solves the residue-curve ODE <code>dx_i/dtau = x_i - y_i(x)</code>, where <code>y(x)</code> is the
+bubble-point vapor in equilibrium with the still liquid <code>x</code>. With
+<code>direction = +1</code> the curve advances toward the high-boiling stable node
+(the still-pot residue enriches in heavy components); <code>direction = -1</code> traces
+it back toward the low-boiling node.</p>
+<p>The integration is a fourth-order Runge-Kutta march in the logarithms of the mole
+fractions, so none turns negative, and a component that isn't there at the start
+stays absent. Where the composition changes fast, the pseudo-time slows down, which
+changes the spacing of the points but not the path.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A property package (see <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.package_for" href="../models/#fugacio.sim.models.package_for"><code>fugacio.sim.package_<wbr>for</code></a>).</p>
               </div>
             </td>
             <td>
@@ -5544,7 +6960,7 @@ object with a <code>bubble_temperature(p, x)</code> method.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Pseudo-time step size.</p>
+                <p>Step size; about the largest relative change of composition in a step.</p>
               </div>
             </td>
             <td>
@@ -5560,7 +6976,7 @@ object with a <code>bubble_temperature(p, x)</code> method.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>+1</code> toward heavies, <code>-1</code> toward lights.</p>
+                <p>Positive toward heavies, negative toward lights.</p>
               </div>
             </td>
             <td>
@@ -5572,15 +6988,15 @@ object with a <code>bubble_temperature(p, x)</code> method.</p>
                 <code>t_min</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Lower bound of the bubble-temperature search bracket (K).</p>
+                <p>Lower temperature (K) of the bubble search; defaults to the package's.</p>
               </div>
             </td>
             <td>
-                  <code>150.0</code>
+                  <code>None</code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -5588,15 +7004,15 @@ object with a <code>bubble_temperature(p, x)</code> method.</p>
                 <code>t_max</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Upper bound of the bubble-temperature search bracket (K).</p>
+                <p>Upper temperature (K) of the bubble search; defaults to the package's.</p>
               </div>
             </td>
             <td>
-                  <code>700.0</code>
+                  <code>None</code>
             </td>
           </tr>
       </tbody>
@@ -5628,7 +7044,40 @@ object with a <code>bubble_temperature(p, x)</code> method.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>(<code>steps + 1</code> points).</p>
+                <p>(<code>steps + 1</code> points), NaN from where a bubble point can't be found.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#TypeError">TypeError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>model</code> isn't a property package.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>For an unusable start, step, or number of steps.</p>
               </div>
             </td>
           </tr>
@@ -5649,14 +7098,14 @@ object with a <code>bubble_temperature(p, x)</code> method.</p>
 
 <a href="#fugacio.sim.diagrams.residue_curve_map" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">residue_curve_map</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams._BubbleTemperatureModel">_BubbleTemperatureModel</span></span><span class="p">,</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">starts</span><span class="p">:</span> <span class="n"><span title="jax.Array">Array</span></span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span><span class="p">,</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="o">*</span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">steps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">150</span><span class="p">,</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">ds</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">0.05</span><span class="p">,</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">t_min</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">150.0</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">t_max</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">700.0</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">t_min</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">t_max</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#list">list</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.diagrams.ResidueCurve" href="#fugacio.sim.diagrams.ResidueCurve">ResidueCurve</a></span><span class="p">]</span>
 </span></code></pre></div>
 
@@ -5685,11 +7134,11 @@ boundaries and reachable products fall out of the family of curves.</p>
                 <code>model</code>
             </td>
             <td>
-                  <code><span title="fugacio.sim.diagrams._BubbleTemperatureModel">_BubbleTemperatureModel</span></code>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.thermo.PropertyPackage" href="../../thermo/packages/#fugacio.thermo.package.PropertyPackage">PropertyPackage</a></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Object exposing <code>bubble_temperature(p, x)</code>.</p>
+                <p>A property package (see <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.package_for" href="../models/#fugacio.sim.models.package_for"><code>fugacio.sim.package_<wbr>for</code></a>).</p>
               </div>
             </td>
             <td>
@@ -5753,7 +7202,7 @@ boundaries and reachable products fall out of the family of curves.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Pseudo-time step size.</p>
+                <p>Step size, as in <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.residue_curve" href="#fugacio.sim.diagrams.residue_curve"><code>residue_<wbr>curve</code></a>.</p>
               </div>
             </td>
             <td>
@@ -5765,15 +7214,15 @@ boundaries and reachable products fall out of the family of curves.</p>
                 <code>t_min</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Lower bound of the bubble-temperature search bracket (K).</p>
+                <p>Lower temperature (K) of the bubble search; defaults to the package's.</p>
               </div>
             </td>
             <td>
-                  <code>150.0</code>
+                  <code>None</code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -5781,15 +7230,15 @@ boundaries and reachable products fall out of the family of curves.</p>
                 <code>t_max</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>
+                  <code><span title="fugacio.sim.diagrams.ArrayLike">ArrayLike</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Upper bound of the bubble-temperature search bracket (K).</p>
+                <p>Upper temperature (K) of the bubble search; defaults to the package's.</p>
               </div>
             </td>
             <td>
-                  <code>700.0</code>
+                  <code>None</code>
             </td>
           </tr>
       </tbody>
@@ -5812,6 +7261,39 @@ boundaries and reachable products fall out of the family of curves.</p>
             <td>
               <div class="doc-md-description">
                 <p>A list of <code>k</code> <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.diagrams.ResidueCurve" href="#fugacio.sim.diagrams.ResidueCurve"><code>ResidueCurve</code></a> objects.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#TypeError">TypeError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>model</code> isn't a property package.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>For unusable starts, steps, or number of steps.</p>
               </div>
             </td>
           </tr>

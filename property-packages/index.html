@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -910,6 +940,28 @@
     <span class="md-ellipsis">
       
         Options and missing data
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gases-dissolved-in-water" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Gases dissolved in water
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-a-pair-before-a-separation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check a pair before a separation
       
     </span>
   </a>
@@ -3644,6 +3696,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#gases-dissolved-in-water" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Gases dissolved in water
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-a-pair-before-a-separation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check a pair before a separation
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3797,7 +3871,7 @@
 
 <h1 id="property-packages">Property packages<a class="headerlink" href="#property-packages" title="Permanent link">&para;</a></h1>
 <p class="fg-lede">Most wrong answers from a simulator start with the wrong thermodynamic model. A property package puts that choice in one object, so you can change it in one place.</p>
-<p>A package answers two questions about a mixture: how it splits into phases, and how much energy it holds. Every unit operation, column, reactor, and flowsheet in Fugacio takes one through its <code>model</code> argument.</p>
+<p>A package answers two questions about a mixture: how it splits into phases, and how much energy it holds. Every unit operation, column, and reactor in Fugacio takes one through its <code>model</code> argument.</p>
 <h2 id="choose-a-method">Choose a method<a class="headerlink" href="#choose-a-method" title="Permanent link">&para;</a></h2>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.models.package_for" href="../api/sim/models/#fugacio.sim.models.package_for"><code>package_for</code></a> builds a package from component names and a method:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">package_for</span>
@@ -3806,7 +3880,7 @@
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">),</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">)</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;acetone&quot;</span><span class="p">,</span> <span class="s2">&quot;chloroform&quot;</span><span class="p">),</span> <span class="s2">&quot;unifac&quot;</span><span class="p">)</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;methanol&quot;</span><span class="p">,</span> <span class="s2">&quot;n-hexane&quot;</span><span class="p">),</span> <span class="s2">&quot;pcsaft&quot;</span><span class="p">)</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;water&quot;</span><span class="p">,),</span> <span class="s2">&quot;iapws&quot;</span><span class="p">)</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;propane&quot;</span><span class="p">,),</span> <span class="s2">&quot;reference&quot;</span><span class="p">)</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -3825,7 +3899,17 @@
 <tr>
 <td>Polar liquids at low pressure</td>
 <td><code>"nrtl"</code>, <code>"uniquac"</code></td>
-<td>Fitted to the pair, so azeotropes and splits come out right</td>
+<td>Fitted to vapor-liquid data for the pair, so azeotropes come out well. For two liquids, <a href="../phase-equilibrium/#extract-with-a-solvent">compare with UNIFAC</a></td>
+</tr>
+<tr>
+<td>Similar liquids at low pressure</td>
+<td><code>"ideal"</code></td>
+<td>Raoult's law, with measured vapor pressures</td>
+</tr>
+<tr>
+<td>Gases dissolved in water, as in a scrubber</td>
+<td><code>"henry"</code></td>
+<td><a href="#gases-dissolved-in-water">Henry's law</a>, with measured constants for 14 gases</td>
 </tr>
 <tr>
 <td>Polar liquids with no data</td>
@@ -3838,9 +3922,9 @@
 <td>Models association directly</td>
 </tr>
 <tr>
-<td>One pure fluid, such as steam</td>
-<td><code>"iapws"</code></td>
-<td>Reference accuracy, for any <a href="../reference-fluids/">reference fluid</a></td>
+<td>One pure fluid, such as steam or a refrigerant</td>
+<td><code>"reference"</code>, or <code>"iapws"</code> for water</td>
+<td>The most accurate, for any <a href="../reference-fluids/">reference fluid</a></td>
 </tr>
 </tbody>
 </table>
@@ -3853,26 +3937,161 @@
 </span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">feed</span> <span class="o">=</span> <span class="n">Stream</span><span class="o">.</span><span class="n">from_fractions</span><span class="p">(</span>
 </span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="p">(</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.9</span><span class="p">]),</span> <span class="n">flow</span><span class="o">=</span><span class="mf">100.0</span><span class="p">,</span> <span class="n">t</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="mf">1.5e5</span><span class="p">,</span>
 </span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="p">)</span>
-</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">heater</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">350.0</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">nrtl</span><span class="p">)</span><span class="o">.</span><span class="n">duty</span> <span class="o">/</span> <span class="mf">1e3</span>  <span class="c1"># 445.6 kW</span>
-</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="n">heater</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">350.0</span><span class="p">)</span><span class="o">.</span><span class="n">duty</span> <span class="o">/</span> <span class="mf">1e3</span>              <span class="c1"># 784.3 kW</span>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">heater</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">350.0</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">nrtl</span><span class="p">)</span><span class="o">.</span><span class="n">duty</span> <span class="o">/</span> <span class="mf">1e3</span>  <span class="c1"># 385.5 kW</span>
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="n">heater</span><span class="p">(</span><span class="n">feed</span><span class="p">,</span> <span class="n">t_out</span><span class="o">=</span><span class="mf">350.0</span><span class="p">)</span><span class="o">.</span><span class="n">duty</span> <span class="o">/</span> <span class="mf">1e3</span>              <span class="c1"># 784.4 kW</span>
 </span></code></pre></div>
-<p><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> keeps the feed liquid, as it should. Peng-Robinson with no fitted interaction boils part of it, so its duty is 76% too high.</p>
+<p><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> keeps the feed liquid, as it should. Peng-Robinson, the default, has no fitted parameter for this pair. It boils part of the feed, which doubles the duty.</p>
+<p>To use a method with its default options, you can also pass its name. <code>heater(feed, t_out=350.0, model="nrtl")</code> gives the same result. Build a package if you want to set options, or to call its methods yourself.</p>
 <h3 id="options-and-missing-data">Options and missing data<a class="headerlink" href="#options-and-missing-data" title="Permanent link">&para;</a></h3>
-<p>Fugacio has Peng-Robinson interaction parameters for 155 pairs, but a cubic package doesn't use them unless you ask. Without them, every <span class="arithmatex">\(k_{ij}\)</span> is zero:</p>
+<p>A cubic equation needs one correction for each pair of components, the interaction parameter <span class="arithmatex">\(k_{ij}\)</span>. Fugacio has fitted values for 161 pairs, mostly hydrocarbons, carbon dioxide, nitrogen, and hydrogen sulfide with each other. <code>"pr"</code> and <code>"srk"</code> use them by default. They were fitted with Peng-Robinson, and SRK is similar enough to share them. The difference can be large:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">pair</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;carbon dioxide&quot;</span><span class="p">,</span> <span class="s2">&quot;propane&quot;</span><span class="p">)</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">half</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">])</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">with_kij</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">(</span><span class="n">pair</span><span class="p">,</span> <span class="n">use_database_kij</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">with_kij</span><span class="o">.</span><span class="n">bubble_pressure</span><span class="p">(</span><span class="mf">260.0</span><span class="p">,</span> <span class="n">half</span><span class="p">)</span><span class="o">.</span><span class="n">value</span> <span class="o">/</span> <span class="mf">1e5</span>           <span class="c1"># 17.9 bar</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">package_for</span><span class="p">(</span><span class="n">pair</span><span class="p">)</span><span class="o">.</span><span class="n">bubble_pressure</span><span class="p">(</span><span class="mf">260.0</span><span class="p">,</span> <span class="n">half</span><span class="p">)</span><span class="o">.</span><span class="n">value</span> <span class="o">/</span> <span class="mf">1e5</span>  <span class="c1"># 12.6 bar</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">fitted</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">(</span><span class="n">pair</span><span class="p">)</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">zero</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">(</span><span class="n">pair</span><span class="p">,</span> <span class="n">use_database_kij</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">fitted</span><span class="o">.</span><span class="n">bubble_pressure</span><span class="p">(</span><span class="mf">260.0</span><span class="p">,</span> <span class="n">half</span><span class="p">)</span><span class="o">.</span><span class="n">value</span> <span class="o">/</span> <span class="mf">1e5</span>  <span class="c1"># 17.9 bar</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">zero</span><span class="o">.</span><span class="n">bubble_pressure</span><span class="p">(</span><span class="mf">260.0</span><span class="p">,</span> <span class="n">half</span><span class="p">)</span><span class="o">.</span><span class="n">value</span> <span class="o">/</span> <span class="mf">1e5</span>    <span class="c1"># 12.6 bar</span>
 </span></code></pre></div>
-<p>To use your own values, pass <code>kij</code>. Each method has options like these, such as <code>poynting=True</code> for an activity model. <a href="../api/sim/models/"><code>package_for</code></a> lists them all. An option the method doesn't accept raises an error.</p>
+<p>A pair without a fitted value gets zero, and nothing warns you, because zero is reasonable for similar molecules. It isn't for ethanol and water, as the heater above shows. So look at the package's <code>evidence</code>, which records the source of every parameter:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">gas</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;methane&quot;</span><span class="p">,</span> <span class="s2">&quot;carbon dioxide&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">))</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="k">for</span> <span class="n">pair</span> <span class="ow">in</span> <span class="n">gas</span><span class="o">.</span><span class="n">evidence</span><span class="o">.</span><span class="n">pairs</span><span class="p">:</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">pair</span><span class="o">.</span><span class="n">components</span><span class="p">,</span> <span class="n">pair</span><span class="o">.</span><span class="n">kind</span><span class="p">)</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>(&#39;methane&#39;, &#39;carbon dioxide&#39;) curated
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>(&#39;methane&#39;, &#39;water&#39;) assumed_zero
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>(&#39;carbon dioxide&#39;, &#39;water&#39;) curated
+</span></code></pre></div>
+<p>Here, <code>"curated"</code> means a fitted value from the database, and <code>"assumed_zero"</code> means that there's none. <code>"rk"</code> and <code>"vdw"</code> start from zero for every pair.</p>
+<p><a href="../qualification/#the-interaction-parameters-of-the-cubic-equations">A comparison with measurements</a> shows how well the fitted values work, for Peng-Robinson and for SRK.</p>
+<div class="admonition warning">
+<p class="admonition-title">Water beside a gas</p>
+<p>A cubic equation with one <span class="arithmatex">\(k_{ij}\)</span> can't describe both a water-rich liquid and the phase beside it. The database's value for CO2 and water suits the gas: the calculated water content of the gas is within about 13% of measurements. The calculated solubility of CO2 in the water is about 16 times too low, and with a <span class="arithmatex">\(k_{ij}\)</span> of zero, it's still 5 times too low. If the solubility matters, use <a href="#gases-dissolved-in-water">Henry's law</a>.</p>
+</div>
+<p>To use your own values, pass a matrix as <code>kij</code>. Each method has options like these, such as <code>poynting=True</code> for an activity model. <a href="../api/sim/models/"><code>package_for</code></a> lists them all. An option the method doesn't accept raises an error.</p>
 <p><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> and UNIQUAC need parameters for every pair of components. If one is missing, <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.models.package_for" href="../api/sim/models/#fugacio.sim.models.package_for"><code>package_for</code></a> raises an error instead of assuming an ideal mixture:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;acetone&quot;</span><span class="p">,</span> <span class="s2">&quot;n-hexane&quot;</span><span class="p">),</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">)</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="c1"># KeyError: no curated NRTL parameters for pairs: [(&#39;acetone&#39;, &#39;n-hexane&#39;)]</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;acetone&quot;</span><span class="p">,</span> <span class="s2">&quot;n-hexane&quot;</span><span class="p">),</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">)</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="c1"># KeyError: no curated NRTL parameters for pairs: [(&#39;acetone&#39;, &#39;n-hexane&#39;)]; ...</span>
 </span></code></pre></div>
-<p>To accept ideal behavior for the missing pairs, pass <code>parameter_policy="allow_ideal"</code>. The package records that assumption in its <code>evidence</code>.</p>
+<p>UNIFAC covers most pairs, but the published tables lack some molecules and some interactions between groups. A mixture that needs one of them raises an error too.</p>
+<p>To leave out the missing <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> or UNIQUAC interactions, pass <code>parameter_policy="allow_ideal"</code>. With <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr>, those pairs then behave ideally. UNIQUAC still counts the difference in size between the molecules, so for a truly ideal mixture choose <code>"ideal"</code>.</p>
+<p>Some components have no ideal-gas heat capacity in the database, such as MIBK, glycerol, and styrene. Their packages still give phase equilibrium and volumes, so a decanter or a flash works. Anything that needs an enthalpy or entropy, such as a heater or a duty, raises an error that names the component.</p>
 <p>To build a package from your own constants and parameters, use <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.package.cubic_package" href="../api/thermo/packages/#fugacio.thermo.package.cubic_package"><code>cubic_package</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.package.gamma_phi_package" href="../api/thermo/packages/#fugacio.thermo.package.gamma_phi_package"><code>gamma_phi_package</code></a>, <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.package.saft_package" href="../api/thermo/packages/#fugacio.thermo.package.saft_package"><code>saft_package</code></a>, or <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.package.helmholtz_package" href="../api/thermo/packages/#fugacio.thermo.package.helmholtz_package"><code>helmholtz_package</code></a> from <code>fugacio.thermo</code>.</p>
+<h3 id="gases-dissolved-in-water">Gases dissolved in water<a class="headerlink" href="#gases-dissolved-in-water" title="Permanent link">&para;</a></h3>
+<p>A gas above its critical temperature has no vapor pressure, so an activity model can't describe it. In water, use Henry's law instead. The <code>"henry"</code> method applies it to every gas with a measured constant: argon, CO, CO2, ethane, helium, hydrogen, H2S, krypton, methane, neon, nitrogen, oxygen, SF6, and xenon.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">state</span> <span class="o">=</span> <span class="p">(</span><span class="mf">298.15</span><span class="p">,</span> <span class="mf">1e5</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">]))</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="n">pair</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;carbon dioxide&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">)</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">package_for</span><span class="p">(</span><span class="n">pair</span><span class="p">,</span> <span class="s2">&quot;henry&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">flash_pt</span><span class="p">(</span><span class="o">*</span><span class="n">state</span><span class="p">)</span><span class="o">.</span><span class="n">x</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>  <span class="c1"># 5.80e-04</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">package_for</span><span class="p">(</span><span class="n">pair</span><span class="p">,</span> <span class="s2">&quot;pr&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">flash_pt</span><span class="p">(</span><span class="o">*</span><span class="n">state</span><span class="p">)</span><span class="o">.</span><span class="n">x</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>     <span class="c1"># 1.85e-05</span>
+</span></code></pre></div>
+<p>The measured value is about 5.9e-04. The constants come from the <a href="https://iapws.org/relguide/HenGuide.html">IAPWS guideline G7-04</a>, and the heat that a gas gives off as it dissolves follows from how they change with temperature. <code>henry_constant("CO2", 298.15)</code> from <code>fugacio.thermo</code> returns one of them. A <a href="../distillation/#absorbers-and-strippers">water scrubber</a> shows the method at work.</p>
+<p>If the water contains other liquids, choose an activity model for them and name the gases:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">wine</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">(</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="p">(</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">,</span> <span class="s2">&quot;carbon dioxide&quot;</span><span class="p">),</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">,</span> <span class="n">henry</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;carbon dioxide&quot;</span><span class="p">],</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="p">)</span>
+</span></code></pre></div>
+<p>With dissolved gases, the vapor follows Peng-Robinson, and the pressure corrects the constants. For an ideal vapor and no corrections, pass <code>vapor="ideal"</code>, <code>phi_saturation=False</code>, and <code>poynting=False</code>. That's about as accurate below 10 bar.</p>
+<p>The method has these limits:</p>
+<ul>
+<li><strong>The constants are for pure water.</strong> A solvent mixed into the water, such as ethanol, can dissolve much more gas, and salt makes it dissolve less. Neither is included.</li>
+<li><strong>Nothing reacts.</strong> An amine or caustic solution takes up far more CO2 and H2S than the method predicts.</li>
+<li><strong>The liquid is mostly water.</strong> Don't use it for gases in an organic liquid. Peng-Robinson or PC-SAFT suits those. The phase diagrams, which cover every composition, don't accept the method either.</li>
+</ul>
+<p><a href="../qualification/#gases-dissolved-in-water">A comparison with 457 measurements</a> shows how accurate it is.</p>
+<h3 id="check-a-pair-before-a-separation">Check a pair before a separation<a class="headerlink" href="#check-a-pair-before-a-separation" title="Permanent link">&para;</a></h3>
+<p>The 320 curated <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> pairs and 234 UNIQUAC pairs were fitted to boiling data, so their boiling points and vapor compositions are usually good. Two things can be qualitatively wrong: where the liquid splits, and an azeotrope close to a pure component. <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.data.curated_pairs" href="../api/thermo/data/#fugacio.thermo.data.curated_pairs"><code>curated_pairs</code></a> lists every pair with what it predicts, and it says whether measurements in the <a href="../qualification/#the-measured-data">NIST ThermoML Archive</a> agree:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">curated_pairs</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">pairs</span> <span class="o">=</span> <span class="p">{</span><span class="n">p</span><span class="o">.</span><span class="n">components</span><span class="p">:</span> <span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">curated_pairs</span><span class="p">(</span><span class="s2">&quot;water&quot;</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;nrtl&quot;</span><span class="p">)}</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="n">pair</span> <span class="o">=</span> <span class="n">pairs</span><span class="p">[</span><span class="s2">&quot;tert-butanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">]</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="n">pair</span><span class="o">.</span><span class="n">gap</span>           <span class="c1"># (0.0229, 0.2875)</span>
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="n">pair</span><span class="o">.</span><span class="n">gap_evidence</span>  <span class="c1"># &#39;contradicted&#39;</span>
+</span></code></pre></div>
+<p>Tert-butanol and water mix in any proportion, but the parameters say that they split. This is the verdict on all pairs:</p>
+<table>
+<thead>
+<tr>
+<th>At 298 K, the parameters give</th>
+<th><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr></th>
+<th>UNIQUAC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Two liquids, and the measured compositions are close</td>
+<td>4</td>
+<td>9</td>
+</tr>
+<tr>
+<td>Two liquids, but a measured composition is off by more than 0.1, or by a factor of 3</td>
+<td>18</td>
+<td>14</td>
+</tr>
+<tr>
+<td>Two liquids where a single one was measured</td>
+<td>11</td>
+<td>17</td>
+</tr>
+<tr>
+<td>Two liquids, and no measurement in the archive tests that</td>
+<td>16</td>
+<td>23</td>
+</tr>
+<tr>
+<td>One liquid, as measured where the other model or older parameters split it</td>
+<td>9</td>
+<td>3</td>
+</tr>
+<tr>
+<td>One liquid where two were measured</td>
+<td>0</td>
+<td>1</td>
+</tr>
+<tr>
+<td>One liquid, and the archive has no two-liquid measurement</td>
+<td>262</td>
+<td>165</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>At 1 atm, the parameters give</th>
+<th><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr></th>
+<th>UNIQUAC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What was measured: an azeotrope, or none</td>
+<td>59</td>
+<td>46</td>
+</tr>
+<tr>
+<td>No azeotrope, but one was measured, possibly at another pressure</td>
+<td>1</td>
+<td>2</td>
+</tr>
+<tr>
+<td>An azeotrope, but measurements show none</td>
+<td>0</td>
+<td>1</td>
+</tr>
+<tr>
+<td>An azeotrope or none, and the archive has too few measurements to tell</td>
+<td>260</td>
+<td>183</td>
+</tr>
+</tbody>
+</table>
+<p>The two models often disagree about the same pair. For example, UNIQUAC splits 1-propanol/water and acetonitrile/water, which mix in any proportion at 298 K, and the <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> table has neither pair. New UNIQUAC parameters wouldn't help: with only two per pair, the ones that keep these liquids whole miss the measured boiling pressures by up to twice as much. Two more UNIQUAC pairs, formamide/methanol and n-methylformamide/water, can't be used, because a component has no <span class="arithmatex">\(r\)</span> and <span class="arithmatex">\(q\)</span>.</p>
+<p>A package with a doubtful pair says so in <code>evidence.assumptions</code>, and so does the report of a run that uses it. If a decanter or a split column depends on one of them, compare with the other model and with UNIFAC, and fit parameters to measured solubilities.</p>
+<p>Most of the parameters come from ChemSep. <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> for 21 pairs that it lacks, such as 2-propanol/water and dimethyl carbonate/methanol, is <a href="../qualification/#the-nrtl-pairs-that-chemsep-lacks">Fugacio's own fit</a> to boiling points in the archive. So is <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> for cyclohexane/ethanol and ethanol/isooctane because ChemSep's parameters split liquids that were measured to be single ones. For these two, the new parameters predict the papers that were left out of the fit within 1.5% and 1.6% in pressure. For ChemSep's, it's 2.4% and 1.7%. The package's evidence names the papers:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">package_for</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">package_for</span><span class="p">((</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;isooctane&quot;</span><span class="p">),</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">evidence</span><span class="o">.</span><span class="n">pairs</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">source</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="c1"># &#39;Fitted by Fugacio to 87 boiling points in the NIST ThermoML Archive, ...&#39;</span>
+</span></code></pre></div>
 <h2 id="one-interface">One interface<a class="headerlink" href="#one-interface" title="Permanent link">&para;</a></h2>
 <p>Every package has the same methods, whichever model is behind them:</p>
 <table>
@@ -3889,7 +4108,7 @@
 </tr>
 <tr>
 <td>Find a phase boundary</td>
-<td><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.vle.bubble_pressure" href="../api/sim/models/#fugacio.sim.vle.bubble_pressure"><code>bubble_<wbr>pressure</code></a>, <code>bubble_<wbr>temperature</code>, <code>dew_<wbr>pressure</code>, <code>dew_<wbr>temperature</code></td>
+<td><code>bubble_<wbr>pressure</code>, <code>bubble_<wbr>temperature</code>, <code>dew_<wbr>pressure</code>, <code>dew_<wbr>temperature</code></td>
 </tr>
 <tr>
 <td>Describe one phase</td>
@@ -3905,31 +4124,31 @@
 </tr>
 </tbody>
 </table>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">x</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.4</span><span class="p">,</span> <span class="mf">0.6</span><span class="p">])</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">h</span> <span class="o">=</span> <span class="n">nrtl</span><span class="o">.</span><span class="n">enthalpy</span><span class="p">(</span><span class="mf">350.0</span><span class="p">,</span> <span class="mf">1.013e5</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">phase</span><span class="o">=</span><span class="s2">&quot;liquid&quot;</span><span class="p">)</span>  <span class="c1"># J/mol</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="c1"># Add 20 kJ/mol to that liquid at constant pressure.</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">result</span> <span class="o">=</span> <span class="n">nrtl</span><span class="o">.</span><span class="n">flash_ph</span><span class="p">(</span><span class="mf">1.013e5</span><span class="p">,</span> <span class="n">h</span> <span class="o">+</span> <span class="mf">20_000.0</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">t_min</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span> <span class="n">t_max</span><span class="o">=</span><span class="mf">450.0</span><span class="p">)</span>
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">result</span><span class="o">.</span><span class="n">t</span>     <span class="c1"># 355.92 K</span>
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">result</span><span class="o">.</span><span class="n">beta</span>  <span class="c1"># 0.483 vapor</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">x</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.4</span><span class="p">,</span> <span class="mf">0.6</span><span class="p">])</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="n">h</span> <span class="o">=</span> <span class="n">nrtl</span><span class="o">.</span><span class="n">enthalpy</span><span class="p">(</span><span class="mf">350.0</span><span class="p">,</span> <span class="mf">1.013e5</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">phase</span><span class="o">=</span><span class="s2">&quot;liquid&quot;</span><span class="p">)</span>  <span class="c1"># J/mol</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="c1"># Add 20 kJ/mol to that liquid at constant pressure.</span>
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="n">result</span> <span class="o">=</span> <span class="n">nrtl</span><span class="o">.</span><span class="n">flash_ph</span><span class="p">(</span><span class="mf">1.013e5</span><span class="p">,</span> <span class="n">h</span> <span class="o">+</span> <span class="mf">20_000.0</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">t_min</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span> <span class="n">t_max</span><span class="o">=</span><span class="mf">450.0</span><span class="p">)</span>
+</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="n">result</span><span class="o">.</span><span class="n">t</span>     <span class="c1"># 355.19 K</span>
+</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="n">result</span><span class="o">.</span><span class="n">beta</span>  <span class="c1"># 0.484 vapor</span>
 </span></code></pre></div>
 <p>Every flash and saturation method except <code>flash_tv</code> also has a checked form that ends in <code>_with_info</code>, which returns a report with the value. If a solve fails, the plain form returns NaN. The <a href="../reliability/#the-failure-contract">failure contract</a> covers both.</p>
-<p><code>flash_ph</code> and <code>flash_ps</code> search between <code>t_min</code> and <code>t_max</code>, which are 50 K and 1,500 K by default. An activity model is defined only below its components' critical temperatures, so give it a narrower range, as above. <code>flash_tv</code> can't solve for a boiling pure fluid, because its volume jumps at the saturation pressure.</p>
+<p><code>flash_ph</code> and <code>flash_ps</code> search between <code>t_min</code> and <code>t_max</code>, which are 50 K and 1,500 K by default. An activity model is defined only below its components' critical temperatures, so give it a narrower range, as above. <code>flash_tv</code> can't solve for a boiling pure fluid, because its volume jumps at the saturation pressure. It can't solve for the liquid of an activity model either, because that liquid has the same volume at any pressure.</p>
 <div class="admonition note">
 <p class="admonition-title">Component order</p>
 <p>A package remembers its component names in order. It rejects a stream whose components differ or come in a different order. Use <code>stream.reordered(...)</code> to match them up.</p>
 </div>
 <h2 id="energy-references">Energy references<a class="headerlink" href="#energy-references" title="Permanent link">&para;</a></h2>
-<p>Enthalpy and entropy are measured from an ideal gas at 298.15 K and 100 kPa. Reference fluids are the exception, because they keep the reference state of their published equation. Only differences have physical meaning, so don't mix the two in one energy balance. Steam on one side of a heat exchanger and a cubic package on the other is fine, because each side has its own balance.</p>
+<p>Reference fluids measure enthalpy and entropy from a different <a href="../conventions/#energy-references">zero point</a> than the other packages do, so don't mix the two in one energy balance. Steam on one side of a heat exchanger and a cubic package on the other is fine, because each side has its own balance.</p>
 <h2 id="heat-of-mixing">Heat of mixing<a class="headerlink" href="#heat-of-mixing" title="Permanent link">&para;</a></h2>
 <p>An activity-coefficient package needs no separate heat-of-mixing model. The excess enthalpy follows from the temperature derivative of the activity coefficients:</p>
 <div class="arithmatex">\[
 h^{\mathrm{E}} = -R T^2 \sum_i x_i \,\frac{\partial \ln\gamma_i}{\partial T}
 \]</div>
 <p>Automatic differentiation supplies the derivative, so the heat of mixing is always consistent with the phase equilibrium. You can also ask for it directly:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">excess_enthalpy</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">excess_enthalpy</span><span class="p">(</span><span class="n">nrtl</span><span class="o">.</span><span class="n">activity</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.7</span><span class="p">]),</span> <span class="mf">320.0</span><span class="p">)</span>  <span class="c1"># 613.2 J/mol</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">excess_enthalpy</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">excess_enthalpy</span><span class="p">(</span><span class="n">nrtl</span><span class="o">.</span><span class="n">activity</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.7</span><span class="p">]),</span> <span class="mf">320.0</span><span class="p">)</span>  <span class="c1"># 613.2 J/mol</span>
 </span></code></pre></div>
 <p>The sign and size depend on how well the parameters capture temperature. A model fitted only to vapor-liquid data can get them wrong.</p>
 <h2 id="check-a-packages-consistency">Check a package's consistency<a class="headerlink" href="#check-a-packages-consistency" title="Permanent link">&para;</a></h2>
@@ -3938,17 +4157,43 @@ h^{\mathrm{E}} = -R T^2 \sum_i x_i \,\frac{\partial \ln\gamma_i}{\partial T}
 <li><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.consistency.gibbs_helmholtz_residual" href="../api/thermo/packages/#fugacio.thermo.consistency.gibbs_helmholtz_residual"><code>gibbs_helmholtz_residual</code></a> compares the enthalpy of one phase with the temperature derivative of its Gibbs energy.</li>
 <li><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.consistency.fugacity_enthalpy_residual" href="../api/thermo/packages/#fugacio.thermo.consistency.fugacity_enthalpy_residual"><code>fugacity_enthalpy_residual</code></a> compares the enthalpy difference between the phases with the temperature derivative of the fugacity coefficients.</li>
 </ul>
-<p>Cubic, PC-SAFT, and reference packages satisfy both to about 1 part in 10¹⁰. An activity-coefficient package passes the first check, but by default it's off by about 1% in the second, because its fugacity and enthalpy use slightly different liquid references. Three options close the gap together, and they're worth adding when the energy balance matters:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.consistency</span><span class="w"> </span><span class="kn">import</span> <span class="n">fugacity_enthalpy_residual</span>
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">corrected</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">(</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="p">(</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">),</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">,</span>
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="n">vapor</span><span class="o">=</span><span class="s2">&quot;eos&quot;</span><span class="p">,</span> <span class="n">poynting</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">phi_saturation</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="p">)</span>
-</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="n">fugacity_enthalpy_residual</span><span class="p">(</span><span class="n">nrtl</span><span class="p">,</span> <span class="mf">350.0</span><span class="p">,</span> <span class="mf">1.013e5</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span>       <span class="c1"># 0.0099</span>
-</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="n">fugacity_enthalpy_residual</span><span class="p">(</span><span class="n">corrected</span><span class="p">,</span> <span class="mf">350.0</span><span class="p">,</span> <span class="mf">1.013e5</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span>  <span class="c1"># 7.0e-06</span>
+<p>Every built-in package satisfies both to about 1 part in 10¹⁰. An activity-coefficient package does so with any combination of its options, because the enthalpy and entropy of its liquid are derivatives of the same reference fugacity.</p>
+<p>Consistent isn't the same as accurate. With an ideal vapor, the heat of vaporization is 1.5% to 6% too high at 1 atm for water, methanol, ethanol, acetone, benzene, and toluene. It's about 60% too high for acetic acid, whose vapor forms dimers that no option here describes, so the duties of a column with a carboxylic acid are much too high. The evidence of such a package says so. For the others, three options add the vapor's nonideality and bring the error down to between 0.5% and 4%. They also help the liquid's heat capacity. This is the enthalpy that liquid ethanol and water gain from 300 K to 350 K, in kJ/mol:</p>
+<table>
+<thead>
+<tr>
+<th>Liquid</th>
+<th>Default</th>
+<th>With the options</th>
+<th>Reference equation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ethanol</td>
+<td>5.58</td>
+<td>6.23</td>
+<td>6.15</td>
+</tr>
+<tr>
+<td>Water</td>
+<td>3.65</td>
+<td>3.78</td>
+<td>3.77</td>
+</tr>
+</tbody>
+</table>
+<p>The first call takes about 2.5 times as long with them, and azeotropes at 1 atm hardly change, so they're off by default. Turn them on when heat duties matter:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.consistency</span><span class="w"> </span><span class="kn">import</span> <span class="n">fugacity_enthalpy_residual</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
+</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">corrected</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">(</span>
+</span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>    <span class="p">(</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">),</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">,</span>
+</span><span id="__span-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>    <span class="n">vapor</span><span class="o">=</span><span class="s2">&quot;eos&quot;</span><span class="p">,</span> <span class="n">poynting</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">phi_saturation</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-12-6"><a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="p">)</span>
+</span><span id="__span-12-7"><a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a><span class="nb">float</span><span class="p">(</span><span class="n">fugacity_enthalpy_residual</span><span class="p">(</span><span class="n">corrected</span><span class="p">,</span> <span class="mf">350.0</span><span class="p">,</span> <span class="mf">1.013e5</span><span class="p">,</span> <span class="n">x</span><span class="p">))</span> <span class="o">&lt;</span> <span class="mf">1e-9</span>  <span class="c1"># True</span>
 </span></code></pre></div>
 <p>Don't use <code>phi_saturation</code> without <code>vapor="eos"</code>. The correction would then apply to the liquid but not to the vapor, and the phase split would get worse instead of better.</p>
+<p>A cubic equation has no vapor of a mixture that's far above its dew pressure, only a liquid, which the activity model describes already. There, the vapor keeps the fugacity coefficients from the highest pressure at which the equation still has one, so it can't be mistaken for the stable phase.</p>
 <h2 id="speed">Speed<a class="headerlink" href="#speed" title="Permanent link">&para;</a></h2>
 <p>Package methods compile once and then reuse the compiled code for new states and new parameter values. An activity model that JAX can't treat as a pytree runs without compilation, which is much slower. See <a href="../performance/">Performance</a>.</p>
 

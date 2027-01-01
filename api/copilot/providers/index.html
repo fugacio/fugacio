@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -4430,7 +4460,7 @@ actually construct a real provider.</p>
 tool results), <code>"max_tokens"</code> (cut off at the token cap), <code>"refusal"</code>
 (declined; its content is never an answer), <code>"pause_turn"</code> (paused; resend
 the conversation to resume), and <code>"stop_sequence"</code>. A provider passes any
-other value through unchanged.</p>
+other value through unchanged, and the agent loops treat it as an early stop.</p>
 
 
 
@@ -4984,8 +5014,9 @@ result quoting <code>raw</code> and <code>error</code>, so the model can resend 
             </td>
             <td>
               <div class="doc-md-description">
-                <p>For an assistant turn, the opaque provider blocks
-(<span title="fugacio.copilot.llm.base.ChatResponse.provider_blocks"><code>ChatResponse.provider_blocks</code></span>) its provider echoes back verbatim.</p>
+                <p>For an assistant turn, the reply in its provider's own format
+(<span title="fugacio.copilot.llm.base.ChatResponse.provider_blocks"><code>ChatResponse.provider_blocks</code></span>). If there is one, the provider sends it back
+verbatim in place of <code>content</code> and <code>tool_<wbr>calls</code>.</p>
               </div>
             </td>
           </tr>
@@ -5448,10 +5479,9 @@ module docstring, or <code>None</code> when unknown.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Opaque provider content blocks (for example, Anthropic
-<code>thinking</code> and <code>redacted_<wbr>thinking</code> blocks) that must be echoed
-verbatim when this reply is replayed; pass them to
-<a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.llm.base.Message.assistant" href="#fugacio.copilot.llm.base.Message.assistant"><code>Message.assistant</code></a>.</p>
+                <p>The reply in the provider's own format, for a provider that
+needs it back unchanged, such as Anthropic with its thinking blocks. Pass
+it to <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.llm.base.Message.assistant" href="#fugacio.copilot.llm.base.Message.assistant"><code>Message.assistant</code></a>.</p>
               </div>
             </td>
           </tr>
@@ -5662,7 +5692,7 @@ their own API and parse the reply into a <a class="autorefs autorefs-internal fg
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>temperature</code>
+                <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.registry.temperature" href="../tools/#fugacio.copilot.registry.temperature"><code>temperature</code></a>
             </td>
             <td>
                   <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a> | None</code>
@@ -5749,6 +5779,60 @@ parameter, which models that reject sampling parameters require.</p>
         <p>Wrap engine tool schemas in OpenAI's <code>{"type": "function", ...}</code> envelope.</p>
 
 
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>schemas</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a>[<span title="fugacio.copilot.llm.base.JsonDict">JsonDict</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The engine's tool schemas.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#list">list</a>[<span title="fugacio.copilot.llm.base.JsonDict">JsonDict</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>One tool per schema.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
     </div>
 
 </div>
@@ -5769,6 +5853,60 @@ parameter, which models that reject sampling parameters require.</p>
     <div class="doc doc-contents ">
 
         <p>Map engine tool schemas to Anthropic's <code>{"name", "description", "input_schema"}</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>schemas</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a>[<span title="fugacio.copilot.llm.base.JsonDict">JsonDict</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The engine's tool schemas.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#list">list</a>[<span title="fugacio.copilot.llm.base.JsonDict">JsonDict</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>One tool per schema.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5799,13 +5937,12 @@ parameter, which models that reject sampling parameters require.</p>
 <p>Translates the neutral <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.llm.base.Message" href="#fugacio.copilot.llm.base.Message"><code>Message</code></a> / tool schemas to Anthropic's Messages format:
 the system prompt is hoisted to the top-level argument, the tool results that
 answer one assistant turn travel together in a single user message of
-<code>tool_result</code> blocks, and each replayed assistant turn leads with its
-<code>thinking</code> / <code>redacted_thinking</code> blocks, verbatim, before its text and
-<code>tool_use</code> blocks. Replies are parsed back with their stop reason. The
+<code>tool_result</code> blocks, and each assistant turn goes back with the blocks it came
+with, thinking included, in their order. Replies are parsed back with their stop reason. The
 <code>anthropic</code> SDK is imported lazily, so importing this module never requires
 the dependency; install it with the <code>llm</code> extra.</p>
 <p>Recent Claude models, including the default Claude Opus 5, reject sampling
-parameters, so the provider sends <code>temperature</code> only when a caller passes
+parameters, so the provider sends <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.registry.temperature" href="../tools/#fugacio.copilot.registry.temperature"><code>temperature</code></a> only when a caller passes
 one. By default it also enables
 Anthropic's server-side refusal fallbacks: when a model's safety classifiers
 decline a request, the API reruns it on Anthropic's recommended fallback model
@@ -6129,7 +6266,7 @@ top-level system prompt.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>temperature</code>
+                <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.registry.temperature" href="../tools/#fugacio.copilot.registry.temperature"><code>temperature</code></a>
             </td>
             <td>
                   <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a> | None</code>
@@ -6236,7 +6373,7 @@ wire format and parses tool calls and the finish reason back out. The
 <code>openai</code> SDK is imported lazily inside the constructor, so importing this
 module never requires the dependency; install it with the <code>llm</code> extra.</p>
 <p>The provider caps output with <code>max_completion_tokens</code> (reasoning models
-reject <code>max_tokens</code>) and sends <code>temperature</code> only when a caller passes one.
+reject <code>max_tokens</code>) and sends <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.registry.temperature" href="../tools/#fugacio.copilot.registry.temperature"><code>temperature</code></a> only when a caller passes one.
 Tool arguments that aren't a valid JSON object don't raise: they come back as a
 <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.llm.base.ToolCall.invalid" href="#fugacio.copilot.llm.base.ToolCall.invalid"><code>ToolCall.invalid</code></a> call, which the agent loops answer with an error result so
 the model can resend it.</p>
@@ -6486,7 +6623,7 @@ the model can resend it.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>temperature</code>
+                <a class="autorefs autorefs-internal fg-api" title="fugacio.copilot.registry.temperature" href="../tools/#fugacio.copilot.registry.temperature"><code>temperature</code></a>
             </td>
             <td>
                   <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a> | None</code>

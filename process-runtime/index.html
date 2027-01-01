@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -3753,7 +3783,7 @@
 
 <h1 id="process-runtime">Process runtime<a class="headerlink" href="#process-runtime" title="Permanent link">&para;</a></h1>
 <p class="fg-lede">Flowsheets, saved cases, the command line, and the copilot all run on the same engine. This page explains what it does, for readers who want to extend it or get the most speed out of it.</p>
-<p>You don't need any of this to use Fugacio. Start with <a href="../flowsheeting/">Flowsheeting</a>.</p>
+<p>You don't need any of this to use Fugacio. Start with <a href="../flowsheeting/">Flowsheets and recycles</a>.</p>
 <h2 id="a-process-is-a-graph">A process is a graph<a class="headerlink" href="#a-process-is-a-graph" title="Permanent link">&para;</a></h2>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.graph.ProcessGraph" href="../api/sim/flowsheet/#fugacio.sim.graph.ProcessGraph"><code>ProcessGraph</code></a> holds units connected by named streams. It checks that every stream has one source and that every input exists. It then finds the groups of units that depend on each other and picks the streams to tear.</p>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.graph.CompiledGraph" href="../api/sim/flowsheet/#fugacio.sim.graph.CompiledGraph"><code>CompiledGraph</code></a> adds the numerical layout: which components each stream carries, and which unit outputs depend on which inputs. It holds no operating point. Feeds, parameters, and property packages all remain inputs, so changing them doesn't trigger a recompile.</p>
@@ -3781,10 +3811,10 @@ x_{\text{out}} - \mathrm{unit}(x_{\text{in}}, p) = 0
 </span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">inputs</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;cold&quot;</span><span class="p">,),</span> <span class="n">outputs</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;gas&quot;</span><span class="p">,</span> <span class="s2">&quot;liquid&quot;</span><span class="p">),</span>
 </span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="p">)</span>
 </span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>
-</span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a><span class="n">fs</span><span class="o">.</span><span class="n">solve</span><span class="p">({</span><span class="s2">&quot;t&quot;</span><span class="p">:</span> <span class="mf">250.0</span><span class="p">},</span> <span class="n">strategy</span><span class="o">=</span><span class="s2">&quot;sequential&quot;</span><span class="p">)[</span><span class="s2">&quot;liquid&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">total</span>    <span class="c1"># 37.41 mol/s</span>
-</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a><span class="n">fs</span><span class="o">.</span><span class="n">solve</span><span class="p">({</span><span class="s2">&quot;t&quot;</span><span class="p">:</span> <span class="mf">250.0</span><span class="p">},</span> <span class="n">strategy</span><span class="o">=</span><span class="s2">&quot;simultaneous&quot;</span><span class="p">)[</span><span class="s2">&quot;liquid&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">total</span>  <span class="c1"># 37.41 mol/s</span>
+</span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a><span class="n">fs</span><span class="o">.</span><span class="n">solve</span><span class="p">({</span><span class="s2">&quot;t&quot;</span><span class="p">:</span> <span class="mf">250.0</span><span class="p">},</span> <span class="n">strategy</span><span class="o">=</span><span class="s2">&quot;sequential&quot;</span><span class="p">)[</span><span class="s2">&quot;liquid&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">total</span>    <span class="c1"># 36.97 mol/s</span>
+</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a><span class="n">fs</span><span class="o">.</span><span class="n">solve</span><span class="p">({</span><span class="s2">&quot;t&quot;</span><span class="p">:</span> <span class="mf">250.0</span><span class="p">},</span> <span class="n">strategy</span><span class="o">=</span><span class="s2">&quot;simultaneous&quot;</span><span class="p">)[</span><span class="s2">&quot;liquid&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">total</span>  <span class="c1"># 36.97 mol/s</span>
 </span></code></pre></div>
-<p><strong>Sequential</strong>, the default, runs the units in order and iterates on each group that contains a recycle. It uses Broyden's method unless you choose <a href="../flowsheeting/#tear-methods">another</a>.</p>
+<p><strong>Sequential</strong>, the default, runs the units in order and iterates on each group that contains a recycle. It uses Anderson acceleration unless you choose <a href="../flowsheeting/#tear-methods">another</a>.</p>
 <p><strong>Simultaneous</strong> starts from one pass through the units. It then applies Newton's method to all the connections at once, and shortens any step that doesn't reduce the error.</p>
 <p>Both satisfy the same equations and have the same derivatives. In a saved case, they're called <code>sequential</code> and <code>eo</code>.</p>
 <p>An ordinary solve iterates in Python and calls the compiled code of each unit. That way, a recycle iteration never compiles the whole plant as one program. If you wrap the solve in <code>jax.jit</code>, JAX does compile it as a whole, which can take a long time for a plant with columns.</p>

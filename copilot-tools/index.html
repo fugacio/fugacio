@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -3862,13 +3892,13 @@
 
 
 <h1 id="copilot-tools">Copilot tools<a class="headerlink" href="#copilot-tools" title="Permanent link">&para;</a></h1>
-<p class="fg-lede">The <a href="../copilot/">design copilot</a> exposes 67 tools to a language model. Each takes JSON, runs a deterministic calculation, and returns JSON.</p>
+<p class="fg-lede">The <a href="../copilot/">design copilot</a> exposes 68 tools to a language model. Each takes JSON, runs a deterministic calculation, and returns JSON.</p>
 <p>You can call any of them yourself:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.copilot</span><span class="w"> </span><span class="kn">import</span> <span class="n">call_tool</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">call_tool</span><span class="p">(</span><span class="s2">&quot;saturation_pressure&quot;</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;component&quot;</span><span class="p">:</span> <span class="s2">&quot;propane&quot;</span><span class="p">,</span> <span class="s2">&quot;temperature&quot;</span><span class="p">:</span> <span class="mf">300.0</span><span class="p">})</span>
 </span></code></pre></div>
-<p>A question mark after an argument means it's optional. <code>tool_schemas()</code> returns the complete JSON schema of every tool, including types and allowed values. During a design study, <code>run_design_agent</code> offers a separate set of tools instead of these, which works on a <a href="../process-cases/#accountable-copilot">saved workspace</a>.</p>
+<p>A question mark after an argument means it's optional. <code>tool_schemas()</code> returns the complete JSON schema of every tool, including units, types, and allowed values. A call with an argument that the schema doesn't list is refused, so a misspelled one can't be ignored. During a design study, <code>run_design_agent</code> offers a separate set of tools instead of these, which works on a <a href="../process-cases/#accountable-copilot">saved workspace</a>.</p>
 <h2 id="components-and-properties">Components and properties<a class="headerlink" href="#components-and-properties" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -3881,12 +3911,12 @@
 <tbody>
 <tr>
 <td><code>list_<wbr>components</code></td>
-<td>List the components available in the Fugacio database.</td>
-<td>None</td>
+<td>List the components in the Fugacio database, by name.</td>
+<td><code>contains</code>?</td>
 </tr>
 <tr>
 <td><code>component_<wbr>properties</code></td>
-<td>Look up critical constants and basic properties of one component.</td>
+<td>Look up the formula, molar mass, critical constants, boiling point, and dipole moment of one component.</td>
 <td><code>component</code></td>
 </tr>
 <tr>
@@ -3901,12 +3931,12 @@
 </tr>
 <tr>
 <td><code>saturation_<wbr>pressure</code></td>
-<td>Compute the pure-component saturation pressure (Pa) at a temperature.</td>
+<td>Saturation pressure (Pa) of a pure component at a temperature below its critical one, from a correlation of its vapor pressure. source says which one.</td>
 <td><code>component</code>, <code>temperature</code></td>
 </tr>
 <tr>
 <td><code>bubble_<wbr>pressure</code></td>
-<td>Bubble-point pressure and vapor composition of a liquid mixture.</td>
+<td>Bubble-point pressure and vapor composition of a liquid mixture, from Peng-Robinson.</td>
 <td><code>components</code>, <code>x</code>, <code>temperature</code></td>
 </tr>
 </tbody>
@@ -3923,28 +3953,28 @@
 <tbody>
 <tr>
 <td><code>steam_<wbr>state</code></td>
-<td>IAPWS-95 steam tables: resolve a water/steam state from pressure plus exactly one of temperature (K), quality (0-1), enthalpy (kJ/kg) or entropy (kJ/kg/K). Returns density, h, s, cp, speed of sound, quality and (single-phase) IAPWS viscosity/conductivity. Reference-grade accuracy, identical to REFPROP/CoolProp.</td>
-<td><code>pressure</code>, <code>temperature</code>?, <code>quality</code>?, <code>enthalpy_<wbr>kj_<wbr>kg</code>?, <code>entropy_<wbr>kj_<wbr>kg_<wbr>k</code>?</td>
+<td>IAPWS-95 steam tables: resolve a water or steam state from the pressure and exactly one of temperature, quality, enthalpy, or entropy. Returns density, h, s, cp, speed of sound, quality, and, for one phase, viscosity and thermal conductivity. Enthalpy and entropy are zero for saturated liquid at the triple point.</td>
+<td><code>pressure</code>, <code>temperature</code>?, <code>quality</code>?, <code>enthalpy</code>?, <code>entropy</code>?</td>
 </tr>
 <tr>
 <td><code>reference_<wbr>fluid_<wbr>state</code></td>
-<td>Reference multiparameter-<abbr title="Equation of state">EOS</abbr> (REFPROP-class) single-phase state for a pure fluid at (T, P): density, Z, h, s, cp, cv, speed of sound. Available fluids include water/steam, CO2, ammonia, light hydrocarbons (methane..octane), H2, N2, O2, Ar, refrigerants (R134a, R32, R1234yf). Use steam_state for two-phase water.</td>
+<td>Reference-grade (multiparameter equation of state) single-phase state of a pure fluid at (T, P): density, Z, h, s, cp, cv, and speed of sound. Use steam_state for two-phase water.</td>
 <td><code>fluid</code>, <code>temperature</code>, <code>pressure</code></td>
 </tr>
 <tr>
 <td><code>reference_<wbr>saturation</code></td>
-<td>Reference-<abbr title="Equation of state">EOS</abbr> vapor-liquid saturation state of a pure fluid at a temperature or a pressure (exactly one): psat/Tsat, phase densities, latent heat, surface tension. Solved from the <abbr title="Equation of state">EOS</abbr> by a Maxwell construction, not an Antoine fit.</td>
+<td>Reference-grade vapor-liquid saturation state of a pure fluid at a temperature or a pressure (exactly one): the other one, both densities, latent heat, and surface tension.</td>
 <td><code>fluid</code>, <code>temperature</code>?, <code>pressure</code>?</td>
 </tr>
 <tr>
 <td><code>steam_<wbr>utility_<wbr>requirements</code></td>
-<td>Size a heating/cooling utility for a duty on real IAPWS-95 water: steam mass flow at the lp/mp/hp header (real latent heat at pressure) or cooling-water circulation, plus the priced annual cost. Accepts duties of either sign.</td>
+<td>Size a heating or cooling utility for a duty on real (IAPWS-95) water: the steam flow from the 5 bar (lp), 11 bar (mp), or 42 bar (hp) header, or the cooling-water flow from 303 to 318 K, plus the annual cost.</td>
 <td><code>duty</code>, <code>utility</code>, <code>hours_<wbr>per_<wbr>year</code>?</td>
 </tr>
 <tr>
 <td><code>steam_<wbr>turbine</code></td>
-<td>Expand steam through a turbine (IAPWS-95): shaft power from an isentropic-efficiency expansion, with wet-outlet quality from the two-phase dome logic. The workhorse of Rankine-cycle and letdown-train design.</td>
-<td><code>mass_<wbr>flow_<wbr>kg_<wbr>s</code>, <code>inlet_<wbr>pressure_<wbr>pa</code>, <code>inlet_<wbr>temperature_<wbr>k</code>, <code>outlet_<wbr>pressure_<wbr>pa</code>, <code>isentropic_<wbr>efficiency</code>?</td>
+<td>Expand superheated steam through a turbine (IAPWS-95): shaft power, outlet temperature, and the quality of a wet outlet, from an isentropic efficiency.</td>
+<td><code>mass_<wbr>flow</code>, <code>pressure</code>, <code>temperature</code>, <code>pressure_<wbr>out</code>, <code>efficiency</code>?</td>
 </tr>
 </tbody>
 </table>
@@ -3960,42 +3990,47 @@
 <tbody>
 <tr>
 <td><code>activity_<wbr>coefficients</code></td>
-<td>Liquid-phase activity coefficients (non-ideality) at a composition and temperature using <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr>/UNIQUAC (curated) or UNIFAC/Dortmund (predictive).</td>
+<td>Activity coefficients of a liquid mixture at a composition and temperature.</td>
 <td><code>components</code>, <code>x</code>, <code>temperature</code>, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>vle_<wbr>diagram</code></td>
-<td>Binary P-x-y (fixed T) or T-x-y (fixed P) phase-envelope data from a gamma-phi model; returns the liquid x1, vapor y1, and P or T arrays.</td>
-<td><code>components</code>, <code>method</code>?, <code>kind</code>?, <code>temperature</code>?, <code>pressure</code>?, <code>points</code>?</td>
+<td>Vapor-liquid diagram of a binary: P-x-y at a fixed temperature, or T-x-y at a fixed pressure. Returns the liquid x1, the vapor y1, and the pressures or temperatures. Two liquids show as a flat part of the bubble curve.</td>
+<td><code>components</code>, <code>method</code>?, <code>kind</code>?, <code>temperature</code>?, <code>pressure</code>?, <code>points</code>?, <code>t_min</code>?, <code>t_max</code>?</td>
 </tr>
 <tr>
 <td><code>find_<wbr>azeotrope</code></td>
-<td>Locate a binary azeotrope (where vapor = liquid composition) at a fixed temperature or pressure; reports whether one exists and its composition.</td>
-<td><code>components</code>, <code>method</code>?, <code>temperature</code>?, <code>pressure</code>?</td>
+<td>Find the azeotrope of a binary at a fixed temperature or pressure (exactly one), or report that there is none. If it's heterogeneous, the liquid is two liquids, x_azeotrope is their overall composition, and a decanter can cross it.</td>
+<td><code>components</code>, <code>method</code>?, <code>temperature</code>?, <code>pressure</code>?, <code>t_min</code>?, <code>t_max</code>?</td>
 </tr>
 <tr>
 <td><code>liquid_<wbr>liquid_<wbr>split</code></td>
-<td>Test a liquid mixture for a miscibility gap and, if it splits, return the two conjugate liquid compositions and phase fractions (decanter design).</td>
+<td>Test whether a liquid splits in two, and if so, return the fraction and composition of both liquids. decanter gives streams and the duty.</td>
 <td><code>components</code>, <code>z</code>, <code>temperature</code>, <code>method</code>?</td>
 </tr>
 <tr>
+<td><code>decanter</code></td>
+<td>Separate a stream into two liquids; returns both product streams and the heat duty. liquid_I is richer in the first component. Fails if a product would boil.</td>
+<td><code>components</code>, <code>z</code>, <code>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>t_out</code>?, <code>method</code>?</td>
+</tr>
+<tr>
 <td><code>three_<wbr>phase_<wbr>flash</code></td>
-<td>Vapor-liquid-liquid (V-L-L) flash for heterogeneous systems; returns the vapor and two liquid phases with their fractions and compositions.</td>
-<td><code>components</code>, <code>z</code>, <code>temperature</code>, <code>pressure</code>, <code>method</code>?</td>
+<td>Vapor-liquid-liquid flash of a heterogeneous mixture; returns the fraction and composition of the vapor and of both liquids.</td>
+<td><code>components</code>, <code>z</code>, <code>temperature</code>, <code>pressure</code>, <code>flow</code>?, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>residue_<wbr>curve_<wbr>map</code></td>
-<td>Ternary residue-curve map at fixed pressure: simple-distillation liquid paths (and their boiling temperatures) used to sequence distillation and spot distillation boundaries. Defaults to predictive UNIFAC.</td>
+<td>Residue-curve map of a ternary at a fixed pressure: the paths of the liquid in a simple still, with their boiling temperatures. It shows distillation boundaries and helps to sequence columns.</td>
 <td><code>components</code>, <code>pressure</code>, <code>method</code>?, <code>starts</code>?, <code>steps</code>?, <code>t_min</code>?, <code>t_max</code>?</td>
 </tr>
 <tr>
 <td><code>solvent_<wbr>screening</code></td>
-<td>Rank candidate solvents for a solute by the solute's infinite-dilution activity coefficient (lower = more soluble); predictive UNIFAC by default.</td>
+<td>Rank solvents for a solute by the solute's activity coefficient at infinite dilution: the lower it is, the stronger the affinity.</td>
 <td><code>solute</code>, <code>solvents</code>, <code>temperature</code>?, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>fit_<wbr>activity_<wbr>parameters</code></td>
-<td>Regress binary <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> interaction parameters (b12, b21) to measured bubble-pressure data by differentiable least squares; returns the fit.</td>
+<td>Fit the two <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> parameters of a binary to measured bubble pressures by least squares; returns the parameters and the root-mean-square error.</td>
 <td><code>components</code>, <code>x1</code>, <code>temperature</code>, <code>bubble_<wbr>pressure</code>, <code>alpha</code>?</td>
 </tr>
 </tbody>
@@ -4012,27 +4047,27 @@
 <tbody>
 <tr>
 <td><code>saft_<wbr>flash</code></td>
-<td>Isothermal-isobaric vapor-liquid flash on the PC-SAFT equation of state (the molecular-based method preferred for associating fluids such as water and alcohols). Returns the vapor fraction and the liquid/vapor compositions and K-values.</td>
+<td>Vapor-liquid flash at a temperature and pressure with PC-SAFT, the molecular-based equation of state for associating fluids such as water and alcohols. Returns the vapor fraction, both compositions, and the K-values. The result isn't tested for a second liquid.</td>
 <td><code>components</code>, <code>z</code>, <code>temperature</code>, <code>pressure</code></td>
 </tr>
 <tr>
 <td><code>saft_<wbr>density</code></td>
-<td>Molar and mass density and the compressibility factor of a mixture from PC-SAFT on a chosen phase branch ('liquid', 'vapor', or 'stable').</td>
+<td>Molar and mass density and the compressibility factor of a mixture from PC-SAFT. Fails if you ask for a phase that doesn't exist at the state.</td>
 <td><code>components</code>, <code>x</code>, <code>temperature</code>, <code>pressure</code>?, <code>phase</code>?</td>
 </tr>
 <tr>
 <td><code>saft_<wbr>saturation_<wbr>pressure</code></td>
-<td>Pure-component saturation (vapor) pressure from PC-SAFT by equifugacity. A Wilson estimate seeds the solve when no guess is given.</td>
+<td>Saturation pressure of a pure component from PC-SAFT.</td>
 <td><code>component</code>, <code>temperature</code>, <code>pressure_<wbr>guess</code>?</td>
 </tr>
 <tr>
 <td><code>saft_<wbr>bubble_<wbr>pressure</code></td>
-<td>Bubble-point pressure and incipient-vapor composition of a liquid mixture from PC-SAFT at a fixed temperature.</td>
+<td>Bubble-point pressure of a liquid mixture, and the composition of its first vapor, from PC-SAFT.</td>
 <td><code>components</code>, <code>x</code>, <code>temperature</code></td>
 </tr>
 <tr>
 <td><code>saft_<wbr>residual_<wbr>enthalpy</code></td>
-<td>Residual (departure) molar enthalpy, entropy and heat capacity, plus the compressibility factor, of a mixture from PC-SAFT on a phase branch.</td>
+<td>Residual molar enthalpy, entropy, and heat capacity (real fluid minus ideal gas at the same temperature and pressure) and the compressibility factor from PC-SAFT. Fails if you ask for a phase that doesn't exist at the state.</td>
 <td><code>components</code>, <code>x</code>, <code>temperature</code>, <code>pressure</code>, <code>phase</code>?</td>
 </tr>
 </tbody>
@@ -4049,43 +4084,43 @@
 <tbody>
 <tr>
 <td><code>flash_<wbr>drum</code></td>
-<td>Isothermal-isobaric flash of a feed; returns vapor/liquid products.</td>
+<td>Vapor-liquid flash of a feed at a temperature and pressure; returns the vapor fraction and the flow and composition of both products. Fails if the result isn't a stable equilibrium, such as when a second liquid forms.</td>
 <td><code>components</code>, <code>z</code>, <code>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>heat_<wbr>exchanger</code></td>
-<td>Heat or cool a stream. Provide exactly one of t_out (target outlet temperature, K) or duty (signed heat added, W); returns the other.</td>
+<td>Heat or cool a stream. Give exactly one of t_out (outlet temperature) and duty (heat added, negative for cooling); returns the other.</td>
 <td><code>components</code>, <code>z</code>, <code>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>t_out</code>?, <code>duty</code>?, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>two_<wbr>sided_<wbr>heat_<wbr>exchanger</code></td>
-<td>Countercurrent (or parallel) two-stream exchanger with rigorous enthalpy curves on both sides. Give exactly one closing spec: duty (W), t_hot_out, t_cold_out, min_approach (K), or ua (W/K). Returns duty, UA, <abbr title="Log-mean temperature difference">LMTD</abbr>, approaches, both outlets, and the T-Q curves. Each side may use its own method (e.g. iapws for steam, nrtl for aqueous).</td>
+<td>Exchanger between a hot and a cold stream with rigorous enthalpy curves on both sides. Give exactly one of duty, t_hot_out, t_cold_out, min_approach, and ua. Returns duty, UA, <abbr title="Log-mean temperature difference">LMTD</abbr>, approaches, both outlets, and the temperature curves. Each side may use its own method, such as iapws for steam and nrtl for an aqueous mixture.</td>
 <td><code>hot_<wbr>components</code>, <code>hot_z</code>, <code>hot_flow</code>, <code>hot_<wbr>temperature</code>, <code>hot_<wbr>pressure</code>, <code>cold_<wbr>components</code>, <code>cold_z</code>, <code>cold_<wbr>flow</code>, <code>cold_<wbr>temperature</code>, <code>cold_<wbr>pressure</code>, <code>duty</code>?, <code>t_<wbr>hot_<wbr>out</code>?, <code>t_<wbr>cold_<wbr>out</code>?, <code>min_<wbr>approach</code>?, <code>ua</code>?, <code>zones</code>?, <code>flow</code>?, <code>hot_<wbr>method</code>?, <code>cold_<wbr>method</code>?</td>
 </tr>
 <tr>
 <td><code>compressor</code></td>
-<td>Isentropic-efficiency compressor or turbine. Set machine='turbine' to expand; returns outlet temperature and shaft work.</td>
-<td><code>components</code>, <code>z</code>, <code>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>pressure_<wbr>out</code>, <code>efficiency</code>?, <code>machine</code>?</td>
+<td>Compressor, or turbine with machine='turbine', with an isentropic efficiency; returns the outlet temperature and the shaft work (positive into a compressor, negative out of a turbine).</td>
+<td><code>components</code>, <code>z</code>, <code>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>pressure_<wbr>out</code>, <code>efficiency</code>?, <code>machine</code>?, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>pump</code></td>
-<td>Pump an incompressible liquid to a higher pressure; returns work and outlet T.</td>
-<td><code>components</code>, <code>z</code>, <code>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>pressure_<wbr>out</code>, <code>efficiency</code>?</td>
+<td>Pump a liquid to a higher pressure; returns the shaft work and the outlet temperature. Fails if the feed holds vapor.</td>
+<td><code>components</code>, <code>z</code>, <code>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>pressure_<wbr>out</code>, <code>efficiency</code>?, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>valve</code></td>
-<td>Isenthalpic (Joule-Thomson) pressure letdown; returns the outlet temperature.</td>
-<td><code>components</code>, <code>z</code>, <code>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>pressure_<wbr>out</code></td>
+<td>Isenthalpic (Joule-Thomson) letdown to a lower pressure; returns the outlet temperature.</td>
+<td><code>components</code>, <code>z</code>, <code>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>pressure_<wbr>out</code>, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>flash_<wbr>sensitivity</code></td>
-<td>Exact sensitivities of an isothermal-isobaric flash to temperature and pressure, differentiated straight through the equation-of-state phase equilibrium (autodiff, not finite differences).</td>
-<td><code>components</code>, <code>z</code>, <code>flow</code>, <code>temperature</code>, <code>pressure</code></td>
+<td>Exact derivatives of a flash's vapor fraction and vapor flow with respect to temperature and pressure, by automatic differentiation.</td>
+<td><code>components</code>, <code>z</code>, <code>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>optimize_<wbr>flash_<wbr>temperature</code></td>
-<td>Gradient-based solve for the flash temperature (K) that hits a target vapor fraction, differentiating the equilibrium flash.</td>
-<td><code>components</code>, <code>z</code>, <code>pressure</code>, <code>target_<wbr>vapor_<wbr>fraction</code></td>
+<td>Find the flash temperature that gives a mixture a target vapor fraction at a fixed pressure.</td>
+<td><code>components</code>, <code>z</code>, <code>pressure</code>, <code>target_<wbr>vapor_<wbr>fraction</code>, <code>t_min</code>?, <code>t_max</code>?, <code>method</code>?</td>
 </tr>
 </tbody>
 </table>
@@ -4101,28 +4136,28 @@
 <tbody>
 <tr>
 <td><code>shortcut_<wbr>distillation</code></td>
-<td>Fenske-Underwood-Gilliland shortcut design from key recoveries: returns minimum stages, minimum reflux, actual stages, and feed location.</td>
-<td><code>components</code>, <code>z</code>, <code>feed_<wbr>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>light_<wbr>key</code>, <code>heavy_<wbr>key</code>, <code>lk_<wbr>recovery</code>?, <code>hk_<wbr>recovery</code>?, <code>q</code>?</td>
+<td>Fenske-Underwood-Gilliland shortcut design from the recoveries of two key components: minimum stages, minimum reflux, stages at 1.3 times the minimum reflux, and the feed location. The volatilities are those at the given temperature, so choose one near the feed's boiling point.</td>
+<td><code>components</code>, <code>z</code>, <code>feed_<wbr>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>light_<wbr>key</code>, <code>heavy_<wbr>key</code>, <code>lk_<wbr>recovery</code>?, <code>hk_<wbr>recovery</code>?, <code>q</code>?, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>rigorous_<wbr>distillation</code></td>
-<td>Rigorous multistage column: simultaneous-correction <abbr title="Material balance, equilibrium, summation, and heat balance: the equations of a column stage">MESH</abbr> (Naphtali-Sandholm) with full stage energy balances and the chosen property package; returns product streams, stage temperature and flow profiles, and column duties.</td>
-<td><code>components</code>, <code>z</code>, <code>feed_<wbr>flow</code>, <code>feed_<wbr>temperature</code>, <code>pressure</code>, <code>n_stages</code>, <code>feed_<wbr>stage</code>, <code>reflux</code>, <code>distillate_<wbr>rate</code>, <code>condenser</code>?, <code>efficiency</code>?, <code>method</code>?</td>
+<td>Rigorous multistage column with energy balances on every stage, at a given reflux ratio and distillate rate, with an optional side product; returns the products, the duties, and the profiles from the condenser down.</td>
+<td><code>components</code>, <code>z</code>, <code>feed_<wbr>flow</code>, <code>feed_<wbr>temperature</code>, <code>pressure</code>, <code>n_stages</code>, <code>feed_<wbr>stage</code>, <code>reflux</code>, <code>distillate_<wbr>rate</code>, <code>condenser</code>?, <code>efficiency</code>?, <code>side_<wbr>draw_<wbr>stage</code>?, <code>side_<wbr>draw_<wbr>rate</code>?, <code>side_<wbr>draw_<wbr>phase</code>?, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>absorber</code></td>
-<td>Countercurrent absorber (no condenser or reboiler): gas enters the bottom stage, lean solvent the top; returns treated gas, rich solvent, the fraction of each component absorbed, and the stage temperatures.</td>
+<td>Countercurrent absorber without a condenser or reboiler: gas enters the bottom stage and lean solvent the top one. Returns the treated gas, the rich solvent, the fraction absorbed of each component in the gas (null if it isn't in the gas, negative if the solvent gives some off), and the stage temperatures from the top. For a water scrubber, which dissolves a gas such as CO2 or H2S in water, set method to henry.</td>
 <td><code>components</code>, <code>gas_z</code>, <code>gas_flow</code>, <code>gas_<wbr>temperature</code>, <code>solvent_<wbr>z</code>, <code>solvent_<wbr>flow</code>, <code>solvent_<wbr>temperature</code>, <code>pressure</code>, <code>n_stages</code>, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>optimize_<wbr>column_<wbr>reflux</code></td>
-<td>Reflux ratio that achieves a target distillate purity of the light key, imposed directly as a specification of the rigorous <abbr title="Material balance, equilibrium, summation, and heat balance: the equations of a column stage">MESH</abbr> column.</td>
+<td>Reflux ratio that gives the distillate a target purity of the light key, at a fixed distillate rate, from the rigorous column.</td>
 <td><code>components</code>, <code>z</code>, <code>feed_<wbr>flow</code>, <code>feed_<wbr>temperature</code>, <code>pressure</code>, <code>n_stages</code>, <code>feed_<wbr>stage</code>, <code>distillate_<wbr>rate</code>, <code>light_<wbr>key</code>, <code>target_<wbr>purity</code>, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>size_<wbr>column</code></td>
-<td>Size a distillation column: diameter from the Souders-Brown flooding velocity, height from the stage count, then cost the shell (vessel) and trays.</td>
-<td><code>vapor_<wbr>molar_<wbr>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>n_stages</code>, <code>molar_<wbr>mass</code>?, <code>liquid_<wbr>density</code>?, <code>pressure_<wbr>barg</code>?, <code>material</code>?</td>
+<td>Size a tray column from its vapor load (diameter at 80% of flooding, height with 0.6 m between trays) and cost the shell, for the wall that the pressure needs, and one sieve tray for each stage.</td>
+<td><code>vapor_<wbr>molar_<wbr>flow</code>, <code>temperature</code>, <code>pressure</code>, <code>n_stages</code>, <code>molar_<wbr>mass</code>, <code>liquid_<wbr>density</code>?, <code>material</code>?</td>
 </tr>
 </tbody>
 </table>
@@ -4138,27 +4173,27 @@
 <tbody>
 <tr>
 <td><code>heat_<wbr>of_<wbr>reaction</code></td>
-<td>Standard enthalpy, entropy and Gibbs energy of reaction and the equilibrium constant K(T) for a reaction equation, from ideal-gas formation data (e.g. 'nitrogen + 3 hydrogen = 2 ammonia').</td>
+<td>Standard enthalpy, entropy, and Gibbs energy of a reaction, and its equilibrium constant, from ideal-gas formation data.</td>
 <td><code>equation</code>, <code>components</code>, <code>temperature</code>?</td>
 </tr>
 <tr>
 <td><code>reaction_<wbr>equilibrium</code></td>
-<td>Gas-phase chemical-equilibrium composition for one or more reactions at (T, P) from a feed (moles). Use basis='phi' for <abbr title="Equation of state">EOS</abbr> fugacity corrections at high pressure.</td>
+<td>Gas-phase chemical equilibrium of one or more reactions at a fixed temperature and pressure. Use basis='phi' at high pressure.</td>
 <td><code>components</code>, <code>equations</code>, <code>n</code>, <code>temperature</code>, <code>pressure</code>, <code>basis</code>?</td>
 </tr>
 <tr>
 <td><code>reactor</code></td>
-<td>Single-reaction reactor with energy balance. mode='equilibrium' (equilibrium outlet), 'stoichiometric' (give conversion or extent), or 'cstr'/'pfr' (give power-law a, ea, orders and volume). Isothermal (t_out) returns duty; adiabatic=true returns the outlet temperature.</td>
-<td><code>components</code>, <code>equation</code>, <code>n</code>, <code>temperature</code>, <code>pressure</code>, <code>mode</code>?, <code>adiabatic</code>?, <code>t_out</code>?, <code>conversion</code>?, <code>extent</code>?, <code>a</code>?, <code>ea</code>?, <code>orders</code>?, <code>volume</code>?</td>
+<td>Reactor with an energy balance. mode='equilibrium' brings one or more reactions to equilibrium, 'stoichiometric' takes extents, or the conversion of one reaction, and 'cstr' and 'pfr' take one reaction with a, ea, orders, and volume. The outlet has the feed's temperature, or t_out, and the duty follows; with adiabatic=true, the outlet temperature follows.</td>
+<td><code>components</code>, <code>equations</code>, <code>n</code>, <code>temperature</code>, <code>pressure</code>, <code>mode</code>?, <code>adiabatic</code>?, <code>t_out</code>?, <code>conversion</code>?, <code>extents</code>?, <code>a</code>?, <code>ea</code>?, <code>orders</code>?, <code>volume</code>?, <code>phase</code>?, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>reactive_<wbr>flash</code></td>
-<td>Flash with simultaneous chemical and vapor-liquid equilibrium for a non-ideal (gamma-phi) liquid, e.g. esterification. Returns the V/L split, product compositions and the reaction extent.</td>
-<td><code>components</code>, <code>equation</code>, <code>n</code>, <code>temperature</code>, <code>pressure</code>, <code>method</code>?</td>
+<td>Flash at a fixed temperature and pressure with chemical equilibrium in a nonideal liquid, such as an esterification; returns both products and the extent.</td>
+<td><code>components</code>, <code>equations</code>, <code>n</code>, <code>temperature</code>, <code>pressure</code>, <code>method</code>?</td>
 </tr>
 <tr>
 <td><code>fit_<wbr>kinetics</code></td>
-<td>Fit Arrhenius parameters (pre-exponential A, activation energy Ea) to measured rate constants k(T) by exact log-linear least squares.</td>
+<td>Fit the Arrhenius constants A and Ea to rate constants measured at two temperatures or more, by least squares on ln k.</td>
 <td><code>temperature</code>, <code>rate_<wbr>constant</code></td>
 </tr>
 </tbody>
@@ -4175,27 +4210,27 @@
 <tbody>
 <tr>
 <td><code>equipment_<wbr>cost</code></td>
-<td>Turton purchased and installed (bare-module) cost of one equipment item. kind is one of ['heat_exchanger', 'pump', 'compressor', 'vessel', 'tray', 'fired_heater']; size is the capacity attribute (area m² for heat_exchanger/tray, power kW for pump/compressor, volume m³ for vessel, duty kW for fired_heater).</td>
+<td>Purchased and installed (bare-module) cost of one equipment item, by Turton's method. The size and its limits depend on the kind. heat_exchanger: area of 10 to 1000 m², up to 140 barg; pump: shaft power of 1 to 300 kW, up to 100 barg; compressor: fluid power of 450 to 3000 kW; vessel: volume of 0.3 to 520 m³, up to 320 barg; tray: area of one tray of 0.07 to 12.3 m²; fired_heater: duty of 1000 to 100,000 kW, up to 200 barg.</td>
 <td><code>kind</code>, <code>size</code>, <code>pressure_<wbr>barg</code>?, <code>material</code>?</td>
 </tr>
 <tr>
 <td><code>heat_<wbr>exchanger_<wbr>cost</code></td>
-<td>Size a heat exchanger from its duty, overall U and terminal temperature approaches (via the log-mean DT), then cost it (Turton).</td>
+<td>Size a heat exchanger from its duty, overall coefficient, and the temperature approach at each end (log-mean difference), then cost it by Turton's method.</td>
 <td><code>duty</code>, <code>u</code>, <code>dt_hot</code>, <code>dt_cold</code>, <code>pressure_<wbr>barg</code>?, <code>material</code>?</td>
 </tr>
 <tr>
 <td><code>utility_<wbr>cost</code></td>
-<td>Annual cost of a heating or cooling duty for a named utility (cooling_water, chilled_water, refrigeration, lp/mp/hp_steam, fired_heat, electricity).</td>
+<td>Annual cost of a heating or cooling duty from a named utility.</td>
 <td><code>duty</code>, <code>utility</code>, <code>hours_<wbr>per_<wbr>year</code>?</td>
 </tr>
 <tr>
 <td><code>annual_<wbr>cost</code></td>
-<td>Annualized capital and total annual cost (<abbr title="Total annualized cost">TAC</abbr> = CRF*CAPEX + OPEX) from a capital/operating split, interest rate and project life.</td>
+<td>Annualized capital and total annual cost (capital recovery factor times capital, plus operating cost).</td>
 <td><code>capex</code>, <code>opex</code>, <code>interest_<wbr>rate</code>?, <code>years</code>?</td>
 </tr>
 <tr>
 <td><code>net_<wbr>present_<wbr>value</code></td>
-<td>Net present value of a yearly cash-flow stream (index 0 is now).</td>
+<td>Net present value of yearly cash flows.</td>
 <td><code>cash_<wbr>flows</code>, <code>discount_<wbr>rate</code>?</td>
 </tr>
 </tbody>
@@ -4212,22 +4247,22 @@
 <tbody>
 <tr>
 <td><code>heat_<wbr>integration_<wbr>targets</code></td>
-<td>Compute pinch-analysis targets for a set of hot and cold process streams: the minimum hot/cold utility duties, the pinch temperatures, the maximum heat recovery, the minimum number of exchanger units, the heat-transfer area target, and the resulting capital and total annual cost. Streams give t_supply/t_target plus cp or duty.</td>
-<td><code>streams</code>, <code>dt_min</code>, <code>film_<wbr>coefficient</code>?, <code>hot_<wbr>utility</code>?, <code>cold_<wbr>utility</code>?</td>
+<td>Pinch-analysis targets of a set of streams, before any network is designed: the least heating and cooling, the pinch temperatures (null if there's no pinch), the heat recovered, the fewest units, the area, and the annual cost for 8000 hours a year with capital spread over 10 years at 10%.</td>
+<td><code>streams</code>, <code>dt_min</code>, <code>film_<wbr>coefficient</code>?, <code>hot_<wbr>utility</code>?, <code>cold_<wbr>utility</code>?, <code>area_<wbr>cost_<wbr>b</code>?, <code>area_<wbr>cost_<wbr>c</code>?</td>
 </tr>
 <tr>
 <td><code>composite_<wbr>curves</code></td>
-<td>Return the hot and cold composite curves and the grand composite curve (temperature-enthalpy data) for a set of process streams at a given minimum approach temperature: the diagrams behind utility selection and heat-recovery targeting.</td>
-<td><code>streams</code>, <code>dt_min</code>, <code>film_<wbr>coefficient</code>?, <code>points</code>?</td>
+<td>Hot and cold composite curves and the grand composite curve of a set of streams, as temperature and heat-flow points to connect with straight lines.</td>
+<td><code>streams</code>, <code>dt_min</code></td>
 </tr>
 <tr>
 <td><code>optimum_<wbr>dt_<wbr>min</code></td>
-<td>Find the minimum approach temperature that minimizes total annual cost (the capital-energy trade-off / supertargeting), returning the optimal dt_min and the utility, area, capital and cost breakdown there.</td>
-<td><code>streams</code>, <code>film_<wbr>coefficient</code>?, <code>dt_<wbr>min_<wbr>low</code>?, <code>dt_<wbr>min_<wbr>high</code>?, <code>hot_<wbr>utility</code>?, <code>cold_<wbr>utility</code>?</td>
+<td>Find the minimum approach temperature with the lowest total annual cost, the best trade between energy and exchanger area, with the targets there.</td>
+<td><code>streams</code>, <code>film_<wbr>coefficient</code>?, <code>dt_<wbr>min_<wbr>low</code>?, <code>dt_<wbr>min_<wbr>high</code>?, <code>hot_<wbr>utility</code>?, <code>cold_<wbr>utility</code>?, <code>area_<wbr>cost_<wbr>b</code>?, <code>area_<wbr>cost_<wbr>c</code>?</td>
 </tr>
 <tr>
 <td><code>heat_<wbr>exchanger_<wbr>network</code></td>
-<td>Synthesize a minimum-utility heat-exchanger network for the process streams by the pinch design method (tick-off with CP feasibility) and verify it: returns the exchangers (process matches, heaters, coolers) with their duties and areas, whether every approach respects dt_min, and whether the design hits the minimum-utility targets.</td>
+<td>Design a heat-exchanger network by the pinch design method and check it. Returns the exchangers, heaters (hot side HU), and coolers (cold side CU) with their duties, temperatures, and areas. A hot_fraction or cold_fraction below 1 means that the stream splits, and only that share of it goes through the unit. achieves_minimum_utilities says whether the design reaches the target.</td>
 <td><code>streams</code>, <code>dt_min</code>, <code>film_<wbr>coefficient</code>?</td>
 </tr>
 </tbody>
@@ -4244,43 +4279,43 @@
 <tbody>
 <tr>
 <td><code>identify_<wbr>fopdt</code></td>
-<td>Identify a first-order-plus-dead-time (<abbr title="First order plus dead time">FOPDT</abbr>) model K<em>exp(-L</em>s)/(tau*s+1) from a measured open-loop step response by differentiable least squares; returns gain, tau, dead time and the fit R².</td>
+<td>Fit a first-order-plus-dead-time model, K exp(-L s)/(tau s + 1), to the measured response to an input step at time zero; returns gain, time constant, dead time, and R².</td>
 <td><code>time</code>, <code>response</code>, <code>input_<wbr>step</code>?</td>
 </tr>
 <tr>
 <td><code>tune_pid</code></td>
-<td>Tune a <abbr title="Proportional-integral-derivative control">PID</abbr>/PI controller for an <abbr title="First order plus dead time">FOPDT</abbr> process by a named rule (<abbr title="Internal model control">IMC</abbr>/lambda, Ziegler-Nichols, Cohen-Coon, AMIGO), then simulate the closed loop and report overshoot, rise/settling time and <abbr title="Integral of absolute error">IAE</abbr>.</td>
+<td>Tune a PI or <abbr title="Proportional-integral-derivative control">PID</abbr> controller for a first-order-plus-dead-time process by a named rule, then simulate a setpoint step and report overshoot, rise and settling time, and the integral of the absolute error (<abbr title="Integral of absolute error">IAE</abbr>). The settling time is null if the loop never settles.</td>
 <td><code>gain</code>, <code>tau</code>, <code>dead_<wbr>time</code>, <code>rule</code>?, <code>controller</code>?, <code>tau_c</code>?, <code>setpoint</code>?, <code>output_<wbr>min</code>?, <code>output_<wbr>max</code>?</td>
 </tr>
 <tr>
 <td><code>closed_<wbr>loop_<wbr>response</code></td>
-<td>Simulate the setpoint-step (servo) response of an <abbr title="First order plus dead time">FOPDT</abbr> process under a <abbr title="Proportional-integral-derivative control">PID</abbr> controller with explicit gains (kc, tau_i, tau_d); returns the time/response/control trajectories and step metrics.</td>
-<td><code>gain</code>, <code>tau</code>, <code>dead_<wbr>time</code>, <code>kc</code>, <code>tau_i</code>?, <code>tau_d</code>?, <code>setpoint</code>?, <code>t_final</code>?, <code>points</code>?, <code>output_<wbr>min</code>?, <code>output_<wbr>max</code>?</td>
+<td>Simulate a setpoint step of a first-order-plus-dead-time process under a <abbr title="Proportional-integral-derivative control">PID</abbr> controller with the gains you give; returns the trajectories and the step metrics.</td>
+<td><code>gain</code>, <code>tau</code>, <code>dead_<wbr>time</code>, <code>kc</code>, <code>tau_i</code>?, <code>tau_d</code>?, <code>t_final</code>?, <code>points</code>?, <code>setpoint</code>?, <code>output_<wbr>min</code>?, <code>output_<wbr>max</code>?</td>
 </tr>
 <tr>
 <td><code>recommend_<wbr>pid_<wbr>tuning</code></td>
-<td>Compare the standard <abbr title="Proportional-integral-derivative control">PID</abbr> tuning rules on the same <abbr title="First order plus dead time">FOPDT</abbr> loop and recommend the one with the lowest closed-loop <abbr title="Integral of absolute error">IAE</abbr>; returns each candidate's gains and performance.</td>
+<td>Compare the standard tuning rules on the same process and recommend the one that settles with the lowest integral of the absolute error; returns the gains and performance of each.</td>
 <td><code>gain</code>, <code>tau</code>, <code>dead_<wbr>time</code>, <code>controller</code>?, <code>setpoint</code>?, <code>output_<wbr>min</code>?, <code>output_<wbr>max</code>?</td>
 </tr>
 <tr>
 <td><code>lqr_<wbr>design</code></td>
-<td>Infinite-horizon <abbr title="Linear-quadratic regulator">LQR</abbr> state-feedback gain u = -K x for a linear state-space model with state weight Q and input weight R (discrete by default; set continuous=true for continuous time). Returns the gain, the Riccati cost-to-go, the closed-loop poles and stability.</td>
+<td>Infinite-horizon <abbr title="Linear-quadratic regulator">LQR</abbr> state feedback u = -K x for a linear state-space model. Returns the gain, the Riccati cost-to-go, and the closed-loop poles (magnitudes in discrete time, real parts in continuous time).</td>
 <td><code>a</code>, <code>b</code>, <code>q</code>, <code>r</code>, <code>continuous</code>?</td>
 </tr>
 <tr>
 <td><code>kalman_<wbr>design</code></td>
-<td>Steady-state Kalman filter for x+ = A x + w, y = C x + v with process covariance and measurement covariance. Returns the update gain, the prior error covariance, and the estimator poles/stability.</td>
+<td>Steady-state Kalman filter for x+ = A x + w, y = C x + v. Returns the update gain, the covariance of the predicted state, and the estimator's poles.</td>
 <td><code>a</code>, <code>c</code>, <code>process_<wbr>noise</code>, <code>measurement_<wbr>noise</code></td>
 </tr>
 <tr>
 <td><code>simulate_<wbr>mpc</code></td>
-<td>Simulate a constrained, offset-free linear model predictive controller in closed loop against an output setpoint (optionally with a constant unmeasured output disturbance). Handles input magnitude/rate limits and reaches the setpoint with zero steady-state offset; returns the response/input trajectories and step metrics (overshoot, settling time, <abbr title="Integral of absolute error">IAE</abbr>).</td>
-<td><code>a</code>, <code>b</code>, <code>c</code>, <code>q</code>, <code>r</code>, <code>setpoint</code>, <code>horizon</code>?, <code>control_<wbr>horizon</code>?, <code>n_steps</code>?, <code>continuous</code>?, <code>dt</code>?, <code>disturbance</code>?, <code>u_min</code>?, <code>u_max</code>?, <code>du_max</code>?, <code>points</code>?</td>
+<td>Simulate a constrained linear model predictive controller that takes a plant from rest to an output setpoint, optionally against a constant output disturbance that it doesn't measure. It removes the steady-state offset unless an input limit is active, so check 'settled' and 'note'. Returns the trajectories and the step metrics (overshoot, settling time, <abbr title="Integral of absolute error">IAE</abbr>); the settling time is null if an output never settles.</td>
+<td><code>a</code>, <code>b</code>, <code>c</code>, <code>q</code>, <code>r</code>, <code>setpoint</code>, <code>horizon</code>?, <code>control_<wbr>horizon</code>?, <code>s_du</code>?, <code>n_steps</code>?, <code>disturbance</code>?, <code>du_max</code>?, <code>points</code>?, <code>continuous</code>?, <code>dt</code>?, <code>u_min</code>?, <code>u_max</code>?</td>
 </tr>
 <tr>
 <td><code>tune_<wbr>mpc_<wbr>weights</code></td>
-<td>Tune the scalar <abbr title="Model predictive control">MPC</abbr> output/input weights (q, r) by gradient descent on the closed-loop tracking cost: the gradient flows through the controller's own optimization. Returns the cost before/after and the tuned weights.</td>
-<td><code>a</code>, <code>b</code>, <code>c</code>, <code>setpoint</code>, <code>q0</code>?, <code>r0</code>?, <code>horizon</code>?, <code>n_steps</code>?, <code>effort_<wbr>weight</code>?, <code>continuous</code>?, <code>dt</code>?, <code>u_min</code>?, <code>u_max</code>?, <code>max_iter</code>?</td>
+<td>Tune a scalar output weight q and input weight r of the predictive controller by descending the integrated squared error of a setpoint step, plus an optional penalty on input effort. Returns the weights and the cost before and after.</td>
+<td><code>a</code>, <code>b</code>, <code>c</code>, <code>setpoint</code>, <code>q0</code>?, <code>r0</code>?, <code>horizon</code>?, <code>n_steps</code>?, <code>effort_<wbr>weight</code>?, <code>max_iter</code>?, <code>continuous</code>?, <code>dt</code>?, <code>u_min</code>?, <code>u_max</code>?</td>
 </tr>
 </tbody>
 </table>
@@ -4296,22 +4331,22 @@
 <tbody>
 <tr>
 <td><code>measured_<wbr>corpus</code></td>
-<td>List the offline measured corpus and citations; availability isn't qualification.</td>
+<td>List the measured data that come with Fugacio and their sources. Having data for a system doesn't mean that a model was qualified against it.</td>
 <td>None</td>
 </tr>
 <tr>
 <td><code>inspect_<wbr>thermodynamic_<wbr>evidence</code></td>
-<td>Inspect parameter provenance and missing pairs before selecting a method.</td>
+<td>See where a method's parameters for a mixture come from, and which pairs have none, before you choose the method.</td>
 <td><code>components</code>, <code>method</code>?, <code>temperature</code>?, <code>pressure</code>?</td>
 </tr>
 <tr>
 <td><code>checked_<wbr>flash</code></td>
-<td>PT flash with physical acceptance and visible parameter assumptions.</td>
+<td>Vapor-liquid flash that passes physical acceptance tests, with the option to treat pairs without parameters as ideal.</td>
 <td><code>components</code>, <code>z</code>, <code>temperature</code>, <code>pressure</code>, <code>method</code>?, <code>parameter_<wbr>policy</code>?</td>
 </tr>
 <tr>
 <td><code>fit_<wbr>measured_<wbr>binary</code></td>
-<td>Fit multi-temperature <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> with a publication held out for validation.</td>
+<td>Fit <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> to the measured data of a binary, with one publication held out to validate the fit. measured_corpus lists the systems and sources.</td>
 <td><code>components</code>, <code>holdout_<wbr>source</code></td>
 </tr>
 </tbody>
@@ -4343,7 +4378,7 @@
 </tr>
 <tr>
 <td><code>solve_<wbr>case</code></td>
-<td>Run a complete process case; inspect independent acceptance and qualification fields.</td>
+<td>Run a complete process case. A failed run comes back with accepted=false and the reason, so check that field and the qualification before you use its numbers.</td>
 <td><code>case</code>, <code>overrides</code>?, <code>backend</code>?, <code>column_<wbr>solver</code>?, <code>plant_<wbr>solver</code>?</td>
 </tr>
 </tbody>

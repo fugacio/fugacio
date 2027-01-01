@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -1694,6 +1724,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#test-the-range-youll-use" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test the range you'll use
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#what-the-fit-does" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1706,6 +1747,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fit-your-own-measurements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fit your own measurements
+      
+    </span>
+  </a>
   
 </li>
       
@@ -1736,6 +1788,50 @@
     <span class="md-ellipsis">
       
         The measured data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ten-systems-outside-the-packages-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ten systems outside the package's data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-nrtl-pairs-that-chemsep-lacks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The NRTL pairs that ChemSep lacks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-interaction-parameters-of-the-cubic-equations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The interaction parameters of the cubic equations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#gases-dissolved-in-water" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Gases dissolved in water
       
     </span>
   </a>
@@ -3620,6 +3716,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#test-the-range-youll-use" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test the range you'll use
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#what-the-fit-does" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3632,6 +3739,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fit-your-own-measurements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fit your own measurements
+      
+    </span>
+  </a>
   
 </li>
       
@@ -3662,6 +3780,50 @@
     <span class="md-ellipsis">
       
         The measured data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ten-systems-outside-the-packages-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ten systems outside the package's data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-nrtl-pairs-that-chemsep-lacks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The NRTL pairs that ChemSep lacks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-interaction-parameters-of-the-cubic-equations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The interaction parameters of the cubic equations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#gases-dissolved-in-water" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Gases dissolved in water
       
     </span>
   </a>
@@ -3790,8 +3952,8 @@
 </table>
 <h2 id="test-a-fit-on-unseen-data">Test a fit on unseen data<a class="headerlink" href="#test-a-fit-on-unseen-data" title="Permanent link">&para;</a></h2>
 <p>The package includes measurements of ethanol and water from several publications. This example fits <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> to a 2011 paper and predicts the results of a 2012 paper:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.experimental</span><span class="w"> </span><span class="kn">import</span> <span class="n">grouped_split</span><span class="p">,</span> <span class="n">load_corpus</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.measured_regression</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_measured_nrtl</span><span class="p">,</span> <span class="n">validate_fit</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">fit_measured_nrtl</span><span class="p">,</span> <span class="n">load_corpus</span><span class="p">,</span> <span class="n">validate_fit</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.experimental</span><span class="w"> </span><span class="kn">import</span> <span class="n">grouped_split</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">pair</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">}</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">data</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">o</span> <span class="k">for</span> <span class="n">o</span> <span class="ow">in</span> <span class="n">load_corpus</span><span class="p">()</span> <span class="k">if</span> <span class="nb">set</span><span class="p">(</span><span class="n">o</span><span class="o">.</span><span class="n">components</span><span class="p">)</span> <span class="o">==</span> <span class="n">pair</span><span class="p">)</span>
@@ -3802,51 +3964,82 @@
 </span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>
 </span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="n">fit</span> <span class="o">=</span> <span class="n">fit_measured_nrtl</span><span class="p">(</span><span class="n">train</span><span class="p">)</span>
 </span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="n">validation</span> <span class="o">=</span> <span class="n">validate_fit</span><span class="p">(</span><span class="n">fit</span><span class="p">,</span> <span class="n">test</span><span class="p">)</span>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">validation</span><span class="p">[</span><span class="s2">&quot;accepted&quot;</span><span class="p">]</span>                            <span class="c1"># True</span>
-</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="n">validation</span><span class="p">[</span><span class="s2">&quot;metrics&quot;</span><span class="p">][</span><span class="s2">&quot;pressure_relative_rmse&quot;</span><span class="p">]</span>  <span class="c1"># 0.0371; the limit is 0.05</span>
-</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="n">validation</span><span class="p">[</span><span class="s2">&quot;metrics&quot;</span><span class="p">][</span><span class="s2">&quot;vapor_fraction_rmse&quot;</span><span class="p">]</span>     <span class="c1"># 0.0348; the limit is 0.05</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">validation</span><span class="p">[</span><span class="s2">&quot;accepted&quot;</span><span class="p">]</span>                            <span class="c1"># False</span>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="n">validation</span><span class="p">[</span><span class="s2">&quot;metrics&quot;</span><span class="p">][</span><span class="s2">&quot;pressure_relative_rmse&quot;</span><span class="p">]</span>  <span class="c1"># 0.0510; the limit is 0.05</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="n">validation</span><span class="p">[</span><span class="s2">&quot;metrics&quot;</span><span class="p">][</span><span class="s2">&quot;vapor_fraction_rmse&quot;</span><span class="p">]</span>     <span class="c1"># 0.0393; the limit is 0.05</span>
 </span></code></pre></div>
-<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 400" role="img" aria-label="Predicted against measured pressure for ethanol and water."><path class="grid" d="M52 342H540"/><text x="44" y="346" class="tick" text-anchor="end">10</text><path class="grid" d="M52 272.7H540"/><text x="44" y="276.7" class="tick" text-anchor="end">30</text><path class="grid" d="M52 196.8H540"/><text x="44" y="200.8" class="tick" text-anchor="end">100</text><path class="grid" d="M52 127.4H540"/><text x="44" y="131.4" class="tick" text-anchor="end">300</text><path class="grid" d="M52 51.5H540"/><text x="44" y="55.5" class="tick" text-anchor="end">1,000</text><path class="axis" d="M52 342H540"/><path class="axis" d="M52 342v5"/><text x="52" y="361" class="tick" text-anchor="middle">10</text><path class="axis" d="M164 342v5"/><text x="164" y="361" class="tick" text-anchor="middle">30</text><path class="axis" d="M286.7 342v5"/><text x="286.7" y="361" class="tick" text-anchor="middle">100</text><path class="axis" d="M398.7 342v5"/><text x="398.7" y="361" class="tick" text-anchor="middle">300</text><path class="axis" d="M521.4 342v5"/><text x="521.4" y="361" class="tick" text-anchor="middle">1,000</text><text x="540" y="380" text-anchor="end">Measured pressure, kPa</text><text x="12" y="26">Predicted pressure, kPa</text><path class="line muted thin" d="M52 342L540 40"/><circle class="dot liquid" cx="79.9" cy="325.8" r="4.5"/><circle class="dot liquid" cx="121.2" cy="299.5" r="4.5"/><circle class="dot liquid" cx="173.3" cy="269.2" r="4.5"/><circle class="dot liquid" cx="121.2" cy="299.5" r="4.5"/><circle class="dot liquid" cx="121.2" cy="297.9" r="4.5"/><circle class="dot liquid" cx="121.2" cy="300.7" r="4.5"/><circle class="dot liquid" cx="79.9" cy="325.9" r="4.5"/><circle class="dot liquid" cx="79.9" cy="324.7" r="4.5"/><circle class="dot liquid" cx="173.3" cy="268.6" r="4.5"/><circle class="dot liquid" cx="121.2" cy="300.1" r="4.5"/><circle class="dot liquid" cx="79.9" cy="323.5" r="4.5"/><circle class="dot liquid" cx="79.9" cy="323.6" r="4.5"/><circle class="dot liquid" cx="173.3" cy="265.7" r="4.5"/><circle class="dot liquid" cx="173.3" cy="266.8" r="4.5"/><circle class="dot liquid" cx="173.3" cy="269.1" r="4.5"/><circle class="dot liquid" cx="173.3" cy="265.4" r="4.5"/><circle class="dot liquid" cx="173.3" cy="268.5" r="4.5"/><circle class="dot liquid" cx="121.2" cy="298.2" r="4.5"/><circle class="dot liquid" cx="173.3" cy="267.9" r="4.5"/><circle class="dot liquid" cx="173.3" cy="267.8" r="4.5"/><circle class="dot liquid" cx="79.9" cy="323.5" r="4.5"/><circle class="dot liquid" cx="79.9" cy="324.3" r="4.5"/><circle class="dot liquid" cx="79.9" cy="325.5" r="4.5"/><circle class="dot liquid" cx="173.3" cy="265.7" r="4.5"/><circle class="dot liquid" cx="121.2" cy="297.9" r="4.5"/><circle class="dot liquid" cx="121.2" cy="299.6" r="4.5"/><circle class="dot liquid" cx="121.2" cy="300.9" r="4.5"/><circle class="dot liquid" cx="173.3" cy="265.7" r="4.5"/><circle class="dot liquid" cx="79.9" cy="323.9" r="4.5"/><circle class="dot liquid" cx="121.2" cy="300.8" r="4.5"/><circle class="dot liquid" cx="79.9" cy="323.4" r="4.5"/><circle class="dot liquid" cx="121.2" cy="297.6" r="4.5"/><circle class="dot liquid" cx="121.2" cy="297.6" r="4.5"/><circle class="dot liquid" cx="173.3" cy="267.3" r="4.5"/><circle class="dot liquid" cx="79.9" cy="323.8" r="4.5"/><circle class="dot liquid" cx="121.2" cy="298.8" r="4.5"/><circle class="dot liquid" cx="173.3" cy="266.2" r="4.5"/><circle class="dot liquid" cx="79.9" cy="325.2" r="4.5"/><circle class="dot liquid" cx="121.2" cy="298.6" r="4.5"/><circle class="dot liquid" cx="79.9" cy="323.4" r="4.5"/><circle class="dot liquid" cx="121.2" cy="297.8" r="4.5"/><circle class="dot liquid" cx="173.3" cy="266.1" r="4.5"/><circle class="dot liquid" cx="79.9" cy="323.7" r="4.5"/><circle class="dot liquid" cx="121.2" cy="298.8" r="4.5"/><circle class="dot liquid" cx="79.9" cy="325.5" r="4.5"/><circle class="dot vapor" cx="323.4" cy="175.5" r="4.5"/><circle class="dot vapor" cx="517.7" cy="54.6" r="4.5"/><circle class="dot vapor" cx="389.3" cy="134.6" r="4.5"/><circle class="dot vapor" cx="509.2" cy="61.1" r="4.5"/><circle class="dot vapor" cx="319.2" cy="178.4" r="4.5"/><circle class="dot vapor" cx="373.7" cy="146" r="4.5"/><circle class="dot vapor" cx="518.5" cy="53.7" r="4.5"/><circle class="dot vapor" cx="391.6" cy="133.3" r="4.5"/><circle class="dot vapor" cx="513.3" cy="58.1" r="4.5"/><circle class="dot vapor" cx="332.1" cy="172.6" r="4.5"/><circle class="dot vapor" cx="353.6" cy="160.5" r="4.5"/><circle class="dot vapor" cx="389.8" cy="134.3" r="4.5"/><circle class="dot vapor" cx="348.3" cy="163.9" r="4.5"/><circle class="dot vapor" cx="323.9" cy="174.8" r="4.5"/><circle class="dot vapor" cx="506.2" cy="62.9" r="4.5"/><circle class="dot vapor" cx="509.1" cy="61.1" r="4.5"/><circle class="dot vapor" cx="389.5" cy="134.6" r="4.5"/><circle class="dot vapor" cx="520.2" cy="52.8" r="4.5"/><circle class="dot vapor" cx="394.5" cy="130.7" r="4.5"/><circle class="dot vapor" cx="457.2" cy="93.7" r="4.5"/><circle class="dot vapor" cx="388.5" cy="134.9" r="4.5"/><circle class="dot vapor" cx="466.3" cy="90.2" r="4.5"/><circle class="dot vapor" cx="331.6" cy="169.9" r="4.5"/><circle class="dot vapor" cx="332.1" cy="168.7" r="4.5"/><circle class="dot vapor" cx="518" cy="53" r="4.5"/><circle class="dot vapor" cx="505.4" cy="63.3" r="4.5"/><circle class="dot vapor" cx="510.5" cy="59.7" r="4.5"/><circle class="dot vapor" cx="473.2" cy="86.2" r="4.5"/><circle class="dot vapor" cx="507.7" cy="62" r="4.5"/><circle class="dot vapor" cx="382.6" cy="138.9" r="4.5"/><circle class="dot vapor" cx="513.3" cy="58.1" r="4.5"/><circle class="dot vapor" cx="389.9" cy="134.1" r="4.5"/><circle class="dot vapor" cx="512.7" cy="58.9" r="4.5"/><circle class="dot vapor" cx="388.4" cy="135" r="4.5"/><circle class="dot vapor" cx="503.2" cy="65.5" r="4.5"/><circle class="dot vapor" cx="455.1" cy="94.1" r="4.5"/><circle class="dot vapor" cx="380.9" cy="139.9" r="4.5"/><circle class="dot vapor" cx="440.7" cy="105.4" r="4.5"/><circle class="dot vapor" cx="395.4" cy="129.6" r="4.5"/><circle class="dot vapor" cx="333.9" cy="167.6" r="4.5"/><circle class="dot vapor" cx="499.7" cy="69.5" r="4.5"/><circle class="dot vapor" cx="504.4" cy="64.7" r="4.5"/><circle class="dot vapor" cx="506.3" cy="62.9" r="4.5"/><circle class="dot vapor" cx="474.3" cy="86" r="4.5"/><circle class="dot vapor" cx="493.5" cy="73.9" r="4.5"/><circle class="dot vapor" cx="326.5" cy="173.1" r="4.5"/><circle class="dot vapor" cx="390.2" cy="133.7" r="4.5"/><circle class="dot vapor" cx="463.5" cy="87.6" r="4.5"/><circle class="dot vapor" cx="388.1" cy="134.9" r="4.5"/><circle class="dot vapor" cx="417.7" cy="120.8" r="4.5"/><circle class="dot vapor" cx="512.8" cy="58.8" r="4.5"/><circle class="dot vapor" cx="502" cy="66.5" r="4.5"/><circle class="dot vapor" cx="516.1" cy="55.8" r="4.5"/><circle class="dot vapor" cx="462.9" cy="88.6" r="4.5"/><circle class="dot vapor" cx="457.8" cy="85.8" r="4.5"/><circle class="dot vapor" cx="392.7" cy="132.5" r="4.5"/><circle class="dot vapor" cx="397.1" cy="128.6" r="4.5"/><circle class="dot vapor" cx="451.1" cy="96.6" r="4.5"/><circle class="dot vapor" cx="387.9" cy="135.1" r="4.5"/><circle class="dot vapor" cx="457.1" cy="91.8" r="4.5"/><circle class="dot vapor" cx="310" cy="184.8" r="4.5"/><circle class="dot vapor" cx="388.6" cy="134.7" r="4.5"/><circle class="dot vapor" cx="520" cy="52.2" r="4.5"/><circle class="dot vapor" cx="465.2" cy="86.6" r="4.5"/><circle class="dot vapor" cx="333.1" cy="166.3" r="4.5"/><circle class="dot vapor" cx="392.6" cy="132.6" r="4.5"/><circle class="dot vapor" cx="325.3" cy="174.1" r="4.5"/><circle class="dot vapor" cx="391.9" cy="133.2" r="4.5"/><circle class="dot vapor" cx="502.3" cy="66.5" r="4.5"/><circle class="dot vapor" cx="509.5" cy="60.4" r="4.5"/><circle class="dot vapor" cx="501.6" cy="66.5" r="4.5"/><circle class="dot vapor" cx="394.7" cy="127.5" r="4.5"/><text x="100.3" y="78" class="strong">Fitted: 2011 publication</text><circle class="dot liquid" cx="86.3" cy="74" r="4.5"/><text x="100.3" y="101.8" class="strong">Held out: 2012 publication</text><circle class="dot vapor" cx="86.3" cy="97.8" r="4.5"/></svg></div><figcaption>Measured and predicted bubble pressures for ethanol and water. The NRTL fit never sees the 2012 measurements, and it predicts them with a relative error of 3.71% RMS, although they lie at pressures far above the fitted range.</figcaption></figure>
+<figure class="fg-figure" data-search-exclude><div class="fg-plot-frame"><svg class="fg-svg" viewBox="0 0 560 414" role="img" aria-label="Predicted against measured pressure for ethanol and water."><path class="grid" d="M60 342H540"/><text x="53" y="347" class="tick" text-anchor="end">10</text><path class="grid" d="M60 272.7H540"/><text x="53" y="277.7" class="tick" text-anchor="end">30</text><path class="grid" d="M60 196.8H540"/><text x="53" y="201.8" class="tick" text-anchor="end">100</text><path class="grid" d="M60 127.4H540"/><text x="53" y="132.4" class="tick" text-anchor="end">300</text><path class="grid" d="M60 51.5H540"/><text x="53" y="56.5" class="tick" text-anchor="end">1,000</text><path class="axis" d="M60 342H540"/><path class="axis" d="M60 342v5"/><text x="60" y="365" class="tick" text-anchor="middle">10</text><path class="axis" d="M170.1 342v5"/><text x="170.1" y="365" class="tick" text-anchor="middle">30</text><path class="axis" d="M290.9 342v5"/><text x="290.9" y="365" class="tick" text-anchor="middle">100</text><path class="axis" d="M401 342v5"/><text x="401" y="365" class="tick" text-anchor="middle">300</text><path class="axis" d="M521.7 342v5"/><text x="521.7" y="365" class="tick" text-anchor="middle">1,000</text><text x="540" y="390" text-anchor="end">Measured pressure, kPa</text><text x="16" y="24">Predicted pressure, kPa</text><path class="line muted thin" d="M60 342L540 40"/><circle class="dot liquid" cx="87.5" cy="325" r="4.5"/><circle class="dot liquid" cx="128" cy="298.9" r="4.5"/><circle class="dot liquid" cx="179.3" cy="268" r="4.5"/><circle class="dot liquid" cx="128" cy="299.4" r="4.5"/><circle class="dot liquid" cx="128" cy="298.7" r="4.5"/><circle class="dot liquid" cx="128" cy="299.7" r="4.5"/><circle class="dot liquid" cx="87.5" cy="325" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324.5" r="4.5"/><circle class="dot liquid" cx="179.3" cy="267.7" r="4.5"/><circle class="dot liquid" cx="128" cy="299.4" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324.2" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324.2" r="4.5"/><circle class="dot liquid" cx="179.3" cy="266.7" r="4.5"/><circle class="dot liquid" cx="179.3" cy="266.7" r="4.5"/><circle class="dot liquid" cx="179.3" cy="267.3" r="4.5"/><circle class="dot liquid" cx="179.3" cy="266.7" r="4.5"/><circle class="dot liquid" cx="179.3" cy="267.3" r="4.5"/><circle class="dot liquid" cx="128" cy="298.8" r="4.5"/><circle class="dot liquid" cx="179.3" cy="266.8" r="4.5"/><circle class="dot liquid" cx="179.3" cy="267.2" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324.2" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324.4" r="4.5"/><circle class="dot liquid" cx="87.5" cy="325.3" r="4.5"/><circle class="dot liquid" cx="179.3" cy="266.5" r="4.5"/><circle class="dot liquid" cx="128" cy="298.7" r="4.5"/><circle class="dot liquid" cx="128" cy="299.2" r="4.5"/><circle class="dot liquid" cx="128" cy="300.3" r="4.5"/><circle class="dot liquid" cx="179.3" cy="266.6" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324.2" r="4.5"/><circle class="dot liquid" cx="128" cy="299.8" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324.3" r="4.5"/><circle class="dot liquid" cx="128" cy="298.7" r="4.5"/><circle class="dot liquid" cx="128" cy="298.7" r="4.5"/><circle class="dot liquid" cx="179.3" cy="266.1" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324.3" r="4.5"/><circle class="dot liquid" cx="128" cy="298.9" r="4.5"/><circle class="dot liquid" cx="179.3" cy="266.5" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324.6" r="4.5"/><circle class="dot liquid" cx="128" cy="298.9" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324" r="4.5"/><circle class="dot liquid" cx="128" cy="298.7" r="4.5"/><circle class="dot liquid" cx="179.3" cy="266.5" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324.2" r="4.5"/><circle class="dot liquid" cx="128" cy="298.9" r="4.5"/><circle class="dot liquid" cx="87.5" cy="324.8" r="4.5"/><circle class="dot vapor" cx="326.9" cy="172.3" r="4.5"/><circle class="dot vapor" cx="518.1" cy="49.8" r="4.5"/><circle class="dot vapor" cx="391.7" cy="130.7" r="4.5"/><circle class="dot vapor" cx="509.7" cy="54.6" r="4.5"/><circle class="dot vapor" cx="322.8" cy="174.9" r="4.5"/><circle class="dot vapor" cx="376.4" cy="141" r="4.5"/><circle class="dot vapor" cx="518.9" cy="49.4" r="4.5"/><circle class="dot vapor" cx="394.1" cy="129.7" r="4.5"/><circle class="dot vapor" cx="513.8" cy="52.4" r="4.5"/><circle class="dot vapor" cx="335.5" cy="168.9" r="4.5"/><circle class="dot vapor" cx="356.6" cy="155.9" r="4.5"/><circle class="dot vapor" cx="392.3" cy="130.4" r="4.5"/><circle class="dot vapor" cx="351.4" cy="159.5" r="4.5"/><circle class="dot vapor" cx="327.4" cy="171.7" r="4.5"/><circle class="dot vapor" cx="506.7" cy="56" r="4.5"/><circle class="dot vapor" cx="509.6" cy="54.6" r="4.5"/><circle class="dot vapor" cx="391.9" cy="130.7" r="4.5"/><circle class="dot vapor" cx="520.5" cy="49.2" r="4.5"/><circle class="dot vapor" cx="396.8" cy="127.8" r="4.5"/><circle class="dot vapor" cx="458.6" cy="90.9" r="4.5"/><circle class="dot vapor" cx="391" cy="130.9" r="4.5"/><circle class="dot vapor" cx="467.5" cy="86.2" r="4.5"/><circle class="dot vapor" cx="335.1" cy="167.8" r="4.5"/><circle class="dot vapor" cx="335.5" cy="167.1" r="4.5"/><circle class="dot vapor" cx="518.4" cy="52.7" r="4.5"/><circle class="dot vapor" cx="506" cy="56.1" r="4.5"/><circle class="dot vapor" cx="511" cy="53.3" r="4.5"/><circle class="dot vapor" cx="474.3" cy="81.1" r="4.5"/><circle class="dot vapor" cx="508.2" cy="55.3" r="4.5"/><circle class="dot vapor" cx="385.1" cy="134.3" r="4.5"/><circle class="dot vapor" cx="513.7" cy="52.4" r="4.5"/><circle class="dot vapor" cx="392.4" cy="130.4" r="4.5"/><circle class="dot vapor" cx="513.2" cy="53" r="4.5"/><circle class="dot vapor" cx="390.9" cy="131" r="4.5"/><circle class="dot vapor" cx="503.8" cy="58.1" r="4.5"/><circle class="dot vapor" cx="456.5" cy="88.6" r="4.5"/><circle class="dot vapor" cx="383.5" cy="135.2" r="4.5"/><circle class="dot vapor" cx="442.3" cy="98.9" r="4.5"/><circle class="dot vapor" cx="397.8" cy="127.1" r="4.5"/><circle class="dot vapor" cx="337.3" cy="166.5" r="4.5"/><circle class="dot vapor" cx="500.4" cy="61.8" r="4.5"/><circle class="dot vapor" cx="504.9" cy="57.3" r="4.5"/><circle class="dot vapor" cx="506.9" cy="55.9" r="4.5"/><circle class="dot vapor" cx="475.3" cy="80.7" r="4.5"/><circle class="dot vapor" cx="494.3" cy="66.4" r="4.5"/><circle class="dot vapor" cx="330" cy="170.3" r="4.5"/><circle class="dot vapor" cx="392.7" cy="130" r="4.5"/><circle class="dot vapor" cx="464.7" cy="84.1" r="4.5"/><circle class="dot vapor" cx="390.6" cy="131" r="4.5"/><circle class="dot vapor" cx="419.7" cy="115.9" r="4.5"/><circle class="dot vapor" cx="513.3" cy="52.9" r="4.5"/><circle class="dot vapor" cx="502.6" cy="59.1" r="4.5"/><circle class="dot vapor" cx="516.5" cy="50.6" r="4.5"/><circle class="dot vapor" cx="464.1" cy="84.7" r="4.5"/><circle class="dot vapor" cx="459.2" cy="85.9" r="4.5"/><circle class="dot vapor" cx="395.2" cy="129.1" r="4.5"/><circle class="dot vapor" cx="399.5" cy="126.7" r="4.5"/><circle class="dot vapor" cx="452.6" cy="90.7" r="4.5"/><circle class="dot vapor" cx="390.4" cy="131.1" r="4.5"/><circle class="dot vapor" cx="458.5" cy="86.9" r="4.5"/><circle class="dot vapor" cx="313.8" cy="181.1" r="4.5"/><circle class="dot vapor" cx="391" cy="130.8" r="4.5"/><circle class="dot vapor" cx="520.3" cy="51.9" r="4.5"/><circle class="dot vapor" cx="466.4" cy="83.8" r="4.5"/><circle class="dot vapor" cx="336.5" cy="167.5" r="4.5"/><circle class="dot vapor" cx="395.1" cy="129.2" r="4.5"/><circle class="dot vapor" cx="328.8" cy="171.1" r="4.5"/><circle class="dot vapor" cx="394.3" cy="129.6" r="4.5"/><circle class="dot vapor" cx="502.9" cy="59" r="4.5"/><circle class="dot vapor" cx="510" cy="54.1" r="4.5"/><circle class="dot vapor" cx="502.2" cy="59.1" r="4.5"/><circle class="dot vapor" cx="397.1" cy="128.1" r="4.5"/><text x="107.7" y="78" class="strong">Fitted: 2011 publication</text><circle class="dot liquid" cx="93.7" cy="74" r="4.5"/><text x="107.7" y="101.8" class="strong">Held out: 2012 publication</text><circle class="dot vapor" cx="93.7" cy="97.8" r="4.5"/></svg></div><figcaption>Measured and predicted bubble pressures for ethanol and water. The NRTL fit never sees the 2012 measurements, and it predicts them with a relative error of 5.10% RMS, although they lie at pressures far above the fitted range.</figcaption></figure>
 
-<p>This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K.</p>
+<p>This is a demanding test. The fit saw pressures of 13 to 33 kPa and temperatures up to 335 K. Every held-out point lies above both, up to 988 kPa and 424 K. The fit describes its own data to within 1% and still misses the pressure limit here, by a small margin.</p>
+<p>Don't read much into how small the margin is. Data over 28 K barely determine how the activity coefficients change with temperature: leave out a third of the temperatures, and the refit has an error of 3.5% on the same paper. Fugacio's curated <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> parameters for this pair pass with 1.9%, so use those outside the fitted range.</p>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.experimental.grouped_split" href="../api/thermo/regression/#fugacio.thermo.experimental.grouped_split"><code>grouped_split</code></a> can also hold out temperatures or individual data sets, and it always keeps points from one measurement together. Holding out a whole publication is the strongest choice, because it also tests for errors specific to one laboratory.</p>
+<h3 id="test-the-range-youll-use">Test the range you'll use<a class="headerlink" href="#test-the-range-youll-use" title="Permanent link">&para;</a></h3>
+<p>A process between 307 K and 335 K doesn't need that extrapolation. Hold out temperatures inside the range instead. This function leaves out the middle third of the 2011 temperatures and refits:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.qualification</span><span class="w"> </span><span class="kn">import</span> <span class="n">qualify_ethanol_water_interpolation</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">inner_fit</span><span class="p">,</span> <span class="n">inner</span> <span class="o">=</span> <span class="n">qualify_ethanol_water_interpolation</span><span class="p">()</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">inner</span><span class="p">[</span><span class="s2">&quot;accepted&quot;</span><span class="p">]</span>                           <span class="c1"># True</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">inner</span><span class="p">[</span><span class="s2">&quot;metrics&quot;</span><span class="p">][</span><span class="s2">&quot;pressure_relative_rmse&quot;</span><span class="p">]</span>  <span class="c1"># 0.0088</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">inner</span><span class="p">[</span><span class="s2">&quot;temperature_range_k&quot;</span><span class="p">]</span>                <span class="c1"># [313.71, 320.52] K</span>
+</span></code></pre></div>
+<p>That qualifies the fit for interpolation from 307 K to 335 K and for nothing else. The <code>measured-heater</code> <a href="../process-cases/#example-cases">example case</a> uses this fit and carries this test.</p>
 <h3 id="what-the-fit-does">What the fit does<a class="headerlink" href="#what-the-fit-does" title="Permanent link">&para;</a></h3>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.measured_regression.fit_measured_nrtl" href="../api/thermo/regression/#fugacio.thermo.measured_regression.fit_measured_nrtl"><code>fit_measured_nrtl</code></a> fits four coefficients, <span class="arithmatex">\(\tau_{ij} = a_{ij} + b_{ij}/T\)</span>, and keeps <span class="arithmatex">\(\alpha\)</span> fixed. It can use vapor-liquid and excess-enthalpy data together.</p>
 <p>Each residual is divided by the source's standard uncertainty if it gives one, and otherwise by a stated default: 2% in pressure, 0.02 in vapor composition, or 100 J/mol in excess enthalpy. None of the bundled sources gives one, so they all use the defaults. The measured temperature and liquid composition are treated as exact.</p>
-<p>The diagnostics report whether the optimizer finished, how well the data determine the parameters, and the standard errors. A fit fails if the data can't determine all four coefficients, which is always the case for vapor-liquid data at a single temperature. The standard errors describe the fit, not the error of the model.</p>
+<p>The diagnostics report whether the optimizer finished, how well the data determine the parameters, and the standard errors. A fit fails if the data can't determine all four coefficients, which is always the case for vapor-liquid data at a single temperature unless you <a href="#fit-your-own-measurements">leave out the constant term</a>. The standard errors describe the fit, not the error of the model.</p>
+<h2 id="fit-your-own-measurements">Fit your own measurements<a class="headerlink" href="#fit-your-own-measurements" title="Permanent link">&para;</a></h2>
+<p><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.experimental.tabulated_observations" href="../api/thermo/regression/#fugacio.thermo.experimental.tabulated_observations"><code>tabulated_observations</code></a> turns a table into the same kind of data. It takes one column per quantity, or a single number for all rows:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">tabulated_observations</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">x1</span> <span class="o">=</span> <span class="p">[</span><span class="mf">0.05</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.35</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.65</span><span class="p">,</span> <span class="mf">0.8</span><span class="p">,</span> <span class="mf">0.9</span><span class="p">]</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">p_kpa</span> <span class="o">=</span> <span class="p">[</span><span class="mf">68.6</span><span class="p">,</span> <span class="mf">86.7</span><span class="p">,</span> <span class="mf">108.5</span><span class="p">,</span> <span class="mf">119.3</span><span class="p">,</span> <span class="mf">121.4</span><span class="p">,</span> <span class="mf">120.3</span><span class="p">,</span> <span class="mf">120.6</span><span class="p">,</span> <span class="mf">117.1</span><span class="p">]</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">table</span> <span class="o">=</span> <span class="n">tabulated_observations</span><span class="p">(</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="p">(</span><span class="s2">&quot;ethanol&quot;</span><span class="p">,</span> <span class="s2">&quot;water&quot;</span><span class="p">),</span> <span class="mf">350.0</span><span class="p">,</span> <span class="n">x1</span><span class="p">,</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="n">pressure</span><span class="o">=</span><span class="p">[</span><span class="mf">1e3</span> <span class="o">*</span> <span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">p_kpa</span><span class="p">],</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">pressure_uncertainty</span><span class="o">=</span><span class="mf">300.0</span><span class="p">,</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="n">source</span><span class="o">=</span><span class="s2">&quot;my still, March&quot;</span><span class="p">,</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="p">)</span>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="n">own</span> <span class="o">=</span> <span class="n">fit_measured_nrtl</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">constant_term</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="n">own</span><span class="o">.</span><span class="n">diagnostics</span><span class="o">.</span><span class="n">converged</span>    <span class="c1"># True</span>
+</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="n">own</span><span class="o">.</span><span class="n">coefficients</span><span class="p">()[</span><span class="s2">&quot;b12&quot;</span><span class="p">]</span>    <span class="c1"># (669.5, 5.2) K, the value and its standard error</span>
+</span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="n">own</span><span class="o">.</span><span class="n">coefficients</span><span class="p">()[</span><span class="s2">&quot;b21&quot;</span><span class="p">]</span>    <span class="c1"># (310.2, 3.3) K</span>
+</span></code></pre></div>
+<p>Data at one temperature can't tell <span class="arithmatex">\(a_{ij}\)</span> from <span class="arithmatex">\(b_{ij}\)</span>, so <code>constant_term=False</code> leaves <span class="arithmatex">\(a_{ij}\)</span> out. With several temperatures, or heats of mixing, drop that argument to fit all four coefficients.</p>
+<p>Add <code>y</code> for vapor mole fractions. For heats of mixing, make a second table with <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.package.excess_enthalpy" href="../api/thermo/packages/#fugacio.thermo.package.excess_enthalpy"><code>excess_enthalpy</code></a> instead of <code>pressure</code>, and fit the sum of the two. Everything else on this page works with your own data too, including <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.experimental.grouped_split" href="../api/thermo/regression/#fugacio.thermo.experimental.grouped_split"><code>grouped_split</code></a> by temperature or source and <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.measured_regression.validate_fit" href="../api/thermo/regression/#fugacio.thermo.measured_regression.validate_fit"><code>validate_fit</code></a>.</p>
 <h2 id="use-the-fit-in-a-process">Use the fit in a process<a class="headerlink" href="#use-the-fit-in-a-process" title="Permanent link">&para;</a></h2>
 <p>Save the fit and load it later. <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.models.package_for" href="../api/sim/models/#fugacio.sim.models.package_for"><code>package_for</code></a> builds a package that remembers where its parameters came from:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">package_for</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.measured_regression</span><span class="w"> </span><span class="kn">import</span> <span class="n">MeasuredFit</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">fit</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">&quot;ethanol-water-fit.json&quot;</span><span class="p">)</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">fit</span> <span class="o">=</span> <span class="n">MeasuredFit</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">&quot;ethanol-water-fit.json&quot;</span><span class="p">)</span>
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>
-</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">pkg</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">(</span><span class="n">fit</span><span class="o">.</span><span class="n">components</span><span class="p">,</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">,</span> <span class="n">measured_fit</span><span class="o">=</span><span class="n">fit</span><span class="p">)</span>
-</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">pkg</span><span class="o">.</span><span class="n">evidence</span><span class="o">.</span><span class="n">temperature_range</span>  <span class="c1"># (307.44, 335.16) K</span>
-</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="n">pkg</span><span class="o">.</span><span class="n">evidence</span><span class="o">.</span><span class="n">pressure_range</span>     <span class="c1"># (13150, 32860) Pa</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.sim</span><span class="w"> </span><span class="kn">import</span> <span class="n">package_for</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo</span><span class="w"> </span><span class="kn">import</span> <span class="n">MeasuredFit</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">fit</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">&quot;ethanol-water-fit.json&quot;</span><span class="p">)</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">fit</span> <span class="o">=</span> <span class="n">MeasuredFit</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">&quot;ethanol-water-fit.json&quot;</span><span class="p">)</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">pkg</span> <span class="o">=</span> <span class="n">package_for</span><span class="p">(</span><span class="n">fit</span><span class="o">.</span><span class="n">components</span><span class="p">,</span> <span class="s2">&quot;nrtl&quot;</span><span class="p">,</span> <span class="n">measured_fit</span><span class="o">=</span><span class="n">fit</span><span class="p">)</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">pkg</span><span class="o">.</span><span class="n">evidence</span><span class="o">.</span><span class="n">temperature_range</span>  <span class="c1"># (307.44, 335.16) K</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">pkg</span><span class="o">.</span><span class="n">evidence</span><span class="o">.</span><span class="n">pressure_range</span>     <span class="c1"># (13150, 32860) Pa</span>
 </span></code></pre></div>
 <p>The evidence also names the source, the assumptions behind the regression, and the kind of each parameter: curated, predicted, fitted to measurements, supplied by you, or assumed to be zero. If you replace the parameters in a package, update its evidence too, because Fugacio can't tell that they've changed.</p>
 <h2 id="check-a-state-physically">Check a state physically<a class="headerlink" href="#check-a-state-physically" title="Permanent link">&para;</a></h2>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.acceptance.flash_pt_checked" href="../api/thermo/acceptance/#fugacio.thermo.acceptance.flash_pt_checked"><code>flash_pt_checked</code></a> solves a flash and then audits the answer. It checks the balances, the fugacities, the stability of each phase, and whether the state lies within the parameters' evidence:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.acceptance</span><span class="w"> </span><span class="kn">import</span> <span class="n">flash_pt_checked</span><span class="p">,</span> <span class="n">require_accepted</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">z</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">])</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">result</span> <span class="o">=</span> <span class="n">flash_pt_checked</span><span class="p">(</span><span class="n">pkg</span><span class="p">,</span> <span class="mf">330.0</span><span class="p">,</span> <span class="mf">20_000.0</span><span class="p">,</span> <span class="n">z</span><span class="p">)</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">require_accepted</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">report</span><span class="p">)</span>  <span class="c1"># raises PhysicalAcceptanceError on failure</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">outside</span> <span class="o">=</span> <span class="n">flash_pt_checked</span><span class="p">(</span><span class="n">pkg</span><span class="p">,</span> <span class="mf">350.0</span><span class="p">,</span> <span class="mf">101_325.0</span><span class="p">,</span> <span class="n">z</span><span class="p">)</span>
-</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="n">outside</span><span class="o">.</span><span class="n">report</span><span class="o">.</span><span class="n">failures</span><span class="p">()</span>
-</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="c1"># [&quot;outside the parameters&#39; evidence (extrapolation)&quot;]</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fugacio.thermo.acceptance</span><span class="w"> </span><span class="kn">import</span> <span class="n">flash_pt_checked</span><span class="p">,</span> <span class="n">require_accepted</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">z</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">])</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">result</span> <span class="o">=</span> <span class="n">flash_pt_checked</span><span class="p">(</span><span class="n">pkg</span><span class="p">,</span> <span class="mf">330.0</span><span class="p">,</span> <span class="mf">20_000.0</span><span class="p">,</span> <span class="n">z</span><span class="p">)</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">require_accepted</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">report</span><span class="p">)</span>  <span class="c1"># raises PhysicalAcceptanceError on failure</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="n">outside</span> <span class="o">=</span> <span class="n">flash_pt_checked</span><span class="p">(</span><span class="n">pkg</span><span class="p">,</span> <span class="mf">350.0</span><span class="p">,</span> <span class="mf">101_325.0</span><span class="p">,</span> <span class="n">z</span><span class="p">)</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="n">outside</span><span class="o">.</span><span class="n">report</span><span class="o">.</span><span class="n">failures</span><span class="p">()</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="c1"># [&quot;outside the parameters&#39; evidence (extrapolation)&quot;]</span>
 </span></code></pre></div>
-<p>A rejected result keeps its values, so you can look at them, but don't use its derivatives. Most are NaN, but a rejected result with a single phase can <a href="https://github.com/fugacio/fugacio/issues/42">give a gradient of zero</a>. To allow extrapolation, pass <code>AcceptancePolicy(allow_extrapolation=True)</code>. The report still records it.</p>
+<p>A rejected result keeps its values, so you can look at them, but its derivatives are NaN. To allow extrapolation, pass <code>AcceptancePolicy(allow_extrapolation=True)</code>. The report still records it.</p>
 <div class="admonition note">
 <p class="admonition-title">Stability isn't proof</p>
 <p>The stability search starts from a finite number of trial phases. If it finds a better phase, the state is certainly unstable. If it finds none, that's good evidence, but it isn't a proof.</p>
 </div>
-<p>The same checks exist for whole processes:</p>
+<p>The same checks exist for whole processes, in <a class="autorefs autorefs-internal fg-api" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;fugacio.sim.acceptance&lt;/span&gt;" href="../api/sim/acceptance/#fugacio.sim.acceptance"><code>fugacio.sim.acceptance</code></a>:</p>
 <table>
 <thead>
 <tr>
@@ -3901,11 +4094,501 @@
 <p>The original files ship with the package, along with their DOIs, citations, and checksums, so nothing is downloaded at run time. The parser is strict. It identifies components by their registered identifiers, not by name, and it raises an error for any unit or quantity it doesn't recognize. The manifest lists every table and row that was left out, with the reason.</p>
 <p>Uncertainties are kept as the source reported them. If a paper doesn't say how to convert its uncertainty to a standard one, the value stays unknown.</p>
 <p>These records remain under the archive's own terms, not Fugacio's license. They're separate from the <a href="../physical-properties/#the-thermoml-parameter-bank">parameter bank</a>, whose samples are synthetic.</p>
+<h2 id="ten-systems-outside-the-packages-data">Ten systems outside the package's data<a class="headerlink" href="#ten-systems-outside-the-packages-data" title="Permanent link">&para;</a></h2>
+<p>The corpus above helped to shape the package, so it isn't a fresh test. This comparison is. The ten systems, and a method for each one, were picked before looking at any result. (Two of the first choices had no suitable table in the archive, so n-heptane with toluene and n-hexane with ethanol took their places.) It uses every table of those systems that a search of the archive returned, apart from three papers with evident mistakes. For the eight pairs of vapor and liquid, it calculates the bubble pressure at the measured temperature and liquid composition:</p>
+<table>
+<thead>
+<tr>
+<th>Pair</th>
+<th>Method</th>
+<th>Points</th>
+<th>Papers</th>
+<th>Temperature, K</th>
+<th>Median error</th>
+<th>RMS error</th>
+<th>RMS error in y</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Acetone, methanol</td>
+<td><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr></td>
+<td>179</td>
+<td>8</td>
+<td>323-338</td>
+<td>0.4%</td>
+<td>0.9%</td>
+<td>0.004</td>
+</tr>
+<tr>
+<td>Methanol, water</td>
+<td><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr></td>
+<td>215</td>
+<td>12</td>
+<td>296-397</td>
+<td>1.2%</td>
+<td>3.3%</td>
+<td>0.017</td>
+</tr>
+<tr>
+<td>2-propanol, water</td>
+<td>UNIQUAC</td>
+<td>297</td>
+<td>17</td>
+<td>352-584</td>
+<td>1.3%</td>
+<td>4.7%</td>
+<td>0.021</td>
+</tr>
+<tr>
+<td>Ethyl acetate, ethanol</td>
+<td><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr></td>
+<td>155</td>
+<td>8</td>
+<td>323-353</td>
+<td>0.4%</td>
+<td>1.5%</td>
+<td>0.008</td>
+</tr>
+<tr>
+<td>Ethanol, benzene</td>
+<td><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr></td>
+<td>21</td>
+<td>1</td>
+<td>341-353</td>
+<td>1.6%</td>
+<td>1.8%</td>
+<td>0.006</td>
+</tr>
+<tr>
+<td>n-hexane, ethanol</td>
+<td><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr></td>
+<td>19</td>
+<td>1</td>
+<td>332-351</td>
+<td>6.9%</td>
+<td>9.0%</td>
+<td>0.091</td>
+</tr>
+<tr>
+<td>n-heptane, toluene</td>
+<td>Peng-Robinson</td>
+<td>40</td>
+<td>2</td>
+<td>313-363</td>
+<td>0.6%</td>
+<td>1.1%</td>
+<td>0.010</td>
+</tr>
+<tr>
+<td>Methane, CO2</td>
+<td>Peng-Robinson</td>
+<td>8</td>
+<td>1</td>
+<td>233-263</td>
+<td>0.5%</td>
+<td>0.5%</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>What the table doesn't show:</p>
+<ul>
+<li><strong>The comparison changed a default.</strong> Peng-Robinson used to take every <code>kij</code> as zero, which gives an RMS error of 14.6% for methane and CO2 instead of 0.5%. For methanol and water, it's 60% instead of 5.6%. Peng-Robinson and SRK now use the database's parameters.</li>
+<li><strong>The paper on n-hexane and ethanol is doubtful.</strong> All four activity models miss it in the same way, and its vapor is implausibly rich in the dilute component. One paper can't settle it.</li>
+<li><strong>Sixteen points for 2-propanol and water have no result</strong>, because they're above a component's critical temperature.</li>
+<li><strong>Three papers are left out.</strong> One gives a pressure above that of both pure components by a factor of about two, one gives pressures slightly above both, and one labels methane and CO2 the wrong way round.</li>
+</ul>
+<p>1-butanol and water split into two liquids. These are the average mole fractions of butanol in 76 measurements from 24 papers, between 288 and 366 K:</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Water-rich liquid (measured: 0.0185)</th>
+<th>Butanol-rich liquid (measured: 0.466)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr></td>
+<td>0.0081</td>
+<td>0.405</td>
+</tr>
+<tr>
+<td>UNIQUAC</td>
+<td>0.0122</td>
+<td>0.598</td>
+</tr>
+<tr>
+<td>UNIFAC</td>
+<td>0.0225</td>
+<td>0.474</td>
+</tr>
+<tr>
+<td>Modified UNIFAC (Dortmund)</td>
+<td>0.0287</td>
+<td>0.622</td>
+</tr>
+</tbody>
+</table>
+<p>None of them is accurate for both liquids, so treat a decanter's solubilities as rough. If the losses matter, fit parameters to measured solubilities.</p>
+<p>The reference equation for R134a has a median error of 0.2% and an RMS error of 0.5% for 276 vapor pressures, and a median error below 0.1% and an RMS error of 0.5% for 249 liquid and gas densities. The other 29 densities are at 80 MPa, above the equation's published limit of 70 MPa, so it gives no result.</p>
+<p>To repeat the comparison, which downloads the papers' files and prints these tables, run:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/compare_archive.py
+</span></code></pre></div>
+<h2 id="the-nrtl-pairs-that-chemsep-lacks">The <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> pairs that ChemSep lacks<a class="headerlink" href="#the-nrtl-pairs-that-chemsep-lacks" title="Permanent link">&para;</a></h2>
+<p>ChemSep has no <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> parameters for many common pairs, such as 2-propanol/water. Fugacio fits them to the archive's boiling points wherever there are enough. The rules were set before any fit was made. A pair needs 30 points from three independent papers. Then each paper is predicted by a fit without it, and the median errors over the papers have to stay below 5% in pressure and 0.03 in the vapor's mole fraction. The fitted liquid may split only where a split was measured.</p>
+<p>Of 5,047 pairs of common liquids without parameters, 40 have enough measurements, and 21 of those pass. They use 2,263 points from 89 papers, and the last two columns are the errors for papers that were held out:</p>
+<table>
+<thead>
+<tr>
+<th>Pair</th>
+<th>Points</th>
+<th>Papers</th>
+<th>Temperature, K</th>
+<th>Error in pressure</th>
+<th>Error in y</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1-butanol, n-butyl acetate</td>
+<td>63</td>
+<td>3</td>
+<td>390-413</td>
+<td>1.6%</td>
+<td>0.007</td>
+</tr>
+<tr>
+<td>1-pentanol, isooctane</td>
+<td>59</td>
+<td>3</td>
+<td>313-370</td>
+<td>3.6%</td>
+<td>0.008</td>
+</tr>
+<tr>
+<td>1-propanol, acetonitrile</td>
+<td>58</td>
+<td>3</td>
+<td>353-366</td>
+<td>1.7%</td>
+<td>0.017</td>
+</tr>
+<tr>
+<td>2-butanol, dimethyl carbonate</td>
+<td>111</td>
+<td>3</td>
+<td>336-371</td>
+<td>2.4%</td>
+<td>0.008</td>
+</tr>
+<tr>
+<td>2-butanol, n-hexane</td>
+<td>180</td>
+<td>3</td>
+<td>303-343</td>
+<td>2.0%</td>
+<td>0.013</td>
+</tr>
+<tr>
+<td>2-propanol, dimethyl carbonate</td>
+<td>116</td>
+<td>3</td>
+<td>328-362</td>
+<td>2.3%</td>
+<td>0.005</td>
+</tr>
+<tr>
+<td>2-propanol, isooctane</td>
+<td>119</td>
+<td>4</td>
+<td>330-361</td>
+<td>3.6%</td>
+<td>0.022</td>
+</tr>
+<tr>
+<td>2-propanol, methanol</td>
+<td>111</td>
+<td>3</td>
+<td>322-355</td>
+<td>4.3%</td>
+<td>0.022</td>
+</tr>
+<tr>
+<td>2-propanol, water</td>
+<td>229</td>
+<td>15</td>
+<td>352-416</td>
+<td>3.6%</td>
+<td>0.021</td>
+</tr>
+<tr>
+<td>Acetic acid, water</td>
+<td>110</td>
+<td>7</td>
+<td>333-443</td>
+<td>1.7%</td>
+<td>0.025</td>
+</tr>
+<tr>
+<td>Benzene, cyclohexane</td>
+<td>128</td>
+<td>3</td>
+<td>323-403</td>
+<td>2.4%</td>
+<td>0.012</td>
+</tr>
+<tr>
+<td>Benzene, diisopropyl ether</td>
+<td>35</td>
+<td>5</td>
+<td>313-313</td>
+<td>0.1%</td>
+<td></td>
+</tr>
+<tr>
+<td>Cyclohexane, cyclohexanone</td>
+<td>36</td>
+<td>3</td>
+<td>355-484</td>
+<td>3.3%</td>
+<td>0.025</td>
+</tr>
+<tr>
+<td>Cyclohexane, n-heptane</td>
+<td>42</td>
+<td>5</td>
+<td>298-370</td>
+<td>0.9%</td>
+<td>0.010</td>
+</tr>
+<tr>
+<td>Cyclohexane, tetrahydrofuran</td>
+<td>44</td>
+<td>3</td>
+<td>303-351</td>
+<td>1.4%</td>
+<td>0.008</td>
+</tr>
+<tr>
+<td>Cyclohexane, toluene</td>
+<td>36</td>
+<td>4</td>
+<td>303-382</td>
+<td>2.2%</td>
+<td>0.011</td>
+</tr>
+<tr>
+<td>Dimethyl carbonate, ethanol</td>
+<td>143</td>
+<td>4</td>
+<td>325-362</td>
+<td>3.6%</td>
+<td>0.019</td>
+</tr>
+<tr>
+<td>Dimethyl carbonate, methanol</td>
+<td>342</td>
+<td>13</td>
+<td>311-411</td>
+<td>1.9%</td>
+<td>0.010</td>
+</tr>
+<tr>
+<td>Ethylene glycol, water</td>
+<td>137</td>
+<td>4</td>
+<td>333-463</td>
+<td>2.9%</td>
+<td>0.005</td>
+</tr>
+<tr>
+<td>Monoethanolamine, water</td>
+<td>124</td>
+<td>3</td>
+<td>313-373</td>
+<td>2.3%</td>
+<td>0.001</td>
+</tr>
+<tr>
+<td>N-heptane, toluene</td>
+<td>40</td>
+<td>3</td>
+<td>313-423</td>
+<td>2.7%</td>
+<td>0.011</td>
+</tr>
+</tbody>
+</table>
+<p>The pairs that failed have no <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> parameters, so <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.models.package_for" href="../api/sim/models/#fugacio.sim.models.package_for"><code>package_for</code></a> raises an error for them, and UNIFAC is the alternative. Among them are 1-propanol/water and acetonitrile/water, whose vapor is off by 0.035, and glycerol/water, whose pressure is off by 13.5%. Six pairs, such as triethylene glycol/water, failed because Fugacio only has an estimated vapor pressure for one component.</p>
+<p>A pair is only as good as its measurements. Most of these were made near 1 atm, and none of the fits saw a pressure above 5 bar. The fit for acetic acid and water makes up for the dimers in the vapor, so it holds for compositions, but <a href="../property-packages/#check-a-packages-consistency">not for heat duties</a>. The evidence of a package lists the papers.</p>
+<p><code>scripts/fit_new_pairs.py</code> repeats the search and all fits. It also says why each rejected pair failed, and it leaves out one paper, whose mole fractions are swapped in the archive.</p>
+<h2 id="the-interaction-parameters-of-the-cubic-equations">The interaction parameters of the cubic equations<a class="headerlink" href="#the-interaction-parameters-of-the-cubic-equations" title="Permanent link">&para;</a></h2>
+<p>The database has a <span class="arithmatex">\(k_{ij}\)</span> for 161 pairs, from ChemSep. The archive has bubble points for 60 of them. This is the median error in the bubble pressure, and then the median over those pairs:</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th><span class="arithmatex">\(k_{ij}\)</span> of zero</th>
+<th>The database's <span class="arithmatex">\(k_{ij}\)</span></th>
+<th>Pairs improved</th>
+<th>Pairs worsened</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Peng-Robinson</td>
+<td>10.8%</td>
+<td>2.9%</td>
+<td>41</td>
+<td>7</td>
+</tr>
+<tr>
+<td>SRK</td>
+<td>9.3%</td>
+<td>3.5%</td>
+<td>40</td>
+<td>8</td>
+</tr>
+</tbody>
+</table>
+<p>A pair counts as improved or worsened if its error changed by more than one percentage point. The parameters were fitted with Peng-Robinson. If each equation could choose its own, they'd nearly agree: the best values differ by at most 0.02 for 59 of the 60 pairs. That's why SRK uses them too.</p>
+<p>Twelve pairs include an alcohol heavy enough for Peng-Robinson's 1978 alpha function, and the archive covers five of them. The parameters were probably fitted with the 1976 form, but the best values for methanol with water and with CO2 are within 0.01 of the database's. Those for 1-pentanol and 2-propanol with n-hexane and for ethanol with propane would be higher by 0.04 to 0.1, each on the evidence of only one or two papers.</p>
+<p>Water with CO2 is the one large failure. The database's value suits the gas, and it makes the pressure over the water-rich liquid about 30 times too high. <a href="#gases-dissolved-in-water">Henry's law</a> suits the liquid. For CO2 with methyl acetate and for ethylene with n-heptane, the errors grow from about 2% to 11% and 7%. The other pairs that got worse are light hydrocarbons, where zero was already good and the change is under 5 points.</p>
+<p>To repeat this, run the following command. The first run downloads about 700 files:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/compare_kij.py
+</span></code></pre></div>
+<h2 id="gases-dissolved-in-water">Gases dissolved in water<a class="headerlink" href="#gases-dissolved-in-water" title="Permanent link">&para;</a></h2>
+<p>The archive also has the solubilities of three of the gases that the <a href="../property-packages/#gases-dissolved-in-water"><code>"henry"</code> method</a> covers. For each point, this compares the calculated mole fraction of the gas in the water with the measured one, at the same temperature and pressure:</p>
+<table>
+<thead>
+<tr>
+<th>Gas</th>
+<th>Pressure, bar</th>
+<th>Points</th>
+<th>Papers</th>
+<th><code>"henry"</code></th>
+<th>PC-SAFT</th>
+<th>Peng-Robinson</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Nitrogen</td>
+<td>0-10</td>
+<td>5</td>
+<td>1</td>
+<td>2.3%</td>
+<td>60%</td>
+<td>99%</td>
+</tr>
+<tr>
+<td></td>
+<td>10-50</td>
+<td>33</td>
+<td>2</td>
+<td>1.4%</td>
+<td>56%</td>
+<td>99%</td>
+</tr>
+<tr>
+<td></td>
+<td>50-100</td>
+<td>15</td>
+<td>2</td>
+<td>2.2%</td>
+<td>57%</td>
+<td>99%</td>
+</tr>
+<tr>
+<td>CO2</td>
+<td>0-10</td>
+<td>156</td>
+<td>13</td>
+<td>4.4%</td>
+<td>33%</td>
+<td>97%</td>
+</tr>
+<tr>
+<td></td>
+<td>10-50</td>
+<td>107</td>
+<td>9</td>
+<td>5.0%</td>
+<td>21%</td>
+<td>95%</td>
+</tr>
+<tr>
+<td></td>
+<td>50-100</td>
+<td>40</td>
+<td>6</td>
+<td>6.3%</td>
+<td>18%</td>
+<td>86%</td>
+</tr>
+<tr>
+<td></td>
+<td>Over 100</td>
+<td>31</td>
+<td>6</td>
+<td>8.1%</td>
+<td>22%</td>
+<td>82%</td>
+</tr>
+<tr>
+<td>Methane</td>
+<td>0-10</td>
+<td>19</td>
+<td>2</td>
+<td>39%</td>
+<td>28%</td>
+<td>95%</td>
+</tr>
+<tr>
+<td></td>
+<td>10-50</td>
+<td>5</td>
+<td>2</td>
+<td>5.3%</td>
+<td>26%</td>
+<td>92%</td>
+</tr>
+<tr>
+<td></td>
+<td>50-100</td>
+<td>26</td>
+<td>4</td>
+<td>3.8%</td>
+<td>21%</td>
+<td>96%</td>
+</tr>
+<tr>
+<td></td>
+<td>Over 100</td>
+<td>20</td>
+<td>5</td>
+<td>6.2%</td>
+<td>32%</td>
+<td>90%</td>
+</tr>
+</tbody>
+</table>
+<p>These are median errors. Nothing was fitted to these points, but the constants themselves come from older measurements of the same kind. Three things to know:</p>
+<ul>
+<li><strong>Henry's law with an ideal vapor is good only at low pressure.</strong> Its median error for CO2 is 2.7% below 10 bar, 17% from 10 to 50 bar, and 134% above 100 bar. That's why the method uses Peng-Robinson for the vapor.</li>
+<li><strong>One paper on methane is doubtful.</strong> It has 18 of the 19 points below 10 bar. At 303 K, its solubility rises 14-fold while the pressure rises 6-fold, but it should be proportional at low pressure. The other six papers on methane have median errors of 3% to 7%.</li>
+<li><strong>One paper is left out</strong>, because its water holds salt and lies beside a solid hydrate.</li>
+</ul>
+<p>To repeat the comparison, run:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/compare_henry.py
+</span></code></pre></div>
 <h2 id="reproduce-the-whole-study">Reproduce the whole study<a class="headerlink" href="#reproduce-the-whole-study" title="Permanent link">&para;</a></h2>
 <p>One command verifies the data, fits the model, tests the held-out paper, and runs a small process on the result:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/qualify.py<span class="w"> </span>--output<span class="w"> </span>artifacts/qualification
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/qualify.py<span class="w"> </span>--output<span class="w"> </span>artifacts/qualification
 </span></code></pre></div>
-<p>It writes the fit, a JSON report, and a coverage table. CI runs it on every pull request, keeps the files, and fails if a case that once qualified no longer does.</p>
+<p>It writes the fit, a JSON report, and a coverage table. CI runs it on every pull request, keeps the files, and fails if a case that once qualified no longer does. The rejected fit is part of the record: CI also fails if its outcome changes.</p>
 <p>These results cover the vapor-liquid data for one pair. They say nothing about its excess enthalpy, and they don't carry over to other mixtures.</p>
 <h2 id="compare-with-an-independent-implementation">Compare with an independent implementation<a class="headerlink" href="#compare-with-an-independent-implementation" title="Permanent link">&para;</a></h2>
 <p>Agreement with data can't tell a wrong equation from a wrong parameter. For that, <a href="../contributing/#set-up"><code>just clapeyron-oracles</code></a> compares PC-SAFT pressures with <a href="https://github.com/ClapeyronThermo/Clapeyron.jl">Clapeyron.jl</a>, using the same parameters on both sides. The 12 cases cover pure fluids and a mixture without association, and they must agree to 2 parts in 100,000. CI runs this too.</p>

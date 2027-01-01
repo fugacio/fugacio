@@ -497,6 +497,8 @@
       
         
       
+        
+      
     
     
     
@@ -641,6 +643,34 @@
     
   
     Units and conventions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../coming-from-aspen/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from Aspen Plus
   
 
     
@@ -2813,6 +2843,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#fugacio.sim.distillation.COLUMN_SPECS" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;COLUMN_SPECS
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#fugacio.sim.distillation.ColumnFeed" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3835,6 +3876,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#fugacio.sim.distillation.COLUMN_SPECS" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;COLUMN_SPECS
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#fugacio.sim.distillation.ColumnFeed" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4231,8 +4283,8 @@ up a plant:</p>
 <ul>
 <li>any number of feeds, each on its own stage (<a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.ColumnFeed" href="#fugacio.sim.distillation.ColumnFeed"><code>ColumnFeed</code></a>), entering at
   whatever thermal condition the feed stream carries;</li>
-<li>liquid or vapor side draws (<a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.SideDraw" href="#fugacio.sim.distillation.SideDraw"><code>SideDraw</code></a>) as a ratio to the phase flow that goes on
-  past a stage, and per-stage heat duties (<a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.StageDuty" href="#fugacio.sim.distillation.StageDuty"><code>StageDuty</code></a>) for intercoolers and
+<li>liquid or vapor side draws (<a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.SideDraw" href="#fugacio.sim.distillation.SideDraw"><code>SideDraw</code></a>) with a set rate, or as a ratio to the flow
+  that goes on past the stage, and per-stage heat duties (<a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.StageDuty" href="#fugacio.sim.distillation.StageDuty"><code>StageDuty</code></a>) for intercoolers and
   interreboilers;</li>
 <li>a total or partial condenser (or none, for an absorber), a kettle reboiler
   (or none, for a stripper), and an optional subcooled-reflux temperature;</li>
@@ -4248,12 +4300,14 @@ up a plant:</p>
 every stage (so flows stay positive through the Newton iteration) plus the stage
 temperatures and the condenser/reboiler duties; the equilibrium relations are
 written in logarithmic form so trace components are as well conditioned as bulk
-ones. A bubble-point (Wang-Henke) sweep seeds the iteration, then
-<a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.implicit.newton_system_with_info" href="../../thermo/solvers/#fugacio.thermo.implicit.newton_system_with_info"><code>fugacio.thermo.implicit.newton_system_with_info</code></a> converges it with a backtracking line
-search. The converged column is differentiable with respect to the feeds, the
-pressure profile, the specifications, the side-draw fractions, the duties, and the
-property package by the implicit function theorem, so column design variables
-can be optimized by gradient descent through a fully rigorous model.</p>
+ones. Newton's method alone converges only from a profile that is already close, so
+the solve starts from an estimate of the products and a few bubble-point sweeps,
+follows the start-up of a column with a set reflux ratio and product rate to its
+steady state, and then moves the specifications to their targets. The converged column
+is differentiable with respect to the feeds, the pressure profile, the specifications,
+the side draws, the duties, and the property package by the implicit function
+theorem, so column design variables can be optimized by gradient descent through a
+fully rigorous model.</p>
 <p><a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.absorber" href="#fugacio.sim.distillation.absorber"><code>absorber</code></a> and <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.stripper" href="#fugacio.sim.distillation.stripper"><code>stripper</code></a> are thin wrappers for the two-feed, no-condenser,
 no-reboiler configurations.</p>
 
@@ -4287,7 +4341,7 @@ no-reboiler configurations.</p>
             <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.SideDraw" href="#fugacio.sim.distillation.SideDraw">SideDraw</a></code></td>
             <td>
               <div class="doc-md-description">
-                <p>A side product withdrawn from a stage.</p>
+                <p>A side product withdrawn from a stage. Give its <code>rate</code> or its <code>ratio</code>.</p>
               </div>
             </td>
           </tr>
@@ -4334,7 +4388,7 @@ no-reboiler configurations.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.reflux_ratio" href="#fugacio.sim.distillation.reflux_ratio">reflux_ratio</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Spec the molar reflux ratio <code>L_1 / D</code>.</p>
+                  <p>Set the molar reflux ratio, <code>L_1 / D</code>.</p>
                 </div>
               </td>
             </tr>
@@ -4342,7 +4396,7 @@ no-reboiler configurations.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.reflux_rate" href="#fugacio.sim.distillation.reflux_rate">reflux_rate</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Spec the molar reflux flow <code>L_1</code> (mol/s).</p>
+                  <p>Set the flow of the reflux, <code>L_1</code>.</p>
                 </div>
               </td>
             </tr>
@@ -4350,7 +4404,7 @@ no-reboiler configurations.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.distillate_rate" href="#fugacio.sim.distillation.distillate_rate">distillate_rate</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Spec the total distillate flow <code>D</code> (mol/s).</p>
+                  <p>Set the flow of the distillate, <code>D</code>.</p>
                 </div>
               </td>
             </tr>
@@ -4358,7 +4412,7 @@ no-reboiler configurations.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.bottoms_rate" href="#fugacio.sim.distillation.bottoms_rate">bottoms_rate</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Spec the total bottoms flow <code>B</code> (mol/s).</p>
+                  <p>Set the flow of the bottoms, <code>B</code>.</p>
                 </div>
               </td>
             </tr>
@@ -4366,7 +4420,7 @@ no-reboiler configurations.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.boilup_ratio" href="#fugacio.sim.distillation.boilup_ratio">boilup_ratio</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Spec the boilup ratio <code>V_N / B</code>.</p>
+                  <p>Set the boilup ratio, <code>V_N / B</code>.</p>
                 </div>
               </td>
             </tr>
@@ -4374,7 +4428,7 @@ no-reboiler configurations.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.condenser_duty" href="#fugacio.sim.distillation.condenser_duty">condenser_duty</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Spec the condenser duty (W, negative for heat removed).</p>
+                  <p>Set the duty of the condenser.</p>
                 </div>
               </td>
             </tr>
@@ -4382,7 +4436,7 @@ no-reboiler configurations.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.reboiler_duty" href="#fugacio.sim.distillation.reboiler_duty">reboiler_duty</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Spec the reboiler duty (W, positive for heat added).</p>
+                  <p>Set the duty of the reboiler.</p>
                 </div>
               </td>
             </tr>
@@ -4390,7 +4444,7 @@ no-reboiler configurations.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.purity" href="#fugacio.sim.distillation.purity">purity</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Spec the mole fraction of <code>component</code> in <code>product</code>.</p>
+                  <p>Set the mole fraction of a component in a product.</p>
                 </div>
               </td>
             </tr>
@@ -4398,7 +4452,7 @@ no-reboiler configurations.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.recovery" href="#fugacio.sim.distillation.recovery">recovery</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Spec the fraction of the fed <code>component</code> that leaves in <code>product</code>.</p>
+                  <p>Set the fraction of a fed component that leaves in a product.</p>
                 </div>
               </td>
             </tr>
@@ -4406,7 +4460,7 @@ no-reboiler configurations.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.component_flow" href="#fugacio.sim.distillation.component_flow">component_flow</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Spec the molar flow of <code>component</code> in <code>product</code> (mol/s).</p>
+                  <p>Set the flow of a component in a product.</p>
                 </div>
               </td>
             </tr>
@@ -4414,7 +4468,7 @@ no-reboiler configurations.</p>
               <td><code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.stage_temperature" href="#fugacio.sim.distillation.stage_temperature">stage_temperature</a></code></td>
               <td>
                 <div class="doc-md-description">
-                  <p>Spec the temperature of stage <code>stage</code> (K).</p>
+                  <p>Set the temperature of a stage.</p>
                 </div>
               </td>
             </tr>
@@ -4456,6 +4510,42 @@ no-reboiler configurations.</p>
 
 
 
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="fugacio.sim.distillation.COLUMN_SPECS" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">COLUMN_SPECS</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#fugacio.sim.distillation.COLUMN_SPECS" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">COLUMN_SPECS</span><span class="p">:</span> <span class="nb">tuple</span> <span class="o">=</span> <span class="p">(</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="s2">&quot;reflux_ratio&quot;</span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="s2">&quot;reflux_rate&quot;</span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="s2">&quot;distillate_rate&quot;</span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="s2">&quot;bottoms_rate&quot;</span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="s2">&quot;boilup_ratio&quot;</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="s2">&quot;condenser_duty&quot;</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="s2">&quot;reboiler_duty&quot;</span><span class="p">,</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="s2">&quot;mole_fraction&quot;</span><span class="p">,</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="s2">&quot;recovery&quot;</span><span class="p">,</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="s2">&quot;component_flow&quot;</span><span class="p">,</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="s2">&quot;stage_temperature&quot;</span><span class="p">,</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="p">)</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Every kind of column specification.</p>
+
+    </div>
+
+</div>
 
 
 
@@ -4571,15 +4661,17 @@ present) as stage 1 and the reboiler (when present) as stage
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">SideDraw</span><span class="p">(</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">stage</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">phase</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">=</span> <span class="s2">&quot;liquid&quot;</span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">fraction</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">0.1</span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="p">)</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">rate</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">ratio</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
 
 
-        <p>A side product withdrawn from a stage.</p>
+        <p>A side product withdrawn from a stage. Give its <code>rate</code> or its <code>ratio</code>.</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>
@@ -4615,16 +4707,26 @@ present) as stage 1 and the reboiler (when present) as stage
             </td>
           </tr>
           <tr class="doc-section-item">
-            <td><code><span title="fugacio.sim.distillation.SideDraw.fraction">fraction</span></code></td>
+            <td><code><span title="fugacio.sim.distillation.SideDraw.rate">rate</span></code></td>
             <td>
-                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Draw flow divided by the flow of that phase that goes on to the next
+                <p>Flow of the draw (mol/s). Differentiable.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="fugacio.sim.distillation.SideDraw.ratio">ratio</span></code></td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Flow of the draw divided by the flow of that phase that goes on to the next
 stage. A value <code>s</code> withdraws a share <code>s / (1 + s)</code> of the phase, so 0.25
-withdraws 20%. To withdraw a share <code>f</code>, pass <code>f / (1 - f)</code>. A ratio
-keeps the material balance well posed for any column traffic. Differentiable.</p>
+withdraws 20%. To withdraw a share <code>f</code>, pass <code>f / (1 - f)</code>. Differentiable.</p>
               </div>
             </td>
           </tr>
@@ -4773,7 +4875,7 @@ keeps the material balance well posed for any column traffic. Differentiable.</p
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">ColumnSpec</span><span class="p">(</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">kind</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">value</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">component</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">component</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">product</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">=</span> <span class="s2">&quot;distillate&quot;</span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">stage</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span>
@@ -4826,11 +4928,11 @@ keeps the material balance well posed for any column traffic. Differentiable.</p
           <tr class="doc-section-item">
             <td><code><span title="fugacio.sim.distillation.ColumnSpec.component">component</span></code></td>
             <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a> | None</code>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Component index for composition / recovery / flow specs.</p>
+                <p>Component name or index for composition / recovery / flow specs.</p>
               </div>
             </td>
           </tr>
@@ -5364,8 +5466,6 @@ partial condenser, the overhead vapor for an absorber).</p>
     <div class="doc doc-contents ">
 
         <p>Describe the selected Jacobian strategy for this concrete column.</p>
-<p>Block solves independently check their linear residual and may use a
-pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
 
     </div>
@@ -5394,7 +5494,61 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Spec the molar reflux ratio <code>L_1 / D</code>.</p>
+        <p>Set the molar reflux ratio, <code>L_1 / D</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Ratio of the reflux to the distillate.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The specification.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5414,7 +5568,61 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Spec the molar reflux flow <code>L_1</code> (mol/s).</p>
+        <p>Set the flow of the reflux, <code>L_1</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Flow (mol/s).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The specification.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5434,7 +5642,61 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Spec the total distillate flow <code>D</code> (mol/s).</p>
+        <p>Set the flow of the distillate, <code>D</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Flow (mol/s).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The specification.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5454,7 +5716,61 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Spec the total bottoms flow <code>B</code> (mol/s).</p>
+        <p>Set the flow of the bottoms, <code>B</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Flow (mol/s).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The specification.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5474,7 +5790,61 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Spec the boilup ratio <code>V_N / B</code>.</p>
+        <p>Set the boilup ratio, <code>V_N / B</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Ratio of the reboiler's vapor to the bottoms.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The specification.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5494,7 +5864,61 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Spec the condenser duty (W, negative for heat removed).</p>
+        <p>Set the duty of the condenser.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Duty (W), negative for heat removed.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The specification.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5514,7 +5938,61 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Spec the reboiler duty (W, positive for heat added).</p>
+        <p>Set the duty of the reboiler.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Duty (W), positive for heat added.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The specification.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5530,15 +6008,100 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
 <a href="#fugacio.sim.distillation.purity" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">purity</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">product</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n">component</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">component</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n">product</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Spec the mole fraction of <code>component</code> in <code>product</code>.</p>
-<p><code>component</code> is the component's index in the feed. <code>product</code> is <code>"distillate"</code>,
-<code>"bottoms"</code>, or <code>"draw:&lt;k&gt;"</code> for side draw <code>k</code>, counting from zero.</p>
+        <p>Set the mole fraction of a component in a product.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>component</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Name or index of the component.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>product</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>"distillate"</code>, <code>"bottoms"</code>, or <code>"draw:&lt;k&gt;"</code> for side draw
+<code>k</code>, counting from zero.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Mole fraction, between 0 and 1.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The specification.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5554,14 +6117,100 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
 <a href="#fugacio.sim.distillation.recovery" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">recovery</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">component</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span> <span class="n">product</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">component</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n">product</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Spec the fraction of the fed <code>component</code> that leaves in <code>product</code>.</p>
-<p>The arguments mean the same as in <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.purity" href="#fugacio.sim.distillation.purity"><code>purity</code></a>, but <code>component</code> comes first here.</p>
+        <p>Set the fraction of a fed component that leaves in a product.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>component</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Name or index of the component.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>product</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>"distillate"</code>, <code>"bottoms"</code>, or <code>"draw:&lt;k&gt;"</code> for side draw
+<code>k</code>, counting from zero.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Fraction, between 0 and 1.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The specification.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5577,14 +6226,100 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
 <a href="#fugacio.sim.distillation.component_flow" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">component_flow</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">product</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n">component</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">component</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n">product</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Spec the molar flow of <code>component</code> in <code>product</code> (mol/s).</p>
-<p>The arguments mean the same as in <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.purity" href="#fugacio.sim.distillation.purity"><code>purity</code></a>.</p>
+        <p>Set the flow of a component in a product.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>component</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Name or index of the component.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>product</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>"distillate"</code>, <code>"bottoms"</code>, or <code>"draw:&lt;k&gt;"</code> for side draw
+<code>k</code>, counting from zero.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Flow (mol/s).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The specification.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5606,7 +6341,77 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Spec the temperature of stage <code>stage</code> (K).</p>
+        <p>Set the temperature of a stage.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>stage</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Stage number (1 = top).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Temperature (K).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.ColumnSpec" href="#fugacio.sim.distillation.ColumnSpec">ColumnSpec</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The specification.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -5639,13 +6444,11 @@ pivoted dense fallback. This description isn't a count of fallbacks.</p>
 </span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    <span class="n">reaction_volumes</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
 </span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    <span class="n">model</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.properties.Model" href="../streams/#fugacio.sim.properties.Model">Model</a></span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    <span class="n">guess</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Any&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Any">Any</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    <span class="n">sweeps</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">4</span><span class="p">,</span>
-</span><span id="__span-0-20"><a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    <span class="n">tol</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1e-09</span><span class="p">,</span>
-</span><span id="__span-0-21"><a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>    <span class="n">max_iter</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">80</span><span class="p">,</span>
-</span><span id="__span-0-22"><a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>    <span class="n">check</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-0-23"><a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>    <span class="n">homotopy</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-0-24"><a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>    <span class="n">linear_solver</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">=</span> <span class="s2">&quot;block&quot;</span><span class="p">,</span>
-</span><span id="__span-0-25"><a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.RigorousColumnResult" href="#fugacio.sim.distillation.RigorousColumnResult">RigorousColumnResult</a></span>
+</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    <span class="n">tol</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1e-09</span><span class="p">,</span>
+</span><span id="__span-0-20"><a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    <span class="n">max_iter</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">300</span><span class="p">,</span>
+</span><span id="__span-0-21"><a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>    <span class="n">check</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-0-22"><a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>    <span class="n">linear_solver</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">=</span> <span class="s2">&quot;block&quot;</span><span class="p">,</span>
+</span><span id="__span-0-23"><a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.RigorousColumnResult" href="#fugacio.sim.distillation.RigorousColumnResult">RigorousColumnResult</a></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
@@ -5808,7 +6611,7 @@ for an absorber or stripper).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Side products, each set by its draw ratio (see <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.SideDraw" href="#fugacio.sim.distillation.SideDraw"><code>SideDraw</code></a>).</p>
+                <p>Side products, each set by its rate or its ratio (see <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.SideDraw" href="#fugacio.sim.distillation.SideDraw"><code>SideDraw</code></a>).</p>
               </div>
             </td>
             <td>
@@ -5939,22 +6742,6 @@ result's <code>warm_start()</code> also works.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>sweeps</code>
-            </td>
-            <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Bubble-point sweeps used to seed the Newton solve.</p>
-              </div>
-            </td>
-            <td>
-                  <code>4</code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
                 <code>check</code>
             </td>
             <td>
@@ -5994,28 +6781,11 @@ result's <code>warm_start()</code> also works.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Iteration cap for each Newton solve, including homotopy increments.</p>
+                <p>Cap on the number of linear solves on the way to the specifications.</p>
               </div>
             </td>
             <td>
-                  <code>80</code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>homotopy</code>
-            </td>
-            <td>
-                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Retry by gradually restoring <abbr title="Nonrandom two-liquid activity-coefficient model">NRTL</abbr> activity effects and reaction
-volumes. The final report checks the original full model.</p>
-              </div>
-            </td>
-            <td>
-                  <code>True</code>
+                  <code>300</code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -6027,9 +6797,9 @@ volumes. The final report checks the original full model.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>"block"</code> uses colored stage Jacobians and checked block
-elimination with a pivoted dense fallback. <code>"dense"</code> selects the
-original dense reference equations and linearization.</p>
+                <p><code>"block"</code> uses the stage structure of the equations, so its cost
+grows linearly with the number of stages. <code>"dense"</code> ignores the structure and
+serves as a reference.</p>
               </div>
             </td>
             <td>
@@ -6075,7 +6845,7 @@ original dense reference equations and linearization.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>draw fractions, duties, and the package parameters.</p>
+                <p>side draws, duties, and the package parameters.</p>
               </div>
             </td>
           </tr>
@@ -6100,7 +6870,7 @@ original dense reference equations and linearization.</p>
               <div class="doc-md-description">
                 <p>for an inconsistent description (bad stage numbers, wrong
 number of specs, unknown condenser/reboiler type, mismatched
-components).</p>
+components) or a value that no column can have, such as a purity above 1.</p>
               </div>
             </td>
           </tr>
@@ -6111,6 +6881,30 @@ components).</p>
             <td>
               <div class="doc-md-description">
                 <p>if a concrete solve fails and <code>check</code> is true.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Warns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <a class="autorefs autorefs-internal fg-api" title="fugacio.thermo.acceptance.PhysicalAcceptanceWarning" href="../../thermo/acceptance/#fugacio.thermo.acceptance.PhysicalAcceptanceWarning"><code>PhysicalAcceptanceWarning</code></a>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the liquid on a stage would split into two liquids,
+for a concrete column. The equations have only one liquid.</p>
               </div>
             </td>
           </tr>
@@ -6131,10 +6925,10 @@ components).</p>
 
 <a href="#fugacio.sim.distillation.absorber" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">absorber</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">gas</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></span><span class="p">,</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">liquid</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">n_stages</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">gas</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">liquid</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">n_stages</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">p_top</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">p_bottom</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -6148,8 +6942,199 @@ components).</p>
 
         <p>Countercurrent absorber: lean solvent to the top stage, rich gas to the bottom.</p>
 <p>No condenser, no reboiler, no specifications: the column is fully determined
-by its two feeds. <code>distillate</code> in the result is the treated gas leaving the
-top and <code>bottoms</code> the rich solvent leaving the bottom.</p>
+by its two feeds.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>gas</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Rich gas, fed to the bottom stage.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>liquid</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Lean solvent, fed to the top stage.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>n_stages</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Number of equilibrium stages.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Uniform pressure (Pa); or give <code>p_top</code> and <code>p_bottom</code> for a linear profile.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p_top</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure of the top stage (Pa).</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p_bottom</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure of the bottom stage (Pa).</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>efficiency</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Murphree vapor efficiency, a scalar or one value per stage.</p>
+              </div>
+            </td>
+            <td>
+                  <code>1.0</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.properties.Model" href="../streams/#fugacio.sim.properties.Model">Model</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Property package; defaults to Peng-Robinson.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>**kwargs</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Any&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Any">Any</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Other arguments of <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.rigorous_column" href="#fugacio.sim.distillation.rigorous_column"><code>rigorous_<wbr>column</code></a>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>{}</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.RigorousColumnResult" href="#fugacio.sim.distillation.RigorousColumnResult">RigorousColumnResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The column. Its <code>distillate</code> is the treated gas from the top, and its</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.RigorousColumnResult" href="#fugacio.sim.distillation.RigorousColumnResult">RigorousColumnResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>bottoms</code> the rich solvent.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
@@ -6165,10 +7150,10 @@ top and <code>bottoms</code> the rich solvent leaving the bottom.</p>
 
 <a href="#fugacio.sim.distillation.stripper" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">stripper</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">liquid</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></span><span class="p">,</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="o">*</span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">gas</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">n_stages</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">liquid</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">n_stages</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">p</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">p_top</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">p_bottom</span><span class="p">:</span> <span class="n"><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -6181,9 +7166,199 @@ top and <code>bottoms</code> the rich solvent leaving the bottom.</p>
     <div class="doc doc-contents ">
 
         <p>Countercurrent stripper: rich liquid to the top stage, stripping gas to the bottom.</p>
-<p>The same topology as <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.absorber" href="#fugacio.sim.distillation.absorber"><code>absorber</code></a> with the roles of the feeds swapped in the
-signature; <code>distillate</code> is the loaded stripping gas and <code>bottoms</code> the
-stripped liquid.</p>
+<p>It's the same column as an <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.absorber" href="#fugacio.sim.distillation.absorber"><code>absorber</code></a>, and takes the same arguments.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>gas</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Stripping gas, fed to the bottom stage.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>liquid</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.stream.Stream" href="../streams/#fugacio.sim.stream.Stream">Stream</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Rich liquid, fed to the top stage.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>n_stages</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Number of equilibrium stages.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Uniform pressure (Pa); or give <code>p_top</code> and <code>p_bottom</code> for a linear profile.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p_top</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure of the top stage (Pa).</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>p_bottom</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pressure of the bottom stage (Pa).</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>efficiency</code>
+            </td>
+            <td>
+                  <code><span title="fugacio.sim.distillation.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Murphree vapor efficiency, a scalar or one value per stage.</p>
+              </div>
+            </td>
+            <td>
+                  <code>1.0</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>model</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.properties.Model" href="../streams/#fugacio.sim.properties.Model">Model</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Property package; defaults to Peng-Robinson.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>**kwargs</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Any&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Any">Any</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Other arguments of <a class="autorefs autorefs-internal fg-api" title="fugacio.sim.distillation.rigorous_column" href="#fugacio.sim.distillation.rigorous_column"><code>rigorous_<wbr>column</code></a>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>{}</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.RigorousColumnResult" href="#fugacio.sim.distillation.RigorousColumnResult">RigorousColumnResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The column. Its <code>distillate</code> is the loaded stripping gas from the top, and its</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="fugacio.sim.distillation.RigorousColumnResult" href="#fugacio.sim.distillation.RigorousColumnResult">RigorousColumnResult</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>bottoms</code> the stripped liquid.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>
