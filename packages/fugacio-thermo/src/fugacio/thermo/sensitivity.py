@@ -16,16 +16,28 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+#: How many forward directions take as long as one reverse direction, about.
+_REVERSE_COST = 8
+
 
 def derivative_strategy(
     inputs: int, outputs: int, *, mode: str = "auto", batch_size: int = 1
 ) -> dict[str, Any]:
     """Validate derivative options and describe the selected direction count.
 
-    ``auto`` uses the smaller of the input and output dimensions, preferring
-    forward mode on a tie. This is a direction-count heuristic, not a promise
-    that one orientation is faster for every property package. A batch size
-    of one keeps tangent storage bounded for large nested process models.
+    ``auto`` selects reverse mode only for more than eight inputs per output. A forward
+    direction through a plant takes about a tenth of the time of a reverse one, and it uses
+    programs that the solution has compiled already. A batch size of one keeps tangent
+    storage bounded for large nested process models.
+
+    Args:
+        inputs: Number of inputs.
+        outputs: Number of outputs.
+        mode: ``"auto"``, ``"forward"``, or ``"reverse"``.
+        batch_size: Directions to evaluate at once.
+
+    Returns:
+        The options, and the number of directions they take.
     """
     if mode not in ("auto", "forward", "reverse"):
         raise ValueError("derivative mode must be auto, forward, or reverse")
@@ -33,7 +45,8 @@ def derivative_strategy(
         raise ValueError("derivative batch size must be a positive integer")
     if inputs < 1 or outputs < 1:
         raise ValueError("linearization needs nonempty input and output arrays")
-    selected = ("forward" if inputs <= outputs else "reverse") if mode == "auto" else mode
+    few = inputs <= _REVERSE_COST * outputs
+    selected = ("forward" if few else "reverse") if mode == "auto" else mode
     return {
         "requested_mode": mode,
         "mode": selected,
@@ -84,7 +97,7 @@ class Linearization:
         return jax.linear_transpose(self._push, self.point)(cotangent)[0]
 
     def jacobian(self, *, mode: str = "auto", batch_size: int = 1) -> Array:
-        """Build a Jacobian using bounded batches of the cheaper orientation.
+        """Build a Jacobian using bounded batches of the cheaper direction.
 
         The result has shape ``value.shape + point.shape``, matching JAX's
         Jacobian convention. Forward and reverse modes use the same retained
@@ -119,6 +132,14 @@ def linearize(
     Use an explicit vector adapter for parameter dictionaries or metric trees.
     The calculation needn't be wrapped in a single JIT; compiled unit kernels
     can retain their own compilation boundaries in a larger flowsheet.
+
+    Args:
+        function: Function from one array to another.
+        point: Point of evaluation.
+        has_aux: Whether ``function`` also returns results that aren't differentiated.
+
+    Returns:
+        The value and its derivative.
     """
     point = jnp.asarray(point)
     if has_aux:

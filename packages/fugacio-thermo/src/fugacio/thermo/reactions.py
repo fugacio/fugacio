@@ -32,21 +32,21 @@ referenced to 1 bar (see `fugacio.thermo.reaction_equilibrium`).
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
-from fugacio.thermo.components import get
+from fugacio.thermo.components import canonical_name, get
 from fugacio.thermo.constants import P_REF, T_REF, R
-from fugacio.thermo.ideal import enthalpy_ig, entropy_ig, ideal_gas_coeffs
+from fugacio.thermo.ideal import CpCoeffs, enthalpy_ig, entropy_ig, ideal_gas_coeffs
 
 ArrayLike = Array | float
-
-CpCoeffs = tuple[Array, Array, Array, Array, Array]
 
 _SIDE_SEP = re.compile(r"<=>|<->|⇌|⇄|→|->|=")
 _TERM_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)?\s*(.+?)\s*$")
@@ -69,8 +69,14 @@ def stoichiometry(
 
     Returns:
         The stoichiometric coefficient array ``nu`` of shape ``(len(components),)``.
+
+    Raises:
+        ValueError: if a reactant or product isn't in ``components``.
     """
     index = {name: i for i, name in enumerate(components)}
+    unknown = [name for name in (*reactants, *products) if name not in index]
+    if unknown:
+        raise ValueError(f"unknown species {unknown}; the components are {list(components)}")
     nu = [0.0] * len(components)
     for name, coef in reactants.items():
         nu[index[name]] -= float(coef)
@@ -79,37 +85,25 @@ def stoichiometry(
     return jnp.asarray(nu)
 
 
-def parse_reaction(equation: str, components: Sequence[str]) -> Array:
-    """Parse a reaction string such as ``"nitrogen + 3 hydrogen = 2 ammonia"``.
-
-    Sides are separated by ``=`` (also ``->``, ``<=>``, ``⇌``); terms by ``+``.
-    Each term is an optional numeric coefficient followed by a *component name*
-    exactly as it appears in ``components`` (names may contain spaces). Matching is
-    case-insensitive.
-
-    Returns:
-        The stoichiometric vector aligned with ``components``.
-
-    Raises:
-        ValueError: if the string has no side separator or names an unknown species.
-    """
+def _parse(equation: str, components: Sequence[str]) -> Array:
+    """The stoichiometric vector of an equation, aligned with ``components``."""
     parts = _SIDE_SEP.split(equation)
     if len(parts) != 2:
         raise ValueError(f"reaction must have exactly one side separator: {equation!r}")
-    lookup = {name.lower(): name for name in components}
+    lookup = {canonical_name(name): name for name in components}
 
     def side(text: str) -> dict[str, float]:
         out: dict[str, float] = {}
         for raw in text.split("+"):
             if not raw.strip():
                 continue
+            # A name can start with a number of its own, as in 2-propanol.
+            coef, name = 1.0, canonical_name(raw.strip())
             m = _TERM_RE.match(raw)
-            if m is None:  # pragma: no cover - regex always matches non-empty input
-                raise ValueError(f"cannot parse reaction term {raw!r}")
-            coef = float(m.group(1)) if m.group(1) else 1.0
-            name = m.group(2).strip().lower()
+            if name not in lookup and m is not None and m.group(1):
+                coef, name = float(m.group(1)), canonical_name(m.group(2))
             if name not in lookup:
-                raise ValueError(f"unknown species {m.group(2)!r} in reaction {equation!r}")
+                raise ValueError(f"unknown species {raw.strip()!r} in reaction {equation!r}")
             out[lookup[name]] = out.get(lookup[name], 0.0) + coef
         return out
 
@@ -139,8 +133,24 @@ class Reaction:
 
     @staticmethod
     def parse(equation: str, components: Sequence[str]) -> Reaction:
-        """Build a reaction from an equation string (see `parse_reaction`)."""
-        return Reaction(tuple(components), parse_reaction(equation, components))
+        """Build a reaction from an equation such as ``"nitrogen + 3 hydrogen = 2 ammonia"``.
+
+        Sides are separated by ``=`` (also ``->``, ``<=>``, ``⇌``); terms by ``+``.
+        Each term is an optional numeric coefficient followed by a *component name*
+        that stands for one of ``components``: its name, a synonym, or a formula such as
+        ``"H2"`` (`fugacio.thermo.components.canonical_name`).
+
+        Args:
+            equation: The equation, such as ``"N2 + 3 H2 = 2 NH3"``.
+            components: Component names, in the order of the coefficients.
+
+        Returns:
+            The reaction.
+
+        Raises:
+            ValueError: If the string has no side separator or names an unknown species.
+        """
+        return Reaction(tuple(components), _parse(equation, components))
 
     @property
     def reactants(self) -> dict[str, float]:
@@ -179,6 +189,72 @@ class ReactionProperties(NamedTuple):
     k: Array
 
 
+def element_matrix(components: Sequence[str]) -> tuple[tuple[str, ...], list[list[float]]]:
+    """Return elemental incidence, rejecting incomplete or ambiguous formulas.
+
+    Args:
+        components: Component names.
+
+    Returns:
+        The elements, and the number of atoms of each (rows) in each component (columns).
+    """
+    compositions = []
+    for name in components:
+        formula = get(name).formula
+        tokens = re.findall(r"[A-Z][a-z]?|\d+|[()]", formula)
+        if not tokens or "".join(tokens) != formula:
+            raise ValueError(f"unsupported component formula {formula!r}")
+        stack: list[dict[str, float]] = [defaultdict(float)]
+        i = 0
+        while i < len(tokens):
+            token = tokens[i]
+            if token == "(":
+                stack.append(defaultdict(float))
+                i += 1
+                continue
+            if token == ")" and len(stack) > 1:
+                group = stack.pop()
+            elif token[0].isalpha():
+                group = {token: 1.0}
+            else:
+                raise ValueError(f"unsupported component formula {formula!r}")
+            multiplier = 1
+            if i + 1 < len(tokens) and tokens[i + 1].isdigit():
+                multiplier = int(tokens[i + 1])
+                i += 1
+            for element, count in group.items():
+                stack[-1][element] += multiplier * count
+            i += 1
+        if len(stack) != 1:
+            raise ValueError(f"unbalanced component formula {formula!r}")
+        compositions.append(stack[0])
+    elements = tuple(sorted({key for item in compositions for key in item}))
+    return elements, [[item.get(key, 0.0) for item in compositions] for key in elements]
+
+
+def check_elements(components: Sequence[str], nu: Array | np.ndarray) -> None:
+    """Refuse a reaction that creates or destroys an element.
+
+    Args:
+        components: Names from the component database.
+        nu: Stoichiometric coefficients of one reaction. Traced coefficients, which
+            have no values yet, aren't checked.
+
+    Raises:
+        ValueError: If an element isn't conserved.
+    """
+    if isinstance(nu, jax.core.Tracer):
+        return
+    elements, atoms = element_matrix(components)
+    gain = np.asarray(atoms) @ np.asarray(nu, dtype=float)
+    unbalanced = [f"{e} by {g:+g}" for e, g in zip(elements, gain, strict=True) if abs(g) > 1e-9]
+    if unbalanced:
+        raise ValueError(
+            "the reaction must conserve every element, but its products change "
+            f"{', '.join(unbalanced)} mol per mole of reaction"
+        )
+
+
 def _require(value: float | None, name: str, field: str) -> float:
     if value is None:
         raise ValueError(f"component {name!r} has no {field}; reaction thermochemistry needs it")
@@ -188,8 +264,11 @@ def _require(value: float | None, name: str, field: str) -> float:
 def reaction_arrays(components: Sequence[str]) -> tuple[Array, Array, CpCoeffs]:
     """Standard formation data for ``components`` from the curated database.
 
+    Args:
+        components: Component names, in the order of the coefficients.
+
     Returns:
-        ``(hf, gf, (a, b, c, d, e))``: ideal-gas formation enthalpies and Gibbs
+        ``(hf, gf, (*cp))``: ideal-gas formation enthalpies and Gibbs
         energies (J/mol at 298.15 K) and the stacked ideal-gas ``Cp`` coefficients.
 
     Raises:
@@ -205,62 +284,73 @@ def reaction_arrays(components: Sequence[str]) -> tuple[Array, Array, CpCoeffs]:
     return hf, gf, ideal_gas_coeffs(comps)
 
 
-def delta_h_rxn(
-    nu: Array, t: ArrayLike, hf: Array, a: Array, b: Array, c: Array, d: Array, e: Array
-) -> Array:
-    """Standard enthalpy of reaction ``DH_rxn(T)`` (J/mol), via Kirchhoff's law."""
-    h_t = hf + enthalpy_ig(t, a, b, c, d, e)
+def delta_h_rxn(nu: Array, t: ArrayLike, hf: Array, *cp: ArrayLike) -> Array:
+    """Standard enthalpy of reaction ``DH_rxn(T)`` (J/mol), via Kirchhoff's law.
+
+    Args:
+        nu: Stoichiometric coefficients, negative for reactants, shape ``(n,)``.
+        t: Temperature (K).
+        hf: Enthalpies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        *cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+
+    Returns:
+        Enthalpy of reaction (J/mol).
+    """
+    h_t = hf + enthalpy_ig(t, *cp)
     return jnp.sum(nu * h_t)
 
 
-def delta_s_rxn(
-    nu: Array,
-    t: ArrayLike,
-    hf: Array,
-    gf: Array,
-    a: Array,
-    b: Array,
-    c: Array,
-    d: Array,
-    e: Array,
-) -> Array:
-    """Standard entropy of reaction ``DS_rxn(T)`` (J/mol/K)."""
+def delta_s_rxn(nu: Array, t: ArrayLike, hf: Array, gf: Array, *cp: ArrayLike) -> Array:
+    """Standard entropy of reaction ``DS_rxn(T)`` (J/mol/K).
+
+    Args:
+        nu: Stoichiometric coefficients, negative for reactants, shape ``(n,)``.
+        t: Temperature (K).
+        hf: Enthalpies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        gf: Gibbs energies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        *cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+
+    Returns:
+        Entropy of reaction (J/mol/K).
+    """
     ds0 = (jnp.sum(nu * hf) - jnp.sum(nu * gf)) / T_REF
     # entropy_ig at p = P_REF is exactly the temperature integral of Cp/T.
-    ds_t = jnp.sum(nu * entropy_ig(t, P_REF, a, b, c, d, e))
+    ds_t = jnp.sum(nu * entropy_ig(t, P_REF, *cp))
     return ds0 + ds_t
 
 
-def delta_g_rxn(
-    nu: Array,
-    t: ArrayLike,
-    hf: Array,
-    gf: Array,
-    a: Array,
-    b: Array,
-    c: Array,
-    d: Array,
-    e: Array,
-) -> Array:
-    """Standard Gibbs energy of reaction ``DG_rxn(T) = DH_rxn - T DS_rxn`` (J/mol)."""
-    dh = delta_h_rxn(nu, t, hf, a, b, c, d, e)
-    ds = delta_s_rxn(nu, t, hf, gf, a, b, c, d, e)
+def delta_g_rxn(nu: Array, t: ArrayLike, hf: Array, gf: Array, *cp: ArrayLike) -> Array:
+    """Standard Gibbs energy of reaction ``DG_rxn(T) = DH_rxn - T DS_rxn`` (J/mol).
+
+    Args:
+        nu: Stoichiometric coefficients, negative for reactants, shape ``(n,)``.
+        t: Temperature (K).
+        hf: Enthalpies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        gf: Gibbs energies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        *cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+
+    Returns:
+        Gibbs energy of reaction (J/mol).
+    """
+    dh = delta_h_rxn(nu, t, hf, *cp)
+    ds = delta_s_rxn(nu, t, hf, gf, *cp)
     return dh - jnp.asarray(t) * ds
 
 
-def equilibrium_constant(
-    nu: Array,
-    t: ArrayLike,
-    hf: Array,
-    gf: Array,
-    a: Array,
-    b: Array,
-    c: Array,
-    d: Array,
-    e: Array,
-) -> Array:
-    """Thermodynamic equilibrium constant ``K(T) = exp(-DG_rxn / R T)``."""
-    dg = delta_g_rxn(nu, t, hf, gf, a, b, c, d, e)
+def equilibrium_constant(nu: Array, t: ArrayLike, hf: Array, gf: Array, *cp: ArrayLike) -> Array:
+    """Thermodynamic equilibrium constant ``K(T) = exp(-DG_rxn / R T)``.
+
+    Args:
+        nu: Stoichiometric coefficients, negative for reactants, shape ``(n,)``.
+        t: Temperature (K).
+        hf: Enthalpies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        gf: Gibbs energies of formation at 298.15 K (J/mol), shape ``(n,)``.
+        *cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`).
+
+    Returns:
+        ``K``, dimensionless.
+    """
+    dg = delta_g_rxn(nu, t, hf, gf, *cp)
     return jnp.exp(-dg / (R * jnp.asarray(t)))
 
 
@@ -270,31 +360,38 @@ def reaction_properties(reaction: Reaction, t: ArrayLike) -> ReactionProperties:
     Resolves the component formation/heat-capacity data from the curated database
     and evaluates `delta_h_rxn`, `delta_s_rxn`, `delta_g_rxn`,
     and `equilibrium_constant`.
+
+    Args:
+        reaction: The reaction.
+        t: Temperature (K).
+
+    Returns:
+        The properties.
+
+    Raises:
+        ValueError: If the reaction doesn't conserve every element, or a component
+            lacks formation or heat-capacity data.
     """
-    hf, gf, (a, b, c, d, e) = reaction_arrays(reaction.components)
     nu = reaction.nu
-    dh = delta_h_rxn(nu, t, hf, a, b, c, d, e)
-    ds = delta_s_rxn(nu, t, hf, gf, a, b, c, d, e)
+    check_elements(reaction.components, nu)
+    hf, gf, cp = reaction_arrays(reaction.components)
+    dh = delta_h_rxn(nu, t, hf, *cp)
+    ds = delta_s_rxn(nu, t, hf, gf, *cp)
     dg = dh - jnp.asarray(t) * ds
     ln_k = -dg / (R * jnp.asarray(t))
     return ReactionProperties(delta_h=dh, delta_s=ds, delta_g=dg, ln_k=ln_k, k=jnp.exp(ln_k))
-
-
-def equilibrium_constant_of(reaction: Reaction, t: ArrayLike) -> Array:
-    """Equilibrium constant ``K(T)`` for a `Reaction` (database-resolved)."""
-    return reaction_properties(reaction, t).k
 
 
 __all__ = [
     "CpCoeffs",
     "Reaction",
     "ReactionProperties",
+    "check_elements",
     "delta_g_rxn",
     "delta_h_rxn",
     "delta_s_rxn",
+    "element_matrix",
     "equilibrium_constant",
-    "equilibrium_constant_of",
-    "parse_reaction",
     "reaction_arrays",
     "reaction_properties",
     "stoichiometry",

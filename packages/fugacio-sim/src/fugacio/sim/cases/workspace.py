@@ -32,6 +32,12 @@ class CaseWorkspace:
             raise ValueError("artifact path escapes workspace")
         return path
 
+    def _existing(self, category: str, identity: str) -> Path:
+        path = self._path(category, identity)
+        if not path.exists():
+            raise FileNotFoundError(f"no {category[:-1]} {identity} in {self.root}")
+        return path
+
     def save_case(self, case: ProcessCase) -> str:
         """Save an immutable case revision and return its ID."""
         path = self._path("cases", case.case_id)
@@ -44,7 +50,7 @@ class CaseWorkspace:
 
     def load_case(self, case_id: str) -> ProcessCase:
         """Load a revision and verify its filename against its content."""
-        case = ProcessCase.load(self._path("cases", case_id))
+        case = ProcessCase.load(self._existing("cases", case_id))
         if case.case_id != case_id:
             raise ValueError("stored case content hash mismatch")
         return case
@@ -73,10 +79,34 @@ class CaseWorkspace:
 
     def load_artifact(self, artifact_id: str) -> dict[str, Any]:
         """Read an artifact, checking both envelope and filename identities."""
-        d = verify_artifact(read_json(self._path("artifacts", artifact_id)))
+        d = verify_artifact(read_json(self._existing("artifacts", artifact_id)))
         if d["artifact_id"] != artifact_id:
             raise ValueError("stored artifact identity mismatch")
         return d
+
+    def find_artifact(self, start: str) -> str:
+        """Complete an artifact ID from its first characters.
+
+        Args:
+            start: At least four characters of the ID, or all of them.
+
+        Returns:
+            The whole ID.
+
+        Raises:
+            FileNotFoundError: If no saved artifact starts like that.
+            ValueError: If several do, or if ``start`` isn't the start of an ID.
+        """
+        if not re.fullmatch(r"[0-9a-f]{4,64}", start):
+            raise ValueError(
+                f"{start!r} isn't an artifact ID; give at least its first 4 hexadecimal characters"
+            )
+        found = sorted(p.stem for p in (self.root / "artifacts").glob(start + "*.json"))
+        if not found:
+            raise FileNotFoundError(f"no artifact {start} in {self.root}")
+        if len(found) > 1:
+            raise ValueError(f"{len(found)} artifacts start with {start}; give more characters")
+        return found[0]
 
     def list_cases(self) -> list[dict[str, str]]:
         """List verified case revisions in deterministic identity order."""

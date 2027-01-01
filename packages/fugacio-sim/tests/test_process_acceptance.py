@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.sim import Stream, package_for
-from fugacio.sim.acceptance import audit_balance, heater_checked
+from fugacio.sim.acceptance import audit_balance, audit_stream, heater_checked
 from fugacio.thermo.acceptance import AcceptancePolicy, flash_pt_checked
 from fugacio.thermo.provenance import PackageEvidence, assess_applicability
 
@@ -69,3 +69,30 @@ def test_checked_valve_propagates_explicit_extrapolation_policy():
     )
     assert result.accepted
     assert not result.states[-1].applicability.within_pressure
+
+
+def test_a_rejected_unit_has_no_derivative_in_any_input():
+    # The outlet temperature is the specification, whatever the feed is, so its gradient
+    # with respect to the feed is zero, unless the state was rejected.
+    names = ("ethanol", "water")
+    pkg = package_for(names, "nrtl")
+    narrow = replace(pkg, evidence=replace(pkg.evidence, temperature_range=(300.0, 320.0)))
+
+    def outlet(t, model):
+        feed = Stream.from_fractions(names, jnp.array([0.4, 0.6]), 10.0, t, 1e5)
+        return heater_checked(feed, t_out=330.0, model=model).value.outlet.t
+
+    assert float(jax.grad(outlet)(310.0, pkg)) == 0.0
+    assert bool(jnp.isnan(jax.grad(outlet)(310.0, narrow)))
+
+
+@pytest.mark.parametrize("trace", [2e-16, 1e-13])
+def test_audit_ignores_a_phase_that_roundoff_left_behind(trace):
+    names = ("hydrogen", "nitrogen", "ammonia")
+    gas = Stream.from_fractions(names, jnp.array([0.72, 0.24, 0.04]), 100.0, 290.0, 200e5)
+    package = package_for(names)
+    for vapor in (gas.n * (1 - trace), gas.n):
+        assert audit_stream(replace(gas, vapor_n=vapor), package).accepted
+    # A real second phase still has to be in equilibrium with the first.
+    wrong = replace(gas, vapor_n=gas.n * jnp.array([1.0, 1.0, 0.5]))
+    assert not audit_stream(wrong, package).accepted

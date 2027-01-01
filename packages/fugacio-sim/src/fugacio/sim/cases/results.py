@@ -5,25 +5,37 @@ from __future__ import annotations
 import math
 import platform
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from fugacio.sim import unit_limits as limits
-from fugacio.sim.acceptance import audit_stream
+from fugacio.sim.acceptance import _audited_split
 from fugacio.sim.cases.expressions import output_derived
 from fugacio.sim.cases.jsonio import canonical_json, digest, loads, read_json, write_json
 from fugacio.sim.cases.quantities import display_value
-from fugacio.sim.properties import enthalpy_flow, vapor_fraction
+from fugacio.sim.cases.schema import resolve_value
+from fugacio.sim.economics import COST_COVERAGE
+from fugacio.sim.heat_exchanger import closest_approach, crossing
+from fugacio.sim.properties import _split_property
+from fugacio.sim.stream import Stream, flow_floor
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.acceptance import AcceptancePolicy
-from fugacio.thermo.components import get
 
 
 def json_value(value: Any) -> Any:
-    """Detach arrays into strict JSON; unavailable nonfinite diagnostics become null."""
+    """Detach arrays into strict JSON; unavailable nonfinite diagnostics become null.
+
+    Args:
+        value: The value to convert.
+
+    Returns:
+        The plain data.
+    """
     if isinstance(value, dict):
         return {k: json_value(v) for k, v in value.items()}
     if isinstance(value, tuple | list):
@@ -41,7 +53,7 @@ _NO_SHAFT_WORK = frozenset(
         "valve",
         "flash",
         "mixer",
-        "column",
+        "component_separator",
         "reactive_flash",
         "equilibrium_reactor",
         "cstr",
@@ -52,13 +64,29 @@ _NO_SHAFT_WORK = frozenset(
 
 
 def sealed(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Create a content-addressed envelope with no timestamp-dependent identity."""
+    """Create a content-addressed envelope with no timestamp-dependent identity.
+
+    Args:
+        kind: Kind of artifact.
+        payload: Its contents.
+
+    Returns:
+        The envelope.
+    """
     body = json_value({"schema_version": 1, "kind": kind, **payload})
     return {**body, "artifact_id": digest(body)}
 
 
 def verify_artifact(value: Any, kind: str | None = None) -> dict[str, Any]:
-    """Verify a strict JSON envelope's content integrity, not its external authenticity."""
+    """Verify a strict JSON envelope's content integrity, not its external authenticity.
+
+    Args:
+        value: The envelope.
+        kind: Kind that it must have, if it matters.
+
+    Returns:
+        The contents.
+    """
     data = loads(canonical_json(value))
     if not isinstance(data, dict) or data.get("schema_version") != 1 or "artifact_id" not in data:
         raise ValueError("unsupported artifact envelope")
@@ -135,6 +163,8 @@ class CaseRun:
 
     def markdown(self) -> str:
         """Render a deterministic engineering report with explicit qualification scope."""
+        from fugacio.sim.cases.reports import render_report
+
         return render_report(self)
 
 
@@ -151,13 +181,157 @@ class CaseAcceptanceError(RuntimeError):
         super().__init__(f"case run {run.run_id[:12]} failed: {', '.join(failed)}")
 
 
-@lru_cache(maxsize=16)
-def _auditor(policy: AcceptancePolicy) -> Any:
-    return jax.jit(lambda s, p: audit_stream(s, p, policy=policy))
+@partial(compile_kernel, static_argnames=("policy",))
+def _audit(stream: Stream, package: Any, policy: AcceptancePolicy) -> dict[str, Any]:
+    """Audit a stream, and give what a run records about its state."""
+    report, vapor_n = _audited_split(stream, package, policy)
+    return {
+        "report": report,
+        "stream": stream,
+        "structure": stream.report,
+        "total": stream.total,
+        "z": stream.z,
+        "phase_known": stream.phase_known,
+        "enthalpy": stream.total * _split_property(stream, vapor_n, package, "enthalpy"),
+        "vapor_fraction": jnp.sum(vapor_n) / stream.total,
+    }
 
 
-_enthalpy = jax.jit(lambda s, p: enthalpy_flow(s, model=p))
-_vapor_fraction = jax.jit(lambda s, p: vapor_fraction(s, model=p))
+def _uncovered(name: str, item: dict[str, Any]) -> str:
+    """Say how a piece of equipment falls outside its cost correlation."""
+    kind = item["kind"]
+    in_kilowatts = kind in ("pump", "compressor", "fired_heater")
+    size = float(item["size_si"]) / (1000.0 if in_kilowatts else 1.0)
+    unit = "kW" if in_kilowatts else "m^3" if kind == "vessel" else "m^2"
+    return (
+        f"{name} is outside the range of its cost correlation: its size is {size:.4g} {unit}, and "
+        f"the correlation covers a {kind.replace('_', ' ')} with {COST_COVERAGE[kind]}"
+    )
+
+
+#: Issue of a unit that comes after a failed one.
+NO_INLET = "an inlet stream has no valid state"
+
+
+_PRESSURE_SETTINGS = ("p_out", "p", "top_p", "bottom_p", "p_top", "p_bottom")
+
+
+def pressure_limits(
+    definition: Any, streams: dict[str, Any], parameters: dict[str, Any]
+) -> list[tuple[str, Any]]:
+    """How far a unit with a set pressure is from each of its pressure limits.
+
+    An optimizer can't see these limits in the results, because a unit that breaks one has
+    no result. It can follow them as constraints.
+
+    Args:
+        definition: The compiled unit.
+        streams: Every stream of the case.
+        parameters: Parameter values in SI units, by name.
+
+    Returns:
+        Each rule with the pressure (Pa) that's left, which is negative if the rule is broken.
+    """
+    settings = definition.settings
+    if not any(k in settings for k in _PRESSURE_SETTINGS):
+        return []
+    p_in = [streams[k].p for k in definition.inlets]
+    p_out = streams[definition.outlets[0]].p
+    if definition.kind in ("pump", "compressor"):
+        return [(limits.NO_PRESSURE_DROP, p_out - p_in[0])]
+    if definition.kind == "turbine":
+        return [(limits.EXPANSION_ONLY, p_in[0] - p_out)]
+    if definition.kind in _NO_SHAFT_WORK:
+        return [(limits.NO_PRESSURE_RISE, p - p_out) for p in p_in]
+    if definition.kind == "column":
+        top, bottom = (
+            resolve_value(settings[k if k in settings else "p"], parameters)
+            for k in ("p_top", "p_bottom")
+        )
+        span = max(definition.structure["n_stages"] - 1, 1)
+        return [
+            (limits.FEED_BELOW_STAGE, p - (top + (bottom - top) * (j - 1) / span))
+            for p, j in zip(p_in, definition.structure["feed_stages"], strict=True)
+        ] + [(limits.COLUMN_PRESSURE_FALLS, bottom - top)]
+    return []
+
+
+def _limit_issues(
+    definition: Any, evaluation: Any, streams: dict[str, Any], package: Any
+) -> list[str]:
+    """Name each operating limit that a unit breaks.
+
+    A failed unit has no outlet state, so its settings stand in for the outlet pressure:
+    they often hold the reason for the failure.
+    """
+    kind, settings = definition.kind, definition.settings
+    p_in = [float(evaluation.streams[k].p) for k in definition.inlets]
+    p_out = [float(evaluation.streams[k].p) for k in definition.outlets]
+    given = {
+        k: float(resolve_value(settings[k], evaluation.parameters))
+        for k in ("p_out", "p", "top_p", "bottom_p", "p_top", "p_bottom", "dp")
+        if k in settings
+    }
+    drop = given.pop("dp", 0.0)
+    failed = not all(map(math.isfinite, p_out))
+    if failed and kind != "column":
+        p_out = list(given.values())
+    if not all(map(math.isfinite, p_in)):
+        return [NO_INLET]
+    issues = []
+    if min(p_in) <= drop:
+        issues.append(limits.PRESSURE_LEFT)
+    if kind in ("pump", "compressor") and not all(
+        bool(limits.pressure_not_lowered(p_in[0], p)) for p in p_out
+    ):
+        issues.append(limits.NO_PRESSURE_DROP)
+    if kind in _NO_SHAFT_WORK and not all(
+        bool(limits.pressure_not_raised(min(p_in), p)) for p in p_out
+    ):
+        issues.append(limits.NO_PRESSURE_RISE)
+    if kind == "column":
+        top, bottom = (given[k if k in given else "p"] for k in ("p_top", "p_bottom"))
+        profile = jnp.linspace(top, bottom, definition.structure["n_stages"])
+        stages = definition.structure["feed_stages"]
+        if not all(
+            bool(limits.feed_enters(p, profile[j - 1])) for p, j in zip(p_in, stages, strict=True)
+        ):
+            issues.append(limits.FEED_BELOW_STAGE)
+        if bottom < top:
+            issues.append(limits.COLUMN_PRESSURE_FALLS)
+        fed = sum(float(streams[k]["flow_mol_s"]) for k in definition.inlets)
+        for spec in definition.structure["specs"]:
+            rate = float(resolve_value(spec["value"], evaluation.parameters))
+            if (
+                spec["kind"] in ("distillate_rate", "bottoms_rate")
+                and "reactions" not in definition.structure
+                and rate >= fed
+            ):
+                name = spec["kind"].replace("_", " ")
+                issues.append(f"the {name}, {rate:g} mol/s, must be below the {fed:g} mol/s fed")
+    if kind == "turbine" and not all(bool(limits.pressure_not_raised(p_in[0], p)) for p in p_out):
+        issues.append(limits.EXPANSION_ONLY)
+    inlet = streams[definition.inlets[0]]
+    # The pump decides, because it also takes a "vapor" that's as dense as a liquid.
+    if kind == "pump" and failed and float(inlet["flow_mol_s"]) > 0:
+        share = inlet["vapor_fraction"]
+        if share is None or not bool(limits.liquid_inlet(share)):
+            issues.append(limits.LIQUID_INLET)
+    if kind == "heat_exchanger" and not failed:
+        solved = evaluation.units[definition.name]
+        closest = closest_approach(
+            evaluation.streams[definition.inlets[0]],
+            evaluation.streams[definition.inlets[1]],
+            solved.outlets,
+            solved.quantities["duty"],
+            flow=definition.structure["flow"],
+            zones=definition.structure["zones"],
+            model_hot=package,
+            model_cold=package,
+        )
+        if message := crossing(closest):
+            issues.append(message)
+    return issues
 
 
 def build_run(
@@ -167,17 +341,39 @@ def build_run(
     solver: dict[str, Any],
     policy: dict[str, Any],
 ) -> CaseRun:
-    """Audit every unit boundary, the plant boundary, streams, and declared outputs."""
+    """Audit every unit boundary, the plant boundary, streams, and declared outputs.
+
+    Args:
+        runner: Runner of the case.
+        evaluation: A solved case.
+        requested: Parameter values that the user asked for.
+        solver: Options of the solver, for the record.
+        policy: Acceptance options, for the record.
+
+    Returns:
+        The run.
+    """
     from fugacio.sim import __version__ as sim_version
     from fugacio.thermo import __version__ as thermo_version
 
-    numerical = {k: r.to_dict() for k, r in evaluation.reports.items()}
+    reports = jax.device_get(evaluation.reports)
+    evaluation = evaluation._replace(
+        **{
+            k: jax.device_get(getattr(evaluation, k))
+            for k in ("units", "parameters", "plant", "equipment", "metrics")
+        },
+        reports=reports,
+    )
+    numerical = {k: r.to_dict() for k, r in reports.items()}
+    for name, reason in runner.refusals.items():
+        numerical[f"unit:{name}"]["issues"] = [reason]
     numerical_ok = all(bool(r.converged) for r in evaluation.reports.values())
-    streams, states, enthalpies = {}, {}, {}
-    audit = _auditor(runner.policy)
-    for name, s in evaluation.streams.items():
-        structural = bool(s.report.converged)
-        empty = structural and float(s.total) == 0
+    streams, states, enthalpies, flows = {}, {}, {}, {}
+    for name, stream in evaluation.streams.items():
+        audit = jax.device_get(_audit(stream, runner.package, runner.policy))
+        s, structure, known = audit["stream"], audit["structure"], bool(audit["phase_known"])
+        structural = bool(structure.converged)
+        empty = structural and float(audit["total"]) == 0
         if empty:
             state = {
                 "accepted": True,
@@ -186,58 +382,58 @@ def build_run(
                 "scope": "Zero material inventory; no phase composition exists.",
             }
         elif structural:
-            state = audit(s, runner.package).to_dict()
+            state = audit["report"].to_dict()
         else:
             state = {
                 "accepted": False,
                 "status": "invalid_stream",
-                "structural": s.report.to_dict(),
+                "structural": structure.to_dict(),
             }
         states[name] = state
-        h = 0.0 if empty else float(_enthalpy(s, runner.package)) if structural else math.nan
+        flows[name] = s.n
+        h = 0.0 if empty else float(audit["enthalpy"]) if structural else math.nan
         enthalpies[name] = h
         streams[name] = {
             "component_flow_mol_s": s.n,
-            "flow_mol_s": s.total,
+            "flow_mol_s": audit["total"],
             "temperature_k": s.t,
             "pressure_pa": s.p,
-            "mole_fractions": s.z if not empty else None,
-            "vapor_component_flow_mol_s": s.vapor_n if bool(s.phase_known) else None,
+            "mole_fractions": audit["z"] if not empty else None,
+            "vapor_component_flow_mol_s": s.vapor_n if known else None,
             "enthalpy_flow_w": h,
-            "phase_inventory": "preserved" if bool(s.phase_known) else "resolved_by_PT_audit",
+            "phase_inventory": "preserved" if known else "resolved_by_PT_audit",
+            "vapor_fraction": audit["vapor_fraction"] if structural and not empty else None,
         }
-        streams[name]["vapor_fraction"] = (
-            float(_vapor_fraction(s, runner.package)) if structural and not empty else None
-        )
     reactive = any(
         u.kind == "stoichiometric_reactor" or "reactions" in u.structure for u in runner.units
     )
-    formation = jnp.zeros(len(runner.case.components))
+    formation = np.zeros(len(runner.case.components))
     atom_matrix = None
     if reactive:
         from fugacio.sim.cases.registry import element_matrix
         from fugacio.thermo.reactions import reaction_arrays
 
-        formation, _, _ = reaction_arrays(list(runner.case.components))
+        formation = np.asarray(reaction_arrays(list(runner.case.components))[0])
         _, rows = element_matrix(runner.case.components)
-        atom_matrix = jnp.asarray(rows)
+        atom_matrix = np.asarray(rows)
+
+    # Errors count relative to the plant's own size, however small it is.
+    floor = float(flow_floor(sum(float(np.sum(flows[f.name])) for f in runner.feeds)))
 
     def boundary(
         inputs: tuple[str, ...], outputs: tuple[str, ...], heat: Any, work: Any, generation: Any
     ) -> dict[str, Any]:
-        n_in = sum((evaluation.streams[k].n for k in inputs), jnp.zeros_like(formation))
-        n_out = sum((evaluation.streams[k].n for k in outputs), jnp.zeros_like(formation))
+        n_in = sum((flows[k] for k in inputs), np.zeros_like(formation))
+        n_out = sum((flows[k] for k in outputs), np.zeros_like(formation))
         hin = sum(enthalpies[k] for k in inputs) + float(n_in @ formation)
         hout = sum(enthalpies[k] for k in outputs) + float(n_out @ formation)
-        material = float(jnp.max(jnp.abs(n_out - n_in - generation))) / max(
-            float(jnp.sum(jnp.abs(n_in))), 1
-        )
+        flow = max(float(np.sum(np.abs(n_in))), floor)
+        material = float(np.max(np.abs(n_out - n_in - generation))) / flow
         energy = abs(hout - hin - float(heat) - float(work)) / max(
-            abs(hin) + abs(float(heat)) + abs(float(work)), 1e4
+            abs(hin) + abs(float(heat)) + abs(float(work)), 1e4 * floor
         )
         atoms = (
-            float(jnp.max(jnp.abs(atom_matrix @ (n_out - n_in))))
-            / max(float(jnp.sum(jnp.abs(n_in))), 1)
+            float(np.max(np.abs(atom_matrix @ (n_out - n_in)))) / flow
             if atom_matrix is not None
             else None
         )
@@ -261,12 +457,13 @@ def build_run(
         }
 
     balances, units = {}, {}
-    generation = jnp.zeros_like(formation)
+    generation = np.zeros_like(formation)
     for definition in runner.units:
         u = evaluation.units[definition.name]
-        generation = generation + u.generation
+        made = np.asarray(u.generation)
+        generation = generation + made
         balances[definition.name] = boundary(
-            definition.inlets, definition.outlets, u.heat, u.work, u.generation
+            definition.inlets, definition.outlets, u.heat, u.work, made
         )
         units[definition.name] = {
             "kind": definition.kind,
@@ -297,7 +494,6 @@ def build_run(
                 if block
                 else stages * width + border,
                 "border_reverse_directions": border if block else 0,
-                "fallback_policy": "checked_dense" if block else "not_applicable",
             }
         if definition.kind in ("flash", "component_separator") or (
             definition.kind == "mixer" and "t" in definition.settings
@@ -318,7 +514,7 @@ def build_run(
             "value_si": v,
             "value": display_value(v, runner.document["metrics"][k]["unit"]),
             "unit": runner.document["metrics"][k]["unit"],
-            "finite": bool(jnp.isfinite(v)),
+            "finite": bool(np.isfinite(v)),
             "source": "process_expression"
             if output_derived(runner.document["metrics"][k]["expression"], runner.document)
             else "declared_input",
@@ -360,31 +556,7 @@ def build_run(
         }
     unit_limits: dict[str, Any] = {}
     for definition in runner.units:
-        inlet_pressures = [float(evaluation.streams[k].p) for k in definition.inlets]
-        outlet_pressures = [float(evaluation.streams[k].p) for k in definition.outlets]
-        issues = []
-        if definition.kind in ("pump", "compressor") and not bool(
-            limits.pressure_not_lowered(inlet_pressures[0], outlet_pressures[0])
-        ):
-            issues.append(limits.NO_PRESSURE_DROP)
-        if definition.kind in _NO_SHAFT_WORK and not bool(
-            limits.pressure_not_raised(min(inlet_pressures), max(outlet_pressures))
-        ):
-            issues.append(limits.NO_PRESSURE_RISE)
-        if definition.kind == "turbine" and not bool(
-            limits.pressure_not_raised(inlet_pressures[0], outlet_pressures[0])
-        ):
-            issues.append(limits.EXPANSION_ONLY)
-        inlet = streams[definition.inlets[0]]
-        if (
-            definition.kind == "pump"
-            and float(inlet["flow_mol_s"]) > 0
-            and (
-                inlet["vapor_fraction"] is None
-                or not bool(limits.liquid_inlet(inlet["vapor_fraction"]))
-            )
-        ):
-            issues.append(limits.LIQUID_INLET)
+        issues = _limit_issues(definition, evaluation, streams, runner.package)
         unit_limits[definition.name] = {"accepted": not issues, "issues": issues}
     checks: dict[str, Any] = {
         "numerical": {
@@ -412,9 +584,17 @@ def build_run(
             "accepted": all(s["accepted"] for s in specs.values()),
             "results": specs,
         },
-        "metrics": {"accepted": all(m["finite"] for m in metrics.values())},
+        "metrics": {
+            "accepted": all(m["finite"] for m in metrics.values()),
+            "issues": [f"{k} has no finite value" for k, m in metrics.items() if not m["finite"]],
+        },
         "economics": {
             "accepted": bool(evaluation.plant.get("cost_valid", True)),
+            "issues": [
+                _uncovered(name, item)
+                for name, item in evaluation.equipment.items()
+                if not bool(item["in_range"])
+            ],
             "evaluated": "economics" in runner.document,
             "scope": (
                 "Screening correlations and explicitly supplied prices; no vendor "
@@ -476,178 +656,17 @@ def build_run(
     return CaseRun.from_dict(payload)
 
 
-def _cell(value: Any) -> str:
-    return str(value).replace("|", "\\|").replace("\n", " ")
-
-
-def _number(value: Any) -> str:
-    finite = isinstance(value, int | float) and math.isfinite(value)
-    return f"{value:.8g}" if finite else "unavailable"
-
-
-def _failure_detail(check: dict[str, Any]) -> str:
-    """The first-level causes of a failed check, named for a reader."""
-    reasons: list[str] = []
-    if "error" in check:
-        reasons.append(str(check["error"]))
-    for group in ("units", "streams", "boundaries", "reports"):
-        items = check.get(group)
-        if isinstance(items, dict):
-            for name, item in items.items():
-                if not isinstance(item, dict):
-                    continue
-                if item.get("accepted") is False or item.get("converged") is False:
-                    issues = item.get("issues") or []
-                    reasons.append(f"{name}: {'; '.join(issues)}" if issues else str(name))
-    for name, item in check.items():
-        if (
-            isinstance(item, dict)
-            and item.get("accepted") is False
-            and name
-            not in (
-                "units",
-                "streams",
-                "boundaries",
-                "reports",
-            )
-        ):
-            reasons.append(str(name))
-    return ", ".join(reasons[:6]) + (" (and more)" if len(reasons) > 6 else "")
-
-
-def render_report(run: CaseRun) -> str:
-    """Render only recorded values, keeping qualification and acceptance distinct."""
-    d = run.to_dict()
-    lines = [
-        f"# {_cell(d['case']['name'])}",
-        "",
-        f"Run `{run.run_id}`",
-        "",
-        f"Process acceptance: **{'passed' if run.accepted else 'failed'}**. "
-        f"Backend: `{d['solver']['backend']}`.",
-        f"Column linear solver: `{d['solver']['column_solver']}`. "
-        f"Process linear solver: `{d['solver']['plant_solver']}`.",
-        "",
-        "| Check | Result |",
-        "| --- | --- |",
-    ]
-    for k, v in d["checks"].items():
-        result = "passed" if v["accepted"] else "failed"
-        detail = "" if v["accepted"] else _failure_detail(v)
-        lines.append(f"| {_cell(k)} | {result}{': ' + _cell(detail) if detail else ''} |")
-    lines += [
-        "",
-        "## Metrics",
-        "",
-        "| Metric | Value | Unit | Source |",
-        "| --- | ---: | --- | --- |",
-    ]
-    for k, m in d["metrics"].items():
-        value = f"{m['value']:.8g}" if m["value"] is not None else "unavailable"
-        lines.append(f"| {_cell(k)} | {value} | {_cell(m['unit'])} | {_cell(m['source'])} |")
-    components = list(d["case"]["components"])
-    molar_masses = [get(c).mw * 1e-3 for c in components]
-    lines += [
-        "",
-        "## Streams",
-        "",
-        "Mole fractions follow the case component order; the vapor fraction is molar.",
-        "",
-        "| Stream | mol/s | kg/s | K | Pa | Vapor fraction | "
-        + " | ".join(f"x {_cell(c)}" for c in components)
-        + " | Enthalpy, W |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | "
-        + " | ".join("---:" for _ in components)
-        + " | ---: |",
-    ]
-    for k, st in d["streams"].items():
-        mass = sum(n * m for n, m in zip(st["component_flow_mol_s"], molar_masses, strict=True))
-        fractions = st["mole_fractions"] or [None] * len(components)
-        values = [
-            _number(st["flow_mol_s"]),
-            _number(mass),
-            _number(st["temperature_k"]),
-            _number(st["pressure_pa"]),
-            _number(st.get("vapor_fraction")),
-            *(_number(v) for v in fractions),
-            _number(st["enthalpy_flow_w"]),
-        ]
-        lines.append(f"| {_cell(k)} | " + " | ".join(values) + " |")
-    lines += [
-        "",
-        "## Transfers",
-        "",
-        "Heat and shaft work are positive into the fluid.",
-        "",
-        "| Unit | Heat, W | Work, W |",
-        "| --- | ---: | ---: |",
-    ]
-    lines += [
-        f"| {_cell(k)} | {_number(u['heat_w'])} | {_number(u['work_w'])} |"
-        for k, u in d["units"].items()
-    ]
-    lines += [
-        "",
-        "## Evidence and limits",
-        "",
-        f"Empirical qualification: `{d['qualification']['status']}`. {d['qualification']['scope']}",
-        "",
-        d["checks"]["physical"]["scope"],
-        "",
-        d["checks"]["economics"]["scope"],
-        "",
-        (
-            "Unknown validation ranges remain unknown. Process acceptance "
-            "doesn't qualify an entire plant or property-model family."
-        ),
-        "",
-    ]
-    if "reaction_evidence" in d:
-        lines += [d["reaction_evidence"]["scope"], ""]
-    lines += ["- " + _cell(a) for a in d["parameter_evidence"].get("assumptions", [])]
-    lines += ["- " + _cell(u["assumption"]) for u in d["units"].values() if "assumption" in u]
-    return "\n".join(lines) + "\n"
-
-
-def render_artifact(artifact: dict[str, Any]) -> str:
-    """Render any verified workspace artifact as Markdown.
-
-    A run gets the full engineering report (`render_report`). Studies and
-    comparisons get a summary of their recorded fields; nothing is recomputed.
-    """
-    data = verify_artifact(artifact)
-    if data.get("kind") == "run":
-        return render_report(CaseRun.from_dict(artifact))
-    lines = [
-        f"# {_cell(str(data.get('kind', 'artifact')).capitalize())} artifact",
-        "",
-        f"Artifact `{data.get('artifact_id', '')}`",
-        "",
-        "| Field | Value |",
-        "| --- | --- |",
-    ]
-    for key, value in data.items():
-        if key in ("artifact_id", "kind", "schema_version"):
-            continue
-        if isinstance(value, bool | int | float | str) or value is None:
-            shown = (
-                _number(value)
-                if isinstance(value, int | float) and not isinstance(value, bool)
-                else str(value)
-            )
-        elif isinstance(value, list):
-            shown = f"{len(value)} item(s)"
-        elif isinstance(value, dict):
-            shown = f"{len(value)} field(s): " + ", ".join(sorted(map(str, value))[:8])
-        else:
-            shown = type(value).__name__
-        lines.append(f"| {_cell(key)} | {_cell(shown)} |")
-    return "\n".join(lines) + "\n"
-
-
 def compare_runs(baseline: CaseRun, candidate: CaseRun) -> dict[str, Any]:
-    """Compare compatible case metrics in SI, recording both acceptance states."""
-    from fugacio.sim.cases.quantities import unit_for
+    """Compare compatible case metrics in SI, recording both acceptance states.
+
+    Args:
+        baseline: The run to compare against.
+        candidate: The run to compare.
+
+    Returns:
+        The metrics of both runs and their differences.
+    """
+    from fugacio.sim.cases.quantities import is_temperature, unit_for
 
     a, b = baseline.to_dict(), candidate.to_dict()
     if a["case"]["components"] != b["case"]["components"]:
@@ -661,13 +680,16 @@ def compare_runs(baseline: CaseRun, candidate: CaseRun) -> dict[str, Any]:
         ):
             raise ValueError(f"metric {name!r} changed meaning or dimension")
         delta = y["value_si"] - x["value_si"] if x["finite"] and y["finite"] else None
+        # A percentage of a temperature depends on where its scale starts.
+        scalable = delta is not None and x["value_si"] != 0 and not is_temperature(x["unit"])
         metrics[name] = {
+            "unit": x["unit"],
+            "baseline": x["value"],
+            "candidate": display_value(y["value_si"], x["unit"]) if y["finite"] else None,
             "baseline_si": x["value_si"],
             "candidate_si": y["value_si"],
             "delta_si": delta,
-            "relative_change": delta / abs(x["value_si"])
-            if delta is not None and x["value_si"] != 0
-            else None,
+            "relative_change": delta / abs(x["value_si"]) if scalable else None,
         }
     if not metrics:
         raise ValueError("runs have no compatible named metrics")
@@ -681,8 +703,9 @@ def compare_runs(baseline: CaseRun, candidate: CaseRun) -> dict[str, Any]:
             "metrics": metrics,
             "parameters": {
                 k: {
-                    "baseline_si": a["parameters"].get(k, {}).get("value_si"),
-                    "candidate_si": b["parameters"].get(k, {}).get("value_si"),
+                    f"{run}{suffix}": record["parameters"].get(k, {}).get(field)
+                    for run, record in (("baseline", a), ("candidate", b))
+                    for suffix, field in (("", "value"), ("_unit", "unit"), ("_si", "value_si"))
                 }
                 for k in sorted(a["parameters"].keys() | b["parameters"].keys())
             },

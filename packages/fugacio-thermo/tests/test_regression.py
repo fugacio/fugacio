@@ -4,15 +4,19 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo.activity.models import nrtl
+from fugacio.thermo.components import component_arrays
+from fugacio.thermo.diagnostics import FugacioWarning
 from fugacio.thermo.groupcontrib.unifac import unifac_activity
 from fugacio.thermo.regression import (
     activity_residuals,
-    gradient_descent,
+    bubble_pressure_residuals,
+    fit_nrtl_binary,
     levenberg_marquardt,
     predict_nrtl_from_unifac,
     predict_uniquac_from_unifac,
     unifac_ln_gamma_grid,
 )
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 ALPHA = jnp.array([[0.0, 0.3], [0.3, 0.0]])
 
@@ -29,14 +33,6 @@ def test_levenberg_marquardt_solves_linear_least_squares() -> None:
     assert float(theta[0]) == pytest.approx(3.0, abs=1e-3)
     assert float(theta[1]) == pytest.approx(1.0, abs=1e-3)
     assert float(cost) < 1e-8
-
-
-def test_gradient_descent_minimises_quadratic() -> None:
-    def loss(p: jnp.ndarray) -> jnp.ndarray:
-        return jnp.sum((p - jnp.array([2.0, -1.0])) ** 2)
-
-    theta, _ = gradient_descent(loss, jnp.array([0.0, 0.0]), learning_rate=0.2, max_iter=400)
-    assert float(jnp.max(jnp.abs(theta - jnp.array([2.0, -1.0])))) < 1e-2
 
 
 def test_recover_nrtl_parameter_from_activity_data() -> None:
@@ -93,3 +89,52 @@ def test_predict_uniquac_from_unifac_defaults_rq() -> None:
     g_fit = jnp.exp(model.ln_gamma(x, 343.15))
     g_uni = jnp.exp(unifac_activity(comps, x, 343.15))
     assert jnp.allclose(g_fit, g_uni, atol=0.12)
+
+
+def test_a_fit_from_unusable_data_raises_instead_of_returning_the_start() -> None:
+    def resid(theta: jnp.ndarray) -> jnp.ndarray:
+        return jnp.array([theta[0] - 1.0, jnp.nan])
+
+    with pytest.raises(ValueError, match=r"entries \[1\]"):
+        levenberg_marquardt(resid, jnp.array([0.0]))
+
+
+def test_a_fit_that_runs_out_of_iterations_warns() -> None:
+    def resid(theta: jnp.ndarray) -> jnp.ndarray:
+        return jnp.array([10.0 * (theta[1] - theta[0] ** 2), 1.0 - theta[0]])
+
+    with pytest.warns(FugacioWarning, match="after 2 iterations"):
+        levenberg_marquardt(resid, jnp.array([-1.2, 1.0]), max_iter=2)
+    theta, _ = levenberg_marquardt(resid, jnp.array([-1.2, 1.0]))
+    assert theta.tolist() == pytest.approx([1.0, 1.0])
+
+
+def test_an_integer_in_the_first_estimate_can_change() -> None:
+    def residual(theta):
+        return jnp.stack([theta["a"] - 1.5, theta["b"] - 2.5])
+
+    theta, _ = levenberg_marquardt(residual, {"a": 1, "b": 2.0})
+    assert float(theta["a"]) == pytest.approx(1.5)
+
+
+def test_a_binary_fit_leaves_a_poor_minimum() -> None:
+    # From zero, the fit used to stop at (387, -483) K with pressures 7% off.
+    names, t = ["ethanol", "water"], jnp.full(10, 330.0)
+    x1 = jnp.linspace(0.05, 0.95, 10)
+    x = jnp.stack([x1, 1.0 - x1], axis=1)
+    b = jnp.array([[0.0, -600.0], [2500.0, 0.0]])
+    arrays = component_arrays(names)
+    residual = bubble_pressure_residuals(
+        lambda b: nrtl(a=jnp.zeros((2, 2)), b=b, alpha=ALPHA),
+        t,
+        x,
+        jnp.full(10, 1e5),
+        arrays["tc"],
+        arrays["pc"],
+        arrays["omega"],
+        vapor_pressure=vapor_pressures_for(names),
+        p_scale=1.0,
+    )
+    model, cost = fit_nrtl_binary(names, t, x, residual(b) + 1e5)
+    assert float(cost) < 1e-12
+    assert jnp.allclose(model.b, b, rtol=1e-3)

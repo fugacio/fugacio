@@ -4,11 +4,14 @@ from dataclasses import replace
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from fugacio.sim import Stream, enthalpy_flow, package_for
 from fugacio.sim.eo import Block, EOFlowsheet, Flash, Heater, HeatExchanger, Splitter
 from fugacio.thermo.diagnostics import ConvergenceError, SolveStatus
+
+NAMES = ("propane", "n-butane")
 
 
 @pytest.mark.parametrize("temperature", [220.0, 320.0, 650.0])
@@ -117,7 +120,7 @@ def test_infeasible_diagnostic_state_has_no_gradient_or_warm_start():
 
 @pytest.mark.parametrize(
     "specification,accepted_target,impossible_target",
-    [("t_cold_out", 350.0, 450.0), ("duty", 1e4, 1e9)],
+    [("t_cold_out", 350.0, 450.0), ("duty", 1e4, 1e9), ("min_approach", 20.0, 120.0)],
 )
 def test_exchanger_rejects_unmet_specifications_and_recovers(
     specification, accepted_target, impossible_target
@@ -150,3 +153,65 @@ def test_exchanger_rejects_unmet_specifications_and_recovers(
     recovered = flow.solve({"target": accepted_target})
     assert recovered.converged and recovered.report.iterations == 0
     assert recovered["cold_out"].t == pytest.approx(float(accepted["cold_out"].t))
+
+
+def _heated_flash(t, p=10e5):
+    feed = Stream.from_fractions(NAMES, [0.5, 0.5], flow=10.0, t=320.0, p=10e5)
+    fs = EOFlowsheet().feed("feed", feed)
+    fs.add(Heater(("feed",), ("hot",), t_out=t)).add(Flash(("hot",), ("v", "l"), t=t, p=p))
+    return fs
+
+
+def test_literal_specifications_carry_derivatives_and_share_a_plan():
+    def vapor(t):
+        return jnp.sum(_heated_flash(t).solve()["v"].n)
+
+    fd = (float(vapor(330.01)) - float(vapor(329.99))) / 0.02
+    assert float(jax.grad(vapor)(330.0)) == pytest.approx(fd, rel=1e-4)
+
+    fs = _heated_flash(330.0)
+    first = fs.solve()
+    fs.blocks[1] = Flash(("hot",), ("v", "l"), t=331.0, p=10e5)
+    second = fs.solve()
+    assert float(second["v"].total) > float(first["v"].total)
+    assert len(fs._plans) == 1
+
+
+def test_a_specification_that_starts_where_nothing_changes_asks_for_a_closer_start():
+    fs = _heated_flash("t")
+    fs.spec("t", lambda s: s["v"].total, 5.0, init=200.0)
+    with pytest.raises(ConvergenceError, match=r"starting value \(t = 200\); give a closer init"):
+        fs.solve()
+
+
+def test_design_target_is_a_parameter_with_a_derivative():
+    def solved(target, params):
+        fs = _heated_flash("t")
+        fs.spec("t", lambda s: s["v"].total, target, init=330.0)
+        return fs.solve(params).specs["t"]
+
+    named = float(solved("goal", {"goal": 5.0}))
+    assert float(solved(5.0, {})) == pytest.approx(named, rel=1e-10)
+    slope = float(jax.grad(lambda goal: solved("goal", {"goal": goal}))(5.0))
+    assert float(jax.grad(lambda goal: solved(goal, {}))(5.0)) == pytest.approx(slope, rel=1e-8)
+    fd = (float(solved(5.01, {})) - float(solved(4.99, {}))) / 0.02
+    assert slope == pytest.approx(fd, rel=1e-4)
+
+
+def test_mistakes_in_a_flowsheet_are_named():
+    fs = _heated_flash("t")
+    with pytest.raises(
+        ValueError, match=r"no value for parameter 't'; the solve was given \['T'\]"
+    ):
+        fs.solve({"T": 330.0})
+    with pytest.raises(ValueError, match="duplicate feed name 'feed'"):
+        fs.feed("feed", fs.feeds["feed"])
+
+
+def test_a_failed_warm_start_falls_back_to_a_fresh_one():
+    fs = _heated_flash(330.0)
+    fresh = fs.solve()
+    (plan,) = fs._plans.values()
+    plan.seed[:] = [jnp.full_like(plan.seed[0], jnp.nan)]
+    again = fs.solve()
+    np.testing.assert_allclose(again["v"].n, fresh["v"].n, rtol=1e-8)

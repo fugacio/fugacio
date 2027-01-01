@@ -28,7 +28,7 @@ def test_flash_drum_accepts_a_method() -> None:
     assert nrtl["vapor"]["composition"][0] != pytest.approx(
         ideal["vapor"]["composition"][0], abs=1e-3
     )
-    with pytest.raises(ValueError, match="unknown thermodynamic method"):
+    with pytest.raises(ValueError, match="method must be one of pr"):
         call_tool("flash_drum", {**base, "method": "voodoo"})
 
 
@@ -54,6 +54,33 @@ def test_rigorous_distillation_reports_profiles_and_converges() -> None:
     assert result["distillate"]["composition"][0] > 0.95
     assert result["bottoms"]["composition"][1] > 0.95
     assert result["condenser_duty_w"] < 0.0 < result["reboiler_duty_w"]
+
+
+def test_rigorous_distillation_withdraws_a_side_product() -> None:
+    feed = [30.0, 40.0, 30.0]
+    result = call_tool(
+        "rigorous_distillation",
+        {
+            "components": ["propane", "n-butane", "n-pentane"],
+            "z": [0.3, 0.4, 0.3],
+            "feed_flow": 100.0,
+            "feed_temperature": 340.0,
+            "pressure": 10e5,
+            "n_stages": 14,
+            "feed_stage": 7,
+            "reflux": 4.0,
+            "distillate_rate": 30.0,
+            "side_draw_stage": 10,
+            "side_draw_rate": 20.0,
+        },
+    )
+    side = result["side_draw"]
+    assert side["flow_mol_s"] == pytest.approx(20.0, rel=1e-6)
+    products = [result["distillate"], side, result["bottoms"]]
+    for i, fed in enumerate(feed):
+        total = sum(p["flow_mol_s"] * p["composition"][i] for p in products)
+        assert total == pytest.approx(fed, rel=1e-6)
+    assert side["temperature_k"] == pytest.approx(result["stage_temperatures_k"][9], rel=1e-9)
 
 
 def test_optimize_column_reflux_imposes_purity_spec() -> None:
@@ -103,6 +130,27 @@ def test_two_sided_heat_exchanger_closes_energy_balance() -> None:
     assert len(result["hot_curve_k"]) == len(result["cold_curve_k"])
 
 
+SCRUBBER = {
+    "components": ["methane", "carbon dioxide", "water"],
+    "gas_z": [0.6, 0.4, 0.0],
+    "gas_flow": 10.0,
+    "gas_temperature": 298.15,
+    "solvent_z": [0.0, 0.0, 1.0],
+    "solvent_flow": 1500.0,
+    "solvent_temperature": 298.15,
+    "pressure": 10e5,
+    "n_stages": 8,
+}
+
+
+def test_absorber_tool_points_a_water_scrubber_to_henrys_law() -> None:
+    guess = call_tool("absorber", SCRUBBER)
+    assert "methane" in guess["check_method"] and "method henry" in guess["check_method"]
+    right = call_tool("absorber", SCRUBBER | {"method": "henry"})
+    assert "check_method" not in right
+    assert right["fraction_absorbed"][1] > 0.8 > 0.1 > guess["fraction_absorbed"][1]
+
+
 def test_absorber_tool_recovers_heavy_component() -> None:
     result = call_tool(
         "absorber",
@@ -118,7 +166,7 @@ def test_absorber_tool_recovers_heavy_component() -> None:
             "n_stages": 6,
         },
     )
-    assert result["converged"]
+    assert result["converged"] and "check_method" not in result
     assert result["fraction_absorbed"][1] > 0.5  # propane captured
     assert result["fraction_absorbed"][0] < 0.2  # methane mostly passes through
     assert result["treated_gas"]["flow_mol_s"] + result["rich_solvent"][

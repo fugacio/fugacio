@@ -11,13 +11,17 @@ temperature, or pressure.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
+import fugacio.sim.unit_limits as limits
+from fugacio.thermo.components import canonical_name
 from fugacio.thermo.diagnostics import (
     SolveReport,
     SolveStatus,
@@ -30,6 +34,86 @@ if TYPE_CHECKING:
     from fugacio.sim.properties import Model
 
 ArrayLike = Array | float
+
+
+@jax.jit
+def flow_floor(total: ArrayLike) -> Array:
+    """The smallest flow (mol/s) worth telling from zero, for scaling errors: at most 1.
+
+    A plant with less than 1 mol/s of ``total`` feed gets that instead, so that its errors
+    aren't lost next to a flow that it doesn't have.
+
+    Args:
+        total: Everything that enters the plant (mol/s).
+
+    Returns:
+        The flow to compare errors with (mol/s).
+    """
+    return jnp.where(jnp.asarray(total) > 0.0, jnp.minimum(total, 1.0), 1.0)
+
+
+def _state_report(n: Array, t: Array, p: Array, vapor_n: Array) -> SolveReport:
+    """Grade the inventories and the state of a stream."""
+    finite = jnp.all(jnp.isfinite(n)) & jnp.all(jnp.isfinite(vapor_n))
+    finite &= jnp.all(jnp.isfinite(t)) & jnp.all(jnp.isfinite(p))
+    slack = 1e-10 * jnp.maximum(1.0, jnp.sum(jnp.abs(n)))  # The roundoff of a large flow.
+    phase_valid = jnp.all(vapor_n == -1.0) | (
+        jnp.all(vapor_n >= -slack) & jnp.all(vapor_n <= n + slack)
+    )
+    valid = jnp.array([jnp.all(n >= -slack), jnp.all(t > 0), jnp.all(p > 0), phase_valid])
+    return residual_report(
+        jnp.where(finite, jnp.where(valid, 0.0, 1.0), jnp.nan),
+        failure=SolveStatus.INVALID_INPUT,
+    )
+
+
+def _concrete(value: ArrayLike) -> np.ndarray | None:
+    return None if isinstance(value, jax.core.Tracer) else np.asarray(value)
+
+
+def _check_inventory(z: Array, flow: ArrayLike) -> None:
+    """Reject concrete fractions and flows that can't describe a stream; traced ones pass."""
+    fractions, total = _concrete(z), _concrete(flow)
+    if fractions is not None:
+        if not np.all(np.isfinite(fractions)) or np.any(fractions < 0):
+            raise ValueError(f"mole fractions must be nonnegative numbers; got {fractions}")
+        if abs(fractions.sum() - 1.0) > 1e-8:
+            raise ValueError(f"mole fractions must add up to 1, not {fractions.sum():.10g}")
+    if total is not None and not np.all(np.isfinite(total) & (total >= 0)):
+        raise ValueError(f"the stream's flow must be nonnegative; got {total}")
+
+
+def _check_state(z: Array, flow: ArrayLike, t: ArrayLike, p: ArrayLike) -> None:
+    """Reject concrete values that can't describe a stream; traced values pass."""
+    _check_inventory(z, flow)
+    for label, value in (("temperature", _concrete(t)), ("pressure", _concrete(p))):
+        if value is not None and not np.all(np.isfinite(value) & (value > 0)):
+            raise ValueError(f"the stream's {label} must be positive; got {value}")
+    hottest = _concrete(t)
+    if hottest is not None and np.any(hottest > limits.HIGHEST_TEMPERATURE):
+        raise ValueError(limits.TOO_HOT.format(float(np.max(hottest))))
+
+
+def component_index(components: Sequence[str], component: int | str) -> int:
+    """Position of a component, given by name or already by position.
+
+    Args:
+        components: Component names, in order.
+        component: Component name or position.
+
+    Returns:
+        Position of the component, from 0.
+
+    Raises:
+        ValueError: If there's no such component.
+    """
+    if isinstance(component, str):
+        names = [canonical_name(c) for c in components]
+        if canonical_name(component) in names:
+            return names.index(canonical_name(component))
+    elif -len(components) <= component < len(components):
+        return component % len(components)
+    raise ValueError(f"there's no component {component!r} among {', '.join(components)}")
 
 
 @dataclass(frozen=True)
@@ -60,23 +144,7 @@ class Stream:
     @property
     def report(self) -> SolveReport:
         """Check finite physical inventories, state, and phase bookkeeping."""
-        vapor = jnp.asarray(self.vapor_n)
-        finite = (
-            jnp.all(jnp.isfinite(self.n))
-            & jnp.all(jnp.isfinite(vapor))
-            & jnp.all(jnp.isfinite(self.t))
-            & jnp.all(jnp.isfinite(self.p))
-        )
-        phase_valid = jnp.all(vapor == -1.0) | (
-            jnp.all(vapor >= -1e-10) & jnp.all(vapor <= self.n + 1e-10)
-        )
-        valid = jnp.array(
-            [jnp.all(self.n >= -1e-10), jnp.all(self.t > 0), jnp.all(self.p > 0), phase_valid]
-        )
-        return residual_report(
-            jnp.where(finite, jnp.where(valid, 0.0, 1.0), jnp.nan),
-            failure=SolveStatus.INVALID_INPUT,
-        )
+        return _state_report(self.n, self.t, self.p, jnp.asarray(self.vapor_n))
 
     def check(self) -> None:
         """Raise for an invalid concrete stream; compiled callers inspect ``report``."""
@@ -135,35 +203,34 @@ class Stream:
 
         Args:
             components: Component names.
-            z: Mole fractions, one per component, which must add up to 1.
+            z: Mole fractions, one per component. They can't be negative, and must
+                add up to 1.
             flow: Total molar flow (mol/s).
             t: Temperature (K).
             p: Pressure (Pa).
             phase: ``"liquid"``, ``"vapor"``, or ``None`` to leave the phase open.
 
         Raises:
-            ValueError: If ``phase`` isn't liquid, vapor, or None, or if ``z`` doesn't
-                match a list of distinct components.
-            ConvergenceError: If concrete mole fractions don't add up to 1.
+            ValueError: If ``phase`` isn't liquid, vapor, or None; if ``z`` doesn't
+                match a list of distinct components; or if a concrete fraction, flow,
+                temperature, or pressure is invalid.
         """
         if phase not in (None, "liquid", "vapor"):
             raise ValueError("phase must be 'liquid', 'vapor', or None")
-        z = jnp.asarray(z)
+        z = jnp.asarray(z, dtype=float)
         if (
             z.shape != (len(components),)
             or not components
             or len(set(components)) != len(components)
         ):
             raise ValueError("fractions must match a nonempty unique component basis")
-        fractions_report = residual_report(
-            jnp.atleast_1d(jnp.sum(z) - 1.0), failure=SolveStatus.INVALID_INPUT
-        )
-        require_converged(fractions_report, "stream mole fractions")
+        _check_state(z, flow, t, p)
+        limits.warn_unlikely_state("stream", components, t=t, p=p)
         n = z * jnp.asarray(flow)
         return cls(
             n=n,
-            t=jnp.asarray(t),
-            p=jnp.asarray(p),
+            t=jnp.asarray(t, dtype=float),
+            p=jnp.asarray(p, dtype=float),
             components=tuple(components),
             vapor_n=None if phase is None else (n if phase == "vapor" else jnp.zeros_like(n)),
         )
@@ -185,18 +252,21 @@ class Stream:
         The phase split is retained even on a pure fluid's saturation line.
 
         Raises:
+            ValueError: If a concrete fraction or flow is invalid.
             ConvergenceError: If a concrete flash fails.
         """
         from fugacio.sim.properties import resolve_package
 
         pkg = resolve_package(components, model)
-        solved = pkg.flash_ph_with_info(p, h, jnp.asarray(z))
+        z, flow, p = (jnp.asarray(value, dtype=float) for value in (z, flow, p))
+        _check_inventory(z, flow)
+        solved = pkg.flash_ph_with_info(p, h, z)
         require_converged(solved.report, "PH stream")
         result = nan_unless_converged(solved.value, solved.report)
         return cls(
-            jnp.asarray(z) * flow,
+            z * flow,
             result.t,
-            jnp.asarray(p),
+            p,
             tuple(components),
             result.beta * flow * result.y,
         )
@@ -215,18 +285,21 @@ class Stream:
         """Build a stream from pressure and molar entropy (Pa, J/mol/K).
 
         Raises:
+            ValueError: If a concrete fraction or flow is invalid.
             ConvergenceError: If a concrete flash fails.
         """
         from fugacio.sim.properties import resolve_package
 
         pkg = resolve_package(components, model)
-        solved = pkg.flash_ps_with_info(p, s, jnp.asarray(z))
+        z, flow, p = (jnp.asarray(value, dtype=float) for value in (z, flow, p))
+        _check_inventory(z, flow)
+        solved = pkg.flash_ps_with_info(p, s, z)
         require_converged(solved.report, "PS stream")
         result = nan_unless_converged(solved.value, solved.report)
         return cls(
-            jnp.asarray(z) * flow,
+            z * flow,
             result.t,
-            jnp.asarray(p),
+            p,
             tuple(components),
             result.beta * flow * result.y,
         )

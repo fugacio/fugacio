@@ -76,7 +76,7 @@ def test_batched_saturation_pressures_terminate_for_extreme_column_trials() -> N
     # is NaN rather than a finite guess; the liquid-vapor lanes all converge.
     assert bool(jnp.all(jnp.isnan(actual) | (actual > 0.0)))
     assert bool(jnp.all(jnp.isfinite(actual[liquid_vapor])))
-    assert actual[liquid_vapor] == pytest.approx(expected, rel=1e-6)
+    assert jnp.allclose(actual[liquid_vapor], expected, rtol=1e-6)
 
 
 def test_rachford_rice_residual_is_zero() -> None:
@@ -141,3 +141,18 @@ def test_stability_detects_two_phase_and_single_phase() -> None:
     stable = pkg.stability(300.0, 5e5, pure)
     assert bool(stable.stable)
     assert bool(stable.converged)
+
+
+def test_flash_converges_close_to_a_critical_point() -> None:
+    # Plain substitution needs thousands of steps here, and used to give up.
+    arr = comp.component_arrays(["methane", "n-butane"])
+    z = jnp.array([0.68, 0.32])
+    solved = eq.flash_pt_with_info(PR, 330.0, 128.2e5, z, arr["tc"], arr["pc"], arr["omega"])
+    assert bool(solved.report.converged)
+    assert int(solved.report.iterations) < 200
+    assert 0.0 < float(solved.value.beta) < 1.0
+
+
+def test_a_vapor_fraction_needs_every_k_value() -> None:
+    beta = eq.rachford_rice(jnp.array([0.5, 0.5]), jnp.array([2.0, jnp.nan]))
+    assert jnp.isnan(beta)

@@ -6,7 +6,6 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo import (
-    component_arrays,
     fit_nrtl_binary,
     list_samples,
     load_sample,
@@ -61,8 +60,8 @@ def test_pressure_unit_conversion_to_pa() -> None:
     ds = load_sample(ETHANOL_WATER).datasets[0]
     p_pa = ds.pressure()  # default Pa
     p_kpa = ds.pressure(unit="kPa")
-    assert p_pa[0] == pytest.approx(24879.1, rel=1e-6)
-    assert p_kpa[0] == pytest.approx(24.8791, rel=1e-6)
+    assert p_pa[0] == pytest.approx(25893.6, rel=1e-6)
+    assert p_kpa[0] == pytest.approx(25.8936, rel=1e-6)
     # Every cell scaled by exactly 1000.
     assert all(a == pytest.approx(b * 1000.0) for a, b in zip(p_pa, p_kpa, strict=True))
 
@@ -101,8 +100,13 @@ def test_regression_roundtrip_recovers_nrtl_from_thermoml() -> None:
     x = jnp.stack([x1, 1.0 - x1], axis=1)
     p = jnp.array(ds.pressure())  # Pa
 
-    arr = component_arrays(["ethanol", "water"])
-    model, cost = fit_nrtl_binary(t, x, p, arr["tc"], arr["pc"], arr["omega"], alpha=0.3)
+    model, cost = fit_nrtl_binary(
+        ["ethanol", "water"],
+        t,
+        x,
+        p,
+        alpha=0.3,
+    )
 
     # Data were generated from b12=330, b21=600 (K); the fit should recover them.
     assert float(model.b[0, 1]) == pytest.approx(330.0, rel=0.05)

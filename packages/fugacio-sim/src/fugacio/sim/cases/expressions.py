@@ -27,15 +27,19 @@ from fugacio.sim.cases.quantities import (
     VOLUME,
     CaseValidationError,
     Dimension,
+    choice,
+    dimension_name,
+    expected_unit,
     integer,
     multiply_dimensions,
     number,
     object_fields,
     quantity,
+    shown,
     unit_for,
 )
 from fugacio.sim.cases.registry import UnitDefinition, component_index
-from fugacio.sim.cases.schema import Parameter, identifier, sequence
+from fugacio.sim.cases.schema import Parameter, identifier, sequence, text
 
 STREAM_PROPERTIES: dict[str, Dimension] = {
     "temperature": TEMPERATURE,
@@ -80,6 +84,7 @@ PLANT_PROPERTIES: dict[str, Dimension] = {
     "annualized_capital": ANNUAL_COST,
     "installed_capital": MONEY,
 }
+_OPERATIONS = ("add", "subtract", "multiply", "divide", "min", "max", "negate", "abs", "square")
 _PROFILES = {
     "t": TEMPERATURE,
     "p": PRESSURE,
@@ -101,7 +106,20 @@ def expression_dimension(
     stack: tuple[str, ...] = (),
     depth: int = 0,
 ) -> Dimension:
-    """Validate an expression and infer its SI dimension before numerical evaluation."""
+    """Validate an expression and infer its SI dimension before numerical evaluation.
+
+    Args:
+        expression: The expression, as plain data.
+        document: The case as plain data.
+        units: The case's compiled units.
+        parameters: Declared parameters, by name.
+        path: Where the expression sits in the document, for error messages.
+        stack: Names of the metrics being expanded, to find a loop.
+        depth: Depth of nesting so far.
+
+    Returns:
+        The dimension.
+    """
     if depth > 24:
         raise CaseValidationError(path, "expression nesting exceeds 24 levels")
     if isinstance(expression, int | float) and not isinstance(expression, bool):
@@ -109,14 +127,20 @@ def expression_dimension(
         return DIMENSIONLESS
     if not isinstance(expression, dict):
         raise CaseValidationError(
-            path, "expected a quantity, measurement, or arithmetic expression"
+            path,
+            "expected a number, a quantity, a measurement, or an arithmetic expression, "
+            f"not {shown(expression)}",
         )
-    kinds = set(expression) & {"value", "parameter", "stream", "unit", "plant", "metric", "op"}
+    selectors = ("value", "parameter", "stream", "unit", "plant", "metric", "op")
+    kinds = set(expression) & set(selectors)
     # A quantity's 'unit' is a symbol, not a process-unit selector.
     if "value" in kinds:
         kinds.discard("unit")
     if len(kinds) != 1:
-        raise CaseValidationError(path, "expression needs exactly one selector or operation")
+        raise CaseValidationError(
+            path,
+            f"an expression needs exactly one of {', '.join(selectors)}, not {shown(expression)}",
+        )
     kind = next(iter(kinds))
     if kind == "value":
         d = object_fields(expression, path, allowed={"value", "unit"}, required={"value", "unit"})
@@ -125,20 +149,14 @@ def expression_dimension(
         return u.dimension
     if kind == "parameter":
         d = object_fields(expression, path, allowed={kind}, required={kind})
-        name = d[kind]
-        if not isinstance(name, str) or name not in parameters:
-            raise CaseValidationError(path, f"unknown parameter {name!r}")
-        return parameters[name].dimension
+        return parameters[choice(d[kind], parameters, path + ".parameter", kind)].dimension
     if kind == "stream":
         d = object_fields(
             expression, path, allowed={kind, "property", "component"}, required={kind, "property"}
         )
-        streams = set(document["feeds"]) | {s for u in units for s in u.outlets}
-        if not isinstance(d[kind], str) or d[kind] not in streams:
-            raise CaseValidationError(path, f"unknown stream {d[kind]!r}")
-        prop = d["property"]
-        if not isinstance(prop, str) or prop not in STREAM_PROPERTIES:
-            raise CaseValidationError(path, f"unknown stream property {prop!r}")
+        streams = [*document["feeds"], *(s for u in units for s in u.outlets)]
+        choice(d[kind], streams, path + ".stream", kind)
+        prop = choice(d["property"], STREAM_PROPERTIES, path + ".property", "stream property")
         if prop in ("component_flow", "mole_fraction"):
             component_index(d.get("component"), tuple(document["components"]), path + ".component")
         elif "component" in d:
@@ -154,30 +172,23 @@ def expression_dimension(
             required={kind},
         )
         by_name = {u.name: u for u in units}
-        if not isinstance(d[kind], str) or d[kind] not in by_name:
-            raise CaseValidationError(path, f"unknown unit {d[kind]!r}")
-        unit = by_name[d[kind]]
+        unit = by_name[choice(d[kind], by_name, path + ".unit", kind)]
         if ("property" in d) == ("profile" in d):
-            raise CaseValidationError(path, "choose property or profile")
+            raise CaseValidationError(path, "give either property or profile")
         reactive = "reactions" in unit.structure
         if "reaction" in d:
             names = [r["name"] for r in unit.structure.get("reactions", {}).get("reactions", [])]
-            if d["reaction"] not in names:
-                raise CaseValidationError(path, "reaction must name a reaction in this unit's set")
+            choice(d["reaction"], names, path + ".reaction", "reaction")
         if "profile" in d:
-            prop = d["profile"]
             profiles = dict(_PROFILES) if unit.kind == "column" else {}
-            if reactive and unit.kind != "reactive_flash":
+            if reactive and unit.kind not in ("reactive_flash", "stoichiometric_reactor"):
                 if all("rate" in r for r in unit.structure["reactions"]["reactions"]):
                     profiles.update(reaction_rates=REACTION_RATE)
                 if unit.kind == "column":
                     profiles.update(generation=FLOW, reaction_heat=POWER, reaction_volumes=VOLUME)
-                elif unit.kind != "reactive_flash":
+                else:
                     profiles.update(t=TEMPERATURE, p=PRESSURE, component_flow=FLOW)
-            if not isinstance(prop, str) or prop not in profiles:
-                raise CaseValidationError(
-                    path, "profile measurements require a known equipment profile"
-                )
+            prop = choice(d["profile"], profiles, path + ".profile", f"profile of a {unit.kind}")
             count = (
                 unit.structure["n_stages"]
                 if unit.kind == "column"
@@ -191,30 +202,34 @@ def expression_dimension(
                     d.get("component"), tuple(document["components"]), path + ".component"
                 )
             elif "component" in d:
-                raise CaseValidationError(path, "this profile has no component axis")
+                raise CaseValidationError(path, f"profile {prop} doesn't take a component")
             if (prop == "reaction_rates") != ("reaction" in d):
                 raise CaseValidationError(
-                    path, "reaction_rates requires a reaction selector; other profiles don't"
+                    path, "profile reaction_rates needs a reaction; other profiles don't take one"
                 )
             return profiles[prop]
         if reactive and d["property"] in ("extent", "generation"):
             if "stage" in d:
-                raise CaseValidationError(path, "unit totals don't have stage selectors")
+                raise CaseValidationError(path, "a unit's total doesn't take a stage")
             if d["property"] == "extent":
                 if "reaction" not in d or "component" in d:
-                    raise CaseValidationError(path, "extent requires only a reaction selector")
+                    raise CaseValidationError(path, "extent needs a reaction, and no component")
             else:
                 component_index(
                     d.get("component"), tuple(document["components"]), path + ".component"
                 )
                 if "reaction" in d:
-                    raise CaseValidationError(path, "generation requires only a component selector")
+                    raise CaseValidationError(path, "generation needs a component, and no reaction")
             return FLOW
-        if any(k in d for k in ("stage", "component", "reaction")):
-            raise CaseValidationError(path, "this scalar property doesn't accept axis selectors")
         props = {"heat": POWER, "work": POWER, **UNIT_PROPERTIES.get(unit.kind, {})}
-        if not isinstance(d["property"], str) or d["property"] not in props:
-            raise CaseValidationError(path, f"{unit.kind} has no property {d['property']!r}")
+        if reactive:
+            props = {**props, "extent": FLOW, "generation": FLOW}
+        choice(d["property"], props, path + ".property", f"property of a {unit.kind}")
+        extra = [k for k in ("stage", "component", "reaction") if k in d]
+        if extra:
+            raise CaseValidationError(
+                path, f"property {d['property']} doesn't take a {' or '.join(extra)}"
+            )
         if d["property"] == "area" and "u" not in unit.settings:
             raise CaseValidationError(
                 path, "exchanger area requires a specified heat-transfer coefficient u"
@@ -222,19 +237,17 @@ def expression_dimension(
         return props[d["property"]]
     if kind == "plant":
         d = object_fields(expression, path, allowed={kind}, required={kind})
-        prop = d[kind]
-        if not isinstance(prop, str) or prop not in PLANT_PROPERTIES:
-            raise CaseValidationError(path, f"unknown plant property {prop!r}")
+        prop = choice(d[kind], PLANT_PROPERTIES, path + ".plant", "plant property")
         if PLANT_PROPERTIES[prop] in (ANNUAL_COST, MONEY) and "economics" not in document:
             raise CaseValidationError(path, "cost measurements require an economics declaration")
         return PLANT_PROPERTIES[prop]
     if kind == "metric":
         d = object_fields(expression, path, allowed={kind}, required={kind})
-        name = d[kind]
-        if not isinstance(name, str) or name not in document.get("metrics", {}):
-            raise CaseValidationError(path, f"unknown metric {name!r}")
+        name = choice(d[kind], document.get("metrics", {}), path + ".metric", kind)
         if name in stack:
-            raise CaseValidationError(path, f"cyclic metric references: {(*stack, name)}")
+            raise CaseValidationError(
+                path, f"cyclic metric references: {' -> '.join((*stack, name))}"
+            )
         return expression_dimension(
             document["metrics"][name]["expression"],
             document,
@@ -245,9 +258,7 @@ def expression_dimension(
             depth=depth + 1,
         )
     d = object_fields(expression, path, allowed={"op", "args"}, required={"op", "args"})
-    op = d["op"]
-    if op not in ("add", "subtract", "multiply", "divide", "negate", "abs", "square", "min", "max"):
-        raise CaseValidationError(path, f"unknown operation {op!r}")
+    op = choice(d["op"], _OPERATIONS, path + ".op", "operation")
     arity = 1 if op in ("negate", "abs", "square") else 2
     args = sequence(d["args"], path + ".args", minimum=arity, maximum=arity)
     dims = [
@@ -258,7 +269,11 @@ def expression_dimension(
     ]
     if op in ("add", "subtract", "min", "max"):
         if dims[0] != dims[1]:
-            raise CaseValidationError(path, f"{op} requires matching dimensions")
+            raise CaseValidationError(
+                path,
+                f"{op} requires matching dimensions, not {dimension_name(dims[0])} and "
+                f"{dimension_name(dims[1])}",
+            )
         return dims[0]
     if op in ("multiply", "divide"):
         return multiply_dimensions(dims[0], dims[1], -1 if op == "divide" else 1)
@@ -268,7 +283,17 @@ def expression_dimension(
 def temperature_kind(
     expression: Any, document: dict[str, Any], parameters: dict[str, Parameter]
 ) -> str | None:
-    """Track absolute temperatures versus intervals through declared arithmetic."""
+    """Track absolute temperatures versus intervals through declared arithmetic.
+
+    Args:
+        expression: The expression, as plain data.
+        document: The case as plain data.
+        parameters: Declared parameters, by name.
+
+    Returns:
+        ``"absolute"``, ``"difference"``, or ``None`` if no temperature is part of it. A
+        temperature made from other quantities, such as a duty over a UA, is a difference.
+    """
     if not isinstance(expression, dict):
         return None
     if "value" in expression:
@@ -321,12 +346,24 @@ def temperature_kind(
 
 
 def output_derived(expression: Any, document: dict[str, Any]) -> bool:
-    """Whether a metric depends on process outputs, rather than only declared inputs."""
+    """Whether a metric depends on process outputs, rather than only declared inputs.
+
+    Args:
+        expression: The expression, as plain data.
+        document: The case as plain data.
+
+    Returns:
+        Whether it does.
+    """
     if not isinstance(expression, dict):
         return False
-    if any(k in expression for k in ("stream", "plant")) or (
-        "unit" in expression and "value" not in expression
-    ):
+    if "stream" in expression:
+        # What a case says about a feed is an input; its other properties are calculated.
+        given = document["feeds"].get(expression["stream"], {})
+        same = {"component_flow": "flow", "mole_fraction": "z"}
+        prop = expression["property"]
+        return same.get(prop, prop) not in given
+    if "plant" in expression or ("unit" in expression and "value" not in expression):
         return True
     if "metric" in expression:
         return output_derived(document["metrics"][expression["metric"]]["expression"], document)
@@ -336,10 +373,18 @@ def output_derived(expression: Any, document: dict[str, Any]) -> bool:
 def validate_metrics(
     document: dict[str, Any], units: tuple[UnitDefinition, ...], parameters: dict[str, Parameter]
 ) -> None:
-    """Validate named result measurements and their requested display units."""
+    """Validate named result measurements and their requested display units.
+
+    Args:
+        document: The case as plain data.
+        units: The case's compiled units.
+        parameters: Declared parameters, by name.
+    """
     metrics = document.setdefault("metrics", {})
     if not isinstance(metrics, dict) or len(metrics) > 1000:
-        raise CaseValidationError("metrics", "expected at most 1000 named measurements")
+        raise CaseValidationError(
+            "metrics", "expected an object with at most 1000 named measurements"
+        )
     # Validate shapes first so references cannot crash on an incomplete target.
     for name, raw in metrics.items():
         identifier(name, "metrics")
@@ -349,18 +394,23 @@ def validate_metrics(
             allowed={"expression", "unit", "description"},
             required={"expression", "unit"},
         )
+        text(raw.get("description", ""), f"metrics.{name}.description")
     for name, raw in metrics.items():
         path = "metrics." + name
         dim = expression_dimension(
-            raw["expression"], document, units, parameters, path, stack=(name,)
+            raw["expression"], document, units, parameters, path + ".expression", stack=(name,)
         )
-        if unit_for(raw["unit"], path + ".unit").dimension != dim:
-            raise CaseValidationError(path, "display unit has the wrong dimension")
+        unit = unit_for(raw["unit"], path + ".unit")
+        if unit.dimension != dim:
+            raise CaseValidationError(
+                path + ".unit",
+                f"{expected_unit(dim)} for this expression, not {shown(raw['unit'])}",
+            )
         role = temperature_kind(raw["expression"], document, parameters)
-        if dim == TEMPERATURE and (role == "difference") != raw["unit"].startswith("delta_"):
+        if dim == TEMPERATURE and (role != "absolute") != raw["unit"].startswith("delta_"):
             raise CaseValidationError(
                 path,
-                "temperature intervals require delta_ display units; "
+                "temperature intervals, such as a duty over a UA, require delta_ display units; "
                 "absolute temperatures require absolute units",
             )
 
@@ -368,7 +418,13 @@ def validate_metrics(
 def validate_specifications(
     document: dict[str, Any], units: tuple[UnitDefinition, ...], parameters: dict[str, Parameter]
 ) -> None:
-    """Validate bounded manipulated parameters and target measurement dimensions."""
+    """Validate bounded manipulated parameters and target measurement dimensions.
+
+    Args:
+        document: The case as plain data.
+        units: The case's compiled units.
+        parameters: Declared parameters, by name.
+    """
     specs = document.setdefault("specifications", [])
     names, manipulated = set(), set()
     for i, raw in enumerate(sequence(specs, "specifications", maximum=100)):
@@ -380,10 +436,12 @@ def validate_specifications(
             required={"name", "parameter", "metric", "target", "tolerance"},
         )
         name = identifier(d["name"], path + ".name")
-        p = parameters.get(d["parameter"]) if isinstance(d["parameter"], str) else None
-        if p is None or p.lower is None or p.upper is None or p.lower >= p.upper:
+        p = parameters[choice(d["parameter"], parameters, path + ".parameter", "parameter")]
+        if p.lower is None or p.upper is None or p.lower >= p.upper:
             raise CaseValidationError(
-                path, "a manipulated parameter needs finite, distinct lower and upper bounds"
+                path + ".parameter",
+                f"a manipulated parameter needs distinct lower and upper bounds; "
+                f"declare them in parameters.{p.name}",
             )
         if name in names or p.name in manipulated:
             raise CaseValidationError(
@@ -406,7 +464,17 @@ def validate_specifications(
 def evaluate_expression(
     expression: Any, evaluation: Any, document: dict[str, Any], package: Any
 ) -> Any:
-    """Evaluate validated arithmetic over a differentiable case evaluation in SI."""
+    """Evaluate validated arithmetic over a differentiable case evaluation in SI.
+
+    Args:
+        expression: The expression, as plain data.
+        evaluation: A solved case.
+        document: The case as plain data.
+        package: Property package.
+
+    Returns:
+        The value in SI units.
+    """
     from fugacio.sim import properties
 
     if isinstance(expression, int | float):
@@ -481,7 +549,16 @@ def evaluate_expression(
 
 
 def metric_values(evaluation: Any, document: dict[str, Any], package: Any) -> dict[str, Any]:
-    """Read every named metric in SI, preserving JAX gradients."""
+    """Read every named metric in SI, preserving JAX gradients.
+
+    Args:
+        evaluation: A solved case.
+        document: The case as plain data.
+        package: Property package.
+
+    Returns:
+        The values in SI units, by name.
+    """
     return {
         name: evaluate_expression(m["expression"], evaluation, document, package)
         for name, m in document["metrics"].items()

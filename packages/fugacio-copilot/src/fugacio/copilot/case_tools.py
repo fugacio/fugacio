@@ -4,25 +4,28 @@ from __future__ import annotations
 
 from typing import Any
 
+from fugacio.copilot.registry import ToolSpec, choice, parameters
 from fugacio.sim.cases import CaseRunner, CaseWorkspace, ProcessCase, SolverOptions, compare_runs
 from fugacio.sim.cases.examples import EXAMPLES, example_case
 from fugacio.sim.cases.profiling import profile
 from fugacio.sim.cases.quantities import UNITS
 from fugacio.sim.cases.registry import registry_schema
-from fugacio.sim.cases.studies import optimize, sensitivities, sweep
+from fugacio.sim.cases.studies import optimize, sensitivities, study_request, sweep
 
-
-def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
-    return {
-        "type": "object",
-        "properties": properties,
-        "required": required,
-        "additionalProperties": False,
-    }
+_STUDIES: dict[str, Any] = {
+    "sweep": sweep,
+    "optimization": optimize,
+    "sensitivities": sensitivities,
+    "profile": profile,
+}
 
 
 def case_format() -> dict[str, Any]:
-    """Return units, registry capabilities, and a complete editable example."""
+    """Return units, registry capabilities, and a complete editable example.
+
+    Returns:
+        The format, as plain data.
+    """
     return {
         "schema_version": 1,
         "units": list(UNITS),
@@ -88,7 +91,7 @@ def _solve(
             ProcessCase.from_dict(case),
             options=SolverOptions(
                 backend=backend,
-                recycle_method="broyden",
+                recycle_method="anderson",
                 column_solver=column_solver,
                 plant_solver=plant_solver,
             ),
@@ -98,42 +101,75 @@ def _solve(
     )
 
 
-def case_tool_specs() -> list[Any]:
-    """Stateless schema, validation, and audited solve tools for the general copilot."""
-    from fugacio.copilot.tools import ToolSpec
+_CASE = {
+    "type": "object",
+    "description": "Complete process case, in the format that case_format describes",
+}
+_CASE_ID = {"type": "string", "description": "ID of the current case revision"}
+_OVERRIDES = {
+    "type": "object",
+    "description": 'Parameter values by name, such as {"temperature": {"value": 360, "unit": "K"}}',
+}
+_STUDY_REQUEST = {
+    "type": "object",
+    "description": (
+        "Arguments of the study. sweep: grid, a list of quantities for each parameter, such as "
+        '{"grid": {"temperature": [{"value": 350, "unit": "K"}]}}. optimization: variables (a '
+        "list of parameters), objective (a metric), and optionally sense (min or max) and "
+        "constraints, a list of objects with metric, tolerance, and equal, or "
+        "lower and upper (quantities). "
+        "sensitivities: parameters and metrics, two lists of names. profile: nothing required. "
+        "All but sweep also take overrides, derivative_mode (auto, forward, or reverse), and "
+        "derivative_batch_size."
+    ),
+}
+_SOLVER = {
+    "backend": choice(
+        ["sequential", "eo"],
+        "Method: sequential (default), unit by unit, or eo, all equations at once",
+    ),
+    "column_solver": choice(["block", "dense"], "Linear solver of columns (default block)"),
+    "plant_solver": choice(["sparse", "dense"], "Linear solver of the plant (default sparse)"),
+}
 
+
+def _reading_specs() -> list[ToolSpec]:
+    """Tools that explain the case format and hand out examples."""
     return [
         ToolSpec(
             "case_format",
             "Get the portable case vocabulary, unit registry, and complete example.",
-            _schema({}, []),
+            parameters({}),
             case_format,
         ),
         ToolSpec(
             "case_example",
             "Get a complete editable example, including columns, recycles, and measured evidence.",
-            _schema({"name": {"type": "string", "enum": list(EXAMPLES)}}, ["name"]),
+            parameters({"name": choice(list(EXAMPLES), "Example")}),
             _example,
         ),
+    ]
+
+
+def case_tool_specs() -> list[ToolSpec]:
+    """Stateless schema, validation, and audited solve tools for the general copilot.
+
+    Returns:
+        The tools.
+    """
+    return [
+        *_reading_specs(),
         ToolSpec(
             "validate_case",
             "Validate a complete process case and its property-package evidence.",
-            _schema({"case": {"type": "object"}}, ["case"]),
+            parameters({"case": _CASE}),
             _validate,
         ),
         ToolSpec(
             "solve_case",
-            "Run a complete process case; inspect independent acceptance and qualification fields.",
-            _schema(
-                {
-                    "case": {"type": "object"},
-                    "overrides": {"type": "object"},
-                    "backend": {"type": "string", "enum": ["sequential", "eo"]},
-                    "column_solver": {"type": "string", "enum": ["block", "dense"]},
-                    "plant_solver": {"type": "string", "enum": ["sparse", "dense"]},
-                },
-                ["case"],
-            ),
+            "Run a complete process case. A failed run comes back with accepted=false and the "
+            "reason, so check that field and the qualification before you use its numbers.",
+            parameters({"case": _CASE}, {"overrides": _OVERRIDES} | _SOLVER),
             _solve,
         ),
     ]
@@ -157,7 +193,7 @@ class DesignSession:
     def create_case(self, case: dict[str, Any]) -> dict[str, Any]:
         """Validate and select a new immutable case revision."""
         parsed = ProcessCase.from_dict(case)
-        runner = CaseRunner(parsed, options=SolverOptions(recycle_method="broyden"))
+        runner = CaseRunner(parsed, options=SolverOptions(recycle_method="anderson"))
         identity = self.workspace.save_case(parsed)
         self._runners[(identity, "sequential", "block", "sparse")] = runner
         self.current_case_id, self.pending = identity, None
@@ -193,7 +229,7 @@ class DesignSession:
                 self.workspace.load_case(case_id),
                 options=SolverOptions(
                     backend=backend,
-                    recycle_method="broyden",
+                    recycle_method="anderson",
                     column_solver=column_solver,
                     plant_solver=plant_solver,
                 ),
@@ -225,18 +261,11 @@ class DesignSession:
         plant_solver: str = "sparse",
     ) -> dict[str, Any]:
         """Run a bounded sweep, optimization, or independently checked sensitivity study."""
-        functions: dict[str, Any] = {
-            "sweep": sweep,
-            "optimization": optimize,
-            "sensitivities": sensitivities,
-            "profile": profile,
-        }
-        if kind not in functions or {"runner", "workspace", "recorder"} & request.keys():
-            raise ValueError("invalid study kind or reserved request argument")
-        result = functions[kind](
+        study = _STUDIES[kind]
+        result = study(
             self._runner(case_id, backend, column_solver, plant_solver),
             workspace=self.workspace,
-            **request,
+            **study_request(study, request),
         )
         self.trusted_runs.update(run.run_id for run in result.runs)
         self.pending = None
@@ -307,111 +336,92 @@ class DesignSession:
 
     def registry(self) -> dict[str, Any]:
         """Create tools bound to this session's explicit workspace and revision state."""
-        from fugacio.copilot.tools import ToolSpec
-
-        string, obj = {"type": "string"}, {"type": "object"}
-        specs = case_tool_specs()[:2]
-        definitions: list[tuple[str, str, dict[str, Any], list[str], Any]] = [
-            (
+        run_id = {"type": "string", "description": "ID of a run computed in this session"}
+        specs = [
+            *_reading_specs(),
+            ToolSpec(
                 "create_case",
                 "Create and select a portable process case.",
-                {"case": obj},
-                ["case"],
+                parameters({"case": _CASE}),
                 self.create_case,
             ),
-            (
+            ToolSpec(
                 "load_case",
                 "Select a saved case revision.",
-                {"case_id": string},
-                ["case_id"],
+                parameters({"case_id": {"type": "string", "description": "ID from list_cases"}}),
                 self.load_case,
             ),
-            (
+            ToolSpec(
                 "list_cases",
                 "List saved case revisions.",
-                {},
-                [],
+                parameters({}),
                 lambda: {
                     "cases": self.workspace.list_cases(),
                     "current_case_id": self.current_case_id,
                 },
             ),
-            (
+            ToolSpec(
                 "update_case",
                 "Replace the current revision with a complete validated case.",
-                {"base_case_id": string, "case": obj},
-                ["base_case_id", "case"],
+                parameters({"base_case_id": _CASE_ID, "case": _CASE}),
                 self.update_case,
             ),
-            (
+            ToolSpec(
                 "set_case_parameters",
                 "Set explicit parameter quantities, creating a new case revision.",
-                {"case_id": string, "overrides": obj},
-                ["case_id", "overrides"],
+                parameters({"case_id": _CASE_ID, "overrides": _OVERRIDES}),
                 self.set_parameters,
             ),
-            (
+            ToolSpec(
                 "run_case",
                 "Solve, audit, and save the current case.",
-                {
-                    "case_id": string,
-                    "overrides": obj,
-                    "backend": {"type": "string", "enum": ["sequential", "eo"]},
-                    "column_solver": {"type": "string", "enum": ["block", "dense"]},
-                    "plant_solver": {"type": "string", "enum": ["sparse", "dense"]},
-                },
-                ["case_id"],
+                parameters({"case_id": _CASE_ID}, {"overrides": _OVERRIDES} | _SOLVER),
                 self.run_case,
             ),
-            (
+            ToolSpec(
                 "study_case",
-                "Run a reproducible study. Request accepts derivative_mode (auto/forward/reverse) "
-                "and derivative_batch_size for sensitivities and optimization.",
-                {
-                    "case_id": string,
-                    "kind": {
-                        "type": "string",
-                        "enum": ["sweep", "optimization", "sensitivities", "profile"],
+                "Run a reproducible study of the current case.",
+                parameters(
+                    {
+                        "case_id": _CASE_ID,
+                        "kind": choice(list(_STUDIES), "Kind of study"),
+                        "request": _STUDY_REQUEST,
                     },
-                    "request": obj,
-                    "backend": string,
-                    "column_solver": {"type": "string", "enum": ["block", "dense"]},
-                    "plant_solver": {"type": "string", "enum": ["sparse", "dense"]},
-                },
-                ["case_id", "kind", "request"],
+                    _SOLVER,
+                ),
                 self.study_case,
             ),
-            (
+            ToolSpec(
                 "diagnose_case",
                 "Inspect process topology, column sizes, and structural matching without solving.",
-                {"case_id": string},
-                ["case_id"],
+                parameters({"case_id": _CASE_ID}),
                 self.diagnose_case,
             ),
-            (
+            ToolSpec(
                 "inspect_case_artifact",
                 "Inspect an immutable run or study and its evidence.",
-                {"artifact_id": string},
-                ["artifact_id"],
+                parameters(
+                    {"artifact_id": {"type": "string", "description": "ID of a run or study"}}
+                ),
                 self.inspect,
             ),
-            (
+            ToolSpec(
                 "submit_design",
-                (
-                    "Submit recorded metrics from an accepted current-case run; this "
-                    "is the only completion tool."
+                "Submit recorded metrics from an accepted current-case run; this is the only "
+                "completion tool.",
+                parameters(
+                    {
+                        "run_id": run_id,
+                        "metrics": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "minItems": 1,
+                            "description": "Names of metrics that the run recorded",
+                        },
+                    },
+                    {"baseline_id": run_id | {"description": "Earlier run to compare with"}},
                 ),
-                {
-                    "run_id": string,
-                    "metrics": {"type": "array", "items": string, "minItems": 1},
-                    "baseline_id": string,
-                },
-                ["run_id", "metrics"],
                 self.submit_design,
             ),
         ]
-        specs.extend(
-            ToolSpec(name, description, _schema(properties, required), function)
-            for name, description, properties, required, function in definitions
-        )
         return {s.name: s for s in specs}

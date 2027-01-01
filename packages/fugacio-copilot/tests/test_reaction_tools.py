@@ -44,7 +44,7 @@ def test_reaction_equilibrium_ammonia_feasible() -> None:
         },
     )
     assert sum(res["mole_fractions"]) == pytest.approx(1.0, abs=1e-9)
-    assert 0.0 < res["extent"][0] < 1.0
+    assert 0.0 < res["extent_mol"][0] < 1.0
     assert all(m >= 0.0 for m in res["moles"])
 
 
@@ -70,7 +70,7 @@ def test_reactor_equilibrium_isothermal_removes_heat() -> None:
         "reactor",
         {
             "components": NH3,
-            "equation": NH3_EQ,
+            "equations": [NH3_EQ],
             "n": [1.0, 3.0, 0.0],
             "temperature": 700.0,
             "pressure": 100e5,
@@ -80,7 +80,7 @@ def test_reactor_equilibrium_isothermal_removes_heat() -> None:
     # Exothermic reaction held isothermal -> negative duty (heat removed).
     assert res["duty_w"] < 0.0
     assert res["conversion"][0] > 0.0  # nitrogen is consumed
-    assert res["outlet_temperature_k"] == pytest.approx(700.0)
+    assert res["outlet"]["temperature_k"] == pytest.approx(700.0)
 
 
 def test_reactor_stoichiometric_sets_conversion() -> None:
@@ -88,7 +88,7 @@ def test_reactor_stoichiometric_sets_conversion() -> None:
         "reactor",
         {
             "components": NH3,
-            "equation": NH3_EQ,
+            "equations": [NH3_EQ],
             "n": [1.0, 3.0, 0.0],
             "temperature": 700.0,
             "pressure": 50e5,
@@ -104,7 +104,7 @@ def test_reactor_cstr_isomerization() -> None:
         "reactor",
         {
             "components": ["n-butane", "isobutane"],
-            "equation": "n-butane = isobutane",
+            "equations": ["n-butane = isobutane"],
             "n": [10.0, 0.0],
             "temperature": 350.0,
             "pressure": 5e5,
@@ -116,16 +116,16 @@ def test_reactor_cstr_isomerization() -> None:
         },
     )
     assert 0.0 < res["conversion"][0] < 1.0
-    assert res["extent"][0] > 0.0
+    assert res["extents_mol_s"][0] > 0.0
 
 
 def test_reactor_cstr_requires_kinetics() -> None:
-    with pytest.raises(ValueError, match="needs power-law"):
+    with pytest.raises(ValueError, match="needs a, ea, orders, and volume"):
         call_tool(
             "reactor",
             {
                 "components": ["n-butane", "isobutane"],
-                "equation": "n-butane = isobutane",
+                "equations": ["n-butane = isobutane"],
                 "n": [10.0, 0.0],
                 "temperature": 350.0,
                 "pressure": 5e5,
@@ -139,7 +139,7 @@ def test_reactive_flash_esterification() -> None:
         "reactive_flash",
         {
             "components": ["acetic acid", "ethanol", "ethyl acetate", "water"],
-            "equation": "acetic acid + ethanol = ethyl acetate + water",
+            "equations": ["acetic acid + ethanol = ethyl acetate + water"],
             "n": [1.0, 1.0, 1e-3, 1e-3],
             "temperature": 355.0,
             "pressure": 101325.0,
@@ -148,7 +148,7 @@ def test_reactive_flash_esterification() -> None:
             "method": "unifac",
         },
     )
-    assert res["extent"][0] > 0.1
+    assert res["extents_mol_s"][0] > 0.1
     assert 0.0 <= res["vapor_fraction"] <= 1.0
     total = res["vapor"]["flow_mol_s"] + res["liquid"]["flow_mol_s"]
     assert total == pytest.approx(2.002, rel=1e-6)  # equimolar reaction conserves moles
@@ -160,7 +160,7 @@ def test_reactive_flash_rejects_missing_nrtl_parameters() -> None:
             "reactive_flash",
             {
                 "components": ["acetic acid", "ethanol", "ethyl acetate", "water"],
-                "equation": "acetic acid + ethanol = ethyl acetate + water",
+                "equations": ["acetic acid + ethanol = ethyl acetate + water"],
                 "n": [1.0, 1.0, 1e-3, 1e-3],
                 "temperature": 355.0,
                 "pressure": 101325.0,
@@ -177,3 +177,24 @@ def test_fit_kinetics_recovers_arrhenius() -> None:
     assert res["activation_energy_j_mol"] == pytest.approx(ea_true, rel=1e-6)
     assert res["pre_exponential_a"] == pytest.approx(a_true, rel=1e-4)
     assert res["r_squared"] == pytest.approx(1.0, abs=1e-9)
+
+
+def test_reactor_brings_several_reactions_to_equilibrium() -> None:
+    feed = {
+        "components": ["methane", "water", "carbon monoxide", "carbon dioxide", "hydrogen"],
+        "equations": [
+            "methane + water = carbon monoxide + 3 hydrogen",
+            "carbon monoxide + water = carbon dioxide + hydrogen",
+        ],
+        "n": [1.0, 3.0, 0.0, 0.0, 0.0],
+        "temperature": 1100.0,
+        "pressure": 2e6,
+    }
+    res = call_tool("reactor", feed)
+    reforming, shift = res["extents_mol_s"]
+    assert 0.5 < reforming < 1.0 and 0.0 < shift < reforming
+    given = call_tool("reactor", feed | {"mode": "stoichiometric", "extents": [reforming, shift]})
+    assert given["outlet"]["composition"] == pytest.approx(res["outlet"]["composition"])
+    assert given["duty_w"] == pytest.approx(res["duty_w"], rel=1e-6)
+    with pytest.raises(ValueError, match="several reactions need"):
+        call_tool("reactor", feed | {"mode": "stoichiometric", "conversion": 0.5})

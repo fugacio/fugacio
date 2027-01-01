@@ -10,24 +10,23 @@ cannot.
 
 This module builds the *condensed* QP (the optimizer decides the input sequence;
 the states are eliminated by the prediction equations) so each step is a single
-call to the differentiable `fugacio.sim.mpc.solve_qp`. Three pieces make it
+call to the differentiable `fugacio.sim.mpc.solve_qp_canonical`. Three pieces make it
 production-grade rather than a textbook regulator:
 
 * **A stabilizing terminal cost.** The terminal weight defaults to the discrete
   LQR cost-to-go (`fugacio.sim.mpc.dare`), so an *unconstrained* horizon-one
   controller reproduces the infinite-horizon LQR law exactly: the finite horizon
   inherits the LQR's nominal stability.
-* **Offset-free tracking.** An augmented output-disturbance model is estimated by
-  a steady-state Kalman filter and a steady-state target ``(x_ss, u_ss)`` is
-  recomputed each step, so the controlled outputs reach their setpoints with *zero
-  steady-state error* under unmeasured constant disturbances and plant/model
-  mismatch, the property that makes MPC usable on a real plant. Two cases keep an
-  offset: a setpoint that the input limits put out of reach, and a plant that
-  integrates its input, such as a tank level.
+* **Offset-free tracking.** The model is augmented with a constant unmeasured
+  disturbance, which a steady-state Kalman filter estimates. A steady-state target
+  ``(x_ss, u_ss)`` is recomputed each step to cancel it, so the controlled outputs reach
+  their setpoints with *zero steady-state error* under constant loads and plant/model
+  mismatch. A setpoint that the input limits put out of reach still leaves an offset. So
+  does a setpoint for more outputs than there are inputs, unless it's consistent.
 * **Constraints.** Hard input magnitude and rate limits, plus optional *soft*
   output limits, whose slacks keep them from making the QP infeasible. The input
   limits can still conflict with each other, for example when the last input lies
-  outside its limits by more than ``du_max``, so check ``feasible``.
+  outside its limits by more than ``du_max``. The solve then fails, and says so.
 
 Because the whole step is the differentiable QP, a gradient of a closed-loop
 performance index flows straight through the controller's optimization (see
@@ -40,13 +39,16 @@ import math
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 from jax.scipy.linalg import expm
 
 from fugacio.sim.control.linearize import StateSpace
-from fugacio.sim.mpc.qp import QPSettings, solve_qp
-from fugacio.sim.mpc.riccati import dare, kalman_gain
+from fugacio.sim.mpc.riccati import _weight, dare, kalman_gain
+from fugacio.sim.qp import _vector, solve_qp_canonical
+from fugacio.thermo.diagnostics import SolveReport, nan_unless_converged, require_converged
 
 ArrayLike = Array | float
 
@@ -79,6 +81,14 @@ def c2d(ss: StateSpace, dt: ArrayLike, *, method: str = "zoh") -> StateSpace:
     Zero-order-hold exactly via the matrix exponential of the augmented block
     ``[[A, B], [0, 0]]``: ``expm(.. * dt) = [[Ad, Bd], [0, I]]``. The output map
     ``(C, D)`` is unchanged. Differentiable in ``dt`` and the model matrices.
+
+    Args:
+        ss: The continuous system.
+        dt: Sample time (s).
+        method: ``"zoh"``, a zero-order hold, is the only one.
+
+    Returns:
+        The discrete system.
     """
     if method != "zoh":
         raise ValueError(f"unknown discretization method {method!r}; only 'zoh' is supported")
@@ -88,7 +98,9 @@ def c2d(ss: StateSpace, dt: ArrayLike, *, method: str = "zoh") -> StateSpace:
     upper = jnp.concatenate([a, b], axis=1)
     lower = jnp.zeros((m, n + m))
     block = jnp.concatenate([upper, lower], axis=0)
-    phi = expm(block * jnp.asarray(dt, dtype=float))
+    # The default of 16 squarings gives NaN once a time constant is a few hundred thousand
+    # times shorter than the sample time.
+    phi = expm(block * jnp.asarray(dt, dtype=float), max_squarings=60)
     ad = phi[:n, :n]
     bd = phi[:n, n:]
     return StateSpace(
@@ -100,60 +112,32 @@ def c2d(ss: StateSpace, dt: ArrayLike, *, method: str = "zoh") -> StateSpace:
 # Prediction matrices (condensed)
 # --------------------------------------------------------------------------- #
 class _Prediction(NamedTuple):
-    phi: Array  # (Np*n, n)   state propagation
-    gamma: Array  # (Np*n, Nc*m) input-to-state
-    g_out: Array  # (Np*p, Nc*m) input-to-output
-    f_coef: Array  # (Np*p, n)   free-output coefficient (Y_free = f_coef @ x0)
-    phi_n: Array  # (n, n)      terminal state propagation A^Np
-    gamma_n: Array  # (n, Nc*m)  terminal input-to-state
-    d_diff: Array  # (Nc*m, Nc*m) first-difference (move) operator
-    e0: Array  # (Nc*m, m)   previous-input selector for the first move
+    """Predictions ``x_1 .. x_Np`` as affine functions of ``x_0``, ``d``, and the moves."""
+
+    phi: Array  # (Np, n, n)      state to state
+    delta: Array  # (Np, n, nd)   disturbance to state
+    gamma: Array  # (Np, n, Nc*m)  moves to state
+    d_diff: Array  # (Nc*m, Nc*m)  first-difference (move) operator
 
 
-def _prediction(a: Array, b: Array, c: Array, n_pred: int, n_ctrl: int) -> _Prediction:
-    """Build the condensed prediction / move-difference matrices for the horizon."""
-    n, m = a.shape[0], b.shape[1]
-    eye_n = jnp.eye(n)
-    powers = [eye_n]
-    for _ in range(n_pred):
-        powers.append(powers[-1] @ a)
+def _prediction(a: Array, b: Array, bd: Array, n_pred: int, n_ctrl: int) -> _Prediction:
+    """Build the condensed prediction and move-difference matrices for the horizon."""
+    n, m = b.shape
 
-    phi = jnp.concatenate([powers[i] for i in range(1, n_pred + 1)], axis=0)
+    def power(p: Array, _: Any) -> tuple[Array, Array]:
+        return a @ p, p
 
-    rows = []
-    for i in range(1, n_pred + 1):
-        blocks = []
-        for t in range(n_pred):
-            blocks.append(powers[i - 1 - t] @ b if t <= i - 1 else jnp.zeros((n, m)))
-        rows.append(jnp.concatenate(blocks, axis=1))
-    gamma_full = jnp.concatenate(rows, axis=0)  # (Np*n, Np*m)
-
-    # Move blocking: input at time t is move min(t, Nc-1).
-    t_hold = jnp.zeros((n_pred * m, n_ctrl * m))
-    for t in range(n_pred):
-        col = min(t, n_ctrl - 1)
-        t_hold = t_hold.at[t * m : (t + 1) * m, col * m : (col + 1) * m].set(jnp.eye(m))
-    gamma = gamma_full @ t_hold
-
-    c_blk = jnp.kron(jnp.eye(n_pred), c)
-    g_out = c_blk @ gamma
-    f_coef = c_blk @ phi
-
-    d_diff = jnp.eye(n_ctrl * m)
-    if n_ctrl > 1:
-        d_diff = d_diff - jnp.kron(jnp.eye(n_ctrl, k=-1), jnp.eye(m))
-    e0 = jnp.concatenate([jnp.eye(m), jnp.zeros(((n_ctrl - 1) * m, m))], axis=0)
-
-    return _Prediction(
-        phi=phi,
-        gamma=gamma,
-        g_out=g_out,
-        f_coef=f_coef,
-        phi_n=powers[n_pred],
-        gamma_n=gamma[-n:, :],
-        d_diff=d_diff,
-        e0=e0,
-    )
+    last, powers = jax.lax.scan(power, jnp.eye(n), None, length=n_pred)  # A^0 .. A^(Np-1)
+    phi = jnp.concatenate([powers[1:], last[None]])
+    delta = jnp.cumsum(powers @ bd, axis=0)
+    # The input at time t reaches x_i through A^(i-1-t) B, and is move min(t, Nc - 1).
+    lag = jnp.arange(n_pred)[:, None] - jnp.arange(n_pred)[None, :]
+    impulse = jnp.where((lag >= 0)[..., None, None], (powers @ b)[jnp.maximum(lag, 0)], 0.0)
+    held = jnp.sum(impulse[:, n_ctrl - 1 :], axis=1, keepdims=True)
+    blocks = jnp.concatenate([impulse[:, : n_ctrl - 1], held], axis=1)  # (Np, Nc, n, m)
+    gamma = blocks.transpose(0, 2, 1, 3).reshape(n_pred, n, n_ctrl * m)
+    d_diff = jnp.eye(n_ctrl * m) - jnp.eye(n_ctrl * m, k=-m)
+    return _Prediction(phi=phi, delta=delta, gamma=gamma, d_diff=d_diff)
 
 
 # --------------------------------------------------------------------------- #
@@ -164,7 +148,8 @@ class MPCState(NamedTuple):
 
     Attributes:
         x_hat: Current state estimate ``(n,)`` (the prior for this sample).
-        d_hat: Output-disturbance estimate ``(p,)`` (empty when disabled).
+        d_hat: Disturbance estimate, one entry per output for the output model or per
+            input for the input model (empty when disabled).
         u_prev: Last applied input ``(m,)`` (for the rate penalty/limit).
     """
 
@@ -181,9 +166,9 @@ class MPCResult(NamedTuple):
         u_sequence: The full optimal move sequence ``(Nc, m)``.
         x_target: The steady-state target state ``(n,)``.
         u_target: The steady-state target input ``(m,)``.
-        objective: Optimal QP objective value.
-        feasible: Whether the move meets the constraints within tolerance. It doesn't
-            prove that the QP reached its optimum.
+        objective: Optimal QP objective value, without the terms that no move changes.
+        report: A `fugacio.thermo.SolveReport` for the QP's full optimality conditions.
+            Limits that contradict each other make it infeasible.
     """
 
     u: Array
@@ -191,7 +176,16 @@ class MPCResult(NamedTuple):
     x_target: Array
     u_target: Array
     objective: Array
-    feasible: Array
+    report: SolveReport
+
+    @property
+    def converged(self) -> Array:
+        """Whether the moves are optimal and meet the constraints."""
+        return self.report.converged
+
+    def check(self) -> None:
+        """Raise a `ConvergenceError` when the QP wasn't solved."""
+        require_converged(self.report, "linear MPC", ("optimality", "constraints"))
 
 
 # --------------------------------------------------------------------------- #
@@ -211,6 +205,8 @@ class LinearMPC:
     a: Array
     b: Array
     c: Array
+    b_dist: Array
+    c_dist: Array
     q: Array
     r: Array
     s_du: Array
@@ -220,12 +216,11 @@ class LinearMPC:
     du_max: Array
     y_min: Array
     y_max: Array
-    soft_weight: float
+    soft_weight: ArrayLike
     obs_gain: Array
     n_pred: int
     n_ctrl: int
-    dt: float
-    n_dist: int
+    dt: ArrayLike
     has_rate_limit: bool
     has_output_limit: bool
 
@@ -245,145 +240,111 @@ class LinearMPC:
         """Number of controlled outputs."""
         return self.c.shape[0]
 
+    @property
+    def n_dist(self) -> int:
+        """Number of estimated disturbances."""
+        return self.b_dist.shape[1]
+
     # -- offset-free target --------------------------------------------------
     def target(self, r: Array, d_hat: Array) -> tuple[Array, Array]:
-        """Steady-state target ``(x_ss, u_ss)`` giving ``C x_ss + d_hat = r`` at steady state.
+        """Steady state ``(x_ss, u_ss)`` that tracks ``r`` under the disturbance ``d_hat``.
 
-        Solves ``[[I - A, -B], [C, 0]] [x_ss; u_ss] = [0; r - d_hat]`` (least squares
-        when the actuator/output counts differ), the standard MPC target problem.
+        Among the steady states of the disturbed model, it's the one with the smallest
+        ``q``-weighted tracking error. If several share it, it's the one with the smallest
+        norm. The input limits don't enter.
         """
         n, m = self.n_state, self.n_input
-        r = jnp.atleast_1d(jnp.asarray(r, dtype=float))
-        top = jnp.concatenate([jnp.eye(n) - self.a, -self.b], axis=1)
-        bot = jnp.concatenate([self.c, jnp.zeros((self.n_output, m))], axis=1)
-        mat = jnp.concatenate([top, bot], axis=0)
-        rhs = jnp.concatenate([jnp.zeros((n,)), r - d_hat])
-        sol = jnp.linalg.lstsq(mat, rhs)[0]
+        r = _vector(r, self.n_output, "r")
+        steady = jnp.concatenate([jnp.eye(n) - self.a, -self.b], axis=1)
+        steady_inv = jnp.linalg.pinv(steady)
+        base = steady_inv @ (self.b_dist @ d_hat)
+        free = jnp.eye(n + m) - steady_inv @ steady  # projects onto the steady states
+        # The small shift only keeps the root defined for a zero weight.
+        shift = 1e-12 * (1.0 + jnp.trace(self.q)) * jnp.eye(self.n_output)
+        weight = jnp.linalg.cholesky(self.q + shift).T
+        track = weight @ self.c @ free[:n]
+        error = weight @ (r - self.c_dist @ d_hat - self.c @ base[:n])
+        sol = base + free @ (jnp.linalg.pinv(track) @ error)
         return sol[:n], sol[n:]
 
     # -- the QP --------------------------------------------------------------
-    def solve(
-        self,
-        x_hat: Array,
-        r: Array,
-        u_prev: Array,
-        d_hat: Array | None = None,
-        *,
-        settings: QPSettings | None = None,
-    ) -> MPCResult:
+    def solve(self, x_hat: Array, r: Array, u_prev: Array, d_hat: Array | None = None) -> MPCResult:
         """Solve the MPC QP for the current estimate; return the optimal first move.
 
         Args:
             x_hat: Current state estimate ``(n,)``.
             r: Output setpoint ``(p,)``.
             u_prev: Previously applied input ``(m,)`` (rate reference).
-            d_hat: Output-disturbance estimate ``(p,)`` (defaults to zero).
-            settings: Optional QP solver settings.
+            d_hat: Disturbance estimate ``(n_dist,)`` (defaults to zero).
+
+        Returns:
+            An `MPCResult`. A failed solve doesn't raise here, so check ``converged``.
         """
-        m, p = self.n_input, self.n_output
-        x_hat = jnp.asarray(x_hat, dtype=float)
-        u_prev = jnp.asarray(u_prev, dtype=float)
-        d_hat = jnp.zeros((p,)) if d_hat is None else jnp.asarray(d_hat, dtype=float)
+        m, p, np_, nc = self.n_input, self.n_output, self.n_pred, self.n_ctrl
+        x_hat = _vector(x_hat, self.n_state, "x_hat")
+        u_prev = _vector(u_prev, m, "u_prev")
+        r = _vector(r, p, "r")
+        d_hat = _vector(0.0 if d_hat is None else d_hat, self.n_dist, "d_hat")
         x_ss, u_ss = self.target(r, d_hat)
 
-        pred = _prediction(self.a, self.b, self.c, self.n_pred, self.n_ctrl)
-        np_, nc = self.n_pred, self.n_ctrl
+        pred = _prediction(self.a, self.b, self.b_dist, np_, nc)
+        x_free = pred.phi @ x_hat + pred.delta @ d_hat
+        y_free = x_free @ self.c.T + self.c_dist @ d_hat  # (Np, p)
+        g_out = self.c @ pred.gamma  # (Np, p, Nc*m)
+        gamma_n = pred.gamma[-1]
+        move_ref = jnp.zeros((nc * m,)).at[:m].set(u_prev)
 
-        # Penalize outputs y_1..y_{Np-1} as stages and x_Np with the terminal weight
-        # (the last stage block is dropped so the terminal cost is not double-counted;
-        # with the LQR terminal this makes the controller reproduce LQR exactly).
-        q_blk = jnp.kron(jnp.eye(np_), self.q).at[-p:, -p:].set(0.0)
+        # Penalize outputs y_1..y_{Np-1} as stages and x_Np with the terminal weight, so
+        # the last stage isn't counted twice. With the LQR terminal cost, that makes the
+        # unconstrained controller reproduce the LQR exactly.
         r_blk = jnp.kron(jnp.eye(nc), self.r)
         s_blk = jnp.kron(jnp.eye(nc), self.s_du)
-
-        # Output disturbance shifts the predicted output: Y = f + G U + tile(d).
-        y_free = pred.f_coef @ x_hat + jnp.tile(d_hat, np_)
-        r_ref = jnp.tile(jnp.atleast_1d(jnp.asarray(r, dtype=float)), np_)
-        u_ss_seq = jnp.tile(u_ss, nc)
-
-        g_mat = pred.g_out
-        # Hessian / gradient of the (absolute-coordinate) tracking cost in U.
-        h_u = (
-            g_mat.T @ q_blk @ g_mat
+        stage = g_out[:-1]
+        h_u = 2.0 * (
+            jnp.einsum("tpi,pq,tqj->ij", stage, self.q, stage)
             + r_blk
             + pred.d_diff.T @ s_blk @ pred.d_diff
-            + pred.gamma_n.T @ self.p_terminal @ pred.gamma_n
+            + gamma_n.T @ self.p_terminal @ gamma_n
         )
-        g_u = (
-            g_mat.T @ q_blk @ (y_free - r_ref)
-            - r_blk @ u_ss_seq
-            - pred.d_diff.T @ s_blk @ (pred.e0 @ u_prev)
-            + pred.gamma_n.T @ self.p_terminal @ (pred.phi_n @ x_hat - x_ss)
+        g_u = 2.0 * (
+            jnp.einsum("tpi,pq,tq->i", stage, self.q, y_free[:-1] - r)
+            - r_blk @ jnp.tile(u_ss, nc)
+            - pred.d_diff.T @ s_blk @ move_ref
+            + gamma_n.T @ self.p_terminal @ (x_free[-1] - x_ss)
         )
-        h_u = 2.0 * h_u
-        g_u = 2.0 * g_u
 
-        u_lb = jnp.tile(self.u_min, nc)
-        u_ub = jnp.tile(self.u_max, nc)
-
-        # Inequalities: input-rate limits and (optional) soft output limits.
-        # These are *static* (they fix the QP's row/slack structure), set at build time.
-        rate_finite = self.has_rate_limit
-        out_finite = self.has_output_limit
-
-        ineq_rows: list[Array] = []
-        ineq_rhs: list[Array] = []
-        # An input without a rate limit gets a row that never binds.
-        du_seq = jnp.tile(jnp.where(jnp.isfinite(self.du_max), self.du_max, 1e12), nc)
-        rate_ref = pred.e0 @ u_prev
-        if rate_finite:
-            ineq_rows.append(pred.d_diff)
-            ineq_rhs.append(rate_ref + du_seq)
-            ineq_rows.append(-pred.d_diff)
-            ineq_rhs.append(du_seq - rate_ref)
-
-        n_slack = np_ * p if out_finite else 0
-        if n_slack:
-            y_max_seq = jnp.tile(self.y_max, np_)
-            y_min_seq = jnp.tile(self.y_min, np_)
-            big = jnp.where(jnp.isfinite(y_max_seq), y_max_seq, 1e12)
-            small = jnp.where(jnp.isfinite(y_min_seq), y_min_seq, -1e12)
-            # In z = [U; s] coordinates (s >= 0): G U - s <= y_max - f ; -G U - s <= f - y_min.
-            ineq_rows = [
-                jnp.concatenate([row, jnp.zeros((row.shape[0], n_slack))], axis=1)
-                for row in ineq_rows
-            ]
-            ineq_rows.append(jnp.concatenate([g_mat, -jnp.eye(n_slack)], axis=1))
-            ineq_rhs.append(big - y_free)
-            ineq_rows.append(jnp.concatenate([-g_mat, -jnp.eye(n_slack)], axis=1))
-            ineq_rhs.append(y_free - small)
-
-            h_full = jnp.block(
-                [
-                    [h_u, jnp.zeros((nc * m, n_slack))],
-                    [
-                        jnp.zeros((n_slack, nc * m)),
-                        2.0 * 1e-3 * self.soft_weight * jnp.eye(n_slack),
-                    ],
-                ]
+        # Which limits exist fixes the size of the QP, so it's decided at build time.
+        rows = [jnp.eye(nc * m)]
+        lows = [jnp.tile(self.u_min, nc)]
+        ups = [jnp.tile(self.u_max, nc)]
+        if self.has_rate_limit:
+            limit = jnp.tile(self.du_max, nc)
+            rows.append(pred.d_diff)
+            lows.append(move_ref - limit)
+            ups.append(move_ref + limit)
+        if self.has_output_limit:
+            # One slack s >= 0 per predicted output: y_min - s <= y <= y_max + s.
+            k = np_ * p
+            g_mat = g_out.reshape(k, nc * m)
+            free = y_free.ravel()
+            soft = self.soft_weight
+            h_u = jnp.block(
+                [[h_u, jnp.zeros((nc * m, k))], [jnp.zeros((k, nc * m)), 2e-3 * soft * jnp.eye(k)]]
             )
-            g_full = jnp.concatenate([g_u, self.soft_weight * jnp.ones((n_slack,))])
-            z_lb = jnp.concatenate([u_lb, jnp.zeros((n_slack,))])
-            z_ub = jnp.concatenate([u_ub, jnp.full((n_slack,), jnp.inf)])
-        else:
-            h_full, g_full = h_u, g_u
-            z_lb, z_ub = u_lb, u_ub
+            g_u = jnp.concatenate([g_u, soft * jnp.ones((k,))])
+            rows = [jnp.concatenate([row, jnp.zeros((row.shape[0], k))], axis=1) for row in rows]
+            rows.append(jnp.concatenate([g_mat, -jnp.eye(k)], axis=1))
+            lows.append(jnp.full((k,), -jnp.inf))
+            ups.append(jnp.tile(self.y_max, np_) - free)
+            rows.append(jnp.concatenate([g_mat, jnp.eye(k)], axis=1))
+            lows.append(jnp.tile(self.y_min, np_) - free)
+            ups.append(jnp.full((k,), jnp.inf))
+            rows.append(jnp.concatenate([jnp.zeros((k, nc * m)), jnp.eye(k)], axis=1))
+            lows.append(jnp.zeros((k,)))
+            ups.append(jnp.full((k,), jnp.inf))
 
-        if ineq_rows:
-            g_ineq = jnp.concatenate(ineq_rows, axis=0)
-            h_ineq = jnp.concatenate(ineq_rhs)
-        else:
-            g_ineq = None
-            h_ineq = None
-
-        qp = solve_qp(
-            h_full,
-            g_full,
-            g_ineq=g_ineq,
-            h_ineq=h_ineq,
-            lb=z_lb,
-            ub=z_ub,
-            settings=settings or QPSettings(),
+        qp = solve_qp_canonical(
+            h_u, g_u, jnp.concatenate(rows), jnp.concatenate(lows), jnp.concatenate(ups)
         )
         u_seq = qp.x[: nc * m].reshape(nc, m)
         return MPCResult(
@@ -392,7 +353,7 @@ class LinearMPC:
             x_target=x_ss,
             u_target=u_ss,
             objective=qp.obj,
-            feasible=qp.converged,
+            report=qp.report,
         )
 
     # -- closed-loop estimator + step ---------------------------------------
@@ -403,37 +364,25 @@ class LinearMPC:
         d0: ArrayLike | None = None,
     ) -> MPCState:
         """Initial controller state (prior estimate and last input)."""
-        n, m = self.n_state, self.n_input
-        x_hat = jnp.broadcast_to(jnp.asarray(x0, dtype=float), (n,))
-        u_prev = jnp.zeros((m,)) if u0 is None else jnp.broadcast_to(jnp.asarray(u0, float), (m,))
-        d_hat = (
-            jnp.zeros((self.n_dist,))
-            if d0 is None
-            else jnp.broadcast_to(jnp.asarray(d0, float), (self.n_dist,))
+        return MPCState(
+            x_hat=_vector(x0, self.n_state, "x0"),
+            d_hat=_vector(0.0 if d0 is None else d0, self.n_dist, "d0"),
+            u_prev=_vector(0.0 if u0 is None else u0, self.n_input, "u0"),
         )
-        return MPCState(x_hat=x_hat, d_hat=d_hat, u_prev=u_prev)
 
     def estimate(self, state: MPCState, y_meas: Array) -> MPCState:
         """Correct the augmented ``[x; d]`` estimate from a new measurement (Kalman update)."""
-        y_meas = jnp.atleast_1d(jnp.asarray(y_meas, dtype=float))
-        if self.n_dist == 0:
-            innovation = y_meas - self.c @ state.x_hat
-            x_hat = state.x_hat + self.obs_gain @ innovation
-            return MPCState(x_hat=x_hat, d_hat=state.d_hat, u_prev=state.u_prev)
-        aug = jnp.concatenate([state.x_hat, state.d_hat])
-        y_pred = self.c @ state.x_hat + state.d_hat
-        aug_new = aug + self.obs_gain @ (y_meas - y_pred)
+        y_meas = _vector(y_meas, self.n_output, "y_meas")
+        y_pred = self.c @ state.x_hat + self.c_dist @ state.d_hat
+        correction = self.obs_gain @ (y_meas - y_pred)
         n = self.n_state
-        return MPCState(x_hat=aug_new[:n], d_hat=aug_new[n:], u_prev=state.u_prev)
+        return MPCState(
+            x_hat=state.x_hat + correction[:n],
+            d_hat=state.d_hat + correction[n:],
+            u_prev=state.u_prev,
+        )
 
-    def step(
-        self,
-        state: MPCState,
-        y_meas: Array,
-        r: Array,
-        *,
-        settings: QPSettings | None = None,
-    ) -> tuple[Array, MPCState]:
+    def step(self, state: MPCState, y_meas: Array, r: Array) -> tuple[Array, MPCState]:
         """One discrete controller iteration: estimate, optimize, advance the prior.
 
         Like `fugacio.sim.control.PID.step`, this returns ``(u, new_state)``, but it
@@ -441,41 +390,82 @@ class LinearMPC:
         first. Here ``new_state`` carries the *predicted* prior estimate for the next
         sample. Drop into a closed-loop simulation (see
         `fugacio.sim.mpc.simulate_closed_loop`).
+
+        A failed solve, such as one with contradictory limits, gives NaN in compiled code.
+
+        Raises:
+            ConvergenceError: If a concrete solve fails.
         """
         corrected = self.estimate(state, y_meas)
-        res = self.solve(corrected.x_hat, r, corrected.u_prev, corrected.d_hat, settings=settings)
-        u = res.u
-        x_next = self.a @ corrected.x_hat + self.b @ u
+        res = self.solve(corrected.x_hat, r, corrected.u_prev, corrected.d_hat)
+        res.check()
+        u = nan_unless_converged(res.u, res.report)
+        x_next = self.a @ corrected.x_hat + self.b @ u + self.b_dist @ corrected.d_hat
         return u, MPCState(x_hat=x_next, d_hat=corrected.d_hat, u_prev=u)
 
 
-def _augmented_observer_gain(
-    a: Array,
-    c: Array,
-    n_dist: int,
-    proc_noise: float,
-    dist_noise: float,
-    meas_noise: float,
-) -> Array:
-    """Steady-state Kalman gain for the output-disturbance-augmented model."""
-    n = a.shape[0]
-    p = c.shape[0]
-    if n_dist == 0:
-        qn = proc_noise * jnp.eye(n)
-        rn = meas_noise * jnp.eye(p)
-        gain, _ = kalman_gain(a, c, qn, rn)
-        return gain
-    a_aug = jnp.block([[a, jnp.zeros((n, n_dist))], [jnp.zeros((n_dist, n)), jnp.eye(n_dist)]])
-    c_aug = jnp.concatenate([c, jnp.eye(p, n_dist)], axis=1)
-    qn = jnp.block(
-        [
-            [proc_noise * jnp.eye(n), jnp.zeros((n, n_dist))],
-            [jnp.zeros((n_dist, n)), dist_noise * jnp.eye(n_dist)],
-        ]
+def _is_concrete(*values: Any) -> bool:
+    return not any(isinstance(v, jax.core.Tracer) for v in jax.tree_util.tree_leaves(values))
+
+
+def _augmented(a: Array, c: Array, b_dist: Array, c_dist: Array) -> tuple[Array, Array]:
+    """The model ``[x; d]`` with a constant disturbance ``d``."""
+    n, nd = b_dist.shape
+    a_aug = jnp.block([[a, b_dist], [jnp.zeros((nd, n)), jnp.eye(nd)]])
+    return a_aug, jnp.concatenate([c, c_dist], axis=1)
+
+
+#: Where the z-transform of the plant gives its slow response. An integrator has none at 1.
+_SLOW = 1.01
+
+
+def _disturbance_model(a: Array, b: Array, c: Array, name: str) -> tuple[Array, Array]:
+    """``(B_d, C_d)`` for a named disturbance model, after a detectability check."""
+    (n, m), p = b.shape, c.shape[0]
+    names = ("output", "input", "none")
+    if name not in ("auto", *names):
+        raise ValueError(f"unknown disturbance {name!r}; use 'auto' or one of {names}")
+
+    def build(kind: str) -> tuple[Array, Array]:
+        if kind == "output":
+            return jnp.zeros((n, p)), jnp.eye(p)
+        if kind == "none":
+            return jnp.zeros((n, 0)), jnp.zeros((p, 0))
+        if m <= p:
+            return b, jnp.zeros((p, m))
+        # The outputs can reveal only as many disturbances as there are outputs. Take the
+        # directions of the inputs that move each output at a low frequency.
+        slow = c @ jnp.linalg.solve(_SLOW * jnp.eye(n) - a, b)
+        directions = slow / jnp.linalg.norm(slow, axis=1, keepdims=True)
+        return b @ directions.T, jnp.zeros((p, p))
+
+    if not _is_concrete(a, b, c):
+        if name == "auto":
+            raise ValueError(
+                "disturbance='auto' inspects the model, which is traced here; "
+                "pass 'output', 'input', or 'none'"
+            )
+        return build(name)
+    with jax.ensure_compile_time_eval():
+        for kind in ("output", "input") if name == "auto" else (name,):
+            model = build(kind)
+            a_aug, c_aug = _augmented(a, c, *model)
+            gain, _ = kalman_gain(a_aug, c_aug, jnp.eye(a_aug.shape[0]), jnp.eye(p))
+            if bool(jnp.all(jnp.isfinite(gain))):
+                return model
+    if name == "none":
+        raise ValueError(
+            "the outputs don't reveal every state that isn't stable, so no estimator works"
+        )
+    advice = {
+        "output": "a plant that integrates needs disturbance='input'",
+        "input": "try disturbance='output'",
+        "auto": "disturbance='none' does without, at the cost of a steady offset",
+    }
+    raise ValueError(
+        f"the outputs can't tell the disturbance (disturbance={name!r}) from the plant's own "
+        f"states; {advice[name]}"
     )
-    rn = meas_noise * jnp.eye(p)
-    gain, _ = kalman_gain(a_aug, c_aug, qn, rn)
-    return gain
 
 
 def linear_mpc(
@@ -493,19 +483,20 @@ def linear_mpc(
     du_max: ArrayLike = jnp.inf,
     y_min: ArrayLike = -jnp.inf,
     y_max: ArrayLike = jnp.inf,
-    soft_weight: float = 1e4,
+    soft_weight: ArrayLike = 1e4,
     terminal: str = "lqr",
-    disturbance: str = "output",
-    proc_noise: float = 1e-2,
-    dist_noise: float = 1.0,
-    meas_noise: float = 1e-2,
+    disturbance: str = "auto",
+    proc_noise: ArrayLike = 1e-2,
+    dist_noise: ArrayLike = 1.0,
+    meas_noise: ArrayLike = 1e-2,
 ) -> LinearMPC:
     """Assemble a `LinearMPC` from a state-space model and weights.
 
     Args:
         model: The plant `StateSpace`. Discrete by default; pass
             ``discretize=True`` with ``dt`` to ZOH-discretize a continuous model.
-            The feedthrough ``D`` is ignored. Setpoints and limits are in the model's
+            The feedthrough ``D`` must be zero, because the controller picks its move
+            after it has read the measurement. Setpoints and limits are in the model's
             own coordinates, so with a linearized plant, pass deviations from the
             operating point.
         q: Output tracking weight ``(p, p)`` (scalar/diagonal broadcast).
@@ -523,38 +514,61 @@ def linear_mpc(
         soft_weight: Linear penalty on output-constraint slacks.
         terminal: Terminal cost, ``"lqr"`` (DARE cost-to-go, stabilizing) or
             ``"none"`` (use ``q`` mapped to states).
-        disturbance: ``"output"`` for offset-free output-disturbance tracking or
-            ``"none"`` to disable the disturbance model.
+        disturbance: Where the estimated constant disturbance acts. ``"output"`` adds
+            it to the outputs, which suits a stable plant. ``"input"`` adds it to the
+            inputs, which also works for a plant that integrates. If there are more inputs
+            than outputs, it adds one along the inputs that move each output. ``"auto"`` takes the
+            first of the two that the outputs can reveal. ``"none"`` disables the
+            disturbance model and leaves a steady offset under a load.
         proc_noise: Process-noise weight for the observer Kalman gain.
         dist_noise: Disturbance-state noise weight for the observer Kalman gain.
         meas_noise: Measurement-noise weight for the observer Kalman gain.
 
     Returns:
-        A ready `LinearMPC`.
+        A ready `LinearMPC`. In compiled code, a model that fails a check below gives
+        a controller whose moves are NaN.
+
+    Raises:
+        ValueError: If shapes or options don't fit, ``D`` isn't zero, the outputs can't
+            reveal the states and the disturbance, or the inputs can't stabilize the plant.
     """
-    if discretize:
-        if dt is None:
-            raise ValueError("discretize=True requires dt")
-        model = c2d(model, dt)
-    a = jnp.asarray(model.a, dtype=float)
-    b = jnp.asarray(model.b, dtype=float)
-    c = jnp.asarray(model.c, dtype=float)
-    n, m, p = a.shape[0], b.shape[1], c.shape[0]
+    if horizon < 1:
+        raise ValueError("horizon must be at least 1")
+    if discretize and dt is None:
+        raise ValueError("discretize=True requires dt")
+
+    def discrete() -> StateSpace:
+        exact = StateSpace(*(jnp.asarray(v, dtype=float) for v in model))
+        return exact if dt is None or not discretize else c2d(exact, dt)
+
+    # Keep a concrete model concrete, so that the checks below work inside a traced
+    # function, such as one that tunes the weights.
+    if _is_concrete(model, dt):
+        with jax.ensure_compile_time_eval():
+            a, b, c, d = discrete()
+            feedthrough = bool(jnp.any(d != 0.0))
+        if feedthrough:
+            raise ValueError("linear_mpc doesn't support a model with feedthrough (nonzero D)")
+    else:
+        a, b, c, d = discrete()
+    n, m, p = a.shape[0], b.shape[-1], c.shape[0]
+    if (a.shape, b.shape, c.shape, d.shape) != ((n, n), (n, m), (p, n), (p, m)):
+        raise ValueError(
+            "the model needs matrices of shapes (n, n), (n, m), (p, n), and (p, m), "
+            f"got {a.shape}, {b.shape}, {c.shape}, and {d.shape}"
+        )
+    for matrix in (a, b, c, d):
+        if _is_concrete(matrix) and not np.all(np.isfinite(np.asarray(matrix))):
+            raise ValueError(
+                "the discrete model isn't finite; check the model's matrices and the sample time"
+            )
     nc = horizon if control_horizon is None else int(control_horizon)
-    if nc > horizon:
-        raise ValueError("control_horizon must be <= horizon")
+    if not 1 <= nc <= horizon:
+        raise ValueError("control_horizon must be between 1 and horizon")
 
-    def _mat(v: ArrayLike, dim: int) -> Array:
-        arr = jnp.asarray(v, dtype=float)
-        if arr.ndim == 0:
-            return arr * jnp.eye(dim)
-        if arr.ndim == 1:
-            return jnp.diag(arr)
-        return arr
-
-    q_mat = _mat(q, p)
-    r_mat = _mat(r, m)
-    s_mat = _mat(s_du, m)
+    q_mat = jnp.where(jnp.any(d != 0.0), jnp.nan, _weight(q, p, "q"))
+    r_mat = _weight(r, m, "r")
+    s_mat = _weight(s_du, m, "s_du")
 
     if terminal == "lqr":
         # State-space tracking weight is C^T Q C; terminal cost is its DARE cost-to-go.
@@ -565,41 +579,41 @@ def linear_mpc(
     else:
         raise ValueError(f"unknown terminal {terminal!r}; use 'lqr' or 'none'")
 
-    n_dist = p if disturbance == "output" else 0
-    if disturbance not in ("output", "none"):
-        raise ValueError(f"unknown disturbance {disturbance!r}; use 'output' or 'none'")
-    obs_gain = _augmented_observer_gain(a, c, n_dist, proc_noise, dist_noise, meas_noise)
+    if _is_concrete(p_term) and not bool(jnp.all(jnp.isfinite(p_term))):
+        raise ValueError(
+            "no feedback stabilizes the plant with these weights; r must be positive "
+            "definite, and the inputs must reach every state that isn't stable"
+        )
 
-    def _vec(v: ArrayLike, dim: int) -> Array:
-        return jnp.broadcast_to(jnp.asarray(v, dtype=float), (dim,))
-
-    du_vec = _vec(du_max, m)
-    y_min_vec = _vec(y_min, p)
-    y_max_vec = _vec(y_max, p)
-    has_rate = _any_finite(du_max)
-    has_output = _any_finite(y_min) or _any_finite(y_max)
+    b_dist, c_dist = _disturbance_model(a, b, c, disturbance)
+    a_aug, c_aug = _augmented(a, c, b_dist, c_dist)
+    noise = jnp.concatenate(
+        [_vector(proc_noise, n, "proc_noise"), _vector(dist_noise, b_dist.shape[1], "dist_noise")]
+    )
+    obs_gain, _ = kalman_gain(a_aug, c_aug, noise, _vector(meas_noise, p, "meas_noise"))
 
     return LinearMPC(
         a=a,
         b=b,
         c=c,
+        b_dist=b_dist,
+        c_dist=c_dist,
         q=q_mat,
         r=r_mat,
         s_du=s_mat,
         p_terminal=p_term,
-        u_min=_vec(u_min, m),
-        u_max=_vec(u_max, m),
-        du_max=du_vec,
-        y_min=y_min_vec,
-        y_max=y_max_vec,
-        soft_weight=float(soft_weight),
+        u_min=_vector(u_min, m, "u_min"),
+        u_max=_vector(u_max, m, "u_max"),
+        du_max=_vector(du_max, m, "du_max"),
+        y_min=_vector(y_min, p, "y_min"),
+        y_max=_vector(y_max, p, "y_max"),
+        soft_weight=soft_weight,
         obs_gain=obs_gain,
         n_pred=int(horizon),
         n_ctrl=nc,
-        dt=float(dt) if dt is not None else 1.0,
-        n_dist=n_dist,
-        has_rate_limit=has_rate,
-        has_output_limit=has_output,
+        dt=1.0 if dt is None else dt,
+        has_rate_limit=_any_finite(du_max),
+        has_output_limit=_any_finite(y_min) or _any_finite(y_max),
     )
 
 

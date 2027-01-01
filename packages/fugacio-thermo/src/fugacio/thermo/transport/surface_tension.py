@@ -16,9 +16,15 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._gating import fading_power
 from fugacio.thermo._property_data import SIGMA_MULERO_CACHADINA
-from fugacio.thermo.components import Component, get
-from fugacio.thermo.correlations import mulero_cachadina
+from fugacio.thermo._shapes import checks_fractions
+from fugacio.thermo.components import Component, resolve
+from fugacio.thermo.correlations import (
+    liquid_mixture_temperatures,
+    mulero_cachadina,
+    per_component,
+)
 from fugacio.thermo.volumetric import liquid_molar_volumes
 
 ArrayLike = Array | float
@@ -36,6 +42,15 @@ def brock_bird_surface_tension(t: ArrayLike, tb: ArrayLike, tc: ArrayLike, pc: A
     (converted to N/m here); typical accuracy is ~5% for non-polar and weakly
     polar liquids, worse for alcohols and water (Poling et al., 5th ed.,
     eq. 12-3.5).
+
+    Args:
+        t: Temperature (K).
+        tb: Normal boiling points (K).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+
+    Returns:
+        Surface tension (N/m).
     """
     tc = jnp.asarray(tc)
     pc = jnp.asarray(pc)
@@ -53,35 +68,48 @@ def winterfeld_scriven_davis(x: Array, sigma: Array, v_liquid: Array) -> Array:
     ``sigma_m = sum_i sum_j x_i x_j V_i V_j sqrt(sigma_i sigma_j)
     / (sum_i x_i V_i)^2``: volume-fraction-squared weighting of the geometric
     pair means (Winterfeld, Scriven and Davis 1978). Exact in the pure limits.
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        sigma: Surface tensions of the pure liquids (N/m), shape ``(n,)``.
+        v_liquid: Molar volumes of the pure liquids (m^3/mol), shape ``(n,)``.
+
+    Returns:
+        Surface tension (N/m).
     """
     x = jnp.asarray(x)
     sigma = jnp.asarray(sigma)
     v = jnp.asarray(v_liquid)
-    num = jnp.sum((x * v)[:, None] * (x * v)[None, :] * jnp.sqrt(sigma[:, None] * sigma[None, :]))
-    return num / jnp.sum(x * v) ** 2
+    # The double sum factors. A component above its critical temperature has no tension.
+    return (jnp.sum(x * v * fading_power(sigma, 0.5)) / jnp.sum(x * v)) ** 2
 
 
 # --- Name-based dispatchers -------------------------------------------------------
-
-
-def _resolve(components: list[str] | list[Component]) -> list[Component]:
-    return [get(c) if isinstance(c, str) else c for c in components]
 
 
 def surface_tensions(components: list[str] | list[Component], t: ArrayLike) -> Array:
     """Per-component surface tensions ``sigma_i(T)`` (N/m).
 
     Curated Mulero-Cachadina fit where available; Brock-Bird otherwise (which
-    needs a normal boiling point; components lacking ``tb`` raise).
+    needs a normal boiling point; components lacking ``tb`` raise). Zero at or
+    above a component's critical temperature.
+
+    Args:
+        components: Component names or records.
+        t: Temperature (K), one for all components or one for each.
+
+    Returns:
+        Surface tensions (N/m), shape ``(n,)``.
     """
+    resolved = resolve(components)
     values: list[Array] = []
-    for comp in _resolve(components):
+    for comp, t_i in zip(resolved, per_component(resolved, t), strict=True):
         fit = SIGMA_MULERO_CACHADINA.get(comp.name)
         if fit is not None:
             tc_fit, s0, n0, s1, n1, s2, n2, _tmin, _tmax = fit
-            values.append(mulero_cachadina(t, tc_fit, s0, n0, s1, n1, s2, n2))
+            values.append(mulero_cachadina(t_i, tc_fit, s0, n0, s1, n1, s2, n2))
         elif comp.tb is not None:
-            values.append(brock_bird_surface_tension(t, comp.tb, comp.tc, comp.pc))
+            values.append(brock_bird_surface_tension(t_i, comp.tb, comp.tc, comp.pc))
         else:
             raise ValueError(
                 f"component {comp.name!r} has neither a surface-tension fit nor a "
@@ -90,11 +118,25 @@ def surface_tensions(components: list[str] | list[Component], t: ArrayLike) -> A
     return jnp.stack(values)
 
 
-def mixture_surface_tension(
+@checks_fractions
+def liquid_mixture_surface_tension(
     components: list[str] | list[Component], t: ArrayLike, x: Array
 ) -> Array:
-    """Liquid-mixture surface tension by Winterfeld-Scriven-Davis (N/m)."""
-    resolved = _resolve(components)
+    """Liquid-mixture surface tension by Winterfeld-Scriven-Davis (N/m).
+
+    A dissolved gas counts with the properties of its liquid at a lower temperature
+    (`fugacio.thermo.correlations.liquid_mixture_temperatures`).
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+
+    Returns:
+        Surface tension (N/m).
+    """
+    resolved = resolve(components)
+    t = liquid_mixture_temperatures(resolved, t, x)
     sigma = surface_tensions(resolved, t)
     v = liquid_molar_volumes(resolved, t)
     return winterfeld_scriven_davis(jnp.asarray(x), sigma, v)

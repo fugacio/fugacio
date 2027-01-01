@@ -3,8 +3,8 @@
 Unit physics stays in compiled JAX kernels. Concrete process iterations run on
 the host; an enclosing JIT stages the same iteration with ``lax.while_loop``.
 Sparse LU runs on the CPU and differentiates its matrix equation, including
-transpose solves and higher derivatives. No process-sized dense fallback is
-allocated when a sparse factorization fails.
+transpose solves and higher derivatives. If a sparse factorization fails, so does
+the solve: nothing allocates a dense matrix of the size of the process.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
+from inspect import signature
 from threading import RLock
 from typing import Any
 
@@ -26,7 +27,8 @@ from scipy.sparse.linalg import splu
 from fugacio.thermo._iteration import is_traced as is_traced
 from fugacio.thermo._iteration import while_loop as while_loop
 from fugacio.thermo.diagnostics import SolveResult, SolveStatus, residual_report, with_status
-from fugacio.thermo.linear import LinearReport, LinearResult
+from fugacio.thermo.implicit import gate_tree
+from fugacio.thermo.linear import LinearReport, LinearResult, residual_errors
 
 # Factorizations depend on every coefficient and incidence entry. This bounded
 # numerical cache only avoids repeating CPU LU for the same linearization's
@@ -35,6 +37,102 @@ _FACTOR_CACHE: OrderedDict[Any, tuple[Any, int]] = OrderedDict()
 _FACTOR_LOCK = RLock()
 _FACTOR_BYTES = 64 * 1024 * 1024
 _FACTOR_COUNT = 8
+# Before JAX 0.4.35, a callback had no such argument, and was mapped this way by default.
+_ONE_AT_A_TIME: dict[str, Any] = (
+    {"vmap_method": "sequential"}
+    if "vmap_method" in signature(jax.pure_callback).parameters
+    else {}
+)
+
+
+#: Sweeps in forward mode that take about as long as one in reverse mode.
+_FORWARD_SWEEPS = 4
+
+
+def clamp(x: Any, lower: Any = None, upper: Any = None) -> Array:
+    """``x`` between two limits, with the derivative of ``x`` where it equals one of them.
+
+    At a limit, `jax.numpy.clip` averages the slopes of both sides, so a valve that's
+    exactly shut or a component that's absent would show half of its true effect.
+
+    Args:
+        x: The value.
+        lower: Lower limit, or ``None``.
+        upper: Upper limit, or ``None``.
+
+    Returns:
+        The value within the limits. NaN stays NaN.
+    """
+    x = jnp.asarray(x)
+    if lower is not None:
+        x = jnp.where(x < lower, lower, x)
+    if upper is not None:
+        x = jnp.where(x > upper, upper, x)
+        if lower is not None:  # Equal limits leave nothing for ``x`` to change.
+            x = jnp.where(jnp.asarray(lower) >= upper, upper, x)
+    return x
+
+
+def smallest(x: Array, axis: int = 0) -> Array:
+    """The minimum along an axis, with the derivative of the first entry that attains it.
+
+    `jax.numpy.min` splits the derivative among equal entries, which is right only if
+    all of them change together.
+
+    Args:
+        x: The values.
+        axis: The axis to search.
+
+    Returns:
+        The smallest value. It's NaN if any value is.
+    """
+    index = jnp.expand_dims(jnp.argmin(x, axis=axis), axis)
+    return jnp.squeeze(jnp.take_along_axis(x, index, axis=axis), axis)
+
+
+def value_and_jacobian(
+    function: Callable[[Array], Array], x: Array, rows: int
+) -> tuple[Array, Array]:
+    """Values and the Jacobian, by the mode of differentiation that's likely to be faster.
+
+    Args:
+        function: Function of a vector that returns a vector.
+        x: Point of evaluation.
+        rows: Number of values that it returns.
+
+    Returns:
+        The values, and their dense Jacobian with a row for each value.
+    """
+
+    def twice(x: Array) -> tuple[Array, Array]:
+        value = function(x)
+        return value, value
+
+    if x.size <= _FORWARD_SWEEPS * rows:
+        try:
+            jac, value = jax.jacfwd(twice, has_aux=True)(x)
+            return value, jac
+        except TypeError as error:
+            if "custom_vjp" not in str(error):
+                raise  # An adaptive integration only has a reverse mode.
+    jac, value = jax.jacrev(twice, has_aux=True)(x)
+    return value, jac
+
+
+def only_if(valid: Any, value: Array, *inputs: Any) -> Array:
+    """``value`` where ``valid`` is true, and NaN with a NaN derivative elsewhere.
+
+    Args:
+        valid: Where the value may be used.
+        value: The value.
+        *inputs: Everything that the value was calculated from. Without it, a branch
+            inside the calculation can turn a NaN derivative back into zero.
+
+    Returns:
+        The value, or NaN.
+    """
+    valid = jnp.asarray(valid)
+    return gate_tree(jnp.where(valid, value, jnp.nan), valid, inputs)
 
 
 def clear_factor_cache() -> None:
@@ -181,7 +279,7 @@ class SparseJacobian:
             jax.ShapeDtypeStruct(rhs.shape, rhs.dtype),
             self.values,
             rhs,
-            vmap_method="sequential",
+            **_ONE_AT_A_TIME,
         )
 
     def solve_with_info(self, rhs: Array) -> LinearResult:
@@ -200,26 +298,22 @@ class SparseJacobian:
             matrix: SparseJacobian, b: Array, transpose: bool = False
         ) -> tuple[Array, LinearReport]:
             value = numerical._factor_solve(b, transpose=transpose)
-            residual = jnp.max(jnp.abs(matrix.matvec(value) - b), axis=0)
-            tiny = jnp.finfo(b.dtype).tiny
             # COO duplicates must be summed before taking absolute values;
             # cancellation otherwise understates the reported backward error.
-            coefficients, unique_rows, _ = matrix._entries()
-            row_sums = (
-                jnp.zeros(matrix.size, dtype=b.dtype)
-                .at[jnp.asarray(unique_rows, dtype=int)]
-                .add(jnp.abs(coefficients))
-            )
-            norm = jnp.max(row_sums)
-            bnorm = jnp.max(jnp.abs(b), axis=0)
-            xnorm = jnp.max(jnp.abs(value), axis=0)
-            backward = jnp.max(residual / jnp.maximum(norm * xnorm + bnorm, tiny))
-            relative = jnp.max(residual / jnp.maximum(bnorm, tiny))
+            coefficients, unique_rows, unique_columns = matrix._entries()
+            rows = jnp.asarray(unique_rows, dtype=int)
+            columns = jnp.asarray(unique_columns, dtype=int)
+
+            def magnitude(x: Array) -> Array:
+                terms = (jnp.abs(coefficients) * x[columns].T).T
+                return jnp.zeros_like(x).at[rows].add(terms)
+
+            backward, relative = residual_errors(matrix.matvec, magnitude, value, b)
             tolerance = max(1e-9, 100 * float(jnp.finfo(b.dtype).eps))
             accepted = (
                 jnp.all(jnp.isfinite(value)) & (backward <= tolerance) & (relative <= tolerance)
             )
-            report = LinearReport(accepted, backward, relative, jnp.asarray(False))
+            report = LinearReport(accepted, backward, relative)
             return jnp.where(accepted, value, jnp.nan), report
 
         value, report = jax.lax.custom_linear_solve(
@@ -258,6 +352,20 @@ def newton_iterations(
     ``jacobian`` supplies a structured matrix. Bounds restrict trial points;
     residual-decreasing backtracking retains the best state on failure. This
     primal routine attaches no derivative to its iteration history.
+
+    Args:
+        residual: Function ``residual(x, parameters)``.
+        jacobian: Function that gives its structured Jacobian.
+        start: First estimate.
+        parameters: Parameters of the residual.
+        scale: Characteristic size of each unknown.
+        tolerance: Largest scaled residual of a solution.
+        max_iterations: Largest number of steps.
+        lower: Lower bounds of the unknowns.
+        upper: Upper bounds of the unknowns.
+
+    Returns:
+        The best iterate and its report. No derivative is attached.
     """
     start, parameters = jax.lax.stop_gradient((start, parameters))
     scale = jnp.maximum(jnp.abs(start), 1.0) if scale is None else scale

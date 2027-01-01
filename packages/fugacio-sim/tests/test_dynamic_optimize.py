@@ -120,3 +120,70 @@ def test_tune_pid_reduces_iae() -> None:
     iae1 = float(iae(ts, response(res.x), sp))
     assert iae1 < iae0
     assert float(res.x["kc"]) > float(g0["kc"])  # tightened up the loop
+
+
+# --------------------------------------------------------------------------- #
+# Exactness and shape checks
+# --------------------------------------------------------------------------- #
+def _no_cost(t: jnp.ndarray, y: jnp.ndarray, u: jnp.ndarray, theta: None) -> jnp.ndarray:
+    return u**2
+
+
+def test_optimal_control_holds_each_input_over_its_own_interval() -> None:
+    # The integral of a piecewise-constant input is exact for any Runge-Kutta method.
+    ts = jnp.array([0.0, 0.5, 0.7, 2.0])
+    u = jnp.array([1.0, -3.0, 2.0])
+    res = optimal_control(lambda t, y, u, _: u, 0.0, ts, u, _no_cost, max_iter=0, substeps=1)
+    assert jnp.allclose(res.trajectory, jnp.array([0.0, 0.5, -0.1, 2.5]), atol=1e-12)
+    assert float(res.cost) == pytest.approx(0.5 + 9.0 * 0.2 + 4.0 * 1.3)
+
+
+def test_optimal_control_finds_the_minimum_energy_move() -> None:
+    # Minimize the integral of u^2 + w (y(1) - 1)^2 for y' = u: u = w / (1 + w) throughout.
+    ts = jnp.linspace(0.0, 1.0, 6)
+    res = optimal_control(
+        lambda t, y, u, _: u,
+        0.0,
+        ts,
+        jnp.zeros(5),
+        _no_cost,
+        terminal_cost=lambda y, _: 10.0 * (y - 1.0) ** 2,
+    )
+    assert bool(res.result.converged)
+    assert jnp.allclose(res.u, 10.0 / 11.0, atol=1e-6)
+    assert float(res.cost) == pytest.approx(10.0 / 11.0, abs=1e-9)
+
+
+def test_mismatched_shapes_are_rejected() -> None:
+    ts = jnp.linspace(0.0, 1.0, 6)
+    with pytest.raises(ValueError, match="5 intervals"):
+        optimal_control(lambda t, y, u, _: u, 0.0, ts, jnp.zeros(6), _no_cost)
+    # A state of shape (1,) would otherwise broadcast against the data into a (6, 6) misfit.
+    with pytest.raises(ValueError, match=r"predicts shape \(6, 1\)"):
+        estimate_dynamics(lambda t, y, k: -k * y, jnp.ones(1), ts, jnp.exp(-ts), 0.2)
+    with pytest.raises(ValueError, match="shape of ts"):
+        tune_pid(lambda gains: gains * jnp.ones((6, 1)), 1.0, setpoint=1.0, ts=ts)
+
+
+def test_tune_pid_reports_gains_on_their_bounds() -> None:
+    # A pure integrator has no best gain: a higher one always rejects the load faster.
+    ts = jnp.linspace(0.0, 60.0, 121)
+
+    def response(gains: dict) -> jnp.ndarray:
+        def rhs(t: jnp.ndarray, y: jnp.ndarray, _: None) -> jnp.ndarray:
+            return (0.1 - gains["kc"] * y) / 5.0 + 0.01 * (gains["spare"] - 3.0) ** 2
+
+        return odeint(rhs, jnp.asarray(0.0), ts)
+
+    tuned = tune_pid(
+        response,
+        {"kc": 0.5, "spare": 2.0},
+        setpoint=0.0,
+        ts=ts,
+        bounds=({"kc": 0.01, "spare": 0.0}, {"kc": 5.0, "spare": 9.0}),
+    )
+    assert bool(tuned.converged)
+    assert float(tuned.x["kc"]) == 5.0
+    assert float(tuned.at_bound["kc"]) == 1.0
+    assert float(tuned.at_bound["spare"]) == 0.0
+    assert float(tuned.x["spare"]) == pytest.approx(3.0, abs=0.01)

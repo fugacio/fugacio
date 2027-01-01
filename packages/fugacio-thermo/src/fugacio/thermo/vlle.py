@@ -29,12 +29,15 @@ point.
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from collections.abc import Callable
+from functools import partial
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._kernel import compile_function, compile_kernel
 from fugacio.thermo.activity.models import ActivityModel
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -44,15 +47,24 @@ from fugacio.thermo.diagnostics import (
     with_status,
 )
 from fugacio.thermo.eos import PR, CubicEOS
-from fugacio.thermo.equilibrium import input_report
+from fugacio.thermo.equilibrium import input_report, rachford_rice
 from fugacio.thermo.gammaphi import (
     flash_pt_gamma_with_info,
     gamma_phi_k_values,
     reference_domain,
 )
-from fugacio.thermo.implicit import fixed_point_with_info, gate_tree, scanned_root_with_info
-from fugacio.thermo.lle import flash_lle_with_info
-from fugacio.thermo.reference import saturation_pressures_with_info
+from fugacio.thermo.implicit import (
+    fixed_point_with_info,
+    gate_tree,
+    implicit_solution,
+    scanned_root_with_info,
+)
+from fugacio.thermo.lle import flash_lle_with_info, unstable_composition
+from fugacio.thermo.stability import StabilityResult
+from fugacio.thermo.vapor_pressure import VaporPressure, given_or_estimated, settle_vapor_pressure
+
+if TYPE_CHECKING:
+    from fugacio.thermo.package import PropertyPackage
 
 ArrayLike = Array | float
 
@@ -62,7 +74,7 @@ class HeterogeneousAzeotrope(NamedTuple):
 
     Attributes:
         t: Azeotrope temperature (K).
-        x_i: Composition of liquid ``I``.
+        x_i: Composition of liquid ``I``, which has less of component 1.
         x_ii: Composition of liquid ``II``.
         y: Common vapor composition in equilibrium with *both* liquids.
     """
@@ -136,50 +148,26 @@ def _two_phase_rr(z: Array, kv: Array, kl: Array, iters: int = 80) -> Array:
     return jax.lax.fori_loop(0, iters, body, jnp.zeros(2))
 
 
-def flash_vlle_with_info(
-    model: ActivityModel,
-    t: ArrayLike,
-    p: ArrayLike,
+def _two_phases(z: Array, ln_k: Array) -> tuple[Array, Array]:
+    """The normalized compositions that ``ln K`` splits the feed into."""
+    k = jnp.exp(ln_k)
+    first = z / (1.0 + rachford_rice(z, k) * (k - 1.0))
+    return first / jnp.sum(first), k * first / jnp.sum(k * first)
+
+
+def _solve_three_phases(
+    k_values: Callable[[Any, Array, Array, Array], tuple[Array, Array]],
+    theta: Any,
     z: Array,
-    tc: Array,
-    pc: Array,
-    omega: Array,
-    *,
-    eos: CubicEOS = PR,
-    kij: Array | None = None,
-    vapor: str = "ideal",
-    poynting: bool = False,
-    phi_saturation: bool = False,
-    tol: float = 1e-11,
-    max_iter: int = 300,
-) -> VLLESolveResult:
-    """Isothermal-isobaric three-phase (V-L-L) flash of feed ``z`` at ``(T, P)``.
+    seed: Array,
+    tol: float,
+    max_iter: int,
+) -> tuple[VLLEResult, SolveReport]:
+    """Three phases that satisfy ``k_values``, from the seed ``(ln K^V, ln K^L)``.
 
-    Seeds a vapor/liquid split from the gamma-phi VLE flash and a
-    liquid/liquid split of its liquid from `fugacio.thermo.lle.flash_lle_with_info`,
-    then drives both K-value sets to consistency with a 2x2 Rachford-Rice inner
-    solve. Phase fractions and compositions come from the same root, so the
-    returned state always closes the material balance.
-
-    Returns:
-        The state and its report. The report is ``INFEASIBLE`` (and the value
-        must not be used) when the converged root has a phase fraction outside
-        ``[0, 1]``, i.e., the feed isn't three-phase at ``(T, P)``.
+    ``k_values(theta, x_i, x_ii, y)`` gives both sets of ``ln K``. The solution is
+    differentiable in ``theta``, whose fourth item is the feed.
     """
-    z = jnp.asarray(z)
-    options: dict[str, Any] = {
-        "eos": eos,
-        "kij": kij,
-        "vapor": vapor,
-        "poynting": poynting,
-        "phi_saturation": phi_saturation,
-    }
-    vle = flash_pt_gamma_with_info(model, t, p, z, tc, pc, omega, **options).value
-    x_bulk = jnp.where(vle.beta < 1.0, vle.x, z)
-    split = flash_lle_with_info(model, t, x_bulk).value
-    kv0 = jax.lax.stop_gradient(vle.y / jnp.clip(split.x_i, 1e-12, None))
-    kl0 = jax.lax.stop_gradient(split.k)
-    theta = (model, jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float), z, tc, pc, omega)
 
     def phases(z_: Array, kv: Array, kl: Array) -> tuple[Array, Array, Array, Array, Array]:
         beta = _two_phase_rr(z_, kv, kl)
@@ -187,15 +175,10 @@ def flash_vlle_with_info(
         return beta[0], beta[1], z_ / d, kl * z_ / d, kv * z_ / d
 
     def g(state: Array, theta: Any) -> Array:
-        model_, t_, p_, z_, tc_, pc_, omega_ = theta
-        _, _, x_i, x_ii, y = phases(z_, jnp.exp(state[0]), jnp.exp(state[1]))
-        x_i, x_ii, y = x_i / jnp.sum(x_i), x_ii / jnp.sum(x_ii), y / jnp.sum(y)
-        kv_new = gamma_phi_k_values(model_, t_, p_, x_i, y, tc_, pc_, omega_, **options)
-        kl_new = jnp.exp(model_.ln_gamma(x_i, t_) - model_.ln_gamma(x_ii, t_))
-        return jnp.stack([jnp.log(kv_new), jnp.log(kl_new)])
+        _, _, x_i, x_ii, y = phases(theta[3], jnp.exp(state[0]), jnp.exp(state[1]))
+        return jnp.stack(k_values(theta, x_i / jnp.sum(x_i), x_ii / jnp.sum(x_ii), y / jnp.sum(y)))
 
-    state0 = jnp.stack([jnp.log(jnp.clip(kv0, 1e-10, 1e10)), jnp.log(jnp.clip(kl0, 1e-10, 1e10))])
-    solved = fixed_point_with_info(g, jnp.nan_to_num(state0), theta, tol, max_iter)
+    solved = fixed_point_with_info(g, theta, jnp.nan_to_num(seed), tol, max_iter)
     bv, b2, x_i, x_ii, y = phases(z, jnp.exp(solved.value[0]), jnp.exp(solved.value[1]))
     b1 = 1.0 - bv - b2
     # The unclipped root: every phase fraction must be a fraction.
@@ -213,13 +196,250 @@ def flash_vlle_with_info(
     )
     report = with_status(solved.report, ~closure.converged, SolveStatus.MAX_ITERATIONS)
     report = with_status(report, ~three_phase, SolveStatus.INFEASIBLE)
-    domain = reference_domain(t, z, tc, eos, pc, omega)
-    report = with_status(report, ~domain, SolveStatus.OUT_OF_DOMAIN)
-    report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
     value = VLLEResult(
         beta_v=bv, beta_l1=b1, beta_l2=b2, y=y, x_i=x_i, x_ii=x_ii, three_phase=three_phase
     )
-    return VLLESolveResult(gate_tree(value, report.converged), report)
+    return value, report
+
+
+@compile_function(
+    "eos", "vapor", "poynting", "phi_saturation", "tol", "max_iter", prepare=settle_vapor_pressure
+)
+def flash_vlle_with_info(
+    model: ActivityModel,
+    t: ArrayLike,
+    p: ArrayLike,
+    z: Array,
+    tc: Array,
+    pc: Array,
+    omega: Array,
+    *,
+    eos: CubicEOS = PR,
+    kij: Array | None = None,
+    vapor: str = "ideal",
+    poynting: bool = False,
+    phi_saturation: bool = False,
+    vapor_pressure: VaporPressure | None = None,
+    tol: float = 1e-11,
+    max_iter: int = 300,
+) -> VLLESolveResult:
+    """Isothermal-isobaric three-phase (V-L-L) flash of feed ``z`` at ``(T, P)``.
+
+    Seeds a vapor/liquid split from the gamma-phi VLE flash and a
+    liquid/liquid split of its liquid from `fugacio.thermo.lle.flash_lle_with_info`,
+    then drives both K-value sets to consistency with a 2x2 Rachford-Rice inner
+    solve. Phase fractions and compositions come from the same root, so the
+    returned state always closes the material balance.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        kij: Binary interaction matrix of an EOS vapor.
+        vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
+        poynting: Whether to correct the liquid for pressures above its vapor pressure.
+        phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The state and its report. The report is ``INFEASIBLE`` (and the value
+        must not be used) when the converged root has a phase fraction outside
+        ``[0, 1]``, i.e., the feed isn't three-phase at ``(T, P)``.
+    """
+    z = jnp.asarray(z)
+    source = given_or_estimated(vapor_pressure, tc, pc, omega)
+    options: dict[str, Any] = {
+        "eos": eos,
+        "kij": kij,
+        "vapor": vapor,
+        "poynting": poynting,
+        "phi_saturation": phi_saturation,
+    }
+    vle = flash_pt_gamma_with_info(
+        model, t, p, z, tc, pc, omega, vapor_pressure=source, **options
+    ).value
+    x_bulk = jnp.where(vle.beta < 1.0, vle.x, z)
+    split = flash_lle_with_info(model, t, x_bulk).value
+    kv0 = jax.lax.stop_gradient(vle.y / jnp.clip(split.x_i, 1e-12, None))
+    kl0 = jax.lax.stop_gradient(split.k)
+    theta = (
+        model,
+        jnp.asarray(t, dtype=float),
+        jnp.asarray(p, dtype=float),
+        z,
+        tc,
+        pc,
+        omega,
+        source,
+    )
+
+    def k_values(theta: Any, x_i: Array, x_ii: Array, y: Array) -> tuple[Array, Array]:
+        model_, t_, p_, _, tc_, pc_, omega_, source_ = theta
+        kv = gamma_phi_k_values(
+            model_, t_, p_, x_i, y, tc_, pc_, omega_, vapor_pressure=source_, **options
+        )
+        return jnp.log(kv), model_.ln_gamma(x_i, t_) - model_.ln_gamma(x_ii, t_)
+
+    seed = jnp.stack([jnp.log(jnp.clip(kv0, 1e-10, 1e10)), jnp.log(jnp.clip(kl0, 1e-10, 1e10))])
+    value, report = _solve_three_phases(k_values, theta, z, seed, tol, max_iter)
+    report = with_status(report, ~reference_domain(t, z, source), SolveStatus.OUT_OF_DOMAIN)
+    report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
+    return VLLESolveResult(gate_tree(value, report.converged, theta), report)
+
+
+def _by_volume(value: VLLEResult, pkg: PropertyPackage, t: Array, p: Array) -> VLLEResult:
+    """The same phases, with the one of the largest molar volume as the vapor.
+
+    The iteration can move the phases past each other. A phase with a single density root
+    satisfies the equations under any label.
+    """
+
+    def volume(w: Array) -> Array:
+        w = jax.lax.stop_gradient(w)
+        both = jnp.stack([pkg.volume(t, p, w, phase=b) for b in ("liquid", "vapor")])
+        gibbs = jnp.stack([pkg.ln_phi(t, p, w, phase=b) @ w for b in ("liquid", "vapor")])
+        return both[jnp.argmin(jnp.where(jnp.isfinite(gibbs), gibbs, jnp.inf))]
+
+    phases = jnp.stack([value.y, value.x_i, value.x_ii])
+    amounts = jnp.stack([value.beta_v, value.beta_l1, value.beta_l2])
+    vapor = jnp.argmax(jax.vmap(volume)(phases))
+    order = jnp.stack([vapor, jnp.where(vapor == 1, 0, 1), jnp.where(vapor == 2, 0, 2)])
+    phases, amounts = phases[order], amounts[order]
+    return VLLEResult(
+        beta_v=amounts[0],
+        beta_l1=amounts[1],
+        beta_l2=amounts[2],
+        y=phases[0],
+        x_i=phases[1],
+        x_ii=phases[2],
+        three_phase=value.three_phase,
+    )
+
+
+@compile_function("tol", "max_iter")
+def flash_vlle_package_with_info(
+    pkg: PropertyPackage,
+    t: ArrayLike,
+    p: ArrayLike,
+    z: Array,
+    *,
+    tol: float = 1e-11,
+    max_iter: int = 300,
+) -> VLLESolveResult:
+    """Three-phase flash with any property package, such as Peng-Robinson for wet gas.
+
+    One model describes all three phases, so a component can be above its critical
+    temperature. The two-phase flash gives two of the phases, and the stability search
+    on them gives the third. If that flash finds only one phase and it's unstable, it's
+    split in two first. The phase with the largest molar volume is the vapor.
+
+    Args:
+        pkg: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        tol: Convergence tolerance on the logarithms of the K-values.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The state and its report. The report is ``INFEASIBLE``, as in
+        `flash_vlle_with_info`, if the feed isn't three-phase at ``(T, P)``.
+    """
+    z = jnp.asarray(z, dtype=float)
+    t, p = jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float)
+    theta = (pkg, t, p, z)
+    fixed, t0, p0, z0 = jax.lax.stop_gradient(theta)
+
+    def lowest(w: Array) -> tuple[Array, Array]:
+        """``ln phi`` and volume of a composition on its branch with the lower Gibbs energy."""
+        ln_phi, volume = (
+            jnp.stack(pair)
+            for pair in zip(
+                *(
+                    (fixed.ln_phi(t0, p0, w, phase=b), fixed.volume(t0, p0, w, phase=b))
+                    for b in ("liquid", "vapor")
+                ),
+                strict=True,
+            )
+        )
+        gibbs = ln_phi @ w
+        best = jnp.argmin(jnp.where(jnp.isfinite(gibbs), gibbs, jnp.inf))
+        return ln_phi[best], volume[best]
+
+    def ln_ratio(a: Array, b: Array) -> Array:
+        return jnp.log(jnp.maximum(a, 1e-30)) - jnp.log(jnp.maximum(b, 1e-30))
+
+    def split(pair: Array) -> Array:
+        """Two phases of the feed, by substitution from a phase and an unstable trial."""
+
+        def proceed(carry: tuple[Array, Array, Array]) -> Array:
+            _, change, i = carry
+            return (change > 1e-6) & (i < 200)
+
+        def substitute(carry: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
+            ln_k, _, i = carry
+            a, b = _two_phases(z0, ln_k)
+            following = lowest(a)[0] - lowest(b)[0]
+            return following, jnp.max(jnp.abs(following - ln_k)), i + 1
+
+        first = (ln_ratio(pair[1], pair[0]), jnp.asarray(jnp.inf), jnp.asarray(0))
+        return jnp.stack(_two_phases(z0, jax.lax.while_loop(proceed, substitute, first)[0]))
+
+    def search(carry: tuple[Array, Array], _: None) -> tuple[tuple[Array, Array], StabilityResult]:
+        """Test both phases. A single unstable phase is split for the next test."""
+        pair, single = carry
+        trials = jax.vmap(lambda w: fixed.stability(t0, p0, w))(pair)
+        worst = jax.tree_util.tree_map(lambda v: v[jnp.argmin(trials.tpd)], trials)
+        worst = worst._replace(converged=jnp.all(trials.converged))
+        seeds = jnp.stack([pair[0], worst.trial])
+        pair = jax.lax.cond(single & ~worst.stable, split, lambda _: pair, seeds)
+        return (pair, jnp.asarray(False)), worst
+
+    two = fixed.flash_pt(t0, p0, z0)
+    present = jnp.stack(
+        [jnp.where(two.beta < 1.0, two.x, z0), jnp.where(two.beta > 0.0, two.y, z0)]
+    )
+    single = (two.beta <= 0.0) | (two.beta >= 1.0)
+    (pair, _), tests = jax.lax.scan(search, (present, single), None, length=2)
+    third = jax.tree_util.tree_map(lambda v: v[-1], tests)
+
+    # The branch of a phase with a single root says nothing about what it is.
+    candidates = jnp.concatenate([pair, third.trial[None]])
+    vapor = jnp.argmax(jax.vmap(lambda w: lowest(w)[1])(candidates))
+    y, *liquids = candidates[(vapor + jnp.arange(3)) % 3]
+    # Refer the K-values to the liquid that keeps them small, such as the oil beside water.
+    reach = [jnp.maximum(jnp.max(ln_ratio(y, b)), jnp.max(ln_ratio(a, b))) for a, b in
+             (liquids[::-1], liquids)]  # fmt: skip
+    first, second = (jnp.where(reach[0] <= reach[1], a, b) for a, b in (liquids, liquids[::-1]))
+    kv0, kl0 = ln_ratio(y, first), ln_ratio(second, first)
+
+    def k_values(theta: Any, x_i: Array, x_ii: Array, y: Array) -> tuple[Array, Array]:
+        pkg_, t_, p_, _ = theta
+        reference = pkg_.ln_phi(t_, p_, x_i, phase="liquid")
+        return (
+            reference - pkg_.ln_phi(t_, p_, y, phase="vapor"),
+            reference - pkg_.ln_phi(t_, p_, x_ii, phase="liquid"),
+        )
+
+    value, report = _solve_three_phases(k_values, theta, z, jnp.stack([kv0, kl0]), tol, max_iter)
+    value = _by_volume(value, pkg, t0, p0)
+    # Two copies of one phase also balance, and so do phases that would rather merge.
+    found = jnp.stack([value.y, value.x_i, value.x_ii])
+    apart = jnp.min(jnp.max(jnp.abs(found - jnp.roll(found, 1, axis=0)), axis=1))
+    report = with_status(report, ~(apart > 1e-6), SolveStatus.INFEASIBLE)
+    settled = jnp.where(third.converged, SolveStatus.INFEASIBLE, SolveStatus.MAX_ITERATIONS)
+    report = with_status(report, third.stable, settled)
+    report = with_status(report, ~pkg.in_domain(t, p, z), SolveStatus.OUT_OF_DOMAIN)
+    report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
+    return VLLESolveResult(gate_tree(value, report.converged, theta), report)
 
 
 def flash_vlle(
@@ -232,7 +452,21 @@ def flash_vlle(
     omega: Array,
     **options: Any,
 ) -> VLLEResult:
-    """Three-phase flash value; NaN when `flash_vlle_with_info` reports failure."""
+    """Three-phase flash value; NaN when `flash_vlle_with_info` reports failure.
+
+    Args:
+        model: Liquid activity model.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        **options: Options of `flash_vlle_with_info`.
+
+    Returns:
+        The fractions and compositions of the three phases.
+    """
     solved = flash_vlle_with_info(model, t, p, z, tc, pc, omega, **options)
     return nan_unless_converged(solved.value, solved.report)
 
@@ -244,8 +478,8 @@ def heterogeneous_azeotrope(
     pc: Array,
     omega: Array,
     *,
-    eos: CubicEOS = PR,
-    feed: ArrayLike = 0.5,
+    vapor_pressure: VaporPressure | None = None,
+    feed: ArrayLike | None = None,
     t_min: float = 250.0,
     t_max: float = 500.0,
     tol: float = 1e-9,
@@ -261,40 +495,100 @@ def heterogeneous_azeotrope(
     well-posed scalar root, located on a scanned bracket and
     differentiable in ``P`` and the model parameters.
 
+    Args:
+        model: Liquid activity model.
+        p: Pressure (Pa).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
+        feed: Mole fraction of component 1 in a feed inside the miscibility gap. ``None`` finds one
+            at every temperature.
+        t_min: Lower end of the search (K).
+        t_max: Upper end of the search (K).
+        tol: Convergence tolerance.
+        max_iter: Largest number of iterations.
+
     Returns:
         A `HeterogeneousAzeotrope` (the temperature, both liquid
         compositions, and the common vapor), or NaN when no two-liquid boiling
-        point exists on ``[t_min, t_max]``. Use a ``feed`` mole fraction (of
-        component 1) that lies inside the miscibility gap.
+        point exists on ``[t_min, t_max]``.
     """
-    z0 = jnp.asarray([feed, 1.0 - feed])
+    source = given_or_estimated(vapor_pressure, tc, pc, omega)
+    return _heterogeneous_azeotrope(model, p, source, feed, t_min, t_max, tol, max_iter)
 
-    def activities(t: Array) -> tuple[Array, Array, Array]:
-        split = flash_lle_with_info(model, t, z0)
+
+#: Temperatures in each pass of the search for a heterogeneous azeotrope, and passes. The
+#: last ones are less than 0.02 K apart.
+_POINTS, _NARROWINGS = 12, 4
+
+
+@partial(compile_kernel, static_argnames=("tol", "max_iter"))
+def _heterogeneous_azeotrope(
+    model: ActivityModel,
+    p: ArrayLike,
+    source: VaporPressure,
+    feed: ArrayLike | None,
+    t_min: ArrayLike,
+    t_max: ArrayLike,
+    tol: float,
+    max_iter: int,
+) -> HeterogeneousAzeotrope:
+    """`heterogeneous_azeotrope` with the vapor pressures at hand."""
+
+    def activities(t: Array, model_: ActivityModel) -> tuple[Array, Array, Array]:
+        x1 = unstable_composition(model_, t) if feed is None else feed
+        split = flash_lle_with_info(model_, t, jnp.asarray([x1, 1.0 - x1]))
         # Only a genuine two-liquid split defines a heterogeneous azeotrope.
         ok = split.report.converged & (split.value.psi > 0) & (split.value.psi < 1)
-        a = split.value.x_i * jnp.exp(model.ln_gamma(split.value.x_i, t))
+        a = split.value.x_i * jnp.exp(model_.ln_gamma(split.value.x_i, t))
         return jnp.where(ok, a, jnp.nan), split.value.x_i, split.value.x_ii
 
     def residual(t: Array, params: Any) -> Array:
-        (p_,) = params
-        a, _, _ = activities(t)
-        psat, _ = saturation_pressures_with_info(eos, t, tc, pc, omega)
-        valid = reference_domain(t, z0, tc, eos, pc, omega)
+        p_, model_, source_ = params
+        a, _, _ = activities(t, model_)
+        psat = source_.pressure(t)
+        valid = reference_domain(t, jnp.full(2, 0.5), source_)
         return jnp.where(valid, jnp.log(jnp.sum(a * psat) / p_), jnp.nan)
 
-    solved = scanned_root_with_info(
-        residual,
-        (jnp.asarray(p, dtype=float),),
-        jnp.asarray(t_min),
-        jnp.asarray(t_max),
-        tol,
-        max_iter,
-    )
-    t_star = solved.value
-    a, x_i, x_ii = activities(t_star)
-    psat, _ = saturation_pressures_with_info(eos, t_star, tc, pc, omega)
-    y = a * psat / jnp.asarray(p)
-    y = y / jnp.sum(y)
-    result = HeterogeneousAzeotrope(t=t_star, x_i=x_i, x_ii=x_ii, y=y)
+    params = (jnp.asarray(p, dtype=float), model, source)
+    searched = jax.lax.stop_gradient(params)
+
+    def narrow(ends: Array, _: None) -> tuple[Array, None]:
+        """Close in on the first cell whose left end doesn't boil yet, and whose right end may.
+
+        The gap can end inside the cell, and the right end then has no pressure.
+        """
+        grid = jnp.linspace(ends[0], ends[1], _POINTS)
+        excess = jax.vmap(lambda t: residual(t, searched))(grid)
+        found = (excess[:-1] <= 0.0) & ~(excess[1:] <= 0.0)
+        cell = jnp.argmax(found)
+        inside = jnp.stack([grid[cell], grid[cell + 1]])
+        return jnp.where(jnp.any(found), inside, ends), None
+
+    ends = jnp.stack([jnp.asarray(t_min, dtype=float), jnp.asarray(t_max, dtype=float)])
+    ends, _ = jax.lax.scan(narrow, ends, None, length=_NARROWINGS)
+    solved = scanned_root_with_info(residual, searched, ends[0], ends[1], tol, max_iter, points=2)
+    _, x_i, x_ii = activities(solved.value, searched[1])
+
+    def equilibrium(state: Array, params_: Any) -> Array:
+        """Equal activities in both liquids, whose vapor has the system pressure."""
+        p_, model_, source_ = params_
+        t, first, second = state
+        a, b = jnp.stack([first, 1.0 - first]), jnp.stack([second, 1.0 - second])
+        ln_a = jnp.log(a) + model_.ln_gamma(a, t)
+        psat = source_.pressure(t)
+        gap = ln_a - jnp.log(b) - model_.ln_gamma(b, t)
+        return jnp.append(gap, jnp.log(jnp.sum(jnp.exp(ln_a) * psat) / p_))
+
+    # The nested search needs no derivative: the equations at its root have one.
+    liquids = jnp.sort(jnp.stack([x_i[0], x_ii[0]]))
+    root = jax.lax.stop_gradient(jnp.concatenate([solved.value[None], liquids]))
+    t_star, first, second = implicit_solution(equilibrium, root, params, solved.report.converged)
+    x_i = jnp.stack([first, 1.0 - first])
+    x_ii = jnp.stack([second, 1.0 - second])
+    psat = source.pressure(t_star)
+    y = x_i * jnp.exp(model.ln_gamma(x_i, t_star)) * psat
+    result = HeterogeneousAzeotrope(t=t_star, x_i=x_i, x_ii=x_ii, y=y / jnp.sum(y))
     return nan_unless_converged(result, solved.report)

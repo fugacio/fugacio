@@ -61,6 +61,19 @@ def continuation_solve(
     convergence failures. The final solve supplies the endpoint's own implicit
     derivative; no derivative is defined through the adaptive path selection.
 
+    Args:
+        solve: Function of the parameters and the previous value.
+        start: Parameters of the first solve.
+        target: Parameters of the last solve.
+        guess: First value to pass to ``solve``.
+        initial_step: First step, as a fraction of the path.
+        min_step: Smallest step to try, as a fraction of the path.
+        max_steps: Cap on the number of solves.
+        check: Raise if the path doesn't reach the target.
+
+    Returns:
+        The endpoint, its report, and the path.
+
     Raises:
         ValueError: If path controls or parameter tree structures are invalid.
         ConvergenceError: If ``check`` is true and the endpoint can't be reached.
@@ -81,7 +94,10 @@ def continuation_solve(
     for _ in range(max_steps):
         params = jax.tree_util.tree_map(
             lambda a, b, progress=trial_progress: (
-                jnp.asarray(a) + progress * (jnp.asarray(b) - jnp.asarray(a))
+                # The end is the target itself, without the roundoff of getting there.
+                jnp.asarray(b)
+                if progress == 1.0
+                else jnp.asarray(a) + progress * (jnp.asarray(b) - jnp.asarray(a))
             ),
             start,
             target,

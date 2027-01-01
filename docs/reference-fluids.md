@@ -44,8 +44,8 @@ Properties that aren't defined for a two-phase state, such as the heat capacity,
 
 Two things to watch for:
 
-- **Stay in range.** These functions [don't check the published limits](https://github.com/fugacio/fugacio/issues/44), so compare your state with the [table of ranges](components.md#reference-fluids). A flash through a property package does check them. Above the critical point there's no saturated state, but `saturation_state` still returns one, at a lower pressure than the one you gave.
-- **Don't force a phase that isn't there.** `state_tp` picks the stable phase by itself. If you pass `phase="liquid"` or `phase="vapor"` where that phase doesn't exist, you can get [a density that solves nothing](https://github.com/fugacio/fugacio/issues/43).
+- **Stay in range.** Each equation has [published limits](components.md#reference-fluids). Outside them, every field of the state is NaN, and a unit operation that needs the state fails. `saturation_state` returns NaN above the critical point, where there's no saturated state. The melting curve isn't checked, so a cold, dense state can be a liquid that would really be ice.
+- **Don't force a phase that isn't there.** `state_tp` picks the stable phase by itself. Pass `phase="liquid"` or `phase="vapor"` to follow one phase past the saturation line, as a metastable state. Where that phase no longer exists at all, the state is NaN.
 
 Units are molar SI, so enthalpy is in J/mol. Divide by `water.molar_mass`, in kg/mol, for J/kg.
 
@@ -114,15 +114,45 @@ from fugacio.sim import (
     steam_heating, steam_turbine,
 )
 
-steam_heating(2.5e6, pressure=STEAM_LEVELS["mp"]).mass_flow  # 1.250 kg/s
+steam_heating(2.5e6, p=STEAM_LEVELS["mp"]).mass_flow  # 1.250 kg/s
 cooling_water(3.2e6).mass_flow  # 51.05 kg/s
 steam_turbine(10.0, p_in=40e5, t_in=723.15, p_out=1e5).power / 1e6   # 6.097 MW
 condensate_flash_fraction(42e5, 5e5)                                 # 0.219
 ```
 
-`steam_turbine` assumes an isentropic efficiency of 0.75 unless you pass another. `STEAM_LEVELS` holds typical low, medium, and high header pressures: 5, 11, and 42 bar. The last line says that 22% of a high-pressure condensate turns to steam when you let it down to the low-pressure header.
+`STEAM_LEVELS` holds typical low, medium, and high header pressures: 5, 11, and 42 bar. The last line says that 22% of a high-pressure condensate turns to steam when you let it down to the low-pressure header.
 
-Use the `"iapws"` [property package](property-packages.md) to put steam through any unit in a flowsheet.
+`steam_turbine` assumes an isentropic `efficiency` of 0.75 unless you pass another. Its result also describes the exhaust, which can be wet:
+
+```python
+turbine = steam_turbine(10.0, p_in=40e5, t_in=723.15, p_out=10e3)
+turbine.power / 1e6      # 8.500 MW
+turbine.t_out            # 318.96 K
+turbine.q_out            # 0.957, the vapor fraction, or NaN with one phase
+turbine.h_out / 18.0153  # 2481.2 kJ/kg, from J/mol
+```
+
+## In a flowsheet
+
+A [property package](property-packages.md) puts a reference fluid through any unit. Use `"iapws"` for water, and `"reference"` for any of the others. This refrigeration cycle evaporates propane at 253 K and condenses it at 20 bar:
+
+```python
+import jax.numpy as jnp
+from fugacio.sim import Stream, compressor, heater, package_for, valve
+
+propane = package_for(("propane",), "reference")
+gas = Stream.from_fractions(
+    ("propane",), jnp.ones(1), flow=100.0, t=350.0, p=20e5,
+)
+liquid = heater(gas, vapor_fraction=0.0, model=propane).outlet
+cold = valve(liquid, 2.4452e5, model=propane)
+evaporator = heater(cold, vapor_fraction=1.0, model=propane)
+work = compressor(evaporator.outlet, 20e5, model=propane).work
+
+liquid.t                # 330.41 K
+evaporator.outlet.t     # 253.15 K
+evaporator.duty / work  # 1.457, the coefficient of performance
+```
 
 ## How it's checked
 

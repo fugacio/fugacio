@@ -80,3 +80,35 @@ def test_saft_residual_enthalpy_is_negative_for_a_liquid() -> None:
     # Attractive interactions dominate in the liquid: departure enthalpy < 0.
     assert out["residual_enthalpy_j_mol"] < 0.0
     assert 0.0 < out["compressibility_factor"] < 0.2
+
+
+@pytest.mark.parametrize(
+    ("component", "temperature", "pressure", "phase", "found"),
+    [
+        ("methane", 300.0, 1e5, "liquid", "supercritical"),
+        ("propane", 400.0, 1e5, "liquid", "supercritical"),
+        ("propane", 365.0, 1e5, "liquid", "vapor"),
+        ("methane", 100.0, 20e5, "vapor", "liquid"),
+    ],
+)
+@pytest.mark.parametrize("tool", ["saft_density", "saft_residual_enthalpy"])
+def test_saft_tools_reject_a_phase_that_does_not_exist(
+    tool: str, component: str, temperature: float, pressure: float, phase: str, found: str
+) -> None:
+    state = {"components": [component], "x": [1.0], "temperature": temperature}
+    with pytest.raises(ValueError, match=f"no {phase} at .* it's {found}"):
+        call_tool(tool, state | {"pressure": pressure, "phase": phase})
+    assert call_tool(tool, state | {"pressure": pressure})["phase"] == found
+
+
+def test_saft_density_flags_a_metastable_phase() -> None:
+    state = {"components": ["water"], "x": [1.0], "temperature": 400.0, "pressure": 1e5}
+    liquid = call_tool("saft_density", state | {"phase": "liquid"})
+    assert liquid["mass_density_kg_m3"] > 800.0 and "vapor is more stable" in liquid["note"]
+    assert call_tool("saft_density", state)["phase"] == "vapor"
+
+
+@pytest.mark.parametrize("x", [[0.5], [0.5, 0.5], [-1.0]])
+def test_saft_density_rejects_bad_fractions(x: list[float]) -> None:
+    with pytest.raises(ValueError, match="mole fractions"):
+        call_tool("saft_density", {"components": ["methane"], "x": x, "temperature": 300.0})

@@ -27,6 +27,8 @@ and friends when starting from ``(T, P)`` instead of ``(rho, T)``.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import jax
 import jax.numpy as jnp
 from jax import Array
@@ -38,7 +40,16 @@ ArrayLike = Array | float
 
 
 def pressure(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Pressure (Pa) at molar density ``rho`` (mol/m^3) and ``t`` (K)."""
+    """Pressure (Pa) at molar density ``rho`` (mol/m^3) and ``t`` (K).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Pressure (Pa).
+    """
     rho = jnp.asarray(rho, dtype=float)
     t = jnp.asarray(t, dtype=float)
     delta = rho / fluid.rho_reducing
@@ -52,84 +63,228 @@ def pressure(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
 
 
 def compressibility_factor(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Compressibility factor ``Z = P/(rho R T)``."""
+    """Compressibility factor ``Z = P/(rho R T)``.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Compressibility factor.
+    """
+    _a0, _a0_t, _ar, ar_d, _ar_t = first_derivatives(fluid, rho, t)
+    return 1.0 + jnp.asarray(rho, dtype=float) / fluid.rho_reducing * ar_d
+
+
+class PhaseProperties(NamedTuple):
+    """The properties of one phase that need only first derivatives of ``alpha``.
+
+    Attributes:
+        p: Pressure (Pa).
+        u: Molar internal energy (J/mol).
+        h: Molar enthalpy (J/mol).
+        s: Molar entropy (J/mol/K).
+        g: Molar Gibbs energy (J/mol).
+    """
+
+    p: Array
+    u: Array
+    h: Array
+    s: Array
+    g: Array
+
+
+def phase_properties(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> PhaseProperties:
+    """Evaluate ``alpha`` and its first derivatives once, for every property they give.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        The properties.
+    """
+    a0, a0_t, ar, ar_d, ar_t = first_derivatives(fluid, rho, t)
     rho = jnp.asarray(rho, dtype=float)
-    return pressure(fluid, rho, t) / (rho * fluid.gas_constant * jnp.asarray(t, dtype=float))
+    t = jnp.asarray(t, dtype=float)
+    delta = rho / fluid.rho_reducing
+    tau = fluid.t_reducing / t
+    rt = fluid.gas_constant * t
+    return PhaseProperties(
+        p=rho * rt * (1.0 + delta * ar_d),
+        u=rt * tau * (a0_t + ar_t),
+        h=rt * (1.0 + tau * (a0_t + ar_t) + delta * ar_d),
+        s=fluid.gas_constant * (tau * (a0_t + ar_t) - a0 - ar),
+        g=rt * (1.0 + a0 + ar + delta * ar_d),
+    )
 
 
 def internal_energy(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Molar internal energy (J/mol)."""
-    _a0, a0_t, _ar, _ar_d, ar_t = first_derivatives(fluid, rho, t)
-    t = jnp.asarray(t, dtype=float)
-    tau = fluid.t_reducing / t
-    return fluid.gas_constant * t * tau * (a0_t + ar_t)
+    """Molar internal energy (J/mol).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Internal energy (J/mol).
+    """
+    return phase_properties(fluid, rho, t).u
 
 
 def enthalpy(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Molar enthalpy (J/mol) on the fluid's published reference state."""
-    _a0, a0_t, _ar, ar_d, ar_t = first_derivatives(fluid, rho, t)
-    t = jnp.asarray(t, dtype=float)
-    delta = jnp.asarray(rho, dtype=float) / fluid.rho_reducing
-    tau = fluid.t_reducing / t
-    return fluid.gas_constant * t * (1.0 + tau * (a0_t + ar_t) + delta * ar_d)
+    """Molar enthalpy (J/mol) on the fluid's published reference state.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Enthalpy (J/mol).
+    """
+    return phase_properties(fluid, rho, t).h
 
 
 def entropy(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Molar entropy (J/mol/K) on the fluid's published reference state."""
-    a0, a0_t, ar, _ar_d, ar_t = first_derivatives(fluid, rho, t)
-    tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
-    return fluid.gas_constant * (tau * (a0_t + ar_t) - a0 - ar)
+    """Molar entropy (J/mol/K) on the fluid's published reference state.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Entropy (J/mol/K).
+    """
+    return phase_properties(fluid, rho, t).s
 
 
 def gibbs_energy(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Molar Gibbs energy (J/mol); equal in both phases at saturation."""
-    a0, _a0_t, ar, ar_d, _ar_t = first_derivatives(fluid, rho, t)
-    t = jnp.asarray(t, dtype=float)
-    delta = jnp.asarray(rho, dtype=float) / fluid.rho_reducing
-    return fluid.gas_constant * t * (1.0 + a0 + ar + delta * ar_d)
+    """Molar Gibbs energy (J/mol); equal in both phases at saturation.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Gibbs energy (J/mol).
+    """
+    return phase_properties(fluid, rho, t).g
 
 
 def helmholtz_energy(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Molar Helmholtz energy ``a = R T alpha`` (J/mol)."""
+    """Molar Helmholtz energy ``a = R T alpha`` (J/mol).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Helmholtz energy (J/mol).
+    """
     a0, _a0_t, ar, _ar_d, _ar_t = first_derivatives(fluid, rho, t)
     return fluid.gas_constant * jnp.asarray(t, dtype=float) * (a0 + ar)
 
 
-def isochoric_heat_capacity(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Molar isochoric heat capacity ``cv`` (J/mol/K)."""
-    d = alpha_derivatives(fluid, rho, t)
-    tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
-    return -fluid.gas_constant * tau**2 * (d.a0_tt + d.ar_tt)
+class CaloricProperties(NamedTuple):
+    """The properties of one phase that need second derivatives of ``alpha``.
+
+    Attributes:
+        cv: Molar isochoric heat capacity (J/mol/K).
+        cp: Molar isobaric heat capacity (J/mol/K).
+        w: Speed of sound (m/s).
+    """
+
+    cv: Array
+    cp: Array
+    w: Array
 
 
-def isobaric_heat_capacity(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Molar isobaric heat capacity ``cp`` (J/mol/K); diverges at the critical point."""
-    d = alpha_derivatives(fluid, rho, t)
-    delta = jnp.asarray(rho, dtype=float) / fluid.rho_reducing
-    tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
-    cv = -(tau**2) * (d.a0_tt + d.ar_tt)
-    numerator = (1.0 + delta * d.ar_d - delta * tau * d.ar_dt) ** 2
-    denominator = 1.0 + 2.0 * delta * d.ar_d + delta**2 * d.ar_dd
-    return fluid.gas_constant * (cv + numerator / denominator)
+def caloric_properties(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> CaloricProperties:
+    """Evaluate the second derivatives of ``alpha`` once, for the heat capacities and ``w``.
 
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
 
-def speed_of_sound(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Speed of sound (m/s)."""
+    Returns:
+        The properties.
+    """
     d = alpha_derivatives(fluid, rho, t)
     t = jnp.asarray(t, dtype=float)
     delta = jnp.asarray(rho, dtype=float) / fluid.rho_reducing
     tau = fluid.t_reducing / t
-    w_sq = (
-        1.0
-        + 2.0 * delta * d.ar_d
-        + delta**2 * d.ar_dd
-        - (1.0 + delta * d.ar_d - delta * tau * d.ar_dt) ** 2 / (tau**2 * (d.a0_tt + d.ar_tt))
+    cv = -(tau**2) * (d.a0_tt + d.ar_tt)
+    expansion = (1.0 + delta * d.ar_d - delta * tau * d.ar_dt) ** 2
+    stiffness = 1.0 + 2.0 * delta * d.ar_d + delta**2 * d.ar_dd
+    w_sq = stiffness + expansion / cv
+    return CaloricProperties(
+        cv=fluid.gas_constant * cv,
+        cp=fluid.gas_constant * (cv + expansion / stiffness),
+        w=jnp.sqrt(jnp.maximum(w_sq, 0.0) * fluid.gas_constant * t / fluid.molar_mass),
     )
-    return jnp.sqrt(jnp.maximum(w_sq, 0.0) * fluid.gas_constant * t / fluid.molar_mass)
+
+
+def isochoric_heat_capacity(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
+    """Molar isochoric heat capacity ``cv`` (J/mol/K).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Heat capacity (J/mol/K).
+    """
+    return caloric_properties(fluid, rho, t).cv
+
+
+def isobaric_heat_capacity(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
+    """Molar isobaric heat capacity ``cp`` (J/mol/K); diverges at the critical point.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Heat capacity (J/mol/K).
+    """
+    return caloric_properties(fluid, rho, t).cp
+
+
+def speed_of_sound(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
+    """Speed of sound (m/s).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Speed of sound (m/s).
+    """
+    return caloric_properties(fluid, rho, t).w
 
 
 def ln_fugacity_coefficient(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Log fugacity coefficient ``ln(phi) = ar + Z - 1 - ln(Z)`` of the pure fluid."""
+    """Log fugacity coefficient ``ln(phi) = ar + Z - 1 - ln(Z)`` of the pure fluid.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        ``ln phi``.
+    """
     rho = jnp.asarray(rho, dtype=float)
     t = jnp.asarray(t, dtype=float)
     delta = rho / fluid.rho_reducing
@@ -144,26 +299,53 @@ def ln_fugacity_coefficient(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike)
 
 
 def fugacity(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Fugacity ``f = phi * P`` (Pa) of the pure fluid."""
+    """Fugacity ``f = phi * P`` (Pa) of the pure fluid.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Fugacity (Pa).
+    """
     return jnp.exp(ln_fugacity_coefficient(fluid, rho, t)) * pressure(fluid, rho, t)
 
 
 def joule_thomson(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Joule-Thomson coefficient ``(dT/dP)_h`` (K/Pa)."""
+    """Joule-Thomson coefficient ``(dT/dP)_h`` (K/Pa).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Coefficient (K/Pa).
+    """
     d = alpha_derivatives(fluid, rho, t)
-    rho = jnp.asarray(rho, dtype=float)
-    delta = rho / fluid.rho_reducing
+    delta = jnp.asarray(rho, dtype=float) / fluid.rho_reducing
     tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
     a = 1.0 + delta * d.ar_d - delta * tau * d.ar_dt
-    numerator = -(delta * d.ar_d + delta**2 * d.ar_dd + delta * tau * d.ar_dt)
+    # Over delta, so that the ideal-gas limit is finite.
+    numerator = -(d.ar_d + delta * d.ar_dd + tau * d.ar_dt)
     denominator = a**2 - tau**2 * (d.a0_tt + d.ar_tt) * (
         1.0 + 2.0 * delta * d.ar_d + delta**2 * d.ar_dd
     )
-    return numerator / denominator / (fluid.gas_constant * rho)
+    return numerator / denominator / (fluid.gas_constant * fluid.rho_reducing)
 
 
 def isothermal_compressibility(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Isothermal compressibility ``kappa_T = -(dV/dP)_T / V`` (1/Pa)."""
+    """Isothermal compressibility ``kappa_T = -(dV/dP)_T / V`` (1/Pa).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Compressibility (1/Pa).
+    """
     d = alpha_derivatives(fluid, rho, t)
     rho = jnp.asarray(rho, dtype=float)
     delta = rho / fluid.rho_reducing
@@ -172,7 +354,16 @@ def isothermal_compressibility(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLi
 
 
 def isobaric_expansivity(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Array:
-    """Volumetric thermal expansion coefficient ``alpha_V = (dV/dT)_P / V`` (1/K)."""
+    """Volumetric thermal expansion coefficient ``alpha_V = (dV/dT)_P / V`` (1/K).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        Expansion coefficient (1/K).
+    """
     d = alpha_derivatives(fluid, rho, t)
     t = jnp.asarray(t, dtype=float)
     delta = jnp.asarray(rho, dtype=float) / fluid.rho_reducing
@@ -183,7 +374,15 @@ def isobaric_expansivity(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) ->
 
 
 def second_virial(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
-    """Second virial coefficient ``B(T) = ar_d(delta -> 0) / rho_reducing`` (m^3/mol)."""
+    """Second virial coefficient ``B(T) = ar_d(delta -> 0) / rho_reducing`` (m^3/mol).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+
+    Returns:
+        Coefficient (m^3/mol).
+    """
     tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
 
     def ar(d: Array) -> Array:
@@ -199,6 +398,13 @@ def third_virial(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
     second power-rule derivative of the ``d = 1`` terms is the indeterminate
     ``0 * delta**-1`` at the origin, which autodiff cannot cancel symbolically.
     The offset changes the result by O(1e-12).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+
+    Returns:
+        Coefficient (m^6/mol^2).
     """
     tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
 
@@ -209,6 +415,9 @@ def third_virial(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
 
 
 __all__ = [
+    "CaloricProperties",
+    "PhaseProperties",
+    "caloric_properties",
     "compressibility_factor",
     "enthalpy",
     "entropy",
@@ -222,6 +431,7 @@ __all__ = [
     "isothermal_compressibility",
     "joule_thomson",
     "ln_fugacity_coefficient",
+    "phase_properties",
     "pressure",
     "second_virial",
     "speed_of_sound",

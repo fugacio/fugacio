@@ -5,7 +5,7 @@ time dimension while keeping everything end-to-end differentiable:
 
 * `integrate`: the ODE integration core: a fixed
   output-grid `odeint` (explicit and stiff implicit steppers, differentiable
-  in both modes) and an adaptive `integrate` with a continuous-adjoint
+  in both modes) and an adaptive `integrate` with a discrete-adjoint
   ``custom_vjp``;
 * `units`: dynamic unit operations carried as ODEs in
   conserved holdups (buffer/level tanks, mixing tanks, dynamic CSTR, dynamic
@@ -24,12 +24,12 @@ from __future__ import annotations
 from fugacio.sim.dynamics.flowsheet import (
     DynamicFlowsheet,
     DynamicResult,
-    simulate,
 )
 from fugacio.sim.dynamics.integrate import (
     FIXED_METHODS,
     IMPLICIT_METHODS,
     ODEResult,
+    StepSizeWarning,
     integrate,
     odeint,
     odeint_final,
@@ -65,12 +65,12 @@ __all__ = [
     "MixingTank",
     "ODEResult",
     "OptimalControlResult",
+    "StepSizeWarning",
     "ThermalMass",
     "estimate_dynamics",
     "integrate",
     "odeint",
     "odeint_final",
     "optimal_control",
-    "simulate",
     "tune_pid",
 ]

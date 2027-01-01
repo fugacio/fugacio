@@ -58,7 +58,7 @@ def flash_sweep() -> None:
 
     fig = Figure(
         560,
-        330,
+        344,
         label="Vapor flow from a flash drum against drum temperature, with a tangent line whose "
         "slope is the exact derivative computed by jax.grad.",
     )
@@ -99,7 +99,7 @@ def txy() -> None:
     az = azeotrope_temperature(pkg, 101325.0)
     x, t = np.asarray(d.x1), np.asarray(d.t)
     fig = Figure(
-        560, 350, label="Temperature-composition diagram for ethanol and water at 1 atm with NRTL."
+        560, 364, label="Temperature-composition diagram for ethanol and water at 1 atm with NRTL."
     )
     ax = fig.panel(
         (44, 40, 496, 252),
@@ -119,8 +119,8 @@ def txy() -> None:
     ax.line(grid, bubble, "liquid", name="Bubble point", unit="K")
     xa, ta = float(az.x1), float(az.t)
     ax.dot(xa, ta, "ink")
-    ax.note(xa, ta, f"Azeotrope: {xa:.3f} ethanol, {ta:.2f} K", dy=-62, anchor="end", dx=16)
-    ax.note(0.215, 361.4, "Vapor and liquid", anchor="middle")
+    ax.note(xa, ta, f"{xa:.3f} ethanol, {ta:.2f} K", dy=-58, anchor="end", dx=59)
+    ax.note(0.25, 360.6, "Two phases", anchor="middle")
     ax.note(0.7, 366, "Vapor", cls="strong halo", anchor="middle")
     ax.note(0.12, 352.6, "Liquid", cls="strong halo", anchor="middle")
     save(
@@ -208,7 +208,7 @@ def ts_diagram() -> None:
     sl = np.array([float(s.s_liquid) for s in sat]) * per_kg
     sv = np.array([float(s.s_vapor) for s in sat]) * per_kg
 
-    fig = Figure(560, 380, label="Temperature-entropy diagram for water with a turbine expansion.")
+    fig = Figure(560, 394, label="Temperature-entropy diagram for water with a turbine expansion.")
     ax = fig.panel(
         (44, 40, 496, 282),
         xlim=(0, 9),
@@ -282,9 +282,9 @@ def ammonia() -> None:
     rxn = Reaction.parse("nitrogen + 3 hydrogen = 2 ammonia", comps)
     feed = jnp.array([1.0, 3.0, 0.0])
     ts = np.linspace(550, 900, 71)
-    fig = Figure(560, 330, label="Equilibrium ammonia mole fraction against temperature.")
+    fig = Figure(560, 344, label="Equilibrium ammonia mole fraction against temperature.")
     ax = fig.panel(
-        (44, 40, 440, 232),
+        (44, 40, 412, 232),
         xlim=(550, 900),
         ylim=(0, 0.8),
         xlabel="Temperature, K",
@@ -296,7 +296,7 @@ def ammonia() -> None:
     for bar, cls in ((300, "vapor"), (100, "liquid"), (20, "third")):
         y = [float(solve(float(t), bar * 1e5)) for t in ts]
         ax.line(ts, y, cls, name=f"{bar} bar", digits=3)
-        ax.note(900, y[-1], f"{bar} bar", dx=8, dy={300: 2, 100: 3, 20: 13}[bar], cls="strong")
+        ax.note(900, y[-1], f"{bar} bar", dx=8, dy={300: -2, 100: 6, 20: 16}[bar], cls="strong")
     save(
         fig,
         "ammonia",
@@ -321,7 +321,7 @@ def column_profile() -> None:
     stages = np.arange(1, 13)
     x = np.asarray(col.x)[:, 0]
     y = np.asarray(col.y)[:, 0]
-    fig = Figure(560, 380, label="Stage profiles of a benzene and toluene column.")
+    fig = Figure(560, 394, label="Stage profiles of a benzene and toluene column.")
     ticks = [1, 3, 6, 9, 12]
     left = fig.panel(
         (44, 40, 230, 282),
@@ -370,16 +370,16 @@ def column_profile() -> None:
 
 @figure
 def pinch() -> None:
-    from fugacio.sim import composite_curves, make_stream
+    from fugacio.sim import composite_curves, make_heat_stream
 
     streams = [
-        make_stream(20.0, 135.0, cp=2.0, name="C1"),
-        make_stream(170.0, 60.0, cp=3.0, name="H1"),
-        make_stream(80.0, 140.0, cp=4.0, name="C2"),
-        make_stream(150.0, 30.0, cp=1.5, name="H2"),
+        make_heat_stream(20.0, 135.0, cp=2.0, name="C1"),
+        make_heat_stream(170.0, 60.0, cp=3.0, name="H1"),
+        make_heat_stream(80.0, 140.0, cp=4.0, name="C2"),
+        make_heat_stream(150.0, 30.0, cp=1.5, name="H2"),
     ]
     cc = composite_curves(streams, dt_min=10.0)
-    fig = Figure(560, 350, label="Hot and cold composite curves with a ten degree pinch.")
+    fig = Figure(560, 364, label="Hot and cold composite curves with a ten degree pinch.")
     ax = fig.panel(
         (44, 40, 496, 252),
         xlim=(0, 560),
@@ -405,9 +405,9 @@ def pinch() -> None:
         cls="strong halo",
     )
     ax.note(70, 8, "60 W to cooling", cls="halo")
-    ax.note(556, 104, "20 W from heating", cls="halo", anchor="end")
+    ax.note(556, 172, "20 W from heating", cls="halo", anchor="end", dy=-8)
     ax.note(330, 124, "Hot streams", dx=-4, dy=-14, anchor="end", cls="strong halo")
-    ax.note(330, 86, "Cold streams", cls="strong halo")
+    ax.note(360, 86, "Cold streams", cls="strong halo")
     save(
         fig,
         "pinch",
@@ -419,22 +419,22 @@ def pinch() -> None:
 
 @figure
 def supertarget_cost() -> None:
-    from fugacio.sim import make_stream, optimal_dt_min, supertarget
+    from fugacio.sim import make_heat_stream, optimal_dt_min, supertarget
 
     streams = [
-        make_stream(20.0, 135.0, cp=2.0, name="C1"),
-        make_stream(170.0, 60.0, cp=3.0, name="H1"),
-        make_stream(80.0, 140.0, cp=4.0, name="C2"),
-        make_stream(150.0, 30.0, cp=1.5, name="H2"),
+        make_heat_stream(20.0, 135.0, cp=2.0, name="C1"),
+        make_heat_stream(170.0, 60.0, cp=3.0, name="H1"),
+        make_heat_stream(80.0, 140.0, cp=4.0, name="C2"),
+        make_heat_stream(150.0, 30.0, cp=1.5, name="H2"),
     ]
     dts = np.linspace(1.5, 40.0, 155)
     curve = supertarget(streams, jnp.asarray(dts))
     opt = optimal_dt_min(streams, bounds=(1.0, 40.0))
     tac = np.asarray(curve.total_annual_cost)
     utility = np.asarray(curve.utility_cost)
-    fig = Figure(560, 330, label="Total annual cost against the minimum approach temperature.")
+    fig = Figure(560, 344, label="Total annual cost against the minimum approach temperature.")
     ax = fig.panel(
-        (44, 40, 440, 232),
+        (44, 40, 412, 232),
         xlim=(0, 40),
         ylim=(0, 150),
         xlabel="Minimum approach temperature, K",
@@ -472,7 +472,7 @@ def pid_step() -> None:
     model = FOPDTModel(gain=jnp.asarray(2.0), tau=jnp.asarray(5.0), dead_time=jnp.asarray(1.5))
     ts = jnp.linspace(0.0, 30.0, 301)
     lags = 12
-    fig = Figure(560, 330, label="Closed-loop step responses for three PI tuning rules.")
+    fig = Figure(560, 344, label="Closed-loop step responses for three PI tuning rules.")
     ax = fig.panel(
         (44, 40, 496, 232),
         xlim=(0, 30),
@@ -553,7 +553,7 @@ def mpc_step() -> None:
     y = np.asarray(loop.outputs)[:, 0]
     u = np.asarray(loop.inputs)[:, 0]
     ty = np.arange(len(y)) * dt
-    fig = Figure(560, 400, label="Closed-loop MPC response with a saturated input.")
+    fig = Figure(560, 426, label="Closed-loop MPC response with a saturated input.")
     top = fig.panel(
         (44, 40, 496, 130),
         xlim=(0, 6),
@@ -567,7 +567,7 @@ def mpc_step() -> None:
     top.line(ty, y, "liquid", name="Position", digits=2)
     top.note(6, 1.0, "Setpoint", dy=18, anchor="end")
     low = fig.panel(
-        (44, 228, 496, 124),
+        (44, 240, 496, 124),
         xlim=(0, 6),
         ylim=(-1.2, 1.2),
         xlabel="Time, s",
@@ -612,7 +612,7 @@ def holdout() -> None:
         return np.array(meas) / 1e3, np.array(pred) / 1e3
 
     print("   ", {k: v for k, v in report.items() if "rmse" in str(k)})
-    fig = Figure(560, 400, label="Predicted against measured pressure for ethanol and water.")
+    fig = Figure(560, 414, label="Predicted against measured pressure for ethanol and water.")
     lo, hi = 10.0, 1200.0
 
     def log(v: np.ndarray | float) -> np.ndarray | float:
@@ -620,7 +620,7 @@ def holdout() -> None:
 
     ticks = [10, 30, 100, 300, 1000]
     ax = fig.panel(
-        (52, 40, 488, 302),
+        (60, 40, 480, 302),
         xlim=(log(lo), log(hi)),
         ylim=(log(lo), log(hi)),
         xlabel="Measured pressure, kPa",
@@ -669,7 +669,7 @@ def jt_sweep() -> None:
     rec = 100 * np.array([float(b) for _, b in rows])
     k = int(np.argmin(abs(bars - 25)))
     print("   ", t[k], rec[k])
-    fig = Figure(560, 300, label="Separator temperature and butane recovery against pressure.")
+    fig = Figure(560, 314, label="Separator temperature and butane recovery against pressure.")
     left = fig.panel(
         (44, 40, 216, 202),
         xlim=(15, 60),
@@ -715,7 +715,7 @@ def design_spec() -> None:
     v = np.array([float(run(float(t))) for t in ts])
     hit = float(np.interp(40.0, v, ts))
     print("   ", hit)
-    fig = Figure(560, 300, label="Vapor flow against drum temperature with a 40 mol/s target.")
+    fig = Figure(560, 314, label="Vapor flow against drum temperature with a 40 mol/s target.")
     ax = fig.panel(
         (44, 40, 496, 202),
         xlim=(300, 360),
@@ -728,7 +728,7 @@ def design_spec() -> None:
     ax.note(300, 40, "Setpoint: 40 mol/s", dx=4, dy=-8)
     ax.line(ts, v, "vapor", name="Vapor flow", unit="mol/s")
     ax.dot(hit, 40.0, "ink")
-    ax.note(hit, 40, f"{hit:.1f} K", dx=12, dy=16, cls="strong halo")
+    ax.note(hit, 40, f"{hit:.1f} K", dx=12, dy=26, cls="strong halo")
     save(
         fig,
         "design-spec",
@@ -738,20 +738,20 @@ def design_spec() -> None:
 
 @figure
 def stack() -> None:
-    fig = Diagram(560, 250, label="Fugacio's three packages, stacked in dependency order.")
+    fig = Diagram(560, 266, label="Fugacio's three packages, stacked in dependency order.")
     rows = (
         ("fugacio.copilot", "Tools, agent loops, and reports for a language model", "third"),
         ("fugacio.sim", "Streams, units, flowsheets, design, dynamics, and control", "liquid"),
         ("fugacio.thermo", "Properties, phase equilibrium, reactions, and regression", "vapor"),
     )
     for k, (name, what, cls) in enumerate(rows):
-        y = 16 + k * 78
-        fig.add(f'<rect class="area {cls}" x="0" y="{y}" width="560" height="58" rx="4"/>')
-        fig.add(f'<path class="line {cls}" d="M0 {y + 4}v50"/>')
-        fig.text(18, y + 25, name, "strong")
-        fig.text(18, y + 44, what)
+        y = 8 + k * 88
+        fig.add(f'<rect class="area {cls}" x="0" y="{y}" width="560" height="68" rx="4"/>')
+        fig.add(f'<path class="line {cls}" d="M0 {y + 4}v60"/>')
+        fig.text(18, y + 27, name, "strong")
+        fig.text(18, y + 52, what)
         if k < 2:
-            fig.pipe([(530, y + 58), (530, y + 77)])
+            fig.pipe([(530, y + 68), (530, y + 87)])
     save(fig, "stack", "Each package imports only the ones below it, and CI enforces the order.")
 
 
@@ -763,27 +763,27 @@ def pfd_recycle() -> None:
     fig.pipe([(6, 97), (83, 97)])
     fig.pipe([(110, 90), (190, 90)])
     fig.pipe([(210, 48), (210, 18), (548, 18)], "vapor")
-    fig.pipe([(210, 132), (210, 200), (350, 200)], "liquid")
-    fig.pipe([(370, 158), (370, 90), (311, 90)], "vapor")
-    fig.pipe([(289, 90), (262, 90), (262, 262), (52, 262), (52, 83), (83, 83)], "vapor", tear=True)
-    fig.pipe([(370, 242), (370, 276), (548, 276)], "liquid")
+    fig.pipe([(210, 132), (210, 200), (390, 200)], "liquid")
+    fig.pipe([(410, 158), (410, 90), (341, 90)], "vapor")
+    fig.pipe([(319, 90), (250, 90), (250, 262), (52, 262), (52, 83), (83, 83)], "vapor", tear=True)
+    fig.pipe([(410, 242), (410, 276), (548, 276)], "liquid")
     fig.mixer(97, 90)
     fig.drum(210, 90)
     fig.level(210, 104)
-    fig.drum(370, 200)
-    fig.level(370, 214)
-    fig.compressor(300, 90)
+    fig.drum(410, 200)
+    fig.level(410, 214)
+    fig.compressor(330, 90)
     fig.text(6, 122, "feed", "strong")
     fig.text(97, 124, "mixer", "", "middle")
-    fig.text(172, 146, "hp_drum", "", "middle")
-    fig.text(300, 62, "compressor", "", "middle")
-    fig.text(400, 196, "lp_drum")
-    fig.text(400, 213, "at p_low")
-    fig.text(500, 38, "gas", "strong")
-    fig.text(384, 124, "flash_gas", "strong")
-    fig.text(282, 192, "hp_liquid", "strong")
-    fig.text(66, 254, "recycle, the tear stream", "strong")
-    fig.text(484, 268, "product", "strong")
+    fig.text(198, 156, "hp_drum", "", "end")
+    fig.text(330, 62, "compressor", "", "middle")
+    fig.text(440, 192, "lp_drum")
+    fig.text(440, 216, "at p_low")
+    fig.text(548, 42, "gas", "strong", "end")
+    fig.text(422, 124, "flash_gas", "strong")
+    fig.text(264, 224, "hp_liquid", "strong")
+    fig.text(66, 254, "recycle (tear)", "strong")
+    fig.text(548, 266, "product", "strong", "end")
     save(
         fig,
         "pfd-recycle",
@@ -809,12 +809,12 @@ def pfd_depropanizer() -> None:
     fig.exchanger(415, 306)
     fig.column(310, 170, h=190, trays=8)
     fig.text(6, 160, "feed", "strong")
-    fig.text(128, 142, "economizer", "", "end")
+    fig.text(138, 214, "economizer", "", "end")
     fig.text(178, 160, "preheated", "strong")
     fig.text(440, 40, "condenser")
     fig.text(440, 326, "reboiler")
-    fig.text(478, 70, "distillate", "strong")
-    fig.text(508, 244, "bottoms", "strong")
+    fig.text(548, 70, "distillate", "strong", "end")
+    fig.text(490, 228, "bottoms", "strong", "end")
     fig.text(6, 88, "bottoms_cooled", "strong")
     save(
         fig,
@@ -829,18 +829,19 @@ def pfd_jt() -> None:
     fig = Diagram(560, 190, label="A Joule-Thomson valve followed by an adiabatic drum.")
     fig.pipe([(6, 98), (147, 98)])
     fig.pipe([(173, 98), (330, 98)])
-    fig.pipe([(350, 56), (350, 24), (548, 24)], "vapor")
+    fig.pipe([(350, 56), (350, 28), (548, 28)], "vapor")
     fig.pipe([(350, 140), (350, 172), (548, 172)], "liquid")
     fig.valve(160, 98)
     fig.drum(350, 98)
     fig.level(350, 112)
     fig.text(6, 88, "feed", "strong")
-    fig.text(6, 118, "90 bar, 295 K")
-    fig.text(160, 128, "jt_valve", "", "middle")
-    fig.text(200, 88, "letdown", "strong")
-    fig.text(200, 118, "25 bar")
-    fig.text(384, 102, "separator, zero duty")
-    fig.text(384, 16, "gas", "strong")
+    fig.text(6, 122, "90 bar, 295 K")
+    fig.text(160, 72, "jt_valve", "", "middle")
+    fig.text(214, 88, "letdown", "strong")
+    fig.text(214, 122, "25 bar")
+    fig.text(384, 92, "separator")
+    fig.text(384, 116, "zero duty")
+    fig.text(384, 20, "gas", "strong")
     fig.text(384, 164, "condensate", "strong")
     save(fig, "pfd-jt")
 

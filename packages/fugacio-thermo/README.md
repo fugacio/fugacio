@@ -26,8 +26,7 @@ solve are nonfinite.
   (`VDW`, `RK`, `SRK`, `PR`), with mixing rules, a differentiable compressibility
   solver, fugacity coefficients (`ln_phi_mixture`, `ln_phi_pure`), and molar
   volume.
-- **Residual properties**: departure functions (`residual_enthalpy`,
-  `residual_entropy`, `residual_gibbs`, `residual_cp`, `residual_properties`)
+- **Residual properties**: departure functions (`residual_properties`, `residual_cp`)
   on the cubic equations of state.
 - **Property packages** (`PropertyPackage`, `cubic_package`, `gamma_phi_package`,
   `saft_package`, `helmholtz_package`): the one model type, an object that owns
@@ -56,8 +55,9 @@ solve are nonfinite.
   equilibrium routines `flash_pt_saft`, `bubble_pressure_saft`,
   `dew_pressure_saft`, and `psat_saft` (each with a `_with_info` form), and
   differentiable parameter regression (`fit_saft_pure`, `fit_saft_kij`).
-- **Reference state**: pure-liquid reference fugacity (`liquid_reference_fugacity`),
-  the `poynting_factor`, saturation fugacity coefficient, and `henry_constant`.
+- **Reference state**: pure-liquid reference fugacity (`ln_liquid_reference_fugacity`),
+  the `poynting_factor`, saturation fugacity coefficient, and
+  `henry_constant` for 14 gases dissolved in water.
 - **EOS phase equilibrium**: `rachford_rice`, `flash_pt`, `psat_eos`,
   `bubble_pressure_eos`, and `dew_pressure_eos`, each with a `_with_info` form.
 - **Non-ideal (gamma-phi) VLE**: `flash_pt_gamma`, `bubble_pressure_gamma`,
@@ -118,9 +118,10 @@ dbeta_dP(20e5)
 
 ```python
 import jax.numpy as jnp
-from fugacio.thermo import bubble_pressure_gamma, component_arrays, nrtl
+from fugacio.thermo import bubble_pressure_gamma, component_arrays, nrtl, vapor_pressures_for
 
-arr = component_arrays(["ethanol", "water"])
+names = ["ethanol", "water"]
+arr = component_arrays(names)
 # NRTL with 1/T interaction coefficients (K); alpha = 0.3.
 model = nrtl(
     a=jnp.zeros((2, 2)),
@@ -128,7 +129,8 @@ model = nrtl(
     alpha=jnp.array([[0.0, 0.3], [0.3, 0.0]]),
 )
 P, y = bubble_pressure_gamma(model, 350.0, jnp.array([0.3, 0.7]),
-                             arr["tc"], arr["pc"], arr["omega"])
+                             arr["tc"], arr["pc"], arr["omega"],
+                             vapor_pressure=vapor_pressures_for(names))
 # P, y are differentiable w.r.t. T, x, *and* the NRTL parameters.
 ```
 

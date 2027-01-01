@@ -131,6 +131,7 @@ _TOOL_GROUPS = (
             "vle_diagram",
             "find_azeotrope",
             "liquid_liquid_split",
+            "decanter",
             "three_phase_flash",
             "residue_curve_map",
             "solvent_screening",
@@ -249,27 +250,6 @@ def _tool_count() -> str:
     return str(len(default_registry()))
 
 
-#: What to write for each setting that isn't a single number with a unit.
-_STRUCTURED = {
-    "condenser": '`"total"` (the default), `"partial"`, or `null`',
-    "feed_stages": "A list with a stage number for each inlet",
-    "flow": '`"counter"` (the default) or `"co"`',
-    "fractions": "A list with a fraction for each outlet",
-    "key": "The name of the reactant that `conversion` refers to",
-    "n_stages": "A whole number from 2 to 500",
-    "nu": "A list with a stoichiometric coefficient for each component",
-    "reaction_set": "The name of a set under `reaction_sets`",
-    "reaction_volumes": "A list with a volume for each stage",
-    "reboiler": '`"kettle"` (the default) or `null`',
-    "side_draws": "A list of [side draws](#side-draws-and-stage-duties)",
-    "specs": "A list of [column specifications](#column-specifications)",
-    "split_to_top": "A list with a fraction for each component",
-    "stage_duties": "A list of [stage duties](#side-draws-and-stage-duties)",
-    "steps": "A whole number from 1 to 4,096; 64 by default",
-    "zones": "A whole number from 1 to 100; 1 by default",
-}
-
-
 def _case_units() -> str:
     from fugacio.sim.cases.quantities import UNITS
     from fugacio.sim.cases.registry import registry_schema
@@ -290,7 +270,7 @@ def _case_units() -> str:
         for setting in kind["settings"]:
             scalar = kind["scalar_settings"].get(setting)
             if scalar is None:
-                unit, limits = _STRUCTURED[setting], ""
+                unit, limits = kind["structural_settings"][setting], ""
             else:
                 dimension = tuple(scalar["si_dimension"])
                 unit = "Dimensionless" if not any(dimension) else si.get(dimension, "")
@@ -298,7 +278,9 @@ def _case_units() -> str:
                     unit = "delta_K"
                 unit = unit if unit == "Dimensionless" else f"`{unit}`"
                 lo, hi = scalar["lower_si"], scalar["upper_si"]
-                if lo is not None and hi is not None:
+                if scalar["positive"] and hi is not None:
+                    limits = f"Above 0, at most {hi:g}"
+                elif lo is not None and hi is not None:
                     limits = f"{lo:g} to {hi:g}"
                 elif lo is not None:
                     limits = f"At least {lo:g}"
@@ -310,6 +292,8 @@ def _case_units() -> str:
                 need = "Required"
             elif setting in one_of:
                 need = "Exactly one of these"
+            elif any(setting in group for group in kind["alternatives"]):
+                need = "In one of the ways above"
             elif scalar and scalar["default_si"] is not None:
                 need = f"Defaults to {scalar['default_si']:g}"
             else:
@@ -379,43 +363,6 @@ def _cli_parser() -> argparse.ArgumentParser:
     raise RuntimeError("the CLI no longer builds its parser in main()")
 
 
-_CLI_ABOUT = {
-    "example": "Export a built-in case as JSON.",
-    "registry": "Print every unit kind a case can use, with its ports and settings.",
-    "validate": "Check a case and its property package without solving it.",
-    "diagnose": "Report the process structure (partitions, tears, and matrix sizes) without "
-    "solving it.",
-    "run": "Solve a case, audit it, and save the run.",
-    "sweep": "Run a case at every point of a parameter grid.",
-    "optimize": "Minimize or maximize a metric over bounded parameters.",
-    "sensitivities": "Differentiate metrics with respect to parameters, and check the result "
-    "against finite differences.",
-    "profile": "Record timings and peak memory for a run and its derivatives.",
-    "inspect": "Verify a saved artifact's hash and print it.",
-    "compare": "Compare two saved runs, metric by metric.",
-    "replay": "Run a saved case again with its recorded settings.",
-}
-
-_CLI_OPTIONS = {
-    "--backend": "How to solve the flowsheet: unit by unit, or as one system of equations.",
-    "--column-solver": "The linear solver inside rigorous columns.",
-    "--plant-solver": "The linear solver for the process Jacobian.",
-    "--recycle-method": "The method that converges recycle loops.",
-    "--overrides": "A JSON file of parameter values for this run.",
-    "--workspace": "The directory that stores runs and studies.",
-    "--jax-cache": "Keep compiled kernels in this directory. The `FUGACIO_JAX_CACHE` environment "
-    "variable sets the default.",
-    "--report": "Also write a report in Markdown to this file.",
-    "--output": "Also write the result as JSON to this file.",
-    "name": "The example to export.",
-    "output": "The file to write.",
-    "artifact_id": "The ID printed when the artifact was saved.",
-    "baseline_id": "The run to compare against.",
-    "candidate_id": "The run to compare.",
-    "run_id": "The run to repeat.",
-}
-
-
 def _or(names: list[str]) -> str:
     quoted = [f"`{name}`" for name in names]
     if len(quoted) < 3:
@@ -423,12 +370,18 @@ def _or(names: list[str]) -> str:
     return ", ".join(quoted[:-1]) + f", or {quoted[-1]}"
 
 
+def _sentence(help_text: str | None, subject: str) -> str:
+    """Turn a line of the command's own help into a sentence."""
+    if not help_text:
+        raise ValueError(f"{subject} has no help text in fugacio.sim.cases.cli")
+    text = re.sub(r"\b[A-Z]+(?:_[A-Z]+)+\b", r"`\g<0>`", help_text)
+    return f"{text[0].upper()}{text[1:]}."
+
+
 def _cli_row(action: argparse.Action) -> list[str]:
     flag = action.option_strings[0] if action.option_strings else ""
     label = flag or action.dest
-    switch = flag and action.nargs == 0  # such as --report, which `run` gives a file
-    about = (not switch and _CLI_OPTIONS.get(label)) or f"{(action.help or '').rstrip('.')}."
-    about = about[0].upper() + about[1:]
+    about = _sentence(action.help, label)
     if action.choices:
         about += f" Choose {_or(list(action.choices))}."
     if flag and isinstance(action.default, str):
@@ -439,17 +392,10 @@ def _cli_row(action: argparse.Action) -> list[str]:
 def _cli() -> str:
     parser = _cli_parser()
     sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
-    missing = set(sub.choices) ^ set(_CLI_ABOUT)
-    if missing:
-        raise ValueError(f"describe these commands in scripts/docs_hooks.py: {sorted(missing)}")
+    summaries = {a.dest: _sentence(a.help, a.dest) for a in sub._choices_actions}
     actions = {
         name: [a for a in command._actions if not isinstance(a, argparse._HelpAction)]
         for name, command in sub.choices.items()
-    }
-    # The studies declare --overrides but always reject it (issue 30).
-    actions = {
-        name: [a for a in found if name == "run" or "--overrides" not in a.option_strings]
-        for name, found in actions.items()
     }
     used: dict[str, list[argparse.Action]] = {}
     for action in (a for found in actions.values() for a in found if a.option_strings):
@@ -469,7 +415,7 @@ def _cli() -> str:
             for a in found
             if a.dest not in {"case", "request"} and not set(a.option_strings) & set(shared)
         ]
-        text = f"### `{name}`\n\n{_CLI_ABOUT[name]}\n\n```bash\n{usage}\n```\n\n"
+        text = f"### `{name}`\n\n{summaries[name]}\n\n```bash\n{usage}\n```\n\n"
         if rows:
             text += _table(["Argument", "Meaning"], rows) + "\n\n"
         common = [flag for flag in flags if flag in shared]

@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
-from functools import cache, partial
+from functools import cache, lru_cache, partial
 
 import jax
 import jax.numpy as jnp
@@ -63,70 +63,131 @@ from fugacio.thermo import (
     liquid_density as _liquid_density,
 )
 from fugacio.thermo import (
+    liquid_mixture_surface_tension as _surface_tension,
+)
+from fugacio.thermo import (
     liquid_mixture_thermal_conductivity as _liquid_k,
 )
 from fugacio.thermo import (
     liquid_mixture_viscosity as _liquid_mu,
 )
-from fugacio.thermo import (
-    mixture_surface_tension as _surface_tension,
-)
+from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo.data import kij_from_database
+from fugacio.thermo.ideal import CpCoeffs
+from fugacio.thermo.package import phase_average
 
 ArrayLike = Array | float
-CpCoeffs = tuple[Array, Array, Array, Array, Array]
 
-#: What a unit accepts as its thermodynamic method: a property package, or
-#: ``None`` for the Peng-Robinson default over the stream's components.
-Model = PropertyPackage | None
+#: What a unit accepts as its thermodynamic method: a property package, the name of a
+#: method, which `package_for` turns into one with its default options, or ``None`` for
+#: Peng-Robinson.
+Model = PropertyPackage | str | None
 
 
 @cache
-def _resolve(components: tuple[str, ...]) -> tuple[Array, Array, Array, Array, CpCoeffs]:
-    """Resolve component names to ``(tc, pc, omega, mw, cp)`` array constants (cached)."""
+def _resolve(
+    components: tuple[str, ...],
+) -> tuple[Array, Array, Array, Array, CpCoeffs | None]:
+    """Resolve component names to ``(tc, pc, omega, mw, cp)`` array constants (cached).
+
+    ``cp`` is ``None`` if the database lacks the heat capacity of any of them.
+    """
     # The first lookup may happen while a flowsheet is being traced. Keep
     # cached constants concrete so no tracer escapes into later evaluations.
     with jax.ensure_compile_time_eval():
         arr = component_arrays(list(components))
-        cp = ideal_gas_coeffs([get(c) for c in components])
+        records = [get(c) for c in components]
+        known = all(record.cp_ig is not None for record in records)
+        cp = ideal_gas_coeffs(records) if known else None
         return arr["tc"], arr["pc"], arr["omega"], arr["mw"], cp
 
 
-def default_package(
-    components: Sequence[str], *, eos: CubicEOS = PR, kij: Array | None = None
-) -> CubicPackage:
-    """The cubic-EOS package a stream falls back to when no ``model`` is given."""
-    from fugacio.thermo.provenance import database_evidence
+_CUBIC_METHODS = {
+    "Peng-Robinson": "pr",
+    "Soave-Redlich-Kwong": "srk",
+    "Redlich-Kwong": "rk",
+    "van der Waals": "vdw",
+}
 
+
+def default_package(
+    components: Sequence[str],
+    *,
+    eos: CubicEOS = PR,
+    kij: Array | None = None,
+    use_database_kij: bool | None = None,
+) -> CubicPackage:
+    """The cubic-EOS package a stream falls back to when no ``model`` is given.
+
+    Args:
+        components: Component names, in order.
+        eos: Cubic equation of state.
+        kij: Binary interaction matrix, instead of the database's.
+        use_database_kij: Whether to use the database's interaction parameters, which are
+            zero for a pair that it lacks. ``None`` uses them for Peng-Robinson and SRK.
+
+    Returns:
+        The package.
+
+    Raises:
+        ValueError: If ``kij`` doesn't have a row and a column for each component.
+    """
+    from fugacio.thermo.provenance import FITTED_KIJ, database_evidence
+
+    count = len(components)
+    if kij is not None and jnp.shape(kij) != (count, count):
+        raise ValueError(f"kij must have shape ({count}, {count}), got {jnp.shape(kij)}")
+
+    method = _CUBIC_METHODS.get(eos.name, "custom")
+    from_database = method in FITTED_KIJ if use_database_kij is None else use_database_kij
+    explicit = kij is not None
+    if from_database and not explicit:
+        kij = kij_from_database(list(components))
     tc, pc, omega, _, cp = _resolve(tuple(components))
     return replace(
         cubic_package(tc, pc, omega, cp, kij=kij, eos=eos),
         component_names=tuple(get(c).name for c in components),
         evidence=database_evidence(
             tuple(components),
-            {
-                "Peng-Robinson": "pr",
-                "Soave-Redlich-Kwong": "srk",
-                "Redlich-Kwong": "rk",
-                "van der Waals": "vdw",
-            }.get(eos.name, "custom"),
-            explicit_kij=kij is not None,
+            method,
+            use_database_kij=from_database,
+            explicit_kij=explicit,
         ),
     )
+
+
+@lru_cache(maxsize=128)
+def _named_package(components: tuple[str, ...], method: str) -> PropertyPackage:
+    """Build a package by name once, with concrete constants even inside a trace."""
+    from fugacio.sim.models import package_for
+
+    with jax.ensure_compile_time_eval():
+        return package_for(components, method)
 
 
 def resolve_package(components: Sequence[str], model: Model = None) -> PropertyPackage:
     """Pick the property package a unit should use for ``components``.
 
-    ``model`` wins when given; otherwise the Peng-Robinson default.
+    Args:
+        components: Component names, in the stream's order.
+        model: A property package, or the name of a method such as ``"nrtl"``, which
+            means ``package_for(components, "nrtl")``. ``None`` is Peng-Robinson.
+
+    Returns:
+        The package.
 
     Raises:
-        TypeError: if ``model`` isn't a property package.
-        ValueError: if the package's components don't match the stream's.
+        TypeError: if ``model`` is neither a property package nor a name.
+        ValueError: if the method is unknown, or the package's components don't match
+            the stream's.
+        KeyError: if the method lacks parameters for the components.
     """
+    if isinstance(model, str):
+        return _named_package(tuple(components), model)
     if model is not None and not isinstance(model, PropertyPackage):
         raise TypeError(
-            f"unsupported thermodynamic model {type(model).__name__}; pass a PropertyPackage "
-            "(for example, fugacio.sim.package_for(components, 'nrtl'))"
+            f"unsupported thermodynamic model {type(model).__name__}; pass a method name such "
+            "as 'nrtl', or a package from fugacio.sim.package_for"
         )
     pkg = default_package(components) if model is None else model
     if pkg.n_components != len(components):
@@ -149,85 +210,174 @@ def _composition(n: Array) -> Array:
     return jnp.where(total > 0.0, n / jnp.where(total > 0, total, 1.0), jnp.ones_like(n) / n.size)
 
 
-@partial(jax.jit, static_argnames=("prop",))
+def _share(vapor_n: Array, total: Array) -> Array:
+    """Vapor fraction, or zero for an empty stream, with a finite derivative either way."""
+    flows = total > 0.0
+    return jnp.where(flows, jnp.sum(vapor_n) / jnp.where(flows, total, 1.0), 0.0)
+
+
+def _split_property(stream: Stream, vapor_n: Array, pkg: PropertyPackage, prop: str) -> Array:
+    """Evaluate a molar property of a stream whose vapor holds ``vapor_n`` (mol/s)."""
+    nl = stream.n - vapor_n
+    beta = _share(vapor_n, stream.total)
+    x, y = _composition(nl), _composition(vapor_n)
+    return phase_average(pkg, prop, stream.t, stream.p, x, y, beta)
+
+
+@partial(compile_kernel, static_argnames=("prop",))
 def _stream_property(stream: Stream, pkg: PropertyPackage, prop: str) -> Array:
     """Evaluate a preserved phase split or resolve an unspecified PT state."""
     z = _composition(stream.n)
 
     def resolved(_: None) -> Array:
-        nv = jnp.asarray(stream.vapor_n)
-        nl = stream.n - nv
-        nt = jnp.maximum(stream.total, 1e-300)
-        beta = jnp.sum(nv) / nt
-        fn = getattr(pkg, prop)
-
-        def liquid(_: None) -> Array:
-            return fn(stream.t, stream.p, _composition(nl), phase="liquid")
-
-        def vapor(_: None) -> Array:
-            return fn(stream.t, stream.p, _composition(nv), phase="vapor")
-
-        def both(_: None) -> Array:
-            return (1.0 - beta) * liquid(None) + beta * vapor(None)
-
-        index = jnp.where(beta <= 0.0, 0, jnp.where(beta >= 1.0, 2, 1)).astype(jnp.int32)
-        return jax.lax.switch(index, [liquid, both, vapor], None)
+        return _split_property(stream, jnp.asarray(stream.vapor_n), pkg, prop)
 
     def unspecified(_: None) -> Array:
         return getattr(pkg, "mixture_" + prop)(stream.t, stream.p, z)
 
-    return jax.lax.cond(stream.phase_known, resolved, unspecified, None)
+    # No vapor flow doesn't make an empty stream a liquid.
+    known = stream.phase_known & (stream.total > 0.0)
+    return jax.lax.cond(known, resolved, unspecified, None)
 
 
 def molar_enthalpy(stream: Stream, *, model: Model = None) -> Array:
-    """Molar enthalpy of the stream (J/mol), relative to the package's reference."""
+    """Molar enthalpy of the stream (J/mol), relative to the package's reference.
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Enthalpy (J/mol).
+    """
     return _stream_property(stream, resolve_package(stream.components, model), "enthalpy")
 
 
 def molar_entropy(stream: Stream, *, model: Model = None) -> Array:
-    """Molar entropy of the stream (J/mol/K), relative to the package's reference."""
+    """Molar entropy of the stream (J/mol/K), relative to the package's reference.
+
+    The first trace of an absent component changes the entropy of mixing infinitely fast.
+    The derivative with respect to its flow leaves that term out.
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Entropy (J/mol/K).
+    """
     return _stream_property(stream, resolve_package(stream.components, model), "entropy")
 
 
 def molar_volume(stream: Stream, *, model: Model = None) -> Array:
-    """Two-phase-aware molar volume of the stream (m^3/mol)."""
+    """Two-phase-aware molar volume of the stream (m^3/mol).
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Molar volume (m^3/mol).
+    """
     return _stream_property(stream, resolve_package(stream.components, model), "volume")
 
 
-def vapor_fraction(stream: Stream, *, model: Model = None) -> Array:
-    """Molar vapor fraction: the retained inventory, else the equilibrium at ``(T, P)``."""
-    pkg = resolve_package(stream.components, model)
+@compile_kernel
+def _vapor_fraction(stream: Stream, pkg: PropertyPackage) -> Array:
     return jax.lax.cond(
         stream.phase_known,
-        lambda _: jnp.sum(jnp.asarray(stream.vapor_n)) / jnp.maximum(stream.total, 1e-300),
+        lambda _: _share(jnp.asarray(stream.vapor_n), stream.total),
         lambda _: pkg.flash_pt(stream.t, stream.p, _composition(stream.n)).beta,
         None,
     )
 
 
+def vapor_fraction(stream: Stream, *, model: Model = None) -> Array:
+    """Molar vapor fraction: the retained inventory, else the equilibrium at ``(T, P)``.
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Vapor fraction, from 0 to 1.
+    """
+    return _vapor_fraction(stream, resolve_package(stream.components, model))
+
+
 def enthalpy_flow(stream: Stream, *, model: Model = None) -> Array:
-    """Total enthalpy flow of the stream (W = J/s)."""
+    """Total enthalpy flow of the stream (W = J/s).
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Enthalpy flow (W).
+    """
     return stream.total * molar_enthalpy(stream, model=model)
 
 
+def _phase_enthalpy_flow(product: Stream, phase: str, pkg: PropertyPackage) -> Array:
+    """Enthalpy flow (W) of a product that's known to be one phase, which may be absent."""
+    return jax.lax.cond(
+        product.total > 0.0,
+        lambda s: s.total * pkg.enthalpy(s.t, s.p, _composition(s.n), phase=phase),
+        lambda s: jnp.asarray(0.0),
+        product,
+    )
+
+
 def entropy_flow(stream: Stream, *, model: Model = None) -> Array:
-    """Total entropy flow of the stream (W/K)."""
+    """Total entropy flow of the stream (W/K).
+
+    See `molar_entropy` about the derivative with respect to an absent component.
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Entropy flow (W/K).
+    """
     return stream.total * molar_entropy(stream, model=model)
 
 
 def volumetric_flow(stream: Stream, *, model: Model = None) -> Array:
-    """Actual volumetric flow of the stream at its state (m^3/s)."""
+    """Actual volumetric flow of the stream at its state (m^3/s).
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Flow (m^3/s).
+    """
     return stream.total * molar_volume(stream, model=model)
 
 
 def molar_mass(stream: Stream) -> Array:
-    """Mole-fraction-averaged molar mass of the stream (g/mol)."""
+    """Mole-fraction-averaged molar mass of the stream (g/mol).
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Molar mass (g/mol).
+    """
     _, _, _, mw, _ = _resolve(stream.components)
     return jnp.sum(_composition(stream.n) * mw)
 
 
 def mass_flow(stream: Stream) -> Array:
-    """Total mass flow of the stream (kg/s)."""
+    """Total mass flow of the stream (kg/s).
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Flow (kg/s).
+    """
     _, _, _, mw, _ = _resolve(stream.components)
     return jnp.sum(stream.n * mw) * 1.0e-3
 
@@ -242,49 +392,118 @@ def _names(stream: Stream) -> list[str]:
 
 
 def liquid_density(stream: Stream) -> Array:
-    """Saturated-liquid mass density at the stream's ``T`` and composition (kg/m^3)."""
+    """Saturated-liquid mass density at the stream's ``T`` and composition (kg/m^3).
+
+    A dissolved gas counts with the volume of its liquid at a lower temperature
+    (`fugacio.thermo.correlations.liquid_mixture_temperatures`). The result is NaN
+    if the mixture itself is above its estimated critical temperature.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Density (kg/m^3).
+    """
     return _liquid_density(_names(stream), stream.t, _composition(stream.n))
 
 
 def vapor_density(stream: Stream, *, model: Model = None) -> Array:
-    """Vapor mass density on the package's vapor branch at the stream's ``(T, P)`` (kg/m^3)."""
+    """Vapor mass density on the package's vapor branch at the stream's ``(T, P)`` (kg/m^3).
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Density (kg/m^3).
+    """
     pkg = resolve_package(stream.components, model)
     volume = pkg.volume(stream.t, stream.p, _composition(stream.n), phase="vapor")
     return molar_mass(stream) * 1.0e-3 / volume
 
 
 def liquid_volumetric_flow(stream: Stream) -> Array:
-    """Volumetric flow if the stream is all liquid (m^3/s)."""
+    """Volumetric flow if the stream is all liquid (m^3/s).
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Flow (m^3/s).
+    """
     return mass_flow(stream) / liquid_density(stream)
 
 
 def vapor_volumetric_flow(stream: Stream, *, model: Model = None) -> Array:
-    """Volumetric flow if the stream is all vapor (m^3/s)."""
+    """Volumetric flow if the stream is all vapor (m^3/s).
+
+    Args:
+        stream: The stream.
+        model: Property package. ``None`` means Peng-Robinson over the stream's components.
+
+    Returns:
+        Flow (m^3/s).
+    """
     return mass_flow(stream) / vapor_density(stream, model=model)
 
 
 def liquid_viscosity(stream: Stream) -> Array:
-    """Liquid-mixture viscosity at the stream's ``T`` (Pa*s), Grunberg-Nissan."""
+    """Liquid-mixture viscosity at the stream's ``T`` (Pa*s), Grunberg-Nissan.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Viscosity (Pa*s).
+    """
     return _liquid_mu(_names(stream), stream.t, _composition(stream.n))
 
 
 def vapor_viscosity(stream: Stream) -> Array:
-    """Dilute-gas mixture viscosity at the stream's ``T`` (Pa*s), Wilke."""
+    """Dilute-gas mixture viscosity at the stream's ``T`` (Pa*s), Wilke.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Viscosity (Pa*s).
+    """
     return _gas_mu(_names(stream), stream.t, _composition(stream.n))
 
 
 def liquid_thermal_conductivity(stream: Stream) -> Array:
-    """Liquid-mixture thermal conductivity at the stream's ``T`` (W/m/K), DIPPR9H."""
+    """Liquid-mixture thermal conductivity at the stream's ``T`` (W/m/K), DIPPR9H.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Thermal conductivity (W/m/K).
+    """
     return _liquid_k(_names(stream), stream.t, _composition(stream.n))
 
 
 def vapor_thermal_conductivity(stream: Stream) -> Array:
-    """Gas-mixture thermal conductivity at the stream's ``T`` (W/m/K), Wassiljewa."""
+    """Gas-mixture thermal conductivity at the stream's ``T`` (W/m/K), Wassiljewa.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Thermal conductivity (W/m/K).
+    """
     return _gas_k(_names(stream), stream.t, _composition(stream.n))
 
 
 def surface_tension(stream: Stream) -> Array:
-    """Liquid-mixture surface tension at the stream's ``T`` (N/m)."""
+    """Liquid-mixture surface tension at the stream's ``T`` (N/m).
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        Surface tension (N/m).
+    """
     return _surface_tension(_names(stream), stream.t, _composition(stream.n))
 
 
@@ -302,6 +521,16 @@ def column_diameter_for(
     density from ``liquid`` (defaulting to the vapor stream's composition at
     its own temperature, the saturated-liquid view of the same material, a
     sensible drum approximation).
+
+    Args:
+        vapor: Vapor stream.
+        liquid: Liquid stream, if there is one.
+        k_drum: Souders-Brown capacity factor (m/s).
+        flooding: Design velocity as a fraction of the flooding velocity.
+        model: Property package for the vapor density.
+
+    Returns:
+        Diameter (m).
     """
     rho_v = vapor_density(vapor, model=model)
     rho_l = liquid_density(liquid if liquid is not None else vapor)
@@ -309,7 +538,7 @@ def column_diameter_for(
         vapor.total,
         rho_v,
         rho_l,
-        molar_mass=molar_mass(vapor) * 1.0e-3,
+        molar_mass=molar_mass(vapor),
         k_drum=k_drum,
         flooding=flooding,
     )

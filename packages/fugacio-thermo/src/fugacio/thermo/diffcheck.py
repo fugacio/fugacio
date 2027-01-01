@@ -24,6 +24,14 @@ def finite_difference_gradient(f: ScalarFn, x: Array, eps: float = 1e-6) -> Arra
     """Central-difference gradient of a scalar-valued ``f`` at ``x``.
 
     Works for scalar or 1-D array ``x``; returns an array shaped like ``x``.
+
+    Args:
+        f: Function to differentiate.
+        x: Point of evaluation.
+        eps: Finite-difference step, in the units of ``x``.
+
+    Returns:
+        The gradient, with the shape of ``x``.
     """
     x = jnp.asarray(x, dtype=float)
     if x.ndim == 0:
@@ -34,7 +42,16 @@ def finite_difference_gradient(f: ScalarFn, x: Array, eps: float = 1e-6) -> Arra
 
 
 def finite_difference_jacobian(f: VectorFn, x: Array, eps: float = 1e-6) -> Array:
-    """Central-difference Jacobian of a vector-valued ``f`` at ``x`` (shape ``(out, in)``)."""
+    """Central-difference Jacobian of a vector-valued ``f`` at ``x`` (shape ``(out, in)``).
+
+    Args:
+        f: Function to differentiate.
+        x: Point of evaluation.
+        eps: Finite-difference step, in the units of ``x``.
+
+    Returns:
+        The Jacobian, shape ``(out, in)``.
+    """
     x = jnp.asarray(x, dtype=float)
     eye = jnp.eye(x.shape[0])
     cols = [(f(x + eps * eye[i]) - f(x - eps * eye[i])) / (2.0 * eps) for i in range(x.shape[0])]
@@ -42,14 +59,16 @@ def finite_difference_jacobian(f: VectorFn, x: Array, eps: float = 1e-6) -> Arra
 
 
 def max_gradient_error(f: ScalarFn, x: Array, eps: float = 1e-6) -> Array:
-    """Max absolute difference between ``jax.grad(f)`` and finite differences."""
+    """Max absolute difference between ``jax.grad(f)`` and finite differences.
+
+    Args:
+        f: Function to differentiate.
+        x: Point of evaluation.
+        eps: Finite-difference step, in the units of ``x``.
+
+    Returns:
+        The largest absolute difference.
+    """
     ad = jax.grad(f)(jnp.asarray(x, dtype=float))
     fd = finite_difference_gradient(f, x, eps)
-    return jnp.max(jnp.abs(ad - fd))
-
-
-def max_jacobian_error(f: VectorFn, x: Array, eps: float = 1e-6) -> Array:
-    """Max absolute difference between ``jax.jacobian(f)`` and finite differences."""
-    ad = jax.jacobian(f)(jnp.asarray(x, dtype=float))
-    fd = finite_difference_jacobian(f, x, eps)
     return jnp.max(jnp.abs(ad - fd))

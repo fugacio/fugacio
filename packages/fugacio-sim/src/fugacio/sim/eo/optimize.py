@@ -12,9 +12,9 @@ directly. Two equivalent formulations are offered:
   gradient is exact.
 * **Simultaneous / full-space** (``simultaneous=True``): the decision variables
   *and* the flowsheet state are optimized together, with the flowsheet equations
-  imposed as equality constraints (an augmented-Lagrangian solve). No inner loop
-  converges the flowsheet; feasibility and optimality are reached at once, the
-  classic equation-oriented optimization paradigm.
+  imposed as equality constraints. No inner loop converges the flowsheet;
+  feasibility and optimality are reached at once, the classic equation-oriented
+  optimization paradigm.
 
 Both return the optimal decision and the converged flowsheet at that optimum.
 """
@@ -33,6 +33,7 @@ from jax.flatten_util import ravel_pytree
 from fugacio.sim.eo.flowsheet import EOFlowsheet, EOSolution
 from fugacio.sim.optimize import minimize
 from fugacio.sim.stream import Stream
+from fugacio.thermo.diagnostics import SolveReport
 
 #: An objective read off the solved streams (minimized).
 Objective = Callable[[Mapping[str, Stream]], Array]
@@ -49,7 +50,8 @@ class EOOptResult:
         decision: Optimal value of each decision variable (keyed by name).
         objective: Objective value at the optimum.
         solution: The converged `EOSolution` at the optimum.
-        converged: Whether the optimizer met its tolerances.
+        report: Report of the optimization, or of the flowsheet at the solution if only
+            that failed.
         constraint_violation: Largest scaled flowsheet-equation residual at the
             solution.
     """
@@ -57,8 +59,19 @@ class EOOptResult:
     decision: dict[str, Array]
     objective: Array
     solution: EOSolution
-    converged: Array
+    report: SolveReport
     constraint_violation: Array
+
+    @property
+    def converged(self) -> Array:
+        """Whether the optimizer met its tolerances."""
+        return self.report.converged
+
+
+def _report(optimum: SolveReport, solution: SolveReport) -> SolveReport:
+    """The optimizer's report, unless only the final flowsheet solve failed."""
+    use = ~optimum.converged | solution.converged
+    return jax.tree_util.tree_map(lambda a, b: jnp.where(use, a, b), optimum, solution)
 
 
 def optimize_flowsheet_eo(
@@ -126,50 +139,15 @@ def _optimize_nested(
         sol = flowsheet.solve({**base, **d}, check_dof=False, **solve_kwargs)
         return objective(sol.streams)
 
-    res = minimize(reduced, d0, None, bounds=(lower, upper), tol=tol, max_iter=max_iter)
+    res = minimize(reduced, d0, bounds=(lower, upper), tol=tol, max_iter=max_iter, jit=False)
     final = flowsheet.solve({**base, **res.x}, check_dof=False, **solve_kwargs)
     return EOOptResult(
         decision=dict(res.x),
         objective=res.fun,
         solution=final,
-        converged=res.converged & final.converged,
+        report=_report(res.report, final.report),
         constraint_violation=final.residual_norm,
     )
-
-
-def _decision_scales(
-    flowsheet: EOFlowsheet,
-    ctx: Any,
-    internal: Any,
-    aux_scales: Mapping[str, float],
-    base: Mapping[str, Any],
-    d0: Mapping[str, Array],
-    u0: Any,
-) -> dict[str, float]:
-    """Per-decision scales that put the constraint-Jacobian columns at O(1).
-
-    The flowsheet unknowns are already non-dimensional, but a decision variable
-    enters in its natural units and frequently couples to the *scaled* residuals
-    only weakly: a heater duty, for instance, appears in the energy balance
-    divided by the (large) enthalpy-flow scale, so ``d residual / d duty`` is
-    tiny. The single-step augmented-Lagrangian inner solver shares one step size
-    across all variables, so such a decision is effectively frozen. Scaling each
-    decision by the inverse magnitude of its residual-Jacobian column restores a
-    common footing; a decision that doesn't touch the residuals at the seed
-    falls back to its own magnitude.
-    """
-    feeds = flowsheet.feeds
-
-    def cons_of_d(dvals: dict[str, Array]) -> Array:
-        streams = flowsheet._assemble_streams(feeds, ctx, internal, u0)
-        return flowsheet._assemble_residual(streams, u0, {**base, **dvals}, aux_scales, ctx)
-
-    jac = jax.jacfwd(cons_of_d)(dict(d0))
-    scales: dict[str, float] = {}
-    for k in d0:
-        col = float(jnp.max(jnp.abs(jac[k])))
-        scales[k] = (1.0 / col) if col > 1e-12 else max(abs(float(d0[k])), 1.0)
-    return scales
 
 
 def _optimize_simultaneous(
@@ -193,48 +171,28 @@ def _optimize_simultaneous(
     )
     x0, unravel = ravel_pytree(u0)
 
-    # Optimize the decisions in a non-dimensional space ``q`` so the full-space
-    # solver can actually move them (see ``_decision_scales``).
-    d_scale = _decision_scales(flowsheet, ctx, internal, aux_scales, base, d0, u0)
-    q0 = {k: d0[k] / d_scale[k] for k in d0}
+    start = {"u": x0, "d": d0}
+    lo = {"u": None, "d": lower}
+    hi = {"u": None, "d": upper}
 
-    decision0 = {"u": x0, "q": q0}
-    inf = jnp.full_like(x0, jnp.inf)
-    lo = {"u": -inf, "q": {k: lower[k] / d_scale[k] for k in d0}}
-    hi = {"u": inf, "q": {k: upper[k] / d_scale[k] for k in d0}}
+    def _streams(x: dict[str, Any]) -> tuple[dict[str, Stream], dict[str, Any]]:
+        u = unravel(x["u"])
+        return flowsheet._assemble_streams(flowsheet.feeds, ctx, internal, u), u
 
-    def _decisions(dec: dict[str, Any]) -> dict[str, Array]:
-        return {k: dec["q"][k] * d_scale[k] for k in d0}
+    def obj(x: dict[str, Any], _theta: Any) -> Array:
+        return objective(_streams(x)[0])
 
-    def _streams(dec: dict[str, Any]) -> tuple[dict[str, Stream], dict[str, Any], dict[str, Any]]:
-        u = unravel(dec["u"])
-        params = {**base, **_decisions(dec)}
-        streams = flowsheet._assemble_streams(flowsheet.feeds, ctx, internal, u)
-        return streams, u, params
+    def cons(x: dict[str, Any], _theta: Any) -> Array:
+        streams, u = _streams(x)
+        theta = flowsheet._theta({**base, **x["d"]}, flowsheet.feeds, ctx.package)
+        return flowsheet._assemble_residual(streams, u, theta, aux_scales, ctx)
 
-    def obj(dec: dict[str, Any], _theta: Any) -> Array:
-        streams, _u, _params = _streams(dec)
-        return objective(streams)
-
-    def cons(dec: dict[str, Any], _theta: Any) -> Array:
-        streams, u, params = _streams(dec)
-        return flowsheet._assemble_residual(streams, u, params, aux_scales, ctx)
-
-    res = minimize(
-        obj,
-        decision0,
-        None,
-        bounds=(lo, hi),
-        eq_constraints=cons,
-        tol=tol,
-        max_iter=max_iter,
-    )
-    d_star = {k: res.x["q"][k] * d_scale[k] for k in d0}
-    final = flowsheet.solve({**base, **d_star}, check_dof=False, **solve_kwargs)
+    res = minimize(obj, start, bounds=(lo, hi), eq_constraints=cons, tol=tol, max_iter=max_iter)
+    final = flowsheet.solve({**base, **res.x["d"]}, check_dof=False, **solve_kwargs)
     return EOOptResult(
-        decision=d_star,
+        decision=res.x["d"],
         objective=res.fun,
         solution=final,
-        converged=res.converged & final.converged,
+        report=_report(res.report, final.report),
         constraint_violation=jnp.maximum(res.constraint_violation, final.residual_norm),
     )

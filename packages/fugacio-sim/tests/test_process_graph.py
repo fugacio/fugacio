@@ -8,7 +8,13 @@ import numpy as np
 import pytest
 
 from fugacio.sim import Flowsheet, Stream
-from fugacio.sim.graph import ProcessGraph, ProcessUnit, ResidualGraph, SpecifiedGraph
+from fugacio.sim.graph import (
+    ProcessGraph,
+    ProcessUnit,
+    ResidualGraph,
+    SpecifiedGraph,
+    connection_edges,
+)
 from fugacio.sim.numerics import SparseJacobian, clear_factor_cache, newton_iterations
 from fugacio.thermo.diagnostics import SolveStatus
 
@@ -32,7 +38,7 @@ def stream(flow=2.0, vapor=None):
     )
 
 
-def recycle():
+def recycle(divided="mixed"):
     flow = Flowsheet().feed("feed", stream())
     flow.unit(
         "mix",
@@ -43,7 +49,7 @@ def recycle():
     flow.unit(
         "split",
         lambda a, p: (a.scaled(p), a.scaled(1 - p)),
-        inputs=("mixed",),
+        inputs=(divided,),
         outputs=("recycle", "product"),
     )
     return flow
@@ -57,7 +63,6 @@ def test_sparse_solve_checks_primal_transpose_and_multiple_right_hand_sides():
     np.testing.assert_allclose(result.value, np.linalg.solve(np.asarray(a.to_dense()), rhs))
     np.testing.assert_allclose(a.transpose().solve(rhs), np.linalg.solve(a.to_dense().T, rhs))
     np.testing.assert_allclose(jax.jacrev(a.solve)(rhs[:, 0]), np.linalg.inv(a.to_dense()))
-    assert not result.report.used_dense_fallback
 
 
 def test_sparse_implicit_matrix_derivative_and_hessian_match_dense():
@@ -81,7 +86,6 @@ def test_sparse_duplicate_entries_zero_rhs_and_singular_failure():
     singular = SparseJacobian(jnp.zeros(2), (0, 1), (0, 1), 2).solve_with_info(jnp.ones(2))
     assert not singular.report.accepted
     assert jnp.isnan(singular.value).all()
-    assert not singular.report.used_dense_fallback
     empty = SparseJacobian(jnp.empty(0), (), (), 2)
     np.testing.assert_array_equal(empty.to_dense(), np.zeros((2, 2)))
     np.testing.assert_array_equal(empty.matvec(jnp.ones(2)), np.zeros(2))
@@ -143,6 +147,33 @@ def test_graph_recycle_analytic_primal_forward_reverse_and_second_derivative(
     assert jax.grad(product)(0.2) == pytest.approx(2 / 0.8**2)
     assert jax.hessian(product)(0.2) == pytest.approx(4 / 0.8**3)
     assert jax.jit(product)(0.2) == pytest.approx(2 / 0.8)
+
+
+def test_linearizing_a_recycle_at_a_new_point_compiles_nothing():
+    mix = jax.jit(lambda a, b, p: Stream(a.n * jnp.exp(-p) + b.n, a.t, a.p, a.components))
+    part = jax.jit(lambda a, share: (a.scaled(share), a.scaled(1 - share)))
+
+    def split(a, p):
+        # Inside a linearization, JAX puts this constant in a tracer.
+        return part(a, p * jnp.asarray(0.5))
+
+    flow = Flowsheet().feed("feed", stream())
+    flow.unit("mix", mix, inputs=("feed", "recycle"), outputs=("mixed",))
+    flow.unit("split", split, inputs=("mixed",), outputs=("recycle", "product"))
+    compiled = []
+
+    def count(event, *_, **details):
+        if "backend_compile" in event:
+            compiled.append(details.get("fun_name"))
+
+    jax.monitoring.register_event_duration_secs_listener(count)
+    for p in (0.3, 0.4, 0.5):
+        compiled.clear()
+        value, push = jax.linearize(lambda v: flow.solve(v)["recycle"].total, p)
+        # The recycle is 2 exp(-p) p / (2 - p).
+        assert value == pytest.approx(2 * np.exp(-p) * p / (2 - p))
+        assert push(1.0) == pytest.approx(float(value) * (1 / p + 1 / (2 - p) - 1))
+    assert compiled == []
 
 
 def test_feed_derivatives_and_changed_feed_values_do_not_reuse_a_stale_state():
@@ -302,7 +333,7 @@ def test_retained_unit_duties_follow_the_implicit_connection_state():
         work: object
         report: object
 
-    flow = recycle()
+    flow = recycle(divided="measured")
 
     def duty(feed, p):
         return Result((feed,), feed.total * p**2, jnp.asarray(0.0), residual_report(jnp.zeros(1)))
@@ -370,10 +401,19 @@ def test_simultaneous_derivative_checks_final_units_instead_of_seed_units():
     assert jax.grad(lambda p: solve(p).streams["out"].total)(0.2) == pytest.approx(2 / 0.8**2)
 
 
-def test_singular_newton_step_reports_linear_failure_without_dense_fallback():
+def test_singular_newton_step_reports_linear_failure():
     graph = ResidualGraph(1, [((0,), 1, lambda x, p: jnp.ones_like(x))])
     result = newton_iterations(
         graph.residual, lambda x, p: graph.linearize(x, p)[0], jnp.zeros(1), None
     )
     assert result.report.status == SolveStatus.SINGULAR
     assert result.report.iterations == 1
+
+
+def test_a_stream_feeds_only_one_unit():
+    # Two consumers would each get all of the stream, and make material.
+    connections = [("a", ("f",), ("a1",)), ("b", ("f",), ("b1",))]
+    with pytest.raises(ValueError, match="stream 'f' feeds both units 'a' and 'b'"):
+        connection_edges(["f"], connections)
+    with pytest.raises(ValueError, match="stream 'f' feeds unit 'a' twice"):
+        connection_edges(["f"], [("a", ("f", "f"), ("a1",))])

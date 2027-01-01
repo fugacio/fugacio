@@ -6,6 +6,10 @@ fonts, and its text size. ``docs/assets/stylesheets/fugacio.css`` styles the
 classes, and ``docs/assets/javascripts/figures.js`` reads the ``data-plot``
 attribute to add a crosshair and tooltip.
 
+The stylesheet enlarges the text of a figure on a narrow screen, up to 21
+units, so leave that much room around a label. ``scripts/check_figures.py``
+finds the labels that don't fit.
+
 `Figure` holds one or more `Panel` plots or a process flow diagram drawn with
 the `Diagram` methods. ``scripts/docs_figures.py`` holds the figures themselves.
 """
@@ -116,14 +120,14 @@ class Panel:
         for tick in yticks:
             y = self.y(tick)
             figure.add(f'<path class="grid" d="M{_n(self.left)} {_n(y)}H{_n(right)}"/>')
-            figure.text(self.left - 8, y + 4, yfmt(tick), "tick", "end")
+            figure.text(self.left - 7, y + 5, yfmt(tick), "tick", "end")
         figure.add(f'<path class="axis" d="M{_n(self.left)} {_n(bottom)}H{_n(right)}"/>')
         for tick in xticks:
             x = self.x(tick)
             figure.add(f'<path class="axis" d="M{_n(x)} {_n(bottom)}v5"/>')
-            figure.text(x, bottom + 19, xfmt(tick), "tick", "middle")
-        figure.text(right, bottom + 38, xlabel, "", "end")
-        figure.text(max(self.left - 40, 0), self.top - 14, ylabel)
+            figure.text(x, bottom + 23, xfmt(tick), "tick", "middle")
+        figure.text(right, bottom + 48, xlabel, "", "end")
+        figure.text(max(self.left - 44, 0), self.top - 16, ylabel)
 
     def x(self, value: float) -> float:
         lo, hi = self.xlim

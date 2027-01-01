@@ -46,9 +46,9 @@ kinetics = ReactionSet.from_reactions(
 feed = Stream.from_fractions(components, [0.7, 0.3], 10.0, 400.0, 1e6)
 
 result = reaction_reactor(feed, kinetics, kind="cstr", volume=1.0, t_out=400.0)
-result.extent    # [2.174] mol/s
-result.outlet.z  # [0.4826, 0.5174]
-result.duty      # -19763 W, the heat to remove
+result.extent    # [2.169] mol/s
+result.outlet.z  # [0.4831, 0.5169]
+result.duty      # -19937 W, the heat to remove
 ```
 
 `reaction_reactor` is the function behind `equilibrium_reactor`, `cstr`, and `pfr`, which you choose with `kind`. A few details to know:
@@ -58,7 +58,7 @@ result.duty      # -19763 W, the heat to remove
 - A failed solve raises `ConvergenceError`. Use `check=False` to get the failed result back, and [read its report](reliability.md#read-a-solve-report).
 - The contents must stay in the phase that the set declares. If they'd split, use a flash or a column.
 
-The result also holds the balance errors and the profiles of composition, temperature, pressure, and rate. A stirred tank has two points, the inlet and the outlet. A plug-flow reactor has one at each step along its length, and it solves the tube twice, at two step sizes, to estimate its own error. If that error is too large, increase `steps`.
+The result also holds the balance errors and the profiles of composition, temperature, pressure, and rate. A stirred tank has two points, the inlet and the outlet. A plug-flow reactor has `2 * steps + 1` of them, packed where the profile is steep, and it solves the tube twice, at two step sizes, to estimate its own error. If that error is too large, increase `steps`.
 
 ## Choose rate units
 
@@ -74,7 +74,7 @@ The first two are for `ReferenceRate`. The third is for `PowerLaw`, `MassActionR
 
 ### Keep the reverse rate consistent
 
-With `detailed_balance=True`, the reverse rate is computed from the equilibrium constant, so the reaction stops at true equilibrium. It needs the activity basis, and reaction orders equal to the stoichiometric coefficients.
+With `detailed_balance=True`, the reverse rate is computed from the equilibrium constant, so the reaction stops at true equilibrium. It works with both bases of `ReferenceRate`, and needs reaction orders equal to the stoichiometric coefficients.
 
 If you supply your own reverse coefficient instead, nothing ties it to thermodynamics. That's fine for an empirical fit inside its range, but don't extrapolate it.
 
@@ -93,7 +93,7 @@ The energy balance adds each component's heat of formation. [Reference fluids](r
 
 ## React and separate together
 
-`reactive_flash` solves chemical and phase equilibrium together in one drum.
+`reactive_flash` solves chemical and phase equilibrium together in one drum. It takes one reaction, several, or a `ReactionSet`, and its pressure can't be higher than the feed's.
 
 For a column, pass the reaction set and the reacting volumes to `rigorous_column`, or use its shortcut, `reactive_column`. A single volume applies to every stage except the two ends. To make a reboiler or a condenser react, give one volume per stage, from top to bottom. The [column solver](distillation.md) needs no assumption of constant flow, so reactions that change the number of moles are fine.
 
@@ -108,7 +108,7 @@ fugacio example reactive-recycle reactive-recycle.json
 ```
 
 ```bash
-fugacio run reactive-recycle.json --report recycle.md
+fugacio run reactive-recycle.json
 ```
 
 A second example, `reactive-separation`, carries out the same reaction in the liquid on the stages of a six-stage column. Both use made-up kinetics, so they show the method and not the performance of a real catalyst.

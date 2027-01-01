@@ -16,14 +16,15 @@ import jax.numpy as jnp
 from jax import Array, lax
 
 from fugacio.sim.properties import _composition, enthalpy_flow, resolve_package
-from fugacio.sim.stream import Stream
+from fugacio.sim.stream import Stream, flow_floor
+from fugacio.sim.units import _run
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.acceptance import (
     DEFAULT_POLICY,
     AcceptancePolicy,
     PhysicalAcceptanceWarning,
     PhysicalReport,
     assess_flash,
-    flash_pt_checked,
     require_accepted,
 )
 from fugacio.thermo.diagnostics import SolveReport, require_converged, residual_report
@@ -31,6 +32,56 @@ from fugacio.thermo.equilibrium import FlashResult
 from fugacio.thermo.implicit import gate_derivative
 from fugacio.thermo.package import PropertyPackage
 from fugacio.thermo.provenance import PackageEvidence
+
+#: Molar share of a stream below which a second phase is roundoff.
+_TRACE_PHASE = 1e-9
+
+
+def _audit_impl(
+    stream: Stream, pkg: PropertyPackage, *, policy: AcceptancePolicy
+) -> PhysicalReport:
+    return _audited_split(stream, pkg, policy)[0]
+
+
+def _audited_split(
+    stream: Stream, pkg: PropertyPackage, policy: AcceptancePolicy
+) -> tuple[PhysicalReport, Array]:
+    """Audit a stream, and return the component flows of its vapor (mol/s) as well."""
+    z = _composition(stream.n)
+
+    def preserved(_: None) -> tuple[FlashResult, SolveReport]:
+        vapor_n = jnp.asarray(stream.vapor_n)
+        beta = jnp.sum(vapor_n) / jnp.maximum(stream.total, 1e-300)
+        x, y = _composition(stream.n - vapor_n), _composition(vapor_n)
+        # What roundoff leaves of a phase has no composition to check.
+        beta = jnp.where(beta < _TRACE_PHASE, 0.0, jnp.where(1 - beta < _TRACE_PHASE, 1.0, beta))
+        state = FlashResult(beta, x, y, y / jnp.maximum(x, 1e-300))
+        return state, residual_report(jnp.zeros(1))
+
+    def unspecified(_: None) -> tuple[FlashResult, SolveReport]:
+        solved = pkg.flash_pt_with_info(stream.t, stream.p, z)
+        return solved.value, solved.report
+
+    known = stream.phase_known
+    state, solve = lax.cond(known, preserved, unspecified, None)
+    report = assess_flash(pkg, stream.t, stream.p, z, state, numerical=solve, policy=policy)
+    # No solve stands behind a preserved inventory, so its own errors grade it.
+    errors = jnp.array([report.material_error, report.phase_error, report.equilibrium_error])
+    graded = residual_report(errors, policy.equilibrium_tolerance)
+    numerical = jax.tree.map(
+        lambda own, solved: jnp.where(known, own, solved), graded, report.numerical
+    )
+    valid = stream.report.converged & (stream.total > 0)
+    report = report._replace(
+        numerical=numerical,
+        input_valid=report.input_valid & valid,
+        accepted=report.accepted & valid & numerical.converged,
+    )
+    vapor_n = jnp.where(known, jnp.asarray(stream.vapor_n), state.beta * stream.total * state.y)
+    return lax.stop_gradient(report), vapor_n
+
+
+_audit_kernel = compile_kernel(_audit_impl, static_argnames=("policy",))
 
 
 def audit_stream(
@@ -40,24 +91,17 @@ def audit_stream(
 
     Empty streams have no meaningful equilibrium composition and are rejected by
     this physical audit. Their structural Stream.report remains available.
+
+    Args:
+        stream: The stream.
+        model: Property package.
+        policy: Tolerances, and which checks to make.
+
+    Returns:
+        The outcome of every check.
     """
     pkg = resolve_package(stream.components, model)
-    z = _composition(stream.n)
-
-    def resolved(_: None) -> PhysicalReport:
-        vapor_n = jnp.asarray(stream.vapor_n)
-        liquid_n = stream.n - vapor_n
-        beta = jnp.sum(vapor_n) / jnp.maximum(stream.total, 1e-300)
-        x, y = _composition(liquid_n), _composition(vapor_n)
-        state = FlashResult(beta, x, y, y / jnp.maximum(x, 1e-300))
-        return assess_flash(pkg, stream.t, stream.p, z, state, policy=policy)
-
-    def unspecified(_: None) -> PhysicalReport:
-        return flash_pt_checked(pkg, stream.t, stream.p, z, policy=policy).report
-
-    report = lax.cond(stream.phase_known, resolved, unspecified, None)
-    valid = stream.report.converged & (stream.total > 0)
-    return report._replace(input_valid=report.input_valid & valid, accepted=report.accepted & valid)
+    return _run(_audit_kernel, _audit_impl, pkg, stream, policy=policy)
 
 
 def audit_balance(
@@ -77,6 +121,18 @@ def audit_balance(
     enthalpies of formation, so with reactions, also subtract
     ``sum(h_formation * component_generation)`` from ``heat``. All streams must share
     package component order.
+
+    Args:
+        inputs: Streams into the boundary.
+        outputs: Streams out of it.
+        model: Property package.
+        heat: Heat into the fluid (W).
+        work: Shaft work into the fluid (W).
+        component_generation: Net generation of each component by reactions (mol/s).
+        tolerance: Largest scaled error that's accepted.
+
+    Returns:
+        A report whose residual is the largest scaled error.
     """
     if not inputs or not outputs:
         raise ValueError("balance requires input and output streams")
@@ -87,8 +143,10 @@ def audit_balance(
     generated = jnp.zeros_like(inlet) if component_generation is None else component_generation
     h_in = sum(enthalpy_flow(s, model=model) for s in inputs)
     h_out = sum(enthalpy_flow(s, model=model) for s in outputs)
-    material_scale = jnp.maximum(jnp.sum(jnp.abs(inlet)), 1.0)
-    energy_scale = jnp.maximum(jnp.abs(h_in) + jnp.abs(heat) + jnp.abs(work), 1e4)
+    total = jnp.sum(jnp.abs(inlet))
+    material_scale = jnp.where(total > 0.0, total, 1.0)
+    least = 1e4 * flow_floor(total)
+    energy_scale = jnp.maximum(jnp.abs(h_in) + jnp.abs(heat) + jnp.abs(work), least)
     errors = jnp.concatenate(
         (
             (outlet - inlet - generated) / material_scale,
@@ -136,7 +194,7 @@ def _checked_unit(
     states = tuple(audit_stream(s, model, policy=policy) for s in (*inputs, *outputs))
     balance = audit_balance(inputs, outputs, model, heat=heat)
     accepted = balance.converged & jnp.all(jnp.array([r.accepted for r in states]))
-    guarded = jax.tree.map(lambda v: gate_derivative(v, accepted), value)
+    guarded = jax.tree.map(lambda v: gate_derivative(v, accepted, (inputs, model)), value)
     return CheckedUnit(guarded, states, balance)
 
 
@@ -147,7 +205,17 @@ def heater_checked(
     policy: AcceptancePolicy = DEFAULT_POLICY,
     **options: Any,
 ) -> CheckedUnit:
-    """Run a heater, then verify both states and its component/energy balance."""
+    """Run a heater, then verify both states and its component/energy balance.
+
+    Args:
+        feed: Inlet stream.
+        model: Property package.
+        policy: Tolerances, and which checks to make.
+        **options: Other arguments of the unit.
+
+    Returns:
+        The unit's result, with the evidence for each check.
+    """
     from fugacio.sim.units import heater
 
     options.setdefault("allow_extrapolation", policy.allow_extrapolation)
@@ -164,7 +232,18 @@ def valve_checked(
     policy: AcceptancePolicy = DEFAULT_POLICY,
     **options: Any,
 ) -> CheckedUnit:
-    """Run an isenthalpic valve with independent endpoint and balance checks."""
+    """Run an isenthalpic valve with independent endpoint and balance checks.
+
+    Args:
+        feed: Inlet stream.
+        p_out: Outlet pressure (Pa).
+        model: Property package.
+        policy: Tolerances, and which checks to make.
+        **options: Other arguments of the unit.
+
+    Returns:
+        The unit's result, with the evidence for each check.
+    """
     from fugacio.sim.units import valve
 
     options.setdefault("allow_extrapolation", policy.allow_extrapolation)
@@ -187,12 +266,23 @@ def flash_drum_checked(
     liquid), and applicability. Call ``.check()`` on the result to raise a
     `fugacio.thermo.acceptance.PhysicalAcceptanceError` naming the failed
     criterion; the returned values have nonfinite derivatives when rejected.
+
+    Args:
+        feed: Inlet stream.
+        t: Drum temperature (K).
+        p: Drum pressure (Pa).
+        model: Property package.
+        policy: Tolerances, and which checks to make.
+
+    Returns:
+        The unit's result, with the evidence for each check.
     """
     from fugacio.sim.units import flash_drum_with_info
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", PhysicalAcceptanceWarning)
         result = flash_drum_with_info(feed, t, p, model=model)
+    require_converged(result.report, "flash drum", ("PT flash",))
     return _checked_unit(result, (feed,), result.outlets, model, result.duty, policy)
 
 
@@ -227,6 +317,15 @@ def audit_flowsheet(
     flowsheet result) plus its explicit values: a list of endpoints alone can't
     establish energy conservation. Numerical failures are retained, and no
     missing boundary is advertised as checked.
+
+    Args:
+        result: The solved flowsheet.
+        model: Property package.
+        boundaries: Process boundaries to check, by name.
+        policy: Tolerances, and which checks to make.
+
+    Returns:
+        The outcome for each stream and boundary, as plain data.
 
     Raises:
         ValueError: With no boundaries, or for a boundary naming a unit whose

@@ -3,9 +3,8 @@
 Translates the neutral `Message` / tool schemas to Anthropic's Messages format:
 the system prompt is hoisted to the top-level argument, the tool results that
 answer one assistant turn travel together in a single user message of
-``tool_result`` blocks, and each replayed assistant turn leads with its
-``thinking`` / ``redacted_thinking`` blocks, verbatim, before its text and
-``tool_use`` blocks. Replies are parsed back with their stop reason. The
+``tool_result`` blocks, and each assistant turn goes back with the blocks it came
+with, thinking included, in their order. Replies are parsed back with their stop reason. The
 ``anthropic`` SDK is imported lazily, so importing this module never requires
 the dependency; install it with the ``llm`` extra.
 
@@ -33,16 +32,13 @@ from fugacio.copilot.llm.base import (
 #: Beta header that enables the scalar ``fallbacks="default"`` request form.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
-#: Reply block types kept in `ChatResponse.provider_blocks` and replayed verbatim.
-_REPLAYED_BLOCKS = frozenset({"thinking", "redacted_thinking"})
-
 
 def _to_anthropic_messages(messages: Sequence[Message]) -> list[JsonDict]:
     """Convert neutral non-system messages to Anthropic message dicts.
 
     Consecutive tool results become one user message of ``tool_result`` blocks.
-    An assistant turn with neither text nor tool calls is skipped, since the API
-    rejects empty assistant content.
+    An assistant turn that came from this provider is sent back block for block. One
+    with nothing in it is skipped, since the API rejects empty assistant content.
     """
     convo: list[JsonDict] = []
     results: list[JsonDict] = []
@@ -62,8 +58,10 @@ def _to_anthropic_messages(messages: Sequence[Message]) -> list[JsonDict]:
             results = []
         if m.role != "assistant":
             convo.append({"role": m.role, "content": m.content})
+        elif m.provider_blocks:
+            convo.append({"role": "assistant", "content": list(m.provider_blocks)})
         elif m.content or m.tool_calls:
-            blocks: list[JsonDict] = list(m.provider_blocks)
+            blocks: list[JsonDict] = []
             if m.content:
                 blocks.append({"type": "text", "text": m.content})
             blocks.extend(
@@ -77,17 +75,13 @@ def _to_anthropic_messages(messages: Sequence[Message]) -> list[JsonDict]:
 
 
 def _block_dict(block: Any) -> JsonDict:
-    """Convert a ``thinking`` or ``redacted_thinking`` reply block to a request dict.
+    """Convert a reply block to a request dict.
 
     SDK blocks are pydantic models, dumped with their API field names. Other
     objects, such as test doubles, are read attribute by attribute.
     """
     dump = getattr(block, "model_dump", None)
-    if callable(dump):
-        return dict(dump(by_alias=True, exclude_none=True))
-    if block.type == "thinking":
-        return {"type": "thinking", "thinking": block.thinking, "signature": block.signature}
-    return {"type": "redacted_thinking", "data": block.data}
+    return dict(dump(by_alias=True, exclude_none=True) if callable(dump) else vars(block))
 
 
 def _parse_response(resp: Any) -> ChatResponse:
@@ -100,7 +94,8 @@ def _parse_response(resp: Any) -> ChatResponse:
     blocks = list(resp.content or ())
     # After a mid-output fallback, the declining model's reasoning and tool calls
     # before the final ``fallback`` block are neither replayed nor run. Its text
-    # stays: the fallback model continued from it.
+    # stays, because the fallback model continued from it, and so does the
+    # ``fallback`` block, which the API needs in its place to validate the rest.
     boundary = max(
         (i for i, block in enumerate(blocks) if getattr(block, "type", None) == "fallback"),
         default=-1,
@@ -110,14 +105,15 @@ def _parse_response(resp: Any) -> ChatResponse:
     replayed: list[JsonDict] = []
     for i, block in enumerate(blocks):
         kind = getattr(block, "type", None)
-        if kind == "text":
-            text.append(block.text)
-        elif i <= boundary:
+        if i < boundary and kind not in ("text", "fallback"):
             continue
-        elif kind in _REPLAYED_BLOCKS:
-            replayed.append(_block_dict(block))
+        if kind == "text":
+            if not block.text:  # the API rejects empty text in a request
+                continue
+            text.append(block.text)
         elif kind == "tool_use":
             calls.append(ToolCall(id=block.id, name=block.name, arguments=dict(block.input)))
+        replayed.append(_block_dict(block))
     if stop_reason == "max_tokens":
         calls = []  # the token cap may have truncated a call's input
     return ChatResponse(

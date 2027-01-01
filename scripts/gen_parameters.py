@@ -6,7 +6,7 @@ in the Fugacio component database that can be resolved:
 * its UNIFAC subgroup assignment (DDBST, via the molecule's InChI key), the
   subgroup ``R_k``/``Q_k`` (UNIFAC ``UFSG``) and main-group interaction matrix
   (``UFIP``), written to ``groupcontrib/_unifac_data.py``;
-* the UNIQUAC pure-component ``r``/``q`` derived from the same group assignment
+* the UNIQUAC pure-component ``r``/``q`` from ChemSep, or from the same group assignment
   (``r_i = sum nu_k R_k``, ``q_i = sum nu_k Q_k``); and
 * curated binary NRTL and UNIQUAC interaction coefficients from the open ChemSep
   database (``thermo.interaction_parameters``), both written to
@@ -20,6 +20,11 @@ group-derived ``r``/``q``. Run with ``uv run python scripts/gen_parameters.py``
 
 from __future__ import annotations
 
+import json
+import textwrap
+from pathlib import Path
+from xml.etree import ElementTree
+
 import chemicals as ch
 import thermo.unifac as u
 from thermo import interaction_parameters as ipm
@@ -28,9 +33,67 @@ u.load_group_assignments_DDBST()
 u.load_unifac_ip()
 IPDB = ipm.IPDB
 
+CHEMSEP_XML = Path(ch.__file__).parent / "Misc" / "ChemSep8.32.xml"
 UNIFAC_DATA_PY = "packages/fugacio-thermo/src/fugacio/thermo/groupcontrib/_unifac_data.py"
 DORTMUND_DATA_PY = "packages/fugacio-thermo/src/fugacio/thermo/groupcontrib/_dortmund_data.py"
 BINARY_PY = "packages/fugacio-thermo/src/fugacio/thermo/_binary_params.py"
+
+#: ChemSep rows that contradict both UNIFAC models by more than ``exp(3)`` at infinite
+#: dilution (345 K). Their fits cover a narrow composition range and are unphysical
+#: outside it: for example, the triethylamine/water row gives an activity coefficient
+#: of 1e13, and the cumene/water row makes cumene 1000 times too soluble.
+REJECTED_NRTL = {
+    ("acetophenone", "water"),
+    ("cumene", "water"),
+    ("isoamyl acetate", "water"),
+    ("quinoline", "water"),
+    ("sulfolane", "toluene"),
+    ("triethylamine", "water"),
+}
+#: Fits of ``scripts/fit_pairs.py`` that replace ChemSep rows, which split a liquid that was
+#: measured to be a single one: ``(b_ij, b_ji, alpha_ij)`` and where they come from.
+FITTED_NRTL = {
+    ("cyclohexane", "ethanol"): (
+        (666.4334, 474.8512, 0.4623),
+        "Fitted by Fugacio to 103 boiling points in the NIST ThermoML Archive, from 315 to "
+        "355 K, with an RMS error in the pressure of 3.5%. A fit without 14 of them "
+        "predicted those with 1.5% (ChemSep's parameters: 2.4%). Papers: "
+        "10.1016/j.fluid.2006.01.023 (held out), 10.1016/j.fluid.2013.07.044, "
+        "10.1016/j.fluid.2018.07.013, 10.1016/j.jct.2012.11.005",
+    ),
+    ("ethanol", "isooctane"): (
+        (513.1932, 558.2680, 0.4271),
+        "Fitted by Fugacio to 87 boiling points in the NIST ThermoML Archive, from 344 to "
+        "363 K, with an RMS error in the pressure of 3.3%. A fit without 22 of them "
+        "predicted those with 1.6% (ChemSep's parameters: 1.7%). Papers: "
+        "10.1021/je300847v (held out), 10.1016/j.fluid.2005.01.007, "
+        "10.1016/j.fluid.2007.06.005, 10.1016/j.jct.2005.04.006, 10.1021/acs.jced.8b00680",
+    ),
+}
+#: The results of ``scripts/fit_new_pairs.py``, for pairs that ChemSep lacks.
+NEW_NRTL = json.loads(Path("scripts/new_nrtl_pairs.json").read_text())["accepted"]
+for _pair, _fit in NEW_NRTL.items():
+    _vapor = _fit["held_out_vapor"]
+    FITTED_NRTL[tuple(_pair.split("|"))] = (
+        (*_fit["b"], _fit["alpha"]),
+        f"Fitted by Fugacio to {_fit['points']} boiling points in the NIST ThermoML Archive, "
+        f"from {_fit['temperatures'][0]:.0f} to {_fit['temperatures'][1]:.0f} K, with an RMS "
+        f"error in the pressure of {_fit['rms_pressure']:.1%}. Fits without a paper predicted "
+        f"its pressures with an error of {_fit['held_out_pressure']:.1%}"
+        + ("" if _vapor is None else f" and its vapor mole fractions with one of {_vapor:.3f}")
+        + f" (medians). Papers: {', '.join(_fit['papers'])}",
+    )
+REJECTED_UNIQUAC = {
+    ("acetaldehyde", "water"),
+    ("cumene", "water"),
+    ("dimethylamine", "ethanol"),
+    ("dimethylamine", "water"),
+    ("ethylene oxide", "water"),
+    ("isoamyl acetate", "water"),
+    ("methanol", "vinyl chloride"),
+    ("quinoline", "water"),
+    ("triethylamine", "water"),
+}
 
 
 def inchikey(cas: str) -> str | None:
@@ -38,6 +101,19 @@ def inchikey(cas: str) -> str | None:
         return ch.search_chemical(cas).InChI_key
     except Exception:
         return None
+
+
+def chemsep_rq() -> dict[str, tuple[float, float]]:
+    """UNIQUAC ``(r, q)`` by CAS number from the ChemSep file in ``chemicals``."""
+    compounds = ElementTree.parse(CHEMSEP_XML).getroot().iter("compound")
+    found = {}
+    for compound in compounds:
+        cas, r, q = (compound.find(tag) for tag in ("CAS", "UniquacR", "UniquacQ"))
+        if cas is not None and r is not None and q is not None:
+            pair = float(r.get("value", 0.0)), float(q.get("value", 0.0))
+            if min(pair) > 0.0:
+                found[cas.get("value", "")] = pair
+    return found
 
 
 def build() -> None:
@@ -80,12 +156,18 @@ def build() -> None:
             if val is not None:
                 interactions[(m, n)] = float(val)
 
-    # 2. UNIQUAC r/q from the group assignment.
+    # 2. UNIQUAC r/q: the values that ChemSep's parameters were fitted with, or else
+    # those of the group assignment. For the lower alcohols, they differ by 20% to 30%.
     rq: dict[str, tuple[float, float]] = {}
     for name, groups in assignments.items():
         r = sum(count * subgroups[sg][2] for sg, count in groups.items())
         q = sum(count * subgroups[sg][3] for sg, count in groups.items())
         rq[name] = (round(r, 4), round(q, 4))
+
+    published = chemsep_rq()
+    for name in names:
+        if db[name].cas in published:
+            rq[name] = published[db[name].cas]
 
     # 3. Curated binary NRTL / UNIQUAC parameters from ChemSep.
     nrtl: dict[tuple[str, str], tuple[float, float, float]] = {}
@@ -95,13 +177,19 @@ def build() -> None:
         for j in range(i + 1, len(named)):
             a, b = named[i], named[j]
             cas_pair = [db[a].cas, db[b].cas]
-            if IPDB.has_ip_specific("ChemSep NRTL", cas_pair, "bij"):
+            if (a, b) not in REJECTED_NRTL and IPDB.has_ip_specific(
+                "ChemSep NRTL", cas_pair, "bij"
+            ):
                 bm = IPDB.get_ip_asymmetric_matrix("ChemSep NRTL", cas_pair, "bij")
                 am = IPDB.get_ip_asymmetric_matrix("ChemSep NRTL", cas_pair, "alphaij")
                 nrtl[(a, b)] = (round(bm[0][1], 4), round(bm[1][0], 4), round(am[0][1], 4))
-            if IPDB.has_ip_specific("ChemSep UNIQUAC", cas_pair, "bij"):
+            if (a, b) not in REJECTED_UNIQUAC and IPDB.has_ip_specific(
+                "ChemSep UNIQUAC", cas_pair, "bij"
+            ):
                 bm = IPDB.get_ip_asymmetric_matrix("ChemSep UNIQUAC", cas_pair, "bij")
                 uniquac[(a, b)] = (round(bm[0][1], 4), round(bm[1][0], 4))
+
+    nrtl |= {pair: values for pair, (values, _) in FITTED_NRTL.items()}
 
     # 4. Modified UNIFAC (Dortmund): subgroups, T-dependent interactions, assignments.
     do_assignments: dict[str, dict[int, int]] = {}
@@ -244,15 +332,21 @@ def _write_binary(
     nrtl_lines = [
         f"({a!r}, {b!r}): ({bij}, {bji}, {al})," for (a, b), (bij, bji, al) in sorted(nrtl.items())
     ]
+    fitted_lines = [
+        f"{pair!r}: ({' '.join(map(repr, textwrap.wrap(source, 80, drop_whitespace=False)))}),"
+        for pair, (_, source) in FITTED_NRTL.items()
+    ]
     uq_lines = [
         f"({a!r}, {b!r}): ({bij}, {bji})," for (a, b), (bij, bji) in sorted(uniquac.items())
     ]
     src = f'''"""Curated UNIQUAC r/q and binary NRTL / UNIQUAC parameters (generated).
 
-Generated by ``scripts/gen_parameters.py``. The ``r``/``q`` come from the UNIFAC
-group assignment (``r_i = sum nu_k R_k``, ``q_i = sum nu_k Q_k``). The binary
-interaction coefficients are from the open ChemSep database; both use the
-``tau_ij`` conventions of :mod:`fugacio.thermo.activity.models`
+Generated by ``scripts/gen_parameters.py``. The ``r``/``q`` are ChemSep's,
+which its interaction coefficients were fitted with, or come from the UNIFAC group
+assignment where it has none (``r_i = sum nu_k R_k``, ``q_i = sum nu_k Q_k``). The
+binary interaction coefficients are from the open ChemSep database, apart from the
+pairs in ``NRTL_FITTED``; both models use the
+``tau_ij`` conventions of `fugacio.thermo.activity.models`
 (NRTL ``tau = b/T``; UNIQUAC ``tau = exp(b/T)``), keyed by name pairs sorted
 alphabetically. Do not edit by hand; regenerate instead.
 """
@@ -267,6 +361,11 @@ UNIQUAC_RQ: dict[str, tuple[float, float]] = {{
 # (name_i, name_j) sorted -> (b_ij, b_ji, alpha_ij) for NRTL, tau_ij = b_ij / T.
 NRTL_BINARY: dict[tuple[str, str], tuple[float, float, float]] = {{
 {_fmt_dict(nrtl_lines)}
+}}
+
+# NRTL pairs that aren't ChemSep's -> where their parameters come from.
+NRTL_FITTED: dict[tuple[str, str], str] = {{
+{_fmt_dict(fitted_lines)}
 }}
 
 # (name_i, name_j) sorted -> (b_ij, b_ji) for UNIQUAC, tau_ij = exp(b_ij / T).

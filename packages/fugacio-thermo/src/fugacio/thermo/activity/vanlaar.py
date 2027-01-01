@@ -33,12 +33,8 @@ def van_laar_ln_gamma(x1: ArrayLike, a12: ArrayLike, a21: ArrayLike) -> tuple[Ar
     x1 = jnp.asarray(x1)
     x2 = 1.0 - x1
     denom = a12 * x1 + a21 * x2
+    # Both parameters are zero for an ideal mixture.
+    denom = jnp.where(denom == 0.0, 1.0, denom)
     ln_gamma1 = a12 * (a21 * x2 / denom) ** 2
     ln_gamma2 = a21 * (a12 * x1 / denom) ** 2
     return ln_gamma1, ln_gamma2
-
-
-def van_laar_gamma(x1: ArrayLike, a12: ArrayLike, a21: ArrayLike) -> tuple[Array, Array]:
-    """Activity coefficients ``(gamma_1, gamma_2)`` for a binary van Laar mixture."""
-    ln_gamma1, ln_gamma2 = van_laar_ln_gamma(x1, a12, a21)
-    return jnp.exp(ln_gamma1), jnp.exp(ln_gamma2)

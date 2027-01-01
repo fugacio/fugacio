@@ -194,8 +194,29 @@ ALIASES: dict[str, str] = {
 _CANONICAL: dict[str, str] = {name.lower(): name for name in FLUID_DATA}
 
 
-def _array(values: object) -> Array:
-    return jnp.asarray(values, dtype=float).reshape(-1)
+#: Relative slack on the lower temperature limit. The published triple-point
+#: temperature and pressure are rounded separately, so the saturation temperature
+#: at the triple-point pressure can fall just below the limit.
+_RANGE_SLACK = 1e-4
+
+
+def in_published_range(
+    fluid: HelmholtzFluid, t: Array | float, p: Array | float | None = None
+) -> Array:
+    """Whether a state lies within the published limits of an equation of state.
+
+    Args:
+        fluid: Reference EOS.
+        t: Temperature (K), from the triple point to ``fluid.t_max``.
+        p: Pressure (Pa), up to ``fluid.p_max``; omit it to check the temperature
+            alone.
+
+    Returns:
+        Whether it does.
+    """
+    t = jnp.asarray(t, dtype=float)
+    inside = (t >= (1.0 - _RANGE_SLACK) * fluid.t_triple) & (t <= fluid.t_max)
+    return inside if p is None else inside & (jnp.asarray(p, dtype=float) <= fluid.p_max)
 
 
 def _columns(rows: tuple[tuple[float, ...], ...], width: int) -> tuple[Array, ...]:
@@ -310,16 +331,28 @@ def reference_fluid(name: str) -> HelmholtzFluid:
     if canonical is None:
         available = ", ".join(sorted(FLUID_DATA))
         raise KeyError(f"no reference Helmholtz EOS for {name!r}; available: {available}")
-    return _build(canonical)
+    with jax.ensure_compile_time_eval():  # The cache mustn't keep a tracer.
+        return _build(canonical)
 
 
 def reference_fluid_names() -> tuple[str, ...]:
-    """Names of every fluid with a vendored reference EOS, sorted."""
+    """Names of every fluid with a vendored reference EOS, sorted.
+
+    Returns:
+        The names.
+    """
     return tuple(sorted(FLUID_DATA))
 
 
 def has_reference_fluid(name: str) -> bool:
-    """Whether `reference_fluid` knows the named fluid."""
+    """Whether `reference_fluid` knows the named fluid.
+
+    Args:
+        name: Fluid name or alias.
+
+    Returns:
+        Whether it does.
+    """
     key = name.strip().lower()
     return ALIASES.get(key, key) in _CANONICAL
 

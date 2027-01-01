@@ -26,8 +26,15 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo._property_data import MU_GAS_DIPPR102, MU_LIQUID_DIPPR101
-from fugacio.thermo.components import Component, get
-from fugacio.thermo.correlations import dippr101, dippr102
+from fugacio.thermo._shapes import checks_fractions
+from fugacio.thermo.components import Component, resolve
+from fugacio.thermo.correlations import (
+    dippr101,
+    dippr102,
+    liquid_mixture_temperatures,
+    only_below,
+    per_component,
+)
 
 ArrayLike = Array | float
 
@@ -40,6 +47,12 @@ def neufeld_collision_integral(t_star: ArrayLike) -> Array:
 
     ``Omega_v = A*T*^-B + C*exp(-D*T*) + E*exp(-F*T*)`` with the 1972 constants;
     accurate to ~0.06% over ``0.3 <= T* <= 100``.
+
+    Args:
+        t_star: Dimensionless temperature ``k T / epsilon``.
+
+    Returns:
+        The integral, dimensionless.
     """
     t_star = jnp.asarray(t_star)
     return (
@@ -54,6 +67,14 @@ def reduced_dipole(dipole: ArrayLike, vc: ArrayLike, tc: ArrayLike) -> Array:
 
     ``dipole`` in debye, ``vc`` in m^3/mol (converted internally to cm^3/mol),
     ``tc`` in K.
+
+    Args:
+        dipole: Dipole moments (debye).
+        vc: Critical molar volumes (m^3/mol).
+        tc: Critical temperatures (K).
+
+    Returns:
+        The dipole, dimensionless.
     """
     vc_cm3 = jnp.asarray(vc) * 1.0e6
     return 131.3 * jnp.asarray(dipole) / jnp.sqrt(vc_cm3 * jnp.asarray(tc))
@@ -75,6 +96,18 @@ def chung_viscosity_gas(
     1984; Poling et al., 5th ed., eq. 9-4.10). ``mw`` in g/mol, ``vc`` in
     m^3/mol, ``dipole`` in debye; ``kappa`` is the association factor (0.076 for
     water, 0 for normal fluids).
+
+    Args:
+        t: Temperature (K).
+        tc: Critical temperatures (K).
+        vc: Critical molar volumes (m^3/mol).
+        omega: Acentric factors.
+        mw: Molar masses (g/mol).
+        dipole: Dipole moments (debye).
+        kappa: Association factor, for alcohols, acids, and water.
+
+    Returns:
+        Viscosity (Pa*s).
     """
     t_star = 1.2593 * jnp.asarray(t) / jnp.asarray(tc)
     omega_v = neufeld_collision_integral(t_star)
@@ -97,6 +130,16 @@ def letsou_stiel_viscosity(
     group ``xi = 2173.424 * Tc^(1/6) / (sqrt(MW) * Pc^(2/3))`` (SI units).
     Nominal validity ``0.76 <= Tr <= 0.98``; Fugacio also uses it as the
     last-resort fallback at lower ``Tr``, clipped to stay positive.
+
+    Args:
+        t: Temperature (K).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        mw: Molar masses (g/mol).
+
+    Returns:
+        Viscosity (Pa*s).
     """
     tr = jnp.asarray(t) / jnp.asarray(tc)
     xi = (
@@ -122,6 +165,14 @@ def wilke_mixture_viscosity(y: Array, mu: Array, mw: Array) -> Array:
                  / [8 (1 + M_i/M_j)]^(1/2)
 
     (Poling et al., 5th ed., eq. 9-5.13/14). Exact in the pure limits.
+
+    Args:
+        y: Vapor mole fractions, shape ``(n,)``.
+        mu: Viscosities of the pure components (Pa*s), shape ``(n,)``.
+        mw: Molar masses (g/mol).
+
+    Returns:
+        Viscosity (Pa*s).
     """
     y = jnp.asarray(y)
     mu = jnp.asarray(mu)
@@ -139,6 +190,14 @@ def grunberg_nissan_viscosity(x: Array, mu: Array, g: Array | None = None) -> Ar
     ``ln eta_m = sum_i x_i ln eta_i + (1/2) sum_i sum_j x_i x_j G_ij``: the
     interaction matrix ``G`` defaults to zero (ideal logarithmic mixing), which
     is the standard engineering assumption when no binary data exist.
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        mu: Viscosities of the pure components (Pa*s), shape ``(n,)``.
+        g: Interaction parameters ``G_ij``, shape ``(n, n)``. ``None`` means zeros.
+
+    Returns:
+        Viscosity (Pa*s).
     """
     x = jnp.asarray(x)
     mu = jnp.asarray(mu)
@@ -149,10 +208,6 @@ def grunberg_nissan_viscosity(x: Array, mu: Array, g: Array | None = None) -> Ar
 
 
 # --- Name-based dispatchers -------------------------------------------------------
-
-
-def _resolve(components: list[str] | list[Component]) -> list[Component]:
-    return [get(c) if isinstance(c, str) else c for c in components]
 
 
 #: Chung association factors ``kappa`` for strongly hydrogen-bonded species
@@ -183,9 +238,16 @@ def gas_viscosities(components: list[str] | list[Component], t: ArrayLike) -> Ar
     """Per-component dilute-gas viscosities ``eta_i(T)`` (Pa*s).
 
     Curated DIPPR-102 fit where available, Chung corresponding states otherwise.
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+
+    Returns:
+        Viscosities (Pa*s), shape ``(n,)``.
     """
     values: list[Array] = []
-    for comp in _resolve(components):
+    for comp in resolve(components):
         fit = MU_GAS_DIPPR102.get(comp.name)
         if fit is not None:
             c1, c2, c3, c4, _tmin, _tmax = fit
@@ -198,30 +260,64 @@ def gas_viscosities(components: list[str] | list[Component], t: ArrayLike) -> Ar
 def liquid_viscosities(components: list[str] | list[Component], t: ArrayLike) -> Array:
     """Per-component saturated-liquid viscosities ``eta_i(T)`` (Pa*s).
 
-    Curated DIPPR-101 fit where available, Letsou-Stiel otherwise.
+    Curated DIPPR-101 fit where available, Letsou-Stiel otherwise. NaN at or above
+    a component's critical temperature, where it isn't a liquid.
+
+    Args:
+        components: Component names or records.
+        t: Temperature (K), one for all components or one for each.
+
+    Returns:
+        Viscosities (Pa*s), shape ``(n,)``.
     """
+    resolved = resolve(components)
     values: list[Array] = []
-    for comp in _resolve(components):
+    for comp, t_i in zip(resolved, per_component(resolved, t), strict=True):
         fit = MU_LIQUID_DIPPR101.get(comp.name)
         if fit is not None:
             c1, c2, c3, c4, c5, _tmin, _tmax = fit
-            values.append(dippr101(t, c1, c2, c3, c4, c5))
+            mu = dippr101(t_i, c1, c2, c3, c4, c5)
         else:
-            values.append(letsou_stiel_viscosity(t, comp.tc, comp.pc, comp.omega, comp.mw))
+            mu = letsou_stiel_viscosity(t_i, comp.tc, comp.pc, comp.omega, comp.mw)
+        values.append(only_below(t_i, comp.tc, mu))
     return jnp.stack(values)
 
 
+@checks_fractions
 def gas_mixture_viscosity(components: list[str] | list[Component], t: ArrayLike, y: Array) -> Array:
-    """Dilute-gas mixture viscosity by Wilke's rule (Pa*s)."""
-    resolved = _resolve(components)
+    """Dilute-gas mixture viscosity by Wilke's rule (Pa*s).
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+        y: Vapor mole fractions, shape ``(n,)``.
+
+    Returns:
+        Viscosity (Pa*s).
+    """
+    resolved = resolve(components)
     mu = gas_viscosities(resolved, t)
     mw = jnp.asarray([c.mw for c in resolved])
     return wilke_mixture_viscosity(jnp.asarray(y), mu, mw)
 
 
+@checks_fractions
 def liquid_mixture_viscosity(
     components: list[str] | list[Component], t: ArrayLike, x: Array
 ) -> Array:
-    """Liquid mixture viscosity by the Grunberg-Nissan rule (Pa*s)."""
-    mu = liquid_viscosities(components, t)
+    """Liquid mixture viscosity by the Grunberg-Nissan rule (Pa*s).
+
+    A dissolved gas counts with the viscosity of its liquid at a lower temperature
+    (`fugacio.thermo.correlations.liquid_mixture_temperatures`).
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+
+    Returns:
+        Viscosity (Pa*s).
+    """
+    resolved = resolve(components)
+    mu = liquid_viscosities(resolved, liquid_mixture_temperatures(resolved, t, x))
     return grunberg_nissan_viscosity(jnp.asarray(x), mu)

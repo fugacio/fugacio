@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -15,6 +17,7 @@ from fugacio.sim.cases import (
 )
 from fugacio.sim.cases.examples import example_case
 from fugacio.sim.cases.jsonio import write_json
+from fugacio.sim.cases.reports import render_artifact
 
 
 @pytest.fixture(scope="module")
@@ -29,8 +32,8 @@ def heater_run(heater_runner):
 
 def test_run_retains_transfers_and_separate_acceptance(heater_run):
     d = heater_run.to_dict()
-    assert d["units"]["heater"]["heat_w"] == pytest.approx(2041.2998021092956)
-    assert d["metrics"]["duty"]["value"] == pytest.approx(2.0412998021092956)
+    assert d["units"]["heater"]["heat_w"] == pytest.approx(2036.3243022974484)
+    assert d["metrics"]["duty"]["value"] == pytest.approx(2.0363243022974484)
     assert d["qualification"]["status"] == "not_evaluated"
     assert d["qualification"]["accepted"] is None
     assert d["parameter_evidence"]["temperature_range"] is None
@@ -38,9 +41,9 @@ def test_run_retains_transfers_and_separate_acceptance(heater_run):
     assert d["plant_si"]["cooling"] == 0
     # 8 USD/GJ * duty * 8000 h, with no annual-rate unit confusion.
     assert d["metrics"]["annual_cost"]["value"] == pytest.approx(
-        8e-9 * 2041.2998021092956 * 8000 * 3600
+        8e-9 * 2036.3243022974484 * 8000 * 3600
     )
-    assert "2041.2998" in heater_run.markdown()
+    assert "2036.3243" in heater_run.markdown()
     assert "not_evaluated" in heater_run.markdown()
 
 
@@ -84,6 +87,8 @@ def test_persistence_integrity_revision_and_replay(tmp_path, heater_runner, heat
     comparison = compare_runs(heater_run, changed)
     assert comparison["metrics"]["duty"]["delta_si"] > 0
     assert comparison["parameters"]["temperature"]["candidate_si"] == 360
+    # Not as a percentage, which would depend on where the scale starts.
+    assert re.search(r"product_temperature .*\| +\+10 K \|", render_artifact(comparison))
     assert changed.run_id != identity
     data = heater_run.to_dict()
     data["metrics"]["duty"]["value"] = 0
@@ -109,7 +114,7 @@ def test_comparison_rejects_redefined_metric(heater_run):
 
 
 def test_recycle_conserves_external_material_and_retains_cooling():
-    run = CaseRunner(example_case("recycle"), options=SolverOptions(recycle_method="broyden")).run(
+    run = CaseRunner(example_case("recycle"), options=SolverOptions(recycle_method="anderson")).run(
         check=True
     )
     d = run.to_dict()
@@ -125,7 +130,7 @@ def test_recycle_reuses_maps_with_dynamic_feeds_and_operating_points():
     document["parameters"]["flow"] = {"value": 1, "unit": "mol/s", "lower": 0.5, "upper": 3}
     document["feeds"]["feed"]["flow"] = {"parameter": "flow"}
     runner = CaseRunner(
-        ProcessCase.from_dict(document), options=SolverOptions(recycle_method="broyden")
+        ProcessCase.from_dict(document), options=SolverOptions(recycle_method="anderson")
     )
     baseline = runner.run(check=True)
     changed = runner.run(
@@ -331,7 +336,7 @@ def test_pure_fluid_eo_retains_saturation_quality():
     assert b.to_dict()["metrics"]["quality"]["value"] == pytest.approx(quality, abs=1e-7)
 
 
-@pytest.mark.parametrize("flow", ["counter", "co"])
+@pytest.mark.parametrize("flow", ["counter", "parallel"])
 def test_exchanger_retains_profiles_and_independent_heat_balance(flow):
     d = example_case().to_dict()
     d["feeds"]["hot"] = {**d["feeds"]["feed"], "temperature": {"value": 400, "unit": "K"}}
@@ -365,3 +370,81 @@ def test_pressure_raising_valve_is_not_a_physically_accepted_design():
     limits = run.to_dict()["checks"]["unit_operating_limits"]
     assert not limits["accepted"]
     assert "pressure" in limits["units"]["heater"]["issues"][0]
+
+
+@pytest.mark.parametrize("backend", ["sequential", "eo"])
+def test_a_tiny_plant_solves_like_a_large_one(backend):
+    """A scale of 1 mol/s for every error let a plant of 1e-9 mol/s lose 16% of its feed."""
+    fractions = []
+    for size in (1.0, 1e-9):
+        document = example_case("recycle").to_dict()
+        for source in document["feeds"].values():
+            source["flow"] = {"value": size, "unit": "mol/s"}
+        run = CaseRunner(
+            ProcessCase.from_dict(document), options=SolverOptions(backend=backend)
+        ).run(check=True)
+        streams = run.to_dict()["streams"]
+        fractions.append([s["flow_mol_s"] / size for s in streams.values()])
+        assert streams["product"]["flow_mol_s"] == pytest.approx(size, rel=1e-8)
+    assert fractions[1] == pytest.approx(fractions[0], rel=1e-8)
+
+
+def test_a_mean_temperature_difference_from_other_quantities():
+    """Shown in degC, it came out 273.15 too low."""
+    document = example_case("depropanizer").to_dict()
+    ratio = [{"unit": "economizer", "property": p} for p in ("duty", "ua")]
+    metric = {"expression": {"op": "divide", "args": ratio}, "unit": "delta_K"}
+    document["metrics"]["mean_difference"] = metric
+    ProcessCase.from_dict(document)
+    metric["unit"] = "degC"
+    with pytest.raises(ValueError, match="such as a duty over a UA, require delta_"):
+        ProcessCase.from_dict(document)
+
+
+def test_a_vacuum_vessel_is_priced_as_one():
+    document = example_case().to_dict()
+    vessel = {"name": "drum", "kind": "vessel", "size": {"value": 20, "unit": "m3"}, "cepci": 800}
+    document["economics"] |= {"fixed_capital": {"value": 0, "unit": "USD"}}
+    document["economics"]["equipment"] = [
+        vessel | {"name": name, "pressure": {"value": p, "unit": "bar"}}
+        for name, p in (("ambient", 1.01325), ("vacuum", 0.1), ("impossible", 1500))
+    ]
+    run = CaseRunner(ProcessCase.from_dict(document)).run().to_dict()
+    ambient, vacuum, impossible = (
+        run["equipment"][name] for name in ("ambient", "vacuum", "impossible")
+    )
+    assert vacuum["installed_usd"] > 1.05 * ambient["installed_usd"]
+    assert impossible["installed_usd"] is None
+    assert not run["checks"]["economics"]["accepted"]
+
+
+def test_a_value_for_a_specified_parameter_is_refused():
+    """It was only the starting point of the solve, so asking for it changed nothing."""
+    document = example_case().to_dict()
+    document["specifications"] = [
+        {
+            "name": "outlet",
+            "parameter": "temperature",
+            "metric": "product_temperature",
+            "target": {"value": 350, "unit": "K"},
+            "tolerance": {"value": 0.01, "unit": "delta_K"},
+        }
+    ]
+    runner = CaseRunner(ProcessCase.from_dict(document))
+    with pytest.raises(ValueError, match="a design specification determines parameter temp"):
+        runner.run({"temperature": {"value": 390, "unit": "K"}})
+    report = runner.run(check=True).markdown()
+    assert re.search(r"\| temperature +\| K +\| specification +\| +350 \|", report)
+
+
+def test_a_metric_that_repeats_a_feed_is_an_input():
+    document = example_case().to_dict()
+    for prop, unit in (("temperature", "K"), ("flow", "mol/s"), ("enthalpy_flow", "W")):
+        expression = {"stream": "feed", "property": prop}
+        document["metrics"][prop] = {"expression": expression, "unit": unit}
+    metrics = CaseRunner(ProcessCase.from_dict(document)).run(check=True).to_dict()["metrics"]
+    assert [metrics[k]["source"] for k in ("temperature", "flow", "enthalpy_flow")] == [
+        "declared_input",
+        "declared_input",
+        "process_expression",
+    ]

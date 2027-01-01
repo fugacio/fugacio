@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, replace
 from typing import Any, NamedTuple
@@ -28,13 +29,21 @@ from fugacio.sim.cases.registry import (
     parse_units,
     validate_unit_values,
 )
-from fugacio.sim.cases.schema import ProcessCase, parse_feeds, resolve_value, validate_feed_values
-from fugacio.sim.flowsheet import Flowsheet
+from fugacio.sim.cases.schema import (
+    ProcessCase,
+    parse_feeds,
+    parse_overrides,
+    resolve_value,
+    validate_feed_values,
+)
+from fugacio.sim.flowsheet import TEAR_METHODS, Flowsheet, magnitudes
 from fugacio.sim.graph import SpecifiedGraph
+from fugacio.sim.models import REFERENCE_METHODS
 from fugacio.sim.numerics import newton_iterations
-from fugacio.sim.stream import Stream
+from fugacio.sim.stream import Stream, flow_floor
+from fugacio.thermo._kernel import compile_kernel
 from fugacio.thermo.acceptance import DEFAULT_POLICY, AcceptancePolicy
-from fugacio.thermo.diagnostics import SolveReport, residual_report
+from fugacio.thermo.diagnostics import SolveReport, SolveStatus, residual_report
 from fugacio.thermo.implicit import gate_tree
 
 
@@ -60,11 +69,13 @@ def _unit_template(definition: UnitDefinition) -> tuple[UnitDefinition, dict[str
     if definition.kind == "column":
         for group, field in (
             ("specs", "value"),
-            ("side_draws", "fraction"),
+            ("side_draws", "rate"),
+            ("side_draws", "ratio"),
             ("stage_duties", "duty"),
         ):
             for item in structure[group]:
-                item[field] = convert(item[field])
+                if field in item:
+                    item[field] = convert(item[field])
     if "reactions" in structure:
         reaction = structure["reactions"]
         reaction["reference_concentration"] = convert(reaction["reference_concentration"])
@@ -107,11 +118,62 @@ def _compiled_template(template: UnitDefinition, column_solver: str) -> Any:
     # Wrapping their preparation and retained profiles in another JIT fuses
     # those boundaries back together and duplicates their nonlinear program
     # when JAX prepares the unit's implicit derivative.
-    kernel = compiled if template.kind in ("column", "heat_exchanger") else jax.jit(compiled)
+    kernel = compiled if template.kind in ("column", "heat_exchanger") else compile_kernel(compiled)
     _TEMPLATE_CACHE[key] = kernel
     while len(_TEMPLATE_CACHE) > _TEMPLATE_CACHE_SIZE:
         _TEMPLATE_CACHE.popitem(last=False)
     return kernel
+
+
+_TRANSFERS = ("heat", "work", "heating", "cooling")
+
+
+@jax.jit
+def _closure(
+    streams: tuple[Stream, ...], outlets: tuple[Stream, ...], floor: Any, tol: Any
+) -> SolveReport:
+    """Compare the streams of a solution with what the unit makes of its inlets."""
+    terms: list[Any] = []
+    for actual, expected in zip(streams, outlets, strict=True):
+        flow = jnp.maximum(jnp.sum(jnp.abs(expected.n)), floor)
+        vapor = jnp.asarray(actual.vapor_n) - jnp.asarray(expected.vapor_n)
+        terms.extend(
+            (
+                (actual.n - expected.n) / flow,
+                jnp.atleast_1d((actual.t - expected.t) / 100),
+                jnp.atleast_1d((actual.p - expected.p) / jnp.maximum(expected.p, 1e5)),
+                vapor / flow,
+            )
+        )
+    return residual_report(jnp.concatenate(terms), tol)
+
+
+@jax.jit
+def _plant_totals(transfers: dict[str, Any]) -> dict[str, Any]:
+    """Add up the heat and work of the units, keeping the directions of work apart."""
+    return {
+        **{k: jnp.sum(v) for k, v in transfers.items()},
+        "electricity": jnp.sum(jnp.maximum(transfers["work"], 0)),
+        "recovered_power": jnp.sum(jnp.maximum(-transfers["work"], 0)),
+    }
+
+
+def _rejected(kernel: Any, args: tuple[Any, ...]) -> Any:
+    """Give a unit that refuses its concrete input the result that a compiled one reports.
+
+    Columns and exchangers aren't compiled as a whole, so an impossible value, such as a
+    distillate rate above the feed, raises an error in them. A run has to report it.
+    """
+    shapes = jax.eval_shape(kernel, *args)
+    nothing = jax.tree_util.tree_map(
+        lambda s: jnp.full(
+            s.shape, jnp.nan if jnp.issubdtype(s.dtype, jnp.floating) else 0, s.dtype
+        ),
+        shapes,
+    )
+    refused = residual_report(jnp.full(1, jnp.nan), failure=SolveStatus.INVALID_INPUT)
+    report = refused._replace(status=jnp.asarray(int(SolveStatus.INVALID_INPUT)))
+    return nothing._replace(report=report)
 
 
 def _typed_arrays(tree: Any) -> Any:
@@ -127,7 +189,7 @@ class SolverOptions:
 
     Attributes:
         backend: ``"sequential"`` or ``"eo"``.
-        recycle_method: ``"broyden"``, ``"wegstein"``, or ``"newton"``.
+        recycle_method: ``"anderson"``, ``"wegstein"``, or ``"newton"``.
         tolerance: Scaled convergence tolerance.
         max_iterations: Iteration cap for the flowsheet solve.
         specification_iterations: Iteration cap for a case with design specifications.
@@ -136,7 +198,7 @@ class SolverOptions:
     """
 
     backend: str = "sequential"
-    recycle_method: str = "broyden"
+    recycle_method: str = "anderson"
     tolerance: float = 1e-9
     max_iterations: int = 100
     specification_iterations: int = 40
@@ -146,7 +208,7 @@ class SolverOptions:
     def __post_init__(self) -> None:
         if self.backend not in ("sequential", "eo"):
             raise ValueError("backend must be sequential or eo")
-        if self.recycle_method not in ("wegstein", "broyden", "newton"):
+        if self.recycle_method not in TEAR_METHODS:
             raise ValueError("unknown recycle method")
         if self.column_solver not in ("block", "dense"):
             raise ValueError("column_solver must be block or dense")
@@ -207,8 +269,14 @@ class CaseRunner:
             self.parameters,
             self.document.get("reaction_sets", {}),
         )
-        self.package, self.qualification = build_package(self.document)
-        if self.document["property_package"]["method"] == "iapws" and any(
+        try:
+            self.package, self.qualification = build_package(self.document)
+        except CaseValidationError:
+            raise
+        except (KeyError, TypeError, ValueError) as exc:
+            reason = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
+            raise CaseValidationError("property_package", str(reason)) from exc
+        if self.document["property_package"]["method"] in REFERENCE_METHODS and any(
             u.kind == "stoichiometric_reactor" or "reactions" in u.structure for u in self.units
         ):
             raise CaseValidationError(
@@ -221,6 +289,8 @@ class CaseRunner:
         for feed in self.feeds:
             stream = feed.build(self.case.components, self.defaults, self.package)
             self._flow.feed(feed.name, stream)
+        #: Why each unit that refused its latest input did so.
+        self.refusals: dict[str, str] = {}
         for definition in self.units:
 
             def make_unit(d: Any) -> Any:
@@ -247,9 +317,18 @@ class CaseRunner:
                             **(guess or {}),
                             "_use_profile": jnp.asarray(guess is not None),
                         }
-                    return compiled(
-                        _typed_arrays(inputs), _typed_arrays(local), package, _typed_arrays(guess)
+                    args = (
+                        _typed_arrays(inputs),
+                        _typed_arrays(local),
+                        package,
+                        _typed_arrays(guess),
                     )
+                    self.refusals.pop(d.name, None)
+                    try:
+                        return compiled(*args)
+                    except ValueError as error:
+                        self.refusals[d.name] = str(error)
+                        return _rejected(compiled, args)
 
                 self._unit_kernels[d.name] = kernel
 
@@ -327,11 +406,15 @@ class CaseRunner:
     def parameter_values(self, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         """Convert explicit host quantities and validate the entire operating point."""
         values = {k: p.value for k, p in self.parameters.items()}
-        for name, raw in (overrides or {}).items():
-            if name not in self.parameters:
-                raise CaseValidationError("parameters", f"unknown parameter {name!r}")
-            p = self.parameters[name]
-            values[name] = quantity(raw, p.dimension, "parameters." + name, difference=p.difference)
+        changes = parse_overrides(overrides, self.parameters)
+        for k in self.manipulated:
+            if not math.isclose(changes.get(k, values[k]), values[k], rel_tol=1e-9):
+                raise CaseValidationError(
+                    f"overrides.{k}",
+                    f"a design specification determines parameter {k}, so a value for it would "
+                    "have no effect; change the specification's target instead",
+                )
+        values.update(changes)
         self.validate_values(values)
         return {k: jnp.asarray(v) for k, v in values.items()}
 
@@ -437,6 +520,10 @@ class CaseRunner:
             solution.unit_results,
         )
 
+    def _flow_floor(self, streams: dict[str, Stream]) -> Any:
+        """The smallest flow that counts in this plant (mol/s)."""
+        return flow_floor(sum(streams[f.name].total for f in self.feeds))
+
     def _evaluate_streams(
         self,
         streams: dict[str, Stream],
@@ -448,6 +535,7 @@ class CaseRunner:
     ) -> CaseEvaluation:
         """Retain unit and metric evidence at a supplied shared process state."""
         units: dict[str, UnitEvaluation] = {}
+        floor = self._flow_floor(streams)
         for d in self.units:
             result = (
                 retained[d.name]
@@ -458,30 +546,14 @@ class CaseRunner:
             )
             units[d.name] = result
             reports["unit:" + d.name] = result.report
-            terms: list[Any] = []
-            for name, expected in zip(d.outlets, result.outlets, strict=True):
-                actual = streams[name]
-                terms.extend(
-                    (
-                        (actual.n - expected.n) / jnp.maximum(jnp.sum(jnp.abs(expected.n)), 1),
-                        jnp.atleast_1d((actual.t - expected.t) / 100),
-                        jnp.atleast_1d((actual.p - expected.p) / jnp.maximum(expected.p, 1e5)),
-                        (jnp.asarray(actual.vapor_n) - jnp.asarray(expected.vapor_n))
-                        / jnp.maximum(jnp.sum(jnp.abs(expected.n)), 1),
-                    )
-                )
-            reports["closure:" + d.name] = residual_report(
-                jnp.concatenate(terms), max(self.options.tolerance * 10, 1e-7)
+            reports["closure:" + d.name] = _closure(
+                tuple(streams[name] for name in d.outlets),
+                tuple(result.outlets),
+                floor,
+                max(self.options.tolerance * 10, 1e-7),
             )
-        plant = {
-            k: sum((getattr(u, k) for u in units.values()), jnp.asarray(0.0))
-            for k in ("heat", "work", "heating", "cooling")
-        }
-        plant.update(
-            electricity=sum((jnp.maximum(u.work, 0) for u in units.values()), jnp.asarray(0.0)),
-            recovered_power=sum(
-                (jnp.maximum(-u.work, 0) for u in units.values()), jnp.asarray(0.0)
-            ),
+        plant = _plant_totals(
+            {k: jnp.stack([getattr(u, k) for u in units.values()]) for k in _TRANSFERS}
         )
         evaluation = CaseEvaluation(streams, units, parameters, reports, plant, {}, {})
         costs, equipment = evaluate_economics(evaluation, self.document, package, self.parameters)
@@ -547,8 +619,9 @@ class CaseRunner:
                 (jnp.asarray([params[k] for k in self.manipulated]) - lower) / span,
             )
         )
+        least = graph.pack(magnitudes(seed.streams, self._flow_floor(seed.streams)))
         scale = jnp.concatenate(
-            (jnp.maximum(jnp.abs(start[: graph.size]), 1.0), jnp.ones(len(self._specs)))
+            (jnp.maximum(jnp.abs(start[: graph.size]), least), jnp.ones(len(self._specs)))
         )
         solved = newton_iterations(
             system.residual,
@@ -570,7 +643,7 @@ class CaseRunner:
         )
         valid = jnp.all(jnp.asarray([r.converged for r in evaluation.reports.values()]))
         valid &= jnp.all(jnp.asarray([s.report.converged for s in streams.values()]))
-        return gate_tree(evaluation, valid)
+        return gate_tree(evaluation, valid, external)
 
     def run(self, overrides: dict[str, Any] | None = None, *, check: bool = False) -> Any:
         """Solve and independently audit a case, retaining failures in a run artifact.

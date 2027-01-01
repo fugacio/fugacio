@@ -17,7 +17,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array, lax
 
-from fugacio.thermo.diagnostics import SolveReport, residual_report
+from fugacio.thermo.diagnostics import FugacioWarning, SolveReport, residual_report
 from fugacio.thermo.energy import EnergyFlashResult
 from fugacio.thermo.equilibrium import FlashResult
 from fugacio.thermo.implicit import gate_tree
@@ -153,7 +153,7 @@ class PhysicalAcceptanceError(RuntimeError):
         super().__init__(f"{context} failed physical acceptance: {detail}")
 
 
-class PhysicalAcceptanceWarning(UserWarning):
+class PhysicalAcceptanceWarning(FugacioWarning):
     """A converged result that an independent physical check found suspect.
 
     Issued by eager calls that don't raise for physical criteria (for example,
@@ -163,7 +163,12 @@ class PhysicalAcceptanceWarning(UserWarning):
 
 
 def require_accepted(report: PhysicalReport, context: str = "thermodynamic state") -> None:
-    """Raise for rejected host states; compiled callers inspect ``report.accepted``."""
+    """Raise for rejected host states; compiled callers inspect ``report.accepted``.
+
+    Args:
+        report: Report of the physical checks.
+        context: What was calculated, for the error message.
+    """
     if not isinstance(report.accepted, jax.core.Tracer) and not bool(report.accepted):
         raise PhysicalAcceptanceError(report, context)
 
@@ -175,7 +180,18 @@ def _normalize(x: Array) -> Array:
 def equilibrium_residual(
     pkg: PropertyPackage, t: Array | float, p: Array | float, result: FlashResult, z: Array
 ) -> Array:
-    """Present-phase log-fugacity residual, ignoring only exactly absent components."""
+    """Present-phase log-fugacity residual, ignoring only exactly absent components.
+
+    Args:
+        pkg: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        result: The state to check.
+        z: Overall mole fractions, shape ``(n,)``.
+
+    Returns:
+        The largest difference in log fugacity between two present phases.
+    """
 
     def both(_: None) -> Array:
         x, y = _normalize(result.x), _normalize(result.y)
@@ -206,6 +222,15 @@ def phase_stability(
     enrichment (`fugacio.thermo.stability.tpd_search`). Exactly absent
     components stay absent. Acceptance requires stationary trials and a
     nonnegative observed TPD; a negative TPD rejects even if a trial stalled.
+
+    Args:
+        pkg: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        result: The state to check.
+        iterations: Evaluations of a trial phase per start.
+        tolerance: Largest change of a stationary trial composition.
 
     Returns:
         ``(minimum_tpd, all_trials_stationary)``.
@@ -243,6 +268,20 @@ def assess_flash(
     When no iteration report is supplied, numerical status grades the state
     residual and reports zero iterations. It doesn't invent an iteration log.
     An absent phase needn't be normalized; every present phase must be.
+
+    Args:
+        pkg: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        result: The state to check.
+        numerical: Report of the solve that produced the state, if there is one.
+        target: Specified molar enthalpy (J/mol) or entropy (J/mol/K), if there is one.
+        prop: What ``target`` specifies: ``"enthalpy"`` or ``"entropy"``.
+        policy: Tolerances, and which checks to make.
+
+    Returns:
+        The outcome of every check.
     """
     if prop not in ("enthalpy", "entropy"):
         raise ValueError("target property must be enthalpy or entropy")
@@ -346,10 +385,22 @@ def flash_pt_checked(
     policy: AcceptancePolicy = DEFAULT_POLICY,
     **options: Any,
 ) -> CheckedFlash:
-    """Solve PT, assess physics, and attach derivative validity to the returned values."""
+    """Solve PT, assess physics, and attach derivative validity to the returned values.
+
+    Args:
+        pkg: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        policy: Tolerances, and which checks to make.
+        **options: Options of the package's flash method.
+
+    Returns:
+        The state and its report. A rejected state has NaN derivatives.
+    """
     solved = pkg.flash_pt_with_info(t, p, z, **options)
     report = assess_flash(pkg, t, p, z, solved.value, numerical=solved.report, policy=policy)
-    return CheckedFlash(gate_tree(solved.value, report.accepted), report)
+    return CheckedFlash(gate_tree(solved.value, report.accepted, (pkg, t, p, z)), report)
 
 
 def _energy_checked(
@@ -368,7 +419,7 @@ def _energy_checked(
     report = assess_flash(
         pkg, state.t, p, z, pt, numerical=result.report, target=target, prop=prop, policy=policy
     )
-    return CheckedEnergyFlash(gate_tree(state, report.accepted), report)
+    return CheckedEnergyFlash(gate_tree(state, report.accepted, (pkg, p, target, z)), report)
 
 
 def flash_ph_checked(
@@ -380,7 +431,19 @@ def flash_ph_checked(
     policy: AcceptancePolicy = DEFAULT_POLICY,
     **options: Any,
 ) -> CheckedEnergyFlash:
-    """PH flash with energy, equilibrium, stability, and applicability acceptance."""
+    """PH flash with energy, equilibrium, stability, and applicability acceptance.
+
+    Args:
+        pkg: Property package.
+        p: Pressure (Pa).
+        h: Molar enthalpy (J/mol).
+        z: Overall mole fractions, shape ``(n,)``.
+        policy: Tolerances, and which checks to make.
+        **options: Options of the package's flash method.
+
+    Returns:
+        The state and its report. A rejected state has NaN derivatives.
+    """
     return _energy_checked(pkg, p, h, z, "enthalpy", policy, options)
 
 
@@ -393,5 +456,17 @@ def flash_ps_checked(
     policy: AcceptancePolicy = DEFAULT_POLICY,
     **options: Any,
 ) -> CheckedEnergyFlash:
-    """PS flash with entropy, equilibrium, stability, and applicability acceptance."""
+    """PS flash with entropy, equilibrium, stability, and applicability acceptance.
+
+    Args:
+        pkg: Property package.
+        p: Pressure (Pa).
+        s: Molar entropy (J/mol/K).
+        z: Overall mole fractions, shape ``(n,)``.
+        policy: Tolerances, and which checks to make.
+        **options: Options of the package's flash method.
+
+    Returns:
+        The state and its report. A rejected state has NaN derivatives.
+    """
     return _energy_checked(pkg, p, s, z, "entropy", policy, options)

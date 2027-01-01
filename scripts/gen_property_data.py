@@ -37,6 +37,7 @@ import math
 import warnings
 from collections.abc import Callable, Iterable
 
+import chemicals as ch
 import numpy as np
 from chemicals import dipole as dip
 from chemicals import interface as itf
@@ -45,12 +46,14 @@ from chemicals import thermal_conductivity as tcm
 from chemicals import vapor_pressure as vap
 from chemicals import viscosity as vis
 from chemicals import volume as vol
+from chemicals.dippr import EQ106
 from chemicals.heat_capacity import Poling as poling_cp
 from chemicals.heat_capacity import TRCCp
 from scipy.optimize import curve_fit
 
 from fugacio.thermo.components import DATABASE
 from fugacio.thermo.constants import ATM, R
+from fugacio.thermo.vapor_pressure import ambrose_walton, boiling_point_omega
 
 OUT = "packages/fugacio-thermo/src/fugacio/thermo/_property_data.py"
 
@@ -220,26 +223,36 @@ def liquid_viscosity(cas: str, name: str, tc: float, tb: float | None) -> Row | 
         print(f"  DROP mu_l {name}: implausible {val:.3g} Pa*s")
         return None
 
+    # Each source has its own unit. The Viswanath-Natarajan and Dutt-Prasad tables
+    # are in mPa*s, and the two-term Viswanath-Natarajan table is off by another
+    # factor of ten (its ``A`` needs ``-ln(100)``, as in the `thermo` package).
     sources: list[tuple[Callable[[float], float], float, float]] = []
     ppds = vis.mu_data_VDI_PPDS_7
     if _has(ppds, cas):
         r = ppds.loc[cas]
-        a, b, c, d, e = (float(r[k]) for k in "ABCDE")
-        lo = max(0.95 * c if c > 0 else 0.35 * tc, 0.3 * tc)
-        hi = 0.95 * tc if tb is None else min(1.3 * tb, 0.95 * tc)
-        sources.append((lambda t: vis.PPDS9(t, a, b, c, d, e), lo, hi))
-    vn3 = vis.mu_data_VN3
-    if _has(vn3, cas):
-        r = vn3.loc[cas]
-        a, b, c = float(r["A"]), float(r["B"]), float(r["C"])
-        lo, hi = float(r["Tmin"]), float(r["Tmax"])
-        sources.append((lambda t: vis.Viswanath_Natarajan_3(t, a, b, c), lo, hi))
+        ppds_k = tuple(float(r[k]) for k in "ABCDE")
+        c, d = ppds_k[2], ppds_k[3]
+        tm = ch.Tm(cas)
+        lo = max(0.4 * tc if tm is None else tm, d + 15.0)
+        hi = min(0.9 * tc, c - 1.0) if c > lo + 50.0 else 0.9 * tc
+        sources.append((lambda t: vis.PPDS9(t, *ppds_k), lo, hi))
+    for table in (vis.mu_data_VN3, vis.mu_data_Dutt_Prasad):
+        if _has(table, cas):
+            r = table.loc[cas]
+            coefficients = (float(r["A"]) - 3.0, float(r["B"]), float(r["C"]))
+            sources.append(
+                (
+                    lambda t, k=coefficients: vis.Viswanath_Natarajan_3(t, *k),
+                    float(r["Tmin"]),
+                    float(r["Tmax"]),
+                )
+            )
     vn2 = vis.mu_data_VN2
     if _has(vn2, cas):
         r = vn2.loc[cas]
-        a, b = float(r["A"]), float(r["B"])
+        a2, b2 = float(r["A"]) - math.log(100.0), float(r["B"])
         lo, hi = float(r["Tmin"]), float(r["Tmax"])
-        sources.append((lambda t: vis.Viswanath_Natarajan_2(t, a, b), lo, hi))
+        sources.append((lambda t: vis.Viswanath_Natarajan_2(t, a2, b2), lo, hi))
 
     for fn, lo, hi in sources:
         if not (math.isfinite(lo) and math.isfinite(hi)) or hi - lo < 20.0:
@@ -251,11 +264,11 @@ def liquid_viscosity(cas: str, name: str, tc: float, tb: float | None) -> Row | 
         basis = np.stack([np.ones_like(ts), 1.0 / ts, np.log(ts), ts], axis=1)
         coef, *_ = np.linalg.lstsq(basis, np.log(ys), rcond=None)
         fit = np.exp(basis @ coef)
-        if _max_rel_err(ys, fit) > 0.02:
+        if _max_rel_err(ys, fit) > 0.05:
             continue
-        c1, c2, c3, c4 = (fnum(float(v)) for v in coef)
+        c1, c2, c3, c4 = (fnum(float(v), 8) for v in coef)
         mid_val = eval_dippr101(0.5 * (ts[0] + ts[-1]), (c1, c2, c3, c4, 1.0))
-        if not (1.0e-6 < mid_val < 1.0e2):
+        if not (1.0e-6 < mid_val < 0.1):
             continue
         return (c1, c2, c3, c4, 1.0, fnum(float(ts[0]), 5), fnum(float(ts[-1]), 5))
     return None
@@ -418,18 +431,24 @@ def surface_tension(cas: str, name: str, tc: float, tb: float | None) -> Row | N
     if _has(som, cas):
         r = som.loc[cas]
         tc_s, tt = float(r["Tc"]), float(r["Tt"])
-        a, b, c = float(r["A"]), float(r["B"]), float(r["C"])
-        sources.append((lambda t: itf.Somayajulu(t, tc_s, a, b, c), tt, 0.99 * tc_s))
+        som_k = (tc_s, float(r["A"]), float(r["B"]), float(r["C"]))
+        sources.append((lambda t: itf.Somayajulu(t, *som_k), tt, 0.99 * tc_s))
+    ppds = itf.sigma_data_VDI_PPDS_11
+    if _has(ppds, cas):
+        r = ppds.loc[cas]
+        tc_p, tm = float(r["Tc"]), float(r["Tm"])
+        ppds_k = tuple(float(r[k]) for k in ("A", "B", "C", "D", "E"))
+        sources.append((lambda t: EQ106(t, tc_p, *ppds_k), tm, 0.98 * tc_p))
     jas = itf.sigma_data_Jasper_Lange
     if _has(jas, cas):
         r = jas.loc[cas]
-        a, b = float(r["a"]), float(r["b"])
+        jas_k = (float(r["a"]), float(r["b"]))
         lo = _finite(r["Tmin"], 0.0)
         hi = _finite(r["Tmax"], 0.0)
         if not (lo > 0.0 and hi > lo):
             lo = 0.45 * tc if tb is None else 0.7 * tb
             hi = 0.7 * tc if tb is None else min(1.05 * tb, 0.85 * tc)
-        sources.append((lambda t: itf.Jasper(t, a, b), lo, min(hi, 0.95 * tc)))
+        sources.append((lambda t: itf.Jasper(t, *jas_k), lo, min(hi, 0.95 * tc)))
 
     for fn, lo, hi in sources:
         if hi - lo < 20.0:
@@ -537,6 +556,161 @@ def heat_of_vaporization(cas: str, name: str, mw: float) -> Row | None:
     return None
 
 
+#: Single values that are 25% to 35% below the reference equations of state.
+REJECTED_CP_LIQUID = {"r114", "r227ea"}
+
+
+def liquid_heat_capacity(cas: str, name: str, tc: float) -> Row | None:
+    """DIPPR-100 saturated-liquid ``Cp`` (J/mol/K) ``(c1, ..., c5, tmin, tmax)``.
+
+    Perry's polynomials are transcribed. Its rows in the DIPPR-114 form, which
+    diverges at the critical point, are refitted below 90% of it. A component
+    without a row gets its measured value at 298.15 K, with an empty range.
+    """
+    from chemicals import heat_capacity as hc
+    from chemicals.dippr import EQ114
+
+    if _has(hc.Cp_data_Perry_Table_153_100, cas):
+        r = hc.Cp_data_Perry_Table_153_100.loc[cas]
+        # J/kmol/K in the source.
+        c = tuple(fnum(_finite(r[k]) / 1000.0) for k in "ABCDE")
+        row = (*c, fnum(float(r["Tmin"]), 5), fnum(min(float(r["Tmax"]), 0.95 * tc), 5))
+    elif _has(hc.Cp_data_Perry_Table_153_114, cas):
+        r = hc.Cp_data_Perry_Table_153_114.loc[cas]
+        k114 = [_finite(r[k]) for k in "ABCD"]
+        ts, ys = _sample(
+            lambda t: EQ114(t, tc, *k114) / 1000.0,
+            float(r["Tmin"]),
+            min(float(r["Tmax"]), 0.9 * tc),
+        )
+        scaled = np.polynomial.polynomial.polyfit(ts / tc, ys, 4, w=1.0 / ys)
+        c = tuple(fnum(float(v) / tc**n) for n, v in enumerate(scaled))
+        error = _max_rel_err(ys, np.array([eval_dippr100(t, c) for t in ts]))
+        if error > 0.02:
+            print(f"  DROP cp_l {name}: refit error {error:.3f}")
+            return None
+        row = (*c, fnum(float(ts[0]), 5), fnum(float(ts[-1]), 5))
+    elif name in REJECTED_CP_LIQUID:
+        return None
+    else:
+        for table in (hc.CRC_standard_data, hc.Cp_data_Poling):
+            value = _finite(table.loc[cas]["Cpl"]) if _has(table, cas) else 0.0
+            if value > 0.0 and tc > 298.15:
+                return (fnum(value), 0.0, 0.0, 0.0, 0.0, 298.15, 298.15)
+        return None
+    if min(eval_dippr100(t, row[:5]) for t in np.linspace(row[5], row[6], 30)) <= 0.0:
+        print(f"  DROP cp_l {name}: not positive")
+        return None
+    return row
+
+
+def _wagner_basis(t: np.ndarray, tc: float) -> np.ndarray:
+    """The terms of ``ln(P/Pc)`` in the Wagner 2.5-5 equation."""
+    tr = np.asarray(t, dtype=float) / tc
+    tau = np.maximum(1.0 - tr, 0.0)
+    return np.stack([tau, tau**1.5, tau**2.5, tau**5], axis=-1) / tr[..., None]
+
+
+def _psat_sources(
+    cas: str, tc: float
+) -> list[tuple[str, float, Callable[[float], float], float, float]]:
+    """Published correlations ``(name, penalty, Psat(T), tmin, tmax)`` of a component.
+
+    The penalty orders sources of similar quality by how closely they were reviewed.
+    """
+    found: list[tuple[str, float, Callable[[float], float], float, float]] = []
+    if _has(vap.Psat_data_Perrys2_8, cas):
+        r = vap.Psat_data_Perrys2_8.loc[cas]
+        c1, c2, c3, c4, c5 = (_finite(r[f"C{i}"]) for i in range(1, 6))
+        found.append(
+            (
+                "Perry DIPPR 101",
+                0.0,
+                lambda t: math.exp(c1 + c2 / t + c3 * math.log(t) + c4 * t**c5),
+                _finite(r["Tmin"]),
+                _finite(r["Tmax"]),
+            )
+        )
+    wagner = ("Tc", "Pc", "A", "B", "C", "D")
+    if _has(vap.Psat_data_WagnerPoling, cas):
+        r = vap.Psat_data_WagnerPoling.loc[cas]
+        poling = tuple(float(r[k]) for k in wagner)
+        low, high = _finite(r["Tmin"]), _finite(r["Tmax"])
+        found.append(("Poling Wagner", 0.002, lambda t: vap.Wagner(t, *poling), low, high))
+    if _has(vap.Psat_data_VDI_PPDS_3, cas):
+        r = vap.Psat_data_VDI_PPDS_3.loc[cas]
+        vdi = tuple(float(r[k]) for k in wagner)
+        found.append(("VDI Wagner", 0.004, lambda t: vap.Wagner(t, *vdi), _finite(r["Tm"]), vdi[0]))
+    if _has(vap.Psat_data_WagnerMcGarry, cas):
+        r = vap.Psat_data_WagnerMcGarry.loc[cas]
+        mcgarry = tuple(float(r[k]) for k in wagner)
+        low = _finite(r["Tmin"])
+        found.append(
+            ("McGarry Wagner", 0.004, lambda t: vap.Wagner_original(t, *mcgarry), low, mcgarry[0])
+        )
+    if _has(vap.Psat_data_AntoinePoling, cas):
+        r = vap.Psat_data_AntoinePoling.loc[cas]
+        a, b, c = (float(r[k]) for k in "ABC")
+        low, high = _finite(r["Tmin"]), _finite(r["Tmax"])
+        found.append(("Poling Antoine", 0.01, lambda t: 10.0 ** (a - b / (t + c)), low, high))
+    return [(n, q, f, lo if lo > 0.0 else 0.5 * tc, hi) for n, q, f, lo, hi in found]
+
+
+def vapor_pressure(
+    cas: str, name: str, tc: float, pc: float, omega: float, tb: float | None
+) -> tuple[float, float, float, float, float, float, str] | None:
+    """Wagner 2.5-5 coefficients ``(a, b, c, d, tmin, tmax, source)`` of the vapor pressure.
+
+    The critical point is the one in `components.py`, which the source may not share, so
+    points near it weigh little. Outside the range of the source, the fit follows the
+    shape of the corresponding-states estimate with a very small weight.
+    """
+    if tb is None or tb >= tc:
+        return None
+    estimate = ambrose_walton(tc, pc, boiling_point_omega(tc, pc, omega, tb))
+    everywhere = np.linspace(0.4 * tc, tc, 121)[:-1]
+    shape = np.array([float(estimate.ln_pressure(t)) for t in everywhere]) - math.log(pc)
+    best: tuple[float, tuple] | None = None
+    for source, penalty, fn, tmin, tmax in _psat_sources(cas, tc):
+        low, high = max(tmin, 0.3 * tc), min(tmax, 0.9999 * tc)
+        if high - low < 30.0 and high - low < 0.1 * tc:
+            continue
+        ts, ps = _sample(fn, low, high, n=200)
+        if len(ts) < 50:
+            continue
+        ln_pr = np.log(ps / pc)
+        weight = np.interp(ts / tc, [0.0, 0.85, 0.97, 1.0], [1.0, 1.0, 0.1, 0.1])
+        outside = (everywhere < low) | (everywhere > high)
+        # Join the estimate to the source at the ends of its range.
+        ends = np.interp(everywhere, ts, ln_pr - np.interp(ts, everywhere, shape))
+        rows = np.concatenate(
+            [_wagner_basis(ts, tc) * weight[:, None], 0.03 * _wagner_basis(everywhere, tc)[outside]]
+        )
+        right = np.concatenate([ln_pr * weight, 0.03 * (shape + ends)[outside]])
+        c = np.linalg.lstsq(rows, right, rcond=None)[0]
+        curve = _wagner_basis(everywhere[everywhere >= low], tc) @ c
+        # The first coefficient is minus the reduced slope at the critical point.
+        if np.any(np.diff(curve) <= 0.0) or c[0] > -3.0:
+            print(f"  DROP psat {name}: {source} doesn't increase")
+            continue
+        core = ts < 0.85 * tc
+        error = float(np.max(np.abs(_wagner_basis(ts[core], tc) @ c - ln_pr[core])))
+        if error > 0.03:
+            print(f"  DROP psat {name}: {source} misses by {error:.3f}")
+            continue
+        boiling = abs(float(_wagner_basis(np.array([tb]), tc)[0] @ c) - math.log(ATM / pc))
+        if tmin < tb and boiling > 0.12:
+            print(f"  DROP psat {name}: {source} misses the boiling point by {boiling:.3f}")
+            continue
+        reach = 0.05 * (max(0.0, low / tb - 0.9) + max(0.0, 1.05 - high / tb))
+        # Carbon dioxide and acetylene sublime at 1 atm.
+        score = error + penalty + reach + (0.5 * min(boiling, 0.1) if tmin < tb else 0.0)
+        if best is None or score < best[0]:
+            row = (*(fnum(float(v), 8) for v in c), fnum(low, 5), fnum(min(tmax, tc), 5), source)
+            best = score, row
+    return best[1] if best is not None else None
+
+
 def antoine_backfill(
     cas: str, name: str, tc: float, pc: float, tb: float | None
 ) -> tuple[float, float, float, float, float] | None:
@@ -555,17 +729,18 @@ def antoine_backfill(
             return row
     if _has(vap.Psat_data_WagnerMcGarry, cas):
         r = vap.Psat_data_WagnerMcGarry.loc[cas]
-        a, b, c, d = (float(r[k]) for k in "ABCD")
-        tc_s, pc_s, tmin = float(r["Tc"]), float(r["Pc"]), float(r["Tmin"])
+        mcgarry_k = tuple(float(r[k]) for k in ("Tc", "Pc", "A", "B", "C", "D"))
         sources.append(
-            (lambda t: vap.Wagner_original(t, tc_s, pc_s, a, b, c, d), tmin, 0.99 * tc_s)
+            (
+                lambda t: vap.Wagner_original(t, *mcgarry_k),
+                float(r["Tmin"]),
+                0.99 * mcgarry_k[0],
+            )
         )
     if _has(vap.Psat_data_WagnerPoling, cas):
         r = vap.Psat_data_WagnerPoling.loc[cas]
-        a, b, c, d = (float(r[k]) for k in "ABCD")
-        tc_s, pc_s = float(r["Tc"]), float(r["Pc"])
-        tmin, tmax = float(r["Tmin"]), float(r["Tmax"])
-        sources.append((lambda t: vap.Wagner(t, tc_s, pc_s, a, b, c, d), tmin, tmax))
+        poling_k = tuple(float(r[k]) for k in ("Tc", "Pc", "A", "B", "C", "D"))
+        sources.append((lambda t: vap.Wagner(t, *poling_k), float(r["Tmin"]), float(r["Tmax"])))
     if _has(vap.Psat_data_Perrys2_8, cas):
         r = vap.Psat_data_Perrys2_8.loc[cas]
         c1, c2, c3, c4, c5 = (_finite(r[f"C{i}"]) for i in range(1, 6))
@@ -687,23 +862,28 @@ values are SI unless noted.
 Tables (and the kernels that consume them):
 
 * ``ZRA``: Spencer-Danner Rackett compressibilities
-  (:func:`fugacio.thermo.volumetric.rackett_volume`);
+  (`fugacio.thermo.volumetric.rackett_volume`);
 * ``COSTALD_VOLUME``: ``(V* m^3/mol, omega_SRK)``
-  (:func:`fugacio.thermo.volumetric.costald_volume`);
+  (`fugacio.thermo.volumetric.costald_volume`);
 * ``DIPOLE``: gas-phase dipole moments in debye (Chung estimators);
 * ``RHO_LIQUID_DIPPR105``: ``(c1..c4, tmin, tmax)``, density in mol/m^3
-  (:func:`fugacio.thermo.correlations.dippr105`);
+  (`fugacio.thermo.correlations.dippr105`);
 * ``MU_LIQUID_DIPPR101``: ``(c1..c5, tmin, tmax)``, viscosity in Pa*s
-  (:func:`fugacio.thermo.correlations.dippr101`);
+  (`fugacio.thermo.correlations.dippr101`);
 * ``MU_GAS_DIPPR102``: ``(c1..c4, tmin, tmax)``, viscosity in Pa*s
-  (:func:`fugacio.thermo.correlations.dippr102`);
+  (`fugacio.thermo.correlations.dippr102`);
 * ``K_LIQUID_DIPPR100``: ``(c1..c5, tmin, tmax)``, conductivity in W/m/K
-  (:func:`fugacio.thermo.correlations.dippr100`);
+  (`fugacio.thermo.correlations.dippr100`);
 * ``K_GAS_DIPPR102``: ``(c1..c4, tmin, tmax)``, conductivity in W/m/K;
 * ``SIGMA_MULERO_CACHADINA``: ``(tc, s0, n0, s1, n1, s2, n2, tmin, tmax)``,
-  tension in N/m (:func:`fugacio.thermo.correlations.mulero_cachadina`);
+  tension in N/m (`fugacio.thermo.correlations.mulero_cachadina`);
 * ``HVAP_DIPPR106``: ``(tc, c1..c4, tmin, tmax)``, enthalpy of vaporization in
-  J/mol (:func:`fugacio.thermo.correlations.dippr106`);
+  J/mol (`fugacio.thermo.correlations.dippr106`);
+* ``CP_LIQUID_DIPPR100``: ``(c1..c5, tmin, tmax)``, liquid heat capacity in
+  J/mol/K (`fugacio.thermo.correlations.dippr100`), with ``tmin = tmax`` where only
+  one value is known;
+* ``PSAT_WAGNER``: ``(a, b, c, d, tmin, tmax, source)``, vapor pressure over the
+  critical pressure (`fugacio.thermo.vapor_pressure`);
 * ``ANTOINE_BACKFILL``: ``(a, b, c, tmin, tmax)`` NIST-form Antoine constants
   fitted for components whose curated record lacks them;
 * ``CP_BACKFILL``: ``(a, b, c, e, tmin, tmax)`` ideal-gas ``Cp/R`` polynomial
@@ -752,6 +932,8 @@ def main() -> None:
     k_g: dict[str, object] = {}
     sigma: dict[str, object] = {}
     hvap: dict[str, object] = {}
+    cp_l: dict[str, object] = {}
+    psat: dict[str, object] = {}
     antoine: dict[str, object] = {}
     cp: dict[str, object] = {}
 
@@ -812,6 +994,12 @@ def main() -> None:
         row = heat_of_vaporization(cas, name, comp.mw)
         if row is not None:
             hvap[name] = row
+        row = liquid_heat_capacity(cas, name, comp.tc)
+        if row is not None:
+            cp_l[name] = row
+        row = vapor_pressure(cas, name, comp.tc, comp.pc, comp.omega, comp.tb)
+        if row is not None:
+            psat[name] = row
         # DATABASE already has prior backfill applied, so consult the previous
         # tables too; otherwise a regeneration would see nothing as missing
         # and silently drop every backfilled row.
@@ -886,6 +1074,18 @@ def main() -> None:
             hvap,
         ),
         _emit_dict(
+            "CP_LIQUID_DIPPR100",
+            "dict[str, tuple[float, float, float, float, float, float, float]]",
+            "DIPPR-100 liquid heat capacity (J/mol/K): ``(c1, c2, c3, c4, c5, tmin, tmax)``.",
+            cp_l,
+        ),
+        _emit_dict(
+            "PSAT_WAGNER",
+            "dict[str, tuple[float, float, float, float, float, float, str]]",
+            "Wagner 2.5-5 vapor pressure: ``(a, b, c, d, tmin, tmax, source)``.",
+            psat,
+        ),
+        _emit_dict(
             "ANTOINE_BACKFILL",
             "dict[str, tuple[float, float, float, float, float]]",
             "NIST-form Antoine constants for components lacking a curated inline fit.",
@@ -905,8 +1105,8 @@ def main() -> None:
     print(
         f"wrote {OUT}: zra={len(zra)} costald={len(costald)} dipole={len(dipole)} "
         f"rho105={len(rho105)} mu_l={len(mu_l)} mu_g={len(mu_g)} k_l={len(k_l)} "
-        f"k_g={len(k_g)} sigma={len(sigma)} hvap={len(hvap)} antoine={len(antoine)} "
-        f"cp={len(cp)}"
+        f"k_g={len(k_g)} sigma={len(sigma)} hvap={len(hvap)} cp_l={len(cp_l)} psat={len(psat)} "
+        f"antoine={len(antoine)} cp={len(cp)}"
     )
 
 

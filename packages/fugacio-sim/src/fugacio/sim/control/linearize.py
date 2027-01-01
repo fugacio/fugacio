@@ -70,13 +70,22 @@ def linearize(
 
     Returns:
         The local `StateSpace` ``(A, B, C, D)``.
+
+    Raises:
+        ValueError: If ``y_op`` isn't 1-D, or if ``f`` doesn't return one derivative per
+            state.
     """
     y_op = jnp.asarray(y_op, dtype=float)
+    if y_op.ndim != 1:
+        raise ValueError(f"y_op must be a 1-D state vector, got shape {y_op.shape}")
     u_op = jnp.asarray(u_op, dtype=float)
     n = y_op.shape[0]
 
     def fy(y: Array) -> Array:
-        return jnp.asarray(f(y, u_op, theta))
+        dy = jnp.asarray(f(y, u_op, theta))
+        if dy.shape != (n,):
+            raise ValueError(f"f must return a derivative of shape ({n},), got {dy.shape}")
+        return dy
 
     def fu(u: Array) -> Array:
         return jnp.asarray(f(y_op, u, theta))
@@ -102,17 +111,40 @@ def linearize(
 
 
 def poles(ss: StateSpace) -> Array:
-    """Eigenvalues of ``A`` (the system poles)."""
+    """Eigenvalues of ``A`` (the system poles).
+
+    Where two poles meet, their derivatives can be infinite, as those of a square root are.
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        The poles (1/s), shape ``(n,)``.
+    """
     return jnp.linalg.eigvals(ss.a)
 
 
 def is_stable(ss: StateSpace) -> Array:
-    """Whether every pole has strictly negative real part (asymptotic stability)."""
+    """Whether every pole has strictly negative real part (asymptotic stability).
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        Whether it is.
+    """
     return jnp.all(jnp.real(poles(ss)) < 0.0)
 
 
 def dc_gain(ss: StateSpace) -> Array:
-    """Steady-state gain ``-C A^{-1} B + D`` (the response to a unit step at ``t -> inf``)."""
+    """Steady-state gain ``-C A^{-1} B + D`` (the response to a unit step at ``t -> inf``).
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        The gain, shape ``(p, m)``.
+    """
     return -ss.c @ jnp.linalg.solve(ss.a, ss.b) + ss.d
 
 
@@ -121,6 +153,13 @@ def frequency_response(ss: StateSpace, omega: Array) -> Array:
 
     Returns an array of shape ``(len(omega), p, m)`` of complex transfer-function
     values.
+
+    Args:
+        ss: The linear system.
+        omega: Frequencies (rad/s).
+
+    Returns:
+        The response at each frequency.
     """
     omega = jnp.asarray(omega, dtype=float)
     n = ss.a.shape[0]
@@ -137,15 +176,38 @@ def frequency_response(ss: StateSpace, omega: Array) -> Array:
 
 
 def bode(ss: StateSpace, omega: Array) -> tuple[Array, Array]:
-    """Bode magnitude (dB) and phase (degrees) of a SISO system over ``omega``."""
+    """Bode magnitude (dB) and phase (degrees) of a SISO system over ``omega``.
+
+    ``omega`` (rad/s) must increase. The phase is unwrapped, so it doesn't jump by 360
+    degrees between neighboring frequencies. It starts between -180 and 180 degrees.
+
+    Args:
+        ss: The linear system.
+        omega: Frequencies (rad/s).
+
+    Returns:
+        ``(magnitude, phase)`` in dB and degrees.
+
+    Raises:
+        ValueError: If the system has more than one input or output.
+    """
+    if ss.d.shape != (1, 1):
+        raise ValueError("bode needs one input and one output; use frequency_response instead")
     h = frequency_response(ss, omega)[:, 0, 0]
     mag_db = 20.0 * jnp.log10(jnp.abs(h) + 1e-300)
-    phase_deg = jnp.angle(h) * 180.0 / jnp.pi
+    phase_deg = jnp.unwrap(jnp.angle(h)) * 180.0 / jnp.pi
     return mag_db, phase_deg
 
 
 def controllability(ss: StateSpace) -> Array:
-    """Controllability matrix ``[B, A B, ..., A^{n-1} B]``."""
+    """Controllability matrix ``[B, A B, ..., A^{n-1} B]``.
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        The matrix, shape ``(n, n m)``.
+    """
     n = ss.a.shape[0]
     cols = [ss.b]
     blk = ss.b
@@ -156,7 +218,14 @@ def controllability(ss: StateSpace) -> Array:
 
 
 def observability(ss: StateSpace) -> Array:
-    """Observability matrix ``[C; C A; ...; C A^{n-1}]``."""
+    """Observability matrix ``[C; C A; ...; C A^{n-1}]``.
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        The matrix, shape ``(n p, n)``.
+    """
     n = ss.a.shape[0]
     rows = [ss.c]
     blk = ss.c
@@ -167,13 +236,43 @@ def observability(ss: StateSpace) -> Array:
 
 
 def is_controllable(ss: StateSpace) -> Array:
-    """Whether the controllability matrix has full state rank."""
-    return jnp.linalg.matrix_rank(controllability(ss)) == ss.a.shape[0]
+    """Whether the controllability matrix has full state rank.
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        Whether it is.
+    """
+    return _full_rank(controllability(_unit_rate(ss)))
 
 
 def is_observable(ss: StateSpace) -> Array:
-    """Whether the observability matrix has full state rank."""
-    return jnp.linalg.matrix_rank(observability(ss)) == ss.a.shape[0]
+    """Whether the observability matrix has full state rank.
+
+    Args:
+        ss: The linear system.
+
+    Returns:
+        Whether it is.
+    """
+    return _full_rank(observability(_unit_rate(ss)).T)
+
+
+def _unit_rate(ss: StateSpace) -> StateSpace:
+    """The same system in a time unit that gives ``A`` a norm of 1.
+
+    The powers of ``A`` then don't shrink or grow with the unit of time, which would hide
+    the rank of the matrices above in roundoff.
+    """
+    norm = jnp.linalg.norm(ss.a, ord=2)
+    return ss._replace(a=ss.a / jnp.where(norm > 0.0, norm, 1.0))
+
+
+def _full_rank(columns: Array) -> Array:
+    """Whether ``columns`` span the state space, whatever the units of each state."""
+    size = jnp.max(jnp.abs(columns), axis=1, keepdims=True)
+    return jnp.linalg.matrix_rank(columns / jnp.where(size > 0.0, size, 1.0)) == columns.shape[0]
 
 
 __all__ = [

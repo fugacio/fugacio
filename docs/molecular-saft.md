@@ -26,7 +26,7 @@ x = jnp.array([0.4, 0.6])
 bubble = pkg.bubble_pressure(320.0, x)
 bubble.value                                             # 77692 Pa
 bubble.composition                                       # [0.4376, 0.5624]
-pkg.enthalpy(320.0, bubble.value, x, phase="liquid")     # -29875 J/mol
+pkg.enthalpy(320.0, bubble.value, x, phase="liquid")     # -29936 J/mol
 ```
 
 This pair has no fitted interaction parameter, so the result is a prediction from the two pure components. The package has the same methods as every other [property package](property-packages.md), and its results are differentiable with respect to the state and the molecular parameters.

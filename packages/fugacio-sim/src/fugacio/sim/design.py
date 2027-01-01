@@ -1,4 +1,4 @@
-"""Design specifications and setpoint controllers for flowsheets.
+"""Design specifications for flowsheets.
 
 A *design spec* is the everyday inverse problem of process design: instead of
 "given the reflux ratio, what purity do I get?", you ask "what reflux ratio hits
@@ -18,9 +18,8 @@ finders in `fugacio.thermo.implicit`, so those gradients cost a single
 linear solve regardless of how many iterations the spec took, and they compose
 with the recycle gradients from `fugacio.sim.flowsheet.tear_solve`.
 
-This is the steady-state, setpoint form of control: a controller here drives a
-controlled variable to its setpoint at steady state. Dynamic controllers (PID
-and friends) belong to the dynamic-simulation layer.
+A specification holds at steady state. For controllers that act over time, such as
+PID, see `fugacio.sim.control`.
 """
 
 from __future__ import annotations
@@ -29,13 +28,23 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim._design_search import solve_within
+from fugacio.sim.compilation import make_room
 from fugacio.sim.optimize import minimize
 from fugacio.sim.stream import Stream
-from fugacio.thermo.diagnostics import nan_unless_converged
-from fugacio.thermo.implicit import bracketed_root_with_info, newton_system_with_info
+from fugacio.thermo._iteration import is_traced, lift_captures
+from fugacio.thermo.diagnostics import (
+    SolveReport,
+    SolveStatus,
+    nan_unless_converged,
+    require_converged,
+    residual_report,
+    with_status,
+)
 
 ArrayLike = Array | float
 
@@ -51,19 +60,20 @@ class DesignSpec:
 
     Attributes:
         manipulated: Key in the parameter mapping ``theta`` to adjust (the degree
-            of freedom). Its current value seeds the search.
+            of freedom). The search starts at its current value.
         measure: Reads the controlled variable from the solved streams, e.g.,
             ``lambda s: s["distillate"].z[0]`` for a top mole fraction.
-        target: Desired value of the controlled variable.
-        lo: Lower bound on the manipulated variable (used by the bracketing
-            solver and to keep the search physical).
+        target: Desired value of the controlled variable. The solution is
+            differentiable with respect to it.
+        lo: Lower bound on the manipulated variable. If the current value doesn't lead
+            to the target, the search tries other values between the bounds.
         hi: Upper bound on the manipulated variable.
         name: Optional label for reporting.
     """
 
     manipulated: str
     measure: Measure
-    target: float
+    target: ArrayLike
     lo: float
     hi: float
     name: str = ""
@@ -79,14 +89,19 @@ class SpecResult(NamedTuple):
         streams: The solved flowsheet streams at the converged spec.
         manipulated: The converged manipulated values, aligned with the specs.
         residual: Controlled-variable errors ``measure - target`` at the solution.
-        converged: Whether every spec met its target within tolerance.
+        report: Report of the solve. ``INFEASIBLE`` means that it left the bounds.
     """
 
     theta: dict[str, Any]
     streams: dict[str, Stream]
     manipulated: Array
     residual: Array
-    converged: Array
+    report: SolveReport
+
+    @property
+    def converged(self) -> Array:
+        """Whether every spec met its target within tolerance."""
+        return self.report.converged
 
 
 def meet_spec(
@@ -102,47 +117,54 @@ def meet_spec(
 ) -> Array:
     """Find the manipulated value ``u`` such that ``measure(u, theta) == target``.
 
-    The low-level, single-variable spec solver. When a bracket ``[lo, hi]`` is
-    given it uses the robust bisection root finder (safe across the kinks an EOS
-    flash produces); otherwise a damped Newton iteration. The returned ``u`` is
-    differentiable with respect to ``theta`` by implicit differentiation.
+    The low-level, single-variable spec solver. It runs Newton's method from ``u0``. If
+    that fails and there's a bound, it looks for a sign change between the bounds and starts
+    again from there, as `solve_design` does. The returned ``u`` is
+    differentiable by implicit differentiation with respect to ``target``,
+    ``theta``, and any value that ``measure`` closes over.
 
     Args:
         measure: Controlled variable ``measure(u, theta) -> ()``.
         target: Desired value.
         u0: Initial guess for the manipulated variable.
         theta: Differentiable parameter pytree forwarded to ``measure``.
-        lo: Lower bracket bound; when both ``lo`` and ``hi`` are given, bisection is used.
-        hi: Upper bracket bound; when both ``lo`` and ``hi`` are given, bisection is used.
-        tol: Convergence tolerance.
-        max_iter: Iteration cap.
+        lo: Lower bound, if any. It doesn't matter whether ``measure`` works there.
+        hi: Upper bound, if any.
+        tol: Largest miss, relative to the target (or absolute, for a target of zero).
+        max_iter: Newton iteration cap for each start.
 
     Returns:
-        The manipulated value meeting the spec, differentiable in ``theta``; NaN
-        when the search fails (no sign change on ``[lo, hi]``, or no convergence).
+        The manipulated value meeting the spec, differentiable in ``target`` and
+        ``theta``. It's NaN if the search finds none between the bounds.
+
+    Raises:
+        ValueError: If ``lo`` is above ``hi``, or if ``measure`` raises one wherever it's
+            tried.
     """
-    tgt = jnp.asarray(target)
+    start = jnp.asarray(u0, dtype=float)
+    lifted, params = lift_captures(measure, start, theta)
+    joint = (params, jnp.asarray(target, dtype=float))
 
-    def residual(u: Array, th: Any) -> Array:
-        return measure(u, th) - tgt
+    def residual(u: Array, given: tuple[Any, Array]) -> Array:
+        parameters, goal = given
+        return lifted(u, parameters) - goal
 
-    if lo is not None and hi is not None:
-        bracketed = bracketed_root_with_info(
-            residual,
-            theta,
-            jnp.asarray(lo, dtype=float),
-            jnp.asarray(hi, dtype=float),
-            tol,
-            max_iter,
-        )
-        return nan_unless_converged(bracketed.value, bracketed.report)
-    # Newton on a 1-vector keeps the same implicit-diff machinery as multi-spec.
-    solved = newton_system_with_info(
+    lower = jnp.asarray(-jnp.inf if lo is None else lo, dtype=float)
+    upper = jnp.asarray(jnp.inf if hi is None else hi, dtype=float)
+    if not is_traced((lower, upper)) and bool(lower > upper):
+        raise ValueError(f"meet_spec needs lo <= hi, got {float(lower):g} and {float(upper):g}")
+    make_room()
+    size = jnp.abs(jax.lax.stop_gradient(joint[1]))
+    solved = solve_within(
         lambda u, th: jnp.atleast_1d(residual(u[0], th)),
-        jnp.atleast_1d(jnp.asarray(u0, dtype=float)),
-        theta,
-        tol,
-        max_iter,
+        joint,
+        jnp.atleast_1d(start),
+        tol=tol,
+        max_iter=max_iter,
+        scale=jnp.atleast_1d(jnp.where(size > 0.0, size, 1.0)),
+        lower=jnp.atleast_1d(lower),
+        upper=jnp.atleast_1d(upper),
+        search=lo is not None or hi is not None,
     )
     return nan_unless_converged(solved.value[0], solved.report)
 
@@ -154,39 +176,55 @@ def solve_design(
     *,
     tol: float = 1e-8,
     max_iter: int = 50,
+    check: bool = True,
 ) -> SpecResult:
     """Adjust the manipulated variables so every design spec meets its target.
 
     Solves the (generally coupled) system "set each manipulated variable so its
     controlled variable equals its target" with one Newton solve over all
-    the specs together, re-running ``simulate`` (recycles and all) at each step.
+    the specs together, re-running ``simulate`` (recycles and all) at each step. If that
+    doesn't work from the values in ``theta``, it looks for better ones between the bounds.
     The converged manipulated values (and the streams computed from them)
-    are differentiable with respect to the unmanipulated entries of ``theta``.
+    are differentiable with respect to the unmanipulated entries of ``theta``, the
+    targets, and any value that ``simulate`` or a measure closes over.
 
     Args:
         simulate: Runs the flowsheet for a parameter mapping and returns the named
             output streams, e.g., ``flowsheet.solve`` wrapped to take a mapping, or
             any ``lambda th: {...}``.
         theta: Base parameter mapping. The ``manipulated`` keys named by the specs
-            are overwritten by the solver; their values in ``theta`` seed it.
+            are overwritten by the solver, which starts from their values here.
         specs: The design specs to satisfy simultaneously.
-        tol: Convergence tolerance on the controlled-variable residuals.
-        max_iter: Newton iteration cap.
+        tol: Largest miss, relative to each target (or absolute, for a target of zero).
+        max_iter: Newton iteration cap for each start.
+        check: Raise for a failed concrete solve, and return NaN values for a traced
+            one. ``False`` returns the best attempt with its report.
 
     Returns:
-        A `SpecResult`.
+        The parameters and streams that meet the specs, with a report.
+
+    Raises:
+        ConvergenceError: If no value within the bounds meets the specs.
+        ValueError: If a spec has crossed bounds, or names a variable that
+            ``theta`` doesn't have or that another spec already manipulates.
     """
     if not specs:
         streams = simulate(theta)
-        return SpecResult(dict(theta), streams, jnp.zeros((0,)), jnp.zeros((0,)), jnp.asarray(True))
+        none = jnp.zeros((0,))
+        return SpecResult(dict(theta), streams, none, none, residual_report(none))
 
     keys = [s.manipulated for s in specs]
+    if unknown := sorted(set(keys) - set(theta)):
+        raise ValueError(f"design specs manipulate {unknown}, but theta only has {sorted(theta)}")
+    if len(set(keys)) < len(keys):
+        raise ValueError(f"each design spec needs its own manipulated variable; got {keys}")
+    if any(s.lo > s.hi for s in specs):
+        raise ValueError("each design spec needs lo <= hi")
     lower = jnp.array([s.lo for s in specs], dtype=float)
     upper = jnp.array([s.hi for s in specs], dtype=float)
-    if bool(jnp.any(lower > upper)):
-        raise ValueError("each design spec needs lo <= hi")
-    u0 = jnp.clip(jnp.array([float(jnp.asarray(theta[k])) for k in keys]), lower, upper)
-    targets = jnp.array([s.target for s in specs])
+    seeds = jnp.stack([jnp.asarray(theta[k], dtype=float).reshape(()) for k in keys])
+    u0 = jnp.clip(jax.lax.stop_gradient(seeds), lower, upper)
+    targets = jnp.stack([jnp.asarray(s.target, dtype=float).reshape(()) for s in specs])
     measures = tuple(s.measure for s in specs)
 
     def _inject(th: Mapping[str, Any], u: Array) -> dict[str, Any]:
@@ -195,43 +233,71 @@ def solve_design(
             merged[k] = u[i]
         return merged
 
-    def residual(u: Array, th: Mapping[str, Any]) -> Array:
+    def measured(u: Array, th: Mapping[str, Any]) -> Array:
         streams = simulate(_inject(th, u))
-        measured = jnp.array([m(streams) for m in measures])
-        return measured - targets
+        return jnp.array([m(streams) for m in measures])
 
-    solved = newton_system_with_info(residual, u0, theta, tol, max_iter, lower=lower, upper=upper)
-    u_star = solved.value
-    theta_star = _inject(theta, u_star)
-    streams = simulate(theta_star)
-    res = jnp.array([m(streams) for m in measures]) - targets
-    within = jnp.all((u_star >= lower) & (u_star <= upper))
-    return SpecResult(theta_star, streams, u_star, res, solved.report.converged & within)
+    # The manipulated entries of theta only seed the search.
+    held = {k: v for k, v in theta.items() if k not in keys}
+    lifted, params = lift_captures(measured, u0, held)
 
+    def residual(u: Array, given: tuple[Any, Array]) -> Array:
+        parameters, goals = given
+        return lifted(u, parameters) - goals
 
-def controller(
-    simulate: Simulate,
-    *,
-    manipulated: str,
-    controlled: Measure,
-    set_point: float,
-    lo: float,
-    hi: float,
-    name: str = "",
-) -> DesignSpec:
-    """Convenience constructor for a single setpoint controller as a `DesignSpec`.
-
-    Reads as control language: drive ``controlled`` to ``set_point`` by moving
-    ``manipulated`` within ``[lo, hi]``. Combine several with `solve_design`.
-    """
-    return DesignSpec(
-        manipulated=manipulated,
-        measure=controlled,
-        target=set_point,
-        lo=lo,
-        hi=hi,
-        name=name or f"{manipulated}->{set_point}",
+    sizes = jnp.abs(jax.lax.stop_gradient(targets))
+    scale = jnp.where(sizes > 0.0, sizes, 1.0)
+    make_room()
+    solved = solve_within(
+        residual,
+        (params, targets),
+        u0,
+        tol=tol,
+        max_iter=max_iter,
+        scale=scale,
+        lower=lower,
+        upper=upper,
     )
+    u_star = solved.value
+    outside = ~jnp.all((u_star >= lower) & (u_star <= upper))
+    report = with_status(solved.report, solved.report.converged & outside, SolveStatus.INFEASIBLE)
+    if check:
+        labels = tuple(s.name or f"the target of {s.manipulated}" for s in specs)
+        if not is_traced(report) and not bool(report.converged):
+            hint = _why_missed(
+                specs, u_star, targets, solved.least + targets, solved.most + targets
+            )
+            require_converged(report, "design specification", labels, hint)
+    streams = simulate(_inject(theta, u_star))
+    res = jnp.array([m(streams) for m in measures]) - targets
+    if check:
+        u_star, streams, res = nan_unless_converged((u_star, streams, res), report)
+    return SpecResult(_inject(theta, u_star), streams, u_star, res, report)
+
+
+def _why_missed(
+    specs: Sequence[DesignSpec], u: Array, targets: Array, least: Array, most: Array
+) -> str:
+    """What a concrete search found out about targets that it couldn't meet."""
+    reasons = []
+    for spec, goal, low, high in zip(
+        specs, *(x.tolist() for x in (targets, least, most)), strict=True
+    ):
+        if low > goal or high < goal:
+            label = spec.name or f"the measurement for {spec.manipulated}"
+            reached = f"stayed at {low:.4g}" if low == high else f"ran from {low:.4g} to {high:.4g}"
+            reasons.append(f"{label} {reached}, which doesn't include the target of {goal:.4g}")
+    stuck = [
+        f"{s.manipulated} at {value:g}"
+        for s, value in zip(specs, u.tolist(), strict=True)
+        if value in (float(s.lo), float(s.hi))
+    ]
+    found = []
+    if reasons:
+        found.append(f"Between the bounds, wherever the search looked, {'; '.join(reasons)}")
+    if stuck:
+        found.append(f"The search stopped at a bound: {', '.join(stuck)}")
+    return ". ".join(found)
 
 
 class FlowsheetOptResult(NamedTuple):
@@ -241,15 +307,23 @@ class FlowsheetOptResult(NamedTuple):
         theta: The parameter mapping with the optimized design variables.
         streams: The solved flowsheet at the optimum.
         objective: Objective value at the optimum.
-        converged: Whether the optimizer met its tolerances.
-        n_iter: Iterations taken.
+        report: Report of the optimization.
     """
 
     theta: dict[str, Any]
     streams: dict[str, Stream]
     objective: Array
-    converged: Array
-    n_iter: Array
+    report: SolveReport
+
+    @property
+    def converged(self) -> Array:
+        """Whether the optimizer met its tolerances."""
+        return self.report.converged
+
+    @property
+    def n_iter(self) -> Array:
+        """Iterations taken."""
+        return self.report.iterations
 
 
 def optimize_flowsheet(
@@ -281,14 +355,24 @@ def optimize_flowsheet(
         ineq_constraints: Optional ``g(theta) -> (k,)`` enforced ``<= 0`` (e.g., a
             minimum-purity constraint as ``target - purity``). It doesn't receive the
             streams, so to constrain a result, run ``simulate`` inside it.
-        method: Unconstrained inner method (ignored when bounds/constraints apply).
+        method: Source of the Hessian, ``"bfgs"`` or ``"newton"`` (see
+            `fugacio.sim.optimize.minimize`). Compiling the second derivatives of a
+            flowsheet takes several times as long as those of its gradient.
         tol: Optimality tolerance.
         max_iter: Iteration cap.
 
     Returns:
         A `FlowsheetOptResult`.
+
+    Raises:
+        ValueError: If ``bounds`` names something that isn't in ``design_vars``.
     """
     x0 = {k: jnp.asarray(theta0[k], dtype=float) for k in design_vars}
+    if stray := sorted(set(bounds or ()) - set(design_vars)):
+        raise ValueError(
+            f"bounds has {', '.join(map(repr, stray))}, but design_vars has only "
+            f"{', '.join(map(repr, design_vars))}"
+        )
 
     def merge(x: Mapping[str, Any]) -> dict[str, Any]:
         return {**dict(theta0), **dict(x)}
@@ -316,6 +400,7 @@ def optimize_flowsheet(
         ineq_constraints=ineq,
         tol=tol,
         max_iter=max_iter,
+        jit=False,
     )
     theta_star = merge(res.x)
     streams = simulate(theta_star)
@@ -323,6 +408,5 @@ def optimize_flowsheet(
         theta=theta_star,
         streams=streams,
         objective=res.fun,
-        converged=res.converged,
-        n_iter=res.n_iter,
+        report=res.report,
     )

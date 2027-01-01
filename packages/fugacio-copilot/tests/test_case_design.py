@@ -43,7 +43,7 @@ def test_design_solver_choices_structure_and_profile_evidence(tmp_path):
     assert run.to_dict()["solver"]["column_solver"] == "dense"
     assert run.run_id in session.trusted_runs
     assert session.inspect(study["artifact_id"])["artifact"]["observations"]["phases"]
-    with pytest.raises(ValueError, match="reserved"):
+    with pytest.raises(ValueError, match='unknown field "recorder"'):
         session.study_case(case_id, "profile", {"recorder": {"checkpoint": "elsewhere"}})
 
 
@@ -87,7 +87,7 @@ def test_scripted_agent_creates_runs_and_submits_recorded_values(tmp_path):
         "Build and assess a heater", MockProvider(script), workspace=CaseWorkspace(tmp_path)
     )
     assert result.stop_reason == "submitted"
-    assert result.design["metrics"]["duty"]["value"] == pytest.approx(2.0412998021092956)
+    assert result.design["metrics"]["duty"]["value"] == pytest.approx(2.0363243022974484)
     assert "999 MW" not in result.answer
     assert result.design["run_id"] in result.answer
     assert "not_evaluated" in result.answer

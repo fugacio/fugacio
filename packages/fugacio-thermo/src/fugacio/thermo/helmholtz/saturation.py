@@ -27,9 +27,12 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from fugacio.thermo.diagnostics import SolveResult
-from fugacio.thermo.helmholtz.fluids import Ancillary, HelmholtzFluid
-from fugacio.thermo.helmholtz.props import enthalpy, entropy, gibbs_energy, pressure
+from fugacio.thermo._gating import gate_derivative
+from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo._shapes import checks_scalars
+from fugacio.thermo.diagnostics import SolveResult, SolveStatus, nan_unless_converged, with_status
+from fugacio.thermo.helmholtz.fluids import Ancillary, HelmholtzFluid, in_published_range
+from fugacio.thermo.helmholtz.props import PhaseProperties, phase_properties, pressure
 from fugacio.thermo.implicit import bracketed_root, newton_system_with_info
 
 ArrayLike = Array | float
@@ -60,44 +63,87 @@ def _evaluate_ancillary(anc: Ancillary, t: ArrayLike) -> Array:
 
 
 def psat_ancillary(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
-    """Ancillary (initial-guess) saturation pressure (Pa)."""
+    """Ancillary (initial-guess) saturation pressure (Pa).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+
+    Returns:
+        Pressure (Pa).
+    """
     return _evaluate_ancillary(fluid.anc_psat, t)
 
 
 def rho_liquid_ancillary(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
-    """Ancillary saturated-liquid molar density (mol/m^3)."""
+    """Ancillary saturated-liquid molar density (mol/m^3).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+
+    Returns:
+        Molar density (mol/m^3).
+    """
     return _evaluate_ancillary(fluid.anc_rho_liquid, t)
 
 
 def rho_vapor_ancillary(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
-    """Ancillary saturated-vapor molar density (mol/m^3)."""
+    """Ancillary saturated-vapor molar density (mol/m^3).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+
+    Returns:
+        Molar density (mol/m^3).
+    """
     return _evaluate_ancillary(fluid.anc_rho_vapor, t)
+
+
+def both_phases(fluid: HelmholtzFluid, rho: Array, t: Array) -> PhaseProperties:
+    """Properties of two phases at one temperature, from one batched evaluation.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar densities of the liquid and the vapor (mol/m^3), shape ``(2,)``.
+        t: Temperature (K).
+
+    Returns:
+        The properties, each with shape ``(2,)``.
+    """
+    return jax.vmap(lambda r: phase_properties(fluid, r, t))(rho)
 
 
 def _coexistence_residual(x: Array, params: tuple[HelmholtzFluid, Array]) -> Array:
     """Equal-pressure / equal-Gibbs residual in ``(ln delta_liquid, ln delta_vapor)``."""
     fluid, t = params
-    rho_liquid = jnp.exp(x[0]) * fluid.rho_reducing
-    rho_vapor = jnp.exp(x[1]) * fluid.rho_reducing
+    phase = both_phases(fluid, jnp.exp(x) * fluid.rho_reducing, t)
     # Dense-liquid pressure subtracts large Helmholtz terms. Normalizing its
     # roundoff by a small vapor pressure demands sub-nanopascal accuracy at
     # ambient water conditions. A 1 MPa floor permits 1 microPa at tol=1e-12
     # while retaining a strict chemical-potential residual.
     p_scale = jnp.maximum(psat_ancillary(fluid, t), 1e6)
-    r_mech = (pressure(fluid, rho_liquid, t) - pressure(fluid, rho_vapor, t)) / p_scale
-    r_chem = (gibbs_energy(fluid, rho_liquid, t) - gibbs_energy(fluid, rho_vapor, t)) / (
-        fluid.gas_constant * t
-    )
+    r_mech = (phase.p[0] - phase.p[1]) / p_scale
+    r_chem = (phase.g[0] - phase.g[1]) / (fluid.gas_constant * t)
     return jnp.stack([r_mech, r_chem])
 
 
-@jax.jit
+@checks_scalars
+@compile_kernel
 def saturation_densities_with_info(fluid: HelmholtzFluid, t: ArrayLike) -> SolveResult:
     """Coexisting molar densities ``[rho_liquid, rho_vapor]`` at ``t`` (K), with a report.
 
-    Valid for ``t_triple <= t < t_critical`` (the Newton Jacobian degenerates at
-    the critical point where both densities merge). A converged value is
-    differentiable in ``t`` and the EOS coefficients.
+    The report is ``OUT_OF_DOMAIN`` unless ``t_triple <= t < t_critical``. The
+    Newton Jacobian degenerates at the critical point, where both densities
+    merge. A converged value is differentiable in ``t`` and the EOS coefficients.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+
+    Returns:
+        The two densities (mol/m^3) and the report.
     """
     t = jnp.asarray(t, dtype=float)
     x0 = jnp.stack(
@@ -107,36 +153,64 @@ def saturation_densities_with_info(fluid: HelmholtzFluid, t: ArrayLike) -> Solve
         ]
     )
     solved = newton_system_with_info(
-        _coexistence_residual, x0, (fluid, t), 1e-12, 60, stall_tol=_ROUNDOFF_FLOOR
+        _coexistence_residual, (fluid, t), x0, 1e-12, 60, stall_tol=_ROUNDOFF_FLOOR
     )
-    return SolveResult(jnp.exp(solved.value) * fluid.rho_reducing, solved.report)
+    # Slack: a saturation temperature at the triple-point pressure can round below it.
+    domain = in_published_range(fluid, t) & (t < fluid.t_critical)
+    report = with_status(solved.report, ~domain, SolveStatus.OUT_OF_DOMAIN)
+    value = jnp.exp(solved.value) * fluid.rho_reducing
+    return SolveResult(gate_derivative(value, report.converged, (fluid, t)), report)
 
 
+@checks_scalars
 def saturation_densities(fluid: HelmholtzFluid, t: ArrayLike) -> tuple[Array, Array]:
-    """Best coexisting densities ``(rho_liquid, rho_vapor)`` at ``t`` (K).
+    """Coexisting molar densities ``(rho_liquid, rho_vapor)`` at ``t`` (K).
 
-    Callers should clip ``t`` into ``[t_triple, T_SAT_MAX_FRACTION * t_critical)``.
-    An unconverged solve keeps its best iterate but has nonfinite derivatives;
-    use `saturation_densities_with_info` to accept or reject it.
+    Both are NaN when `saturation_densities_with_info` reports failure.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+
+    Returns:
+        ``(rho_liquid, rho_vapor)`` (mol/m^3).
     """
-    rho = saturation_densities_with_info(fluid, t).value
+    solved = saturation_densities_with_info(fluid, t)
+    rho = nan_unless_converged(solved.value, solved.report)
     return rho[0], rho[1]
 
 
-@jax.jit
+@checks_scalars
+@compile_kernel
 def saturation_pressure_with_info(fluid: HelmholtzFluid, t: ArrayLike) -> SolveResult:
-    """Saturation pressure (Pa) from the Maxwell construction at ``t`` (K), with a report."""
+    """Saturation pressure (Pa) from the Maxwell construction at ``t`` (K), with a report.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+
+    Returns:
+        The pressure (Pa) and the report.
+    """
     t = jnp.asarray(t, dtype=float)
     solved = saturation_densities_with_info(fluid, t)
-    rho_liquid, rho_vapor = solved.value[0], solved.value[1]
-    return SolveResult(
-        0.5 * (pressure(fluid, rho_liquid, t) + pressure(fluid, rho_vapor, t)), solved.report
-    )
+    p = jax.vmap(lambda rho: pressure(fluid, rho, t))(solved.value)
+    return SolveResult(0.5 * (p[0] + p[1]), solved.report)
 
 
+@checks_scalars
 def saturation_pressure(fluid: HelmholtzFluid, t: ArrayLike) -> Array:
-    """Best saturation pressure (Pa) at ``t`` (K); see `saturation_pressure_with_info`."""
-    return saturation_pressure_with_info(fluid, t).value
+    """Saturation pressure (Pa) at ``t`` (K); NaN outside the saturation line's range.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K).
+
+    Returns:
+        Pressure (Pa).
+    """
+    solved = saturation_pressure_with_info(fluid, t)
+    return nan_unless_converged(solved.value, solved.report)
 
 
 def _tsat_seed(fluid: HelmholtzFluid, p: ArrayLike) -> Array:
@@ -154,23 +228,26 @@ def _tsat_seed(fluid: HelmholtzFluid, p: ArrayLike) -> Array:
 def _boiling_residual(x: Array, params: tuple[HelmholtzFluid, Array]) -> Array:
     """Three-unknown residual ``(ln delta_l, ln delta_v, T/t_critical)`` at fixed ``p``."""
     fluid, p = params
-    rho_liquid = jnp.exp(x[0]) * fluid.rho_reducing
-    rho_vapor = jnp.exp(x[1]) * fluid.rho_reducing
     t = x[2] * fluid.t_critical
-    r_liquid = (pressure(fluid, rho_liquid, t) - p) / jnp.maximum(p, 1e6)
-    r_vapor = pressure(fluid, rho_vapor, t) / p - 1.0
-    r_chem = (gibbs_energy(fluid, rho_liquid, t) - gibbs_energy(fluid, rho_vapor, t)) / (
-        fluid.gas_constant * t
-    )
+    phase = both_phases(fluid, jnp.exp(x[:2]) * fluid.rho_reducing, t)
+    r_liquid = (phase.p[0] - p) / jnp.maximum(p, 1e6)
+    r_vapor = phase.p[1] / p - 1.0
+    r_chem = (phase.g[0] - phase.g[1]) / (fluid.gas_constant * t)
     return jnp.stack([r_liquid, r_vapor, r_chem])
 
 
-@jax.jit
-def saturation_temperature_with_info(fluid: HelmholtzFluid, p: ArrayLike) -> SolveResult:
-    """Saturation (boiling) temperature (K) at pressure ``p`` (Pa), with a report.
+@checks_scalars
+@compile_kernel
+def boiling_state_with_info(fluid: HelmholtzFluid, p: ArrayLike) -> SolveResult:
+    """The coexisting densities and the temperature at pressure ``p`` (Pa), with a report.
 
-    Valid for ``p_triple <= p < p_critical``. A converged value is
-    differentiable in ``p`` and the EOS coefficients.
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        p: Pressure (Pa).
+
+    Returns:
+        ``[rho_liquid, rho_vapor, t]`` (mol/m^3 and K) and the report, which is
+        ``OUT_OF_DOMAIN`` unless ``p_triple <= p < p_critical``.
     """
     p = jnp.asarray(p, dtype=float)
     t0 = jax.lax.stop_gradient(_tsat_seed(fluid, p))
@@ -182,17 +259,46 @@ def saturation_temperature_with_info(fluid: HelmholtzFluid, p: ArrayLike) -> Sol
         ]
     )
     solved = newton_system_with_info(
-        _boiling_residual, x0, (fluid, p), 1e-12, 60, stall_tol=_ROUNDOFF_FLOOR
+        _boiling_residual, (fluid, p), x0, 1e-12, 60, stall_tol=_ROUNDOFF_FLOOR
     )
-    return SolveResult(solved.value[2] * fluid.t_critical, solved.report)
+    domain = (p >= fluid.p_triple) & (p < fluid.p_critical)
+    report = with_status(solved.report, ~domain, SolveStatus.OUT_OF_DOMAIN)
+    densities = jnp.exp(solved.value[:2]) * fluid.rho_reducing
+    value = jnp.append(densities, solved.value[2] * fluid.t_critical)
+    return SolveResult(gate_derivative(value, report.converged, (fluid, p)), report)
 
 
-def saturation_temperature(fluid: HelmholtzFluid, p: ArrayLike) -> Array:
-    """Best saturation temperature (K) at ``p`` (Pa); see `saturation_temperature_with_info`.
+@checks_scalars
+def saturation_temperature_with_info(fluid: HelmholtzFluid, p: ArrayLike) -> SolveResult:
+    """Saturation (boiling) temperature (K) at pressure ``p`` (Pa), with a report.
 
-    Callers should clip ``p`` into ``[p_triple, p_critical)``.
+    The report is ``OUT_OF_DOMAIN`` unless ``p_triple <= p < p_critical``. A
+    converged value is differentiable in ``p`` and the EOS coefficients.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        p: Pressure (Pa).
+
+    Returns:
+        The temperature (K) and the report.
     """
-    return saturation_temperature_with_info(fluid, p).value
+    solved = boiling_state_with_info(fluid, p)
+    return SolveResult(solved.value[2], solved.report)
+
+
+@checks_scalars
+def saturation_temperature(fluid: HelmholtzFluid, p: ArrayLike) -> Array:
+    """Saturation temperature (K) at ``p`` (Pa); NaN outside the saturation line's range.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        p: Pressure (Pa).
+
+    Returns:
+        Temperature (K).
+    """
+    solved = saturation_temperature_with_info(fluid, p)
+    return nan_unless_converged(solved.value, solved.report)
 
 
 @dataclass(frozen=True)
@@ -239,6 +345,7 @@ jax.tree_util.register_dataclass(
 )
 
 
+@checks_scalars
 def saturation_state(
     fluid: HelmholtzFluid, *, t: ArrayLike | None = None, p: ArrayLike | None = None
 ) -> SaturationState:
@@ -246,38 +353,49 @@ def saturation_state(
 
     Exactly one of ``t`` (K) or ``p`` (Pa) must be supplied; the other is
     solved from the Maxwell construction. All returned fields are
-    differentiable with respect to the given specification. The result means
-    something only below the critical point, which isn't checked: above it, the
-    returned pressure doesn't match a given ``p``.
+    differentiable with respect to the given specification. They're NaN where no
+    coexistence state exists: below the triple point, and at or above the critical
+    point.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        t: Temperature (K), unless ``p`` is given.
+        p: Pressure (Pa), unless ``t`` is given.
+
+    Returns:
+        The temperature, the pressure, and the properties of both phases.
     """
     if (t is None) == (p is None):
         raise ValueError("specify exactly one of t or p")
     if t is None:
-        t = saturation_temperature(fluid, jnp.asarray(p, dtype=float))
-    return _saturation_state_at(fluid, jnp.asarray(t, dtype=float))
+        solved = boiling_state_with_info(fluid, p)
+        state = nan_unless_converged(solved.value, solved.report)
+        return _coexistence(fluid, state[:2], state[2])
+    t = jnp.asarray(t, dtype=float)
+    return _coexistence(fluid, jnp.stack(saturation_densities(fluid, t)), t)
 
 
-@jax.jit
-def _saturation_state_at(fluid: HelmholtzFluid, t: Array) -> SaturationState:
-    rho_liquid, rho_vapor = saturation_densities(fluid, t)
-    h_liquid = enthalpy(fluid, rho_liquid, t)
-    h_vapor = enthalpy(fluid, rho_vapor, t)
+@compile_kernel
+def _coexistence(fluid: HelmholtzFluid, rho: Array, t: Array) -> SaturationState:
+    phase = both_phases(fluid, rho, t)
     return SaturationState(
         t=t,
-        p=0.5 * (pressure(fluid, rho_liquid, t) + pressure(fluid, rho_vapor, t)),
-        rho_liquid=rho_liquid,
-        rho_vapor=rho_vapor,
-        h_liquid=h_liquid,
-        h_vapor=h_vapor,
-        s_liquid=entropy(fluid, rho_liquid, t),
-        s_vapor=entropy(fluid, rho_vapor, t),
-        h_vaporization=h_vapor - h_liquid,
+        p=0.5 * (phase.p[0] + phase.p[1]),
+        rho_liquid=rho[0],
+        rho_vapor=rho[1],
+        h_liquid=phase.h[0],
+        h_vapor=phase.h[1],
+        s_liquid=phase.s[0],
+        s_vapor=phase.s[1],
+        h_vaporization=phase.h[1] - phase.h[0],
     )
 
 
 __all__ = [
     "T_SAT_MAX_FRACTION",
     "SaturationState",
+    "boiling_state_with_info",
+    "both_phases",
     "psat_ancillary",
     "rho_liquid_ancillary",
     "rho_vapor_ancillary",

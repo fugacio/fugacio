@@ -9,36 +9,24 @@ auxiliary variables through the Block protocol.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass, field, fields, replace
+from typing import Any, ClassVar
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.sim import units
 from fugacio.sim.graph import stream_vector
-from fugacio.sim.heat_exchanger import HeatExchangerResult
+from fugacio.sim.heat_exchanger import ZONES, HeatExchangerResult
 from fugacio.sim.heat_exchanger import heat_exchanger as _heat_exchanger_unit
 from fugacio.sim.properties import Model, resolve_package
+from fugacio.sim.reactive import reactive_flash
+from fugacio.sim.reactors import cstr, equilibrium_reactor, pfr, stoichiometric_reactor
+from fugacio.sim.separations import decanter, three_phase_flash
 from fugacio.sim.stream import Stream
-from fugacio.sim.units import (
-    compressor as _compressor_unit,
-)
-from fugacio.sim.units import (
-    flash_drum as _flash_drum_unit,
-)
-from fugacio.sim.units import (
-    heater as _heater_unit,
-)
-from fugacio.sim.units import (
-    pump as _pump_unit,
-)
-from fugacio.sim.units import (
-    turbine as _turbine_unit,
-)
-from fugacio.sim.units import (
-    valve as _valve_unit,
-)
 from fugacio.thermo import PropertyPackage
+from fugacio.thermo.reaction_system import ReactionSet
 
 ArrayLike = Array | float
 
@@ -54,24 +42,17 @@ class Scales:
     """Characteristic scales that nondimensionalize the EO residual system.
 
     Stream flows, temperatures, and pressures are divided by ``flow``,
-    ``temperature``, and ``pressure`` so the Newton system is well conditioned. The
-    enthalpy and entropy scales are recorded, but no built-in block uses them.
+    ``temperature``, and ``pressure`` so the Newton system is well conditioned.
 
     Attributes:
         flow: Characteristic molar flow (mol/s).
         temperature: Characteristic temperature (K).
         pressure: Characteristic pressure (Pa).
-        enthalpy_flow: Characteristic total enthalpy flow (W).
-        enthalpy_molar: Characteristic molar enthalpy (J/mol).
-        entropy_molar: Characteristic molar entropy (J/mol/K).
     """
 
     flow: float = 1.0
     temperature: float = 100.0
     pressure: float = 1.0e5
-    enthalpy_flow: float = 1.0e4
-    enthalpy_molar: float = 1.0e4
-    entropy_molar: float = 10.0
 
 
 @dataclass(frozen=True)
@@ -114,11 +95,21 @@ def resolve(spec: Spec, params: Mapping[str, Any]) -> Array:
         The resolved value as a float array.
 
     Raises:
-        KeyError: if ``spec`` is a string with no entry in ``params``.
+        ValueError: if ``spec`` is a string with no entry in ``params``.
     """
     if isinstance(spec, str):
+        if spec not in params:
+            given = sorted(name for name in params if not name.startswith("@"))
+            raise ValueError(
+                f"no value for parameter {spec!r}; the solve was given {given or 'none'}"
+            )
         return jnp.asarray(params[spec], dtype=float)
     return jnp.asarray(spec, dtype=float)
+
+
+def _given(params: Mapping[str, Any], **specs: Spec | None) -> dict[str, Any]:
+    """The resolved specifications that were given; the unit supplies its own defaults."""
+    return {name: resolve(spec, params) for name, spec in specs.items() if spec is not None}
 
 
 @dataclass(frozen=True)
@@ -130,14 +121,45 @@ class Block:
     unknowns of the global EO system; each block "defines" its outlet streams by
     contributing exactly enough residual equations.
 
+    The built-in blocks take the same names and defaults as the sequential units, apart
+    from ``check``, ``tol``, and the other settings of a unit's own solver.
+
     Attributes:
-        inlets: Inlet stream names (must already exist as feeds or other blocks'
-            outlets).
-        outlets: Outlet stream names defined by this block.
+        inlets: Inlet stream names, or one name (each a feed or another block's outlet).
+        outlets: Outlet stream names defined by this block, or one name.
     """
+
+    #: Names of the ports, for blocks that have a fixed number of them.
+    inlet_ports: ClassVar[tuple[str, ...] | None] = None
+    outlet_ports: ClassVar[tuple[str, ...] | None] = None
 
     inlets: tuple[str, ...]
     outlets: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        """Accept one name for one port, and check the ports and specifications."""
+        for side, ports in (("inlets", self.inlet_ports), ("outlets", self.outlet_ports)):
+            names = getattr(self, side)
+            names = (names,) if isinstance(names, str) else tuple(names)
+            object.__setattr__(self, side, names)
+            if ports is not None and len(names) != len(ports):
+                raise ValueError(
+                    f"{type(self).__name__} {side} must be ({', '.join(ports)}), got {names}"
+                )
+        for name, value in self._specifications().items():
+            if callable(value):
+                raise TypeError(
+                    f"{type(self).__name__} {name} must be a number or the name of a parameter, "
+                    "such as 'T'; an equation-oriented block doesn't take a function"
+                )
+
+    def _specifications(self) -> dict[str, Any]:
+        """The value of every field annotated as a `Spec`."""
+        return {
+            spec.name: getattr(self, spec.name)
+            for spec in fields(self)
+            if spec.type in ("Spec", "Spec | None", Spec, Spec | None)
+        }
 
     def residual_dependencies(self, ctx: Context) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
         """Declare stream and auxiliary dependencies, or return None for all unknowns.
@@ -148,22 +170,22 @@ class Block:
         of built-ins, default to all unknowns unless they override this method.
         Freed operating parameters are always included by the assembler.
         """
-        if type(self) in (
-            Mixer,
-            Splitter,
-            Heater,
-            Valve,
-            Pump,
-            Compressor,
-            Turbine,
-            Flash,
-            ComponentSeparator,
-            HeatExchanger,
-            StoichiometricReactor,
-            Column,
-        ):
+        if type(self).__module__ == __name__:
             return self.inlets + self.outlets, tuple(self.aux_scales(ctx))
         return None
+
+    def name_literals(self, prefix: str) -> tuple[Block, dict[str, Any]]:
+        """Replace literal specifications with parameter names, and return their values.
+
+        The solver keys its compiled equations on the renamed block, so a new
+        literal value doesn't compile again, and a literal that's being
+        differentiated reaches the implicit derivative. It covers every field
+        annotated as a `Spec`; override it if specifications hide elsewhere.
+        """
+        given = self._specifications()
+        values = {k: v for k, v in given.items() if v is not None and not isinstance(v, str)}
+        names: dict[str, Any] = {name: prefix + name for name in values}
+        return replace(self, **names), {names[name]: value for name, value in values.items()}
 
     def aux_scales(self, ctx: Context) -> dict[str, float]:
         """Auxiliary unknowns introduced by the block, mapped to their scale.
@@ -233,19 +255,6 @@ class Block:
         """
         return jnp.asarray(True)
 
-    # -- shared residual helpers ------------------------------------------- #
-    def _material(self, out: Stream, inflow: Array, ctx: Context) -> Array:
-        """Component material balance ``out.n - inflow`` (scaled by the flow scale)."""
-        return (out.n - inflow) / ctx.scales.flow
-
-    def _temperature(self, out: Stream, t_target: Array, ctx: Context) -> Array:
-        """Temperature spec ``out.t - t_target`` (scaled)."""
-        return ((out.t - t_target) / ctx.scales.temperature)[None]
-
-    def _pressure(self, out: Stream, p_target: Array, ctx: Context) -> Array:
-        """Pressure spec ``out.p - p_target`` (scaled)."""
-        return ((out.p - p_target) / ctx.scales.pressure)[None]
-
 
 @dataclass(frozen=True)
 class Mixer(Block):
@@ -262,6 +271,8 @@ class Mixer(Block):
         p: Optional outlet pressure spec; ``None`` uses the minimum inlet pressure.
     """
 
+    outlet_ports = ("outlet",)
+
     t: Spec | None = None
     p: Spec | None = None
 
@@ -269,12 +280,9 @@ class Mixer(Block):
         self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
     ) -> dict[str, Stream]:
         """Evaluate via `fugacio.sim.units.mix`."""
-        from fugacio.sim.units import mix
-
         ins = [streams[name] for name in self.inlets]
-        t = None if self.t is None else resolve(self.t, params)
-        p = None if self.p is None else resolve(self.p, params)
-        return {self.outlets[0]: mix(ins, t=t, p=p, model=ctx.model)}
+        out = units.mix(ins, **_given(params, t=self.t, p=self.p), model=ctx.model)
+        return {self.outlets[0]: out}
 
 
 @dataclass(frozen=True)
@@ -286,55 +294,58 @@ class Splitter(Block):
             parameter key), one per name in ``outlets``.
     """
 
-    fractions: Spec = 1.0
+    inlet_ports = ("feed",)
+
+    fractions: Spec
 
     def forward(
         self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
     ) -> dict[str, Stream]:
         """Evaluate via `fugacio.sim.units.splitter`."""
-        from fugacio.sim.units import splitter
-
         feed = streams[self.inlets[0]]
-        outs = splitter(feed, resolve(self.fractions, params))
+        outs = units.splitter(feed, resolve(self.fractions, params))
         return dict(zip(self.outlets, outs, strict=True))
 
 
 @dataclass(frozen=True)
 class Heater(Block):
-    """Heater/cooler on a temperature *or* a duty specification.
+    """Heater/cooler on a temperature, duty, or vapor-fraction specification.
 
-    Provide exactly one of ``t_out`` (outlet temperature) or ``duty`` (signed
-    heat added, W). ``dp`` is the pressure drop across the block.
+    Provide exactly one of ``t_out``, ``duty``, and ``vapor_fraction``.
 
     Attributes:
-        t_out: Outlet temperature spec, or ``None`` if a duty is given.
-        duty: Heat-duty spec (W), or ``None`` if an outlet temperature is given.
+        t_out: Outlet temperature spec (K).
+        duty: Heat-duty spec (W), positive for heat added.
+        vapor_fraction: Outlet molar vapor-fraction spec, between 0 and 1.
         dp: Pressure drop (Pa).
     """
 
+    inlet_ports = ("feed",)
+    outlet_ports = ("outlet",)
+
     t_out: Spec | None = None
     duty: Spec | None = None
+    vapor_fraction: Spec | None = None
     dp: Spec = 0.0
 
     def __post_init__(self) -> None:
-        """Validate that exactly one of ``t_out`` / ``duty`` is specified."""
-        if (self.t_out is None) == (self.duty is None):
-            raise ValueError("Heater requires exactly one of t_out or duty")
+        """Validate that exactly one specification is given."""
+        super().__post_init__()
+        if sum(v is not None for v in (self.t_out, self.duty, self.vapor_fraction)) != 1:
+            raise ValueError("Heater requires exactly one of t_out, duty, or vapor_fraction")
 
     def forward(
         self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
     ) -> dict[str, Stream]:
         """Evaluate via `fugacio.sim.units.heater`."""
-        feed = streams[self.inlets[0]]
-        t_out = None if self.t_out is None else resolve(self.t_out, params)
-        duty = None if self.duty is None else resolve(self.duty, params)
-        res = _heater_unit(
-            feed,
-            t_out=t_out,
-            duty=duty,
-            dp=resolve(self.dp, params),
-            model=ctx.model,
+        given = _given(
+            params,
+            t_out=self.t_out,
+            duty=self.duty,
+            vapor_fraction=self.vapor_fraction,
+            dp=self.dp,
         )
+        res = units.heater(streams[self.inlets[0]], **given, model=ctx.model)
         return {self.outlets[0]: res.outlet}
 
 
@@ -343,17 +354,20 @@ class Valve(Block):
     """Isenthalpic (Joule-Thomson) pressure letdown to ``p_out``.
 
     Attributes:
-        p_out: Outlet pressure spec (literal or parameter key).
+        p_out: Outlet pressure spec (Pa).
     """
 
-    p_out: Spec = 1.0e5
+    inlet_ports = ("feed",)
+    outlet_ports = ("outlet",)
+
+    p_out: Spec
 
     def forward(
         self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
     ) -> dict[str, Stream]:
         """Evaluate via `fugacio.sim.units.valve`."""
         feed = streams[self.inlets[0]]
-        out = _valve_unit(feed, resolve(self.p_out, params), model=ctx.model)
+        out = units.valve(feed, resolve(self.p_out, params), model=ctx.model)
         return {self.outlets[0]: out}
 
 
@@ -362,11 +376,14 @@ class Pump(Block):
     """Incompressible-liquid pump to ``p_out`` with an isentropic-equivalent efficiency.
 
     Attributes:
-        p_out: Outlet pressure spec.
+        p_out: Outlet pressure spec (Pa).
         efficiency: Pump efficiency in ``(0, 1]``; the lost work heats the outlet.
     """
 
-    p_out: Spec = 1.0e5
+    inlet_ports = ("feed",)
+    outlet_ports = ("outlet",)
+
+    p_out: Spec
     efficiency: Spec = 0.75
 
     def forward(
@@ -374,7 +391,7 @@ class Pump(Block):
     ) -> dict[str, Stream]:
         """Evaluate via `fugacio.sim.units.pump`."""
         feed = streams[self.inlets[0]]
-        res = _pump_unit(
+        res = units.pump(
             feed,
             resolve(self.p_out, params),
             efficiency=resolve(self.efficiency, params),
@@ -384,26 +401,26 @@ class Pump(Block):
 
 
 @dataclass(frozen=True)
-class _Machine(Block):
-    """Shared physical kernel for `Compressor` and `Turbine`.
+class Compressor(Block):
+    """Adiabatic compressor to ``p_out`` with an isentropic ``efficiency``.
 
     Attributes:
-        p_out: Outlet pressure spec.
+        p_out: Outlet pressure spec (Pa).
         efficiency: Isentropic efficiency in ``(0, 1]``.
     """
 
-    p_out: Spec = 1.0e5
+    inlet_ports = ("feed",)
+    outlet_ports = ("outlet",)
+
+    p_out: Spec
     efficiency: Spec = 0.75
-    _is_turbine: bool = False
 
     def forward(
         self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
     ) -> dict[str, Stream]:
-        """Evaluate via `fugacio.sim.units.compressor` / `turbine`."""
-        feed = streams[self.inlets[0]]
-        unit = _turbine_unit if self._is_turbine else _compressor_unit
-        res = unit(
-            feed,
+        """Evaluate via `fugacio.sim.units.compressor`."""
+        res = units.compressor(
+            streams[self.inlets[0]],
             resolve(self.p_out, params),
             efficiency=resolve(self.efficiency, params),
             model=ctx.model,
@@ -412,61 +429,143 @@ class _Machine(Block):
 
 
 @dataclass(frozen=True)
-class Compressor(_Machine):
-    """Isentropic compressor to ``p_out`` with an isentropic ``efficiency``.
+class Turbine(Block):
+    """Adiabatic turbine (expander) to ``p_out`` with an isentropic ``efficiency``.
 
-    ``p_out`` defaults to 1e5 Pa and ``efficiency`` to 0.75.
+    Attributes:
+        p_out: Outlet pressure spec (Pa).
+        efficiency: Isentropic efficiency in ``(0, 1]``.
     """
 
-    _is_turbine: bool = False
+    inlet_ports = ("feed",)
+    outlet_ports = ("outlet",)
 
+    p_out: Spec
+    efficiency: Spec = 0.85
 
-@dataclass(frozen=True)
-class Turbine(_Machine):
-    """Isentropic turbine (expander) to ``p_out`` with an isentropic ``efficiency``.
-
-    ``p_out`` defaults to 1e5 Pa and ``efficiency`` to 0.75, where
-    `fugacio.sim.turbine` uses 0.85.
-    """
-
-    _is_turbine: bool = True
+    def forward(
+        self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
+    ) -> dict[str, Stream]:
+        """Evaluate via `fugacio.sim.units.turbine`."""
+        res = units.turbine(
+            streams[self.inlets[0]],
+            resolve(self.p_out, params),
+            efficiency=resolve(self.efficiency, params),
+            model=ctx.model,
+        )
+        return {self.outlets[0]: res.outlet}
 
 
 @dataclass(frozen=True)
 class Flash(Block):
     """Isothermal-isobaric two-phase flash: one inlet to vapor and liquid outlets.
 
-    ``outlets`` must be ``(vapor_name, liquid_name)``. The common flash kernel
+    ``outlets`` must be ``(vapor, liquid)``. The common flash kernel
     determines the phase split and the connection equations retain both
     products' resolved inventories, temperatures, and pressures.
 
     Attributes:
-        t: Drum temperature spec (literal or parameter key).
-        p: Drum pressure spec (literal or parameter key).
+        t: Drum temperature spec (K).
+        p: Drum pressure spec (Pa).
     """
 
-    t: Spec = 298.15
-    p: Spec = 1.0e5
+    inlet_ports = ("feed",)
+    outlet_ports = ("vapor", "liquid")
+
+    t: Spec
+    p: Spec
 
     def forward(
         self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
     ) -> dict[str, Stream]:
         """Evaluate via `fugacio.sim.units.flash_drum`."""
         feed = streams[self.inlets[0]]
-        vapor, liquid = _flash_drum_unit(
-            feed,
-            resolve(self.t, params),
-            resolve(self.p, params),
-            model=ctx.model,
-        )
-        return {self.outlets[0]: vapor, self.outlets[1]: liquid}
+        t, p = resolve(self.t, params), resolve(self.p, params)
+        return dict(zip(self.outlets, units.flash_drum(feed, t, p, model=ctx.model), strict=True))
+
+
+@dataclass(frozen=True)
+class AdiabaticFlash(Block):
+    """Two-phase drum at a set pressure and duty; its temperature follows.
+
+    ``outlets`` must be ``(vapor, liquid)``.
+
+    Attributes:
+        p: Drum pressure spec (Pa).
+        duty: Heat added (W); zero is adiabatic.
+    """
+
+    inlet_ports = ("feed",)
+    outlet_ports = ("vapor", "liquid")
+
+    p: Spec
+    duty: Spec = 0.0
+
+    def forward(
+        self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
+    ) -> dict[str, Stream]:
+        """Evaluate via `fugacio.sim.units.adiabatic_flash`."""
+        feed, p = streams[self.inlets[0]], resolve(self.p, params)
+        res = units.adiabatic_flash(feed, p, duty=resolve(self.duty, params), model=ctx.model)
+        return dict(zip(self.outlets, res.outlets, strict=True))
+
+
+@dataclass(frozen=True)
+class Decanter(Block):
+    """Liquid-liquid settler.
+
+    ``outlets`` must be ``(liquid_i, liquid_ii)``, richest in the first component first.
+
+    Attributes:
+        t: Decanter temperature spec (K); defaults to the feed's.
+    """
+
+    inlet_ports = ("feed",)
+    outlet_ports = ("liquid_i", "liquid_ii")
+
+    t: Spec | None = None
+
+    def forward(
+        self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
+    ) -> dict[str, Stream]:
+        """Evaluate via `fugacio.sim.separations.decanter`."""
+        feed = streams[self.inlets[0]]
+        liquids = decanter(feed, model=ctx.model, **_given(params, t=self.t))
+        return dict(zip(self.outlets, liquids, strict=True))
+
+
+@dataclass(frozen=True)
+class ThreePhaseFlash(Block):
+    """Vapor-liquid-liquid drum.
+
+    ``outlets`` must be ``(vapor, liquid_i, liquid_ii)``.
+
+    Attributes:
+        t: Drum temperature spec (K).
+        p: Drum pressure spec (Pa).
+    """
+
+    inlet_ports = ("feed",)
+    outlet_ports = ("vapor", "liquid_i", "liquid_ii")
+
+    t: Spec
+    p: Spec
+
+    def forward(
+        self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
+    ) -> dict[str, Stream]:
+        """Evaluate via `fugacio.sim.separations.three_phase_flash`."""
+        feed = streams[self.inlets[0]]
+        t, p = resolve(self.t, params), resolve(self.p, params)
+        phases = three_phase_flash(feed, t, p, model=ctx.model)
+        return dict(zip(self.outlets, phases, strict=True))
 
 
 @dataclass(frozen=True)
 class ComponentSeparator(Block):
     """Idealized separator with a per-component recovery to the top product.
 
-    ``outlets`` must be ``(top_name, bottom_name)``. ``split_to_top`` is a
+    ``outlets`` must be ``(top, bottom)``. ``split_to_top`` is a
     per-component fraction sent to the top; the remainder leaves in the bottom.
 
     Attributes:
@@ -477,7 +576,10 @@ class ComponentSeparator(Block):
         bottom_p: Optional bottom-product pressure (defaults to the feed's).
     """
 
-    split_to_top: Spec = 0.5
+    inlet_ports = ("feed",)
+    outlet_ports = ("top", "bottom")
+
+    split_to_top: Spec
     top_t: Spec | None = None
     top_p: Spec | None = None
     bottom_t: Spec | None = None
@@ -487,18 +589,21 @@ class ComponentSeparator(Block):
         self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
     ) -> dict[str, Stream]:
         """Evaluate via `fugacio.sim.units.component_separator`."""
-        from fugacio.sim.units import component_separator
-
-        feed = streams[self.inlets[0]]
-        top, bottom = component_separator(
-            feed,
+        top, bottom = units.component_separator(
+            streams[self.inlets[0]],
             resolve(self.split_to_top, params),
-            top_t=None if self.top_t is None else resolve(self.top_t, params),
-            top_p=None if self.top_p is None else resolve(self.top_p, params),
-            bottom_t=None if self.bottom_t is None else resolve(self.bottom_t, params),
-            bottom_p=None if self.bottom_p is None else resolve(self.bottom_p, params),
+            **_given(
+                params,
+                top_t=self.top_t,
+                top_p=self.top_p,
+                bottom_t=self.bottom_t,
+                bottom_p=self.bottom_p,
+            ),
         )
         return {self.outlets[0]: top, self.outlets[1]: bottom}
+
+
+_EXCHANGER_SPECS = ("duty", "t_hot_out", "t_cold_out", "min_approach", "ua")
 
 
 @dataclass(frozen=True)
@@ -506,44 +611,46 @@ class HeatExchanger(Block):
     """Two-sided exchanger: a hot and a cold stream coupled by one duty.
 
     ``inlets`` must be ``(hot_in, cold_in)`` and ``outlets`` ``(hot_out,
-    cold_out)``. The same kernel as `fugacio.sim.heat_exchanger`, with one zone,
-    determines duty and phase inventories from exactly one closing specification.
+    cold_out)``. The same kernel as `fugacio.sim.heat_exchanger` determines duty
+    and phase inventories from exactly one closing specification.
 
     Attributes:
         duty: Duty spec (W), or ``None``.
         t_hot_out: Hot outlet temperature spec (K), or ``None``.
         t_cold_out: Cold outlet temperature spec (K), or ``None``.
+        min_approach: Smallest temperature approach spec (K), or ``None``.
         ua: Size spec ``UA`` (W/K), or ``None``.
         dp_hot: Hot-side pressure drop (Pa).
         dp_cold: Cold-side pressure drop (Pa).
-        flow: ``"counter"`` or ``"parallel"`` (used by the ``ua`` relation and
-            the forward seed).
+        flow: ``"counter"`` or ``"parallel"``.
+        zones: Number of equal-duty zones. Bubble and dew points divide them further.
     """
+
+    inlet_ports = ("hot", "cold")
+    outlet_ports = ("hot_out", "cold_out")
 
     duty: Spec | None = None
     t_hot_out: Spec | None = None
     t_cold_out: Spec | None = None
+    min_approach: Spec | None = None
     ua: Spec | None = None
     dp_hot: Spec = 0.0
     dp_cold: Spec = 0.0
     flow: str = "counter"
+    zones: int = ZONES
 
     def __post_init__(self) -> None:
         """Validate that exactly one closing specification is given."""
-        given = [s for s in (self.duty, self.t_hot_out, self.t_cold_out, self.ua) if s is not None]
-        if len(given) != 1:
-            raise ValueError(
-                "HeatExchanger requires exactly one of duty, t_hot_out, t_cold_out, ua"
-            )
-        if len(self.inlets) != 2 or len(self.outlets) != 2:
-            raise ValueError(
-                "HeatExchanger needs inlets (hot, cold) and outlets (hot_out, cold_out)"
-            )
+        super().__post_init__()
+        if sum(getattr(self, name) is not None for name in _EXCHANGER_SPECS) != 1:
+            raise ValueError(f"HeatExchanger requires exactly one of {', '.join(_EXCHANGER_SPECS)}")
         if self.flow not in ("counter", "parallel"):
             raise ValueError("flow must be 'counter' or 'parallel'")
+        if self.zones < 1:
+            raise ValueError("zones must be at least 1")
 
     def _spec_kwargs(self, params: Mapping[str, Any]) -> dict[str, Any]:
-        for name in ("duty", "t_hot_out", "t_cold_out", "ua"):
+        for name in _EXCHANGER_SPECS:
             spec = getattr(self, name)
             if spec is not None:
                 return {name: resolve(spec, params)}
@@ -559,7 +666,9 @@ class HeatExchanger(Block):
             dp_hot=resolve(self.dp_hot, params),
             dp_cold=resolve(self.dp_cold, params),
             flow=self.flow,
+            zones=self.zones,
             model=ctx.model,
+            check=False,
             **self._spec_kwargs(params),
         )
 
@@ -582,86 +691,251 @@ class HeatExchanger(Block):
 
 
 @dataclass(frozen=True)
-class StoichiometricReactor(Block):
-    """Fixed-conversion reactor with a formation-enthalpy energy balance.
+class _Reactor(Block):
+    """What the reactors share: a reaction set, and an energy specification.
 
-    The reactions are given as a stoichiometric matrix ``nu`` of shape
-    ``(n_reactions, n_components)`` (negative for reactants). Each reaction's
-    extent is set by the fractional ``conversion`` of its ``key`` reactant, based
-    on the inlet flow of that reactant, so the outlet is
-    ``n_out = n_in + extent @ nu``. The energy balance uses the package's bulk
-    enthalpy plus the ideal-gas standard enthalpies of formation, which carry the
-    heat of reaction: the same basis as
-    `fugacio.sim.reactors.stoichiometric_reactor`. Specify either the outlet
-    temperature ``t_out`` or the ``duty`` (``0.0`` for adiabatic).
+    ``reactions`` can name a parameter that holds a
+    `fugacio.thermo.reaction_system.ReactionSet`, so its rate constants can be
+    differentiated or estimated like any other setting.
+    """
+
+    inlet_ports: ClassVar[tuple[str, ...] | None] = ("feed",)
+    outlet_ports: ClassVar[tuple[str, ...] | None] = ("outlet",)
+
+    reactions: Any
+
+    def __post_init__(self) -> None:
+        """Validate the reactions and the energy specification."""
+        super().__post_init__()
+        if not isinstance(self.reactions, str | ReactionSet):
+            options = {
+                name: getattr(self, name)
+                for name in ("rate_laws", "phase", "rate_basis")
+                if getattr(self, name, None) is not None
+            }
+            system = ReactionSet.from_reactions(self.reactions, **options)
+            object.__setattr__(self, "reactions", system)
+            if "rate_laws" in options:
+                object.__setattr__(self, "rate_laws", None)
+        if getattr(self, "rate_laws", None) is not None:
+            raise ValueError("a ReactionSet already supplies its rate laws")
+        if getattr(self, "t_out", None) is not None and getattr(self, "duty", None) is not None:
+            raise ValueError(f"{type(self).__name__} takes t_out or duty, not both")
+
+    def name_literals(self, prefix: str) -> tuple[Block, dict[str, Any]]:
+        """Name the reaction set too, so that new rate constants don't compile again."""
+        block, values = super().name_literals(prefix)
+        if not isinstance(self.reactions, str):
+            values[prefix + "reactions"] = self.reactions
+            changes: dict[str, Any] = {"reactions": prefix + "reactions"}
+            block = replace(block, **changes)
+        return block, values
+
+    def _system(self, params: Mapping[str, Any]) -> ReactionSet:
+        if not isinstance(self.reactions, str):
+            system: ReactionSet = self.reactions
+            return system
+        if not isinstance(params.get(self.reactions), ReactionSet):
+            raise ValueError(f"parameter {self.reactions!r} must hold a ReactionSet")
+        found: ReactionSet = params[self.reactions]
+        return found
+
+
+@dataclass(frozen=True)
+class StoichiometricReactor(_Reactor):
+    """Reactor with a specified extent or conversion, and no rate or equilibrium.
 
     Attributes:
-        nu: Stoichiometric matrix (a sequence of rows or an array).
-        key: Key-reactant index of every reaction.
-        conversion: Fractional conversion spec(s) of the key reactants (a scalar
-            for one reaction, else a sequence aligned with ``nu``).
-        t_out: Outlet temperature spec, or ``None`` when ``duty`` is given.
-        duty: Heat-duty spec (W, positive when added), or ``None``.
+        reactions: One reaction, several, a `ReactionSet`, or the name of a parameter.
+        extent: Extent spec of each reaction (mol/s).
+        conversion: Instead of ``extent``, the fractional conversion of each reaction's
+            ``key`` reactant.
+        key: The key reactant of each reaction, by name or index. A single reaction's
+            default is its limiting reactant.
+        t_out: Outlet temperature spec (K); the default is the feed's.
+        duty: Heat added (W) instead of ``t_out``; zero is adiabatic.
         dp: Pressure drop (Pa).
     """
 
-    nu: Any = ()
-    key: tuple[int, ...] = ()
-    conversion: Any = 1.0
+    extent: Spec | None = None
+    conversion: Spec | None = None
+    key: Any = None
     t_out: Spec | None = None
-    duty: Spec | None = 0.0
+    duty: Spec | None = None
     dp: Spec = 0.0
 
     def __post_init__(self) -> None:
-        """Validate the specification and stoichiometry shapes."""
-        if (self.t_out is None) == (self.duty is None):
-            raise ValueError("StoichiometricReactor requires exactly one of t_out or duty")
-        nu = jnp.asarray(self.nu, dtype=float)
-        if nu.ndim != 2:
-            raise ValueError("nu must be an (n_reactions, n_components) matrix")
-        if len(self.key) != nu.shape[0]:
-            raise ValueError("one key-reactant index is needed per reaction")
-        for r, k in enumerate(self.key):
-            if not (0 <= k < nu.shape[1]) or float(nu[r, k]) >= 0.0:
-                raise ValueError(f"key component {k} of reaction {r} must be a reactant (nu < 0)")
-
-    def _extents(self, feed: Stream, params: Mapping[str, Any]) -> Array:
-        nu = jnp.asarray(self.nu, dtype=float)
-        conv = jnp.broadcast_to(
-            jnp.asarray(
-                resolve(self.conversion, params)
-                if isinstance(self.conversion, str)
-                else jnp.asarray(self.conversion, dtype=float)
-            ),
-            (nu.shape[0],),
-        )
-        keys = jnp.asarray(self.key)
-        return conv * feed.n[keys] / (-nu[jnp.arange(nu.shape[0]), keys])
+        """Validate that the extent or the conversion is given."""
+        super().__post_init__()
+        if (self.extent is None) == (self.conversion is None):
+            raise ValueError("StoichiometricReactor requires exactly one of extent or conversion")
 
     def forward(
         self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
     ) -> dict[str, Stream]:
-        """Evaluate via `fugacio.sim.reactors.stoichiometric_reactor` (same energy basis)."""
-        from fugacio.sim.reactors import stoichiometric_reactor
-        from fugacio.thermo.reactions import Reaction
-
-        feed = streams[self.inlets[0]]
-        nu = jnp.asarray(self.nu, dtype=float)
-        reactions = [Reaction(ctx.components, row) for row in nu]
-        energy: dict[str, Any] = (
-            {"t_out": resolve(self.t_out, params)}
-            if self.t_out is not None
-            else {"duty": resolve(self.duty, params)}  # type: ignore[arg-type]
-        )
+        """Evaluate via `fugacio.sim.reactors.stoichiometric_reactor`."""
         result = stoichiometric_reactor(
-            feed,
-            reactions,
-            extent=self._extents(feed, params),
-            dp=resolve(self.dp, params),
+            streams[self.inlets[0]],
+            self._system(params),
+            key=self.key,
             model=ctx.model,
-            **energy,
+            **_given(
+                params,
+                extent=self.extent,
+                conversion=self.conversion,
+                t_out=self.t_out,
+                duty=self.duty,
+                dp=self.dp,
+            ),
         )
         return {self.outlets[0]: result.outlet}
+
+
+@dataclass(frozen=True)
+class EquilibriumReactor(_Reactor):
+    """Reactor whose outlet is at chemical equilibrium in one phase.
+
+    Attributes:
+        reactions: One reaction, several, a `ReactionSet`, or the name of a parameter.
+        t_out: Outlet temperature spec (K); the default is the feed's.
+        duty: Heat added (W) instead of ``t_out``; zero is adiabatic.
+        dp: Pressure drop (Pa).
+        phase: Reacting phase, ``"vapor"`` or ``"liquid"``. A `ReactionSet` has its own.
+    """
+
+    t_out: Spec | None = None
+    duty: Spec | None = None
+    dp: Spec = 0.0
+    phase: str = "vapor"
+
+    def forward(
+        self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
+    ) -> dict[str, Stream]:
+        """Evaluate via `fugacio.sim.reactors.equilibrium_reactor`."""
+        given = _given(params, t_out=self.t_out, duty=self.duty, dp=self.dp)
+        result = equilibrium_reactor(
+            streams[self.inlets[0]], self._system(params), model=ctx.model, **given
+        )
+        return {self.outlets[0]: result.outlet}
+
+
+@dataclass(frozen=True)
+class CSTR(_Reactor):
+    """Continuous stirred-tank reactor.
+
+    Attributes:
+        reactions: One reaction, several, a `ReactionSet`, or the name of a parameter.
+        volume: Volume of the reacting phase (m^3).
+        rate_laws: One rate law per reaction, unless ``reactions`` has them.
+        t_out: Outlet temperature spec (K); the default is the feed's.
+        duty: Heat added (W) instead of ``t_out``; zero is adiabatic.
+        t_init: Temperature (K) where an energy balance starts; it selects one of
+            several steady states.
+        dp: Pressure drop (Pa).
+        phase: Reacting phase, ``"vapor"`` or ``"liquid"``. A `ReactionSet` has its own.
+        rate_basis: What the rate laws depend on. A `ReactionSet` has its own.
+    """
+
+    volume: Spec
+    rate_laws: Any = None
+    t_out: Spec | None = None
+    duty: Spec | None = None
+    t_init: Spec | None = None
+    dp: Spec = 0.0
+    phase: str = "vapor"
+    rate_basis: str = "concentration"
+
+    def forward(
+        self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
+    ) -> dict[str, Stream]:
+        """Evaluate via `fugacio.sim.reactors.cstr`."""
+        given = _given(params, t_out=self.t_out, duty=self.duty, t_init=self.t_init, dp=self.dp)
+        volume = resolve(self.volume, params)
+        result = cstr(
+            streams[self.inlets[0]], self._system(params), volume, model=ctx.model, **given
+        )
+        return {self.outlets[0]: result.outlet}
+
+
+@dataclass(frozen=True)
+class PFR(_Reactor):
+    """Plug-flow reactor, integrated along its volume inside the block.
+
+    Attributes:
+        reactions: One reaction, several, a `ReactionSet`, or the name of a parameter.
+        volume: Volume of the reacting phase (m^3).
+        rate_laws: One rate law per reaction, unless ``reactions`` has them.
+        t_out: Temperature spec (K) of an isothermal reactor; the default is the feed's.
+        duty: Heat added (W) evenly along the volume instead of ``t_out``; zero is
+            adiabatic.
+        dp: Pressure drop (Pa), even along the volume.
+        phase: Reacting phase, ``"vapor"`` or ``"liquid"``. A `ReactionSet` has its own.
+        rate_basis: What the rate laws depend on. A `ReactionSet` has its own.
+        steps: Number of points in the profile, as in `fugacio.sim.reactors.pfr`.
+    """
+
+    volume: Spec
+    rate_laws: Any = None
+    t_out: Spec | None = None
+    duty: Spec | None = None
+    dp: Spec = 0.0
+    phase: str = "vapor"
+    rate_basis: str = "concentration"
+    steps: int = 64
+
+    def forward(
+        self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
+    ) -> dict[str, Stream]:
+        """Evaluate via `fugacio.sim.reactors.pfr`."""
+        given = _given(params, t_out=self.t_out, duty=self.duty, dp=self.dp)
+        result = pfr(
+            streams[self.inlets[0]],
+            self._system(params),
+            resolve(self.volume, params),
+            steps=self.steps,
+            model=ctx.model,
+            **given,
+        )
+        return {self.outlets[0]: result.outlet}
+
+
+@dataclass(frozen=True)
+class ReactiveFlash(_Reactor):
+    """Isothermal drum at chemical and vapor-liquid equilibrium.
+
+    ``outlets`` must be ``(vapor, liquid)``.
+
+    Attributes:
+        reactions: One reaction, several, a `ReactionSet`, or the name of a parameter.
+        t: Drum temperature spec (K).
+        p: Drum pressure spec (Pa).
+    """
+
+    outlet_ports = ("vapor", "liquid")
+
+    t: Spec
+    p: Spec
+
+    def forward(
+        self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context
+    ) -> dict[str, Stream]:
+        """Evaluate via `fugacio.sim.reactive.reactive_flash`."""
+        feed, system = streams[self.inlets[0]], self._system(params)
+        t, p = resolve(self.t, params), resolve(self.p, params)
+        result = reactive_flash(feed, system, t, p, model=ctx.model)
+        return dict(zip(self.outlets, result.outlets, strict=True))
+
+
+_COLUMN_SPECS = (
+    "reflux_ratio",
+    "distillate_rate",
+    "bottoms_rate",
+    "boilup_ratio",
+    "reflux_rate",
+    "condenser_duty",
+    "reboiler_duty",
+)
+_COLUMN_VALUES = ("p_top", "p_bottom", "reflux_temperature")
 
 
 @dataclass(frozen=True)
@@ -680,32 +954,64 @@ class Column(Block):
     Attributes:
         feed_stages: Feed stage (1 = top) of every inlet.
         n_stages: Number of equilibrium stages including condenser and reboiler.
-        p: Column pressure (Pa; literal or parameter key).
+        p: Column pressure spec (Pa), unless ``p_top`` and ``p_bottom`` give a profile.
         specs: Column specifications as ``(kind, value)`` pairs, where ``kind``
             is one of ``"reflux_ratio"``, ``"distillate_rate"``,
             ``"bottoms_rate"``, ``"boilup_ratio"``, ``"reflux_rate"``,
             ``"condenser_duty"``, ``"reboiler_duty"`` and ``value`` is a `Spec`.
+            To reach a purity, free one of the values with a design specification.
         condenser: ``"total"``, ``"partial"``, or ``None``.
         reboiler: ``"kettle"`` or ``None``.
         efficiency: Murphree vapor efficiency.
-        options: Extra keyword arguments forwarded to `rigorous_column`.
+        options: Extra keyword arguments forwarded to `rigorous_column`, such as
+            ``stage_duties``. They're fixed numbers, and the block has no side draws.
+        p_top: Pressure spec of the top stage (Pa).
+        p_bottom: Pressure spec of the bottom stage (Pa).
+        reflux_temperature: Temperature spec of a subcooled reflux (K).
     """
 
-    feed_stages: tuple[int, ...] = ()
-    n_stages: int = 10
-    p: Spec = 1.0e5
+    outlet_ports = ("distillate", "bottoms")
+
+    feed_stages: tuple[int, ...]
+    n_stages: int
+    p: Spec | None = None
     specs: tuple[tuple[str, Spec], ...] = ()
     condenser: str | None = "total"
     reboiler: str | None = "kettle"
     efficiency: Spec = 1.0
     options: Mapping[str, Any] = field(default_factory=dict)
+    p_top: Spec | None = None
+    p_bottom: Spec | None = None
+    reflux_temperature: Spec | None = None
 
     def __post_init__(self) -> None:
         """Validate the topology."""
-        if len(self.outlets) != 2:
-            raise ValueError("Column outlets must be (distillate, bottoms)")
+        super().__post_init__()
         if len(self.feed_stages) != len(self.inlets):
             raise ValueError("one feed stage is needed per inlet")
+        for name, _ in self.specs:
+            if name not in _COLUMN_SPECS:
+                known = ", ".join(_COLUMN_SPECS)
+                raise ValueError(f"a Column block can't specify {name!r}; choose from {known}")
+        if self.options.get("side_draws"):
+            raise ValueError("a Column block has no side draws; use a Flowsheet instead")
+        own = [name for name in ("p", *_COLUMN_VALUES) if name in self.options]
+        if own:
+            raise ValueError(f"give {own[0]} to the Column block itself, not in its options")
+        if any(isinstance(v, jax.core.Tracer) for v in jax.tree_util.tree_leaves(self.options)):
+            raise ValueError("the options of a Column block are fixed and have no derivatives")
+
+    def name_literals(self, prefix: str) -> tuple[Block, dict[str, Any]]:
+        """Name the values of ``specs`` too."""
+        block, values = super().name_literals(prefix)
+        assert isinstance(block, Column)
+        pairs = []
+        for i, (kind, value) in enumerate(self.specs):
+            if not isinstance(value, str):
+                values[f"{prefix}specs{i}"] = value
+                value = f"{prefix}specs{i}"
+            pairs.append((kind, value))
+        return replace(block, specs=tuple(pairs)), values
 
     def _solve(self, streams: Mapping[str, Stream], params: Mapping[str, Any], ctx: Context) -> Any:
         from fugacio.sim import distillation as dist
@@ -720,7 +1026,7 @@ class Column(Block):
         return dist.rigorous_column(
             feeds,
             self.n_stages,
-            p=resolve(self.p, params),
+            **_given(params, p=self.p, **{name: getattr(self, name) for name in _COLUMN_VALUES}),
             condenser=self.condenser,
             reboiler=self.reboiler,
             specs=specs,

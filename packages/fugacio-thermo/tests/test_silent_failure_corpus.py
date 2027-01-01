@@ -31,6 +31,7 @@ from fugacio.thermo.eos import PR
 from fugacio.thermo.equilibrium import psat_eos, psat_eos_with_info
 from fugacio.thermo.groupcontrib.unifac import unifac_activity
 from fugacio.thermo.saft import ln_fugacity_coefficients, molar_density
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 ATM = 101325.0
 
@@ -109,7 +110,16 @@ def test_butanol_water_vlle_conserves_material_or_fails_explicitly(t) -> None:
     names = ("1-butanol", "water")
     tc, pc, omega, _ = _arrays(names)
     z = jnp.array([0.3, 0.7])
-    solved = flash_vlle_with_info(nrtl_from_database(list(names)), t, ATM, z, tc, pc, omega)
+    solved = flash_vlle_with_info(
+        nrtl_from_database(list(names)),
+        t,
+        ATM,
+        z,
+        tc,
+        pc,
+        omega,
+        vapor_pressure=vapor_pressures_for(names),
+    )
     res = solved.value
     if bool(solved.report.converged):
         betas = jnp.array([res.beta_v, res.beta_l1, res.beta_l2])
@@ -161,10 +171,10 @@ def test_bubble_pressure_above_the_mixture_critical_region_is_trivial() -> None:
     # Guards against: a bubble-pressure iteration that collapsed onto y = x and
     # reported the trivial solution as a saturation point.
     pkg = _cubic(("methane", "n-butane"))
-    solved = pkg.bubble_pressure_with_info(330.0, jnp.array([0.6, 0.4]))
+    solved = pkg.bubble_pressure_with_info(430.0, jnp.array([0.6, 0.4]))
     assert not bool(solved.report.converged)
     assert int(solved.report.status) == int(SolveStatus.TRIVIAL)
-    assert bool(jnp.isnan(pkg.bubble_pressure(330.0, jnp.array([0.6, 0.4])).value))
+    assert bool(jnp.isnan(pkg.bubble_pressure(430.0, jnp.array([0.6, 0.4])).value))
 
 
 def test_supercritical_vapor_pressure_is_out_of_domain() -> None:

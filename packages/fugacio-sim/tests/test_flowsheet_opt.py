@@ -71,3 +71,9 @@ def test_optimize_flowsheet_inequality_constraint() -> None:
         ineq_constraints=lambda th: jnp.array([2.0 - jnp.asarray(th["x"])]),
     )
     assert float(res.theta["x"]) == pytest.approx(2.0, abs=1e-2)
+
+
+def test_optimize_flowsheet_refuses_a_bound_on_something_else() -> None:
+    """A misspelled name left the variable without its bounds."""
+    with pytest.raises(ValueError, match="bounds has 'X', but design_vars has only 'x'"):
+        optimize_flowsheet(_simulate, _tac, {"x": 5.0}, ["x"], bounds={"X": (1.0, 100.0)})

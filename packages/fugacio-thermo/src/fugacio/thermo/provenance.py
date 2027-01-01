@@ -18,8 +18,9 @@ from typing import Any, NamedTuple
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._binary_params import NRTL_FITTED
 from fugacio.thermo.components import get
-from fugacio.thermo.data import nrtl_params, pr_kij, uniquac_params
+from fugacio.thermo.data import nrtl_params, pair_warning, pr_kij, uniquac_params
 
 
 @lru_cache(maxsize=8)
@@ -98,7 +99,17 @@ class ApplicabilityReport(NamedTuple):
 def assess_applicability(
     evidence: PackageEvidence, t: Array | float, p: Array | float, z: Array
 ) -> ApplicabilityReport:
-    """Check declared ranges without inferring empirical validity from convergence."""
+    """Check declared ranges without inferring empirical validity from convergence.
+
+    Args:
+        evidence: Where the parameters come from and the range they cover.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+
+    Returns:
+        The outcome of each check.
+    """
 
     def inside(value: Array | float, bounds: tuple[float, float] | None) -> Array:
         v = jnp.asarray(value)
@@ -120,16 +131,35 @@ def assess_applicability(
     )
 
 
+#: Methods whose binary interaction parameters come from the database unless told otherwise.
+FITTED_KIJ = ("pr", "srk", "pcsaft")
+
+
 def database_evidence(
     components: tuple[str, ...],
     method: str,
     *,
     allow_ideal: bool = False,
-    use_database_kij: bool = False,
+    use_database_kij: bool | None = None,
     explicit_kij: bool = False,
 ) -> PackageEvidence:
-    """Describe actual factory choices, distinguishing missing pairs from zero assumptions."""
+    """Describe actual factory choices, distinguishing missing pairs from zero assumptions.
+
+    Args:
+        components: Component names, or `Component` records.
+        method: Name of the property method.
+        allow_ideal: Whether a missing pair is an assumption of ideal behavior, rather than
+            an omission.
+        use_database_kij: Whether the package uses the curated ``kij``. ``None`` means the
+            method's default, which is to use it for Peng-Robinson, SRK, and PC-SAFT.
+        explicit_kij: Whether the user supplied ``kij``.
+
+    Returns:
+        The evidence.
+    """
     names = tuple(get(c).name for c in components)
+    if use_database_kij is None:
+        use_database_kij = method in FITTED_KIJ
     pairs = []
     assumptions = []
     missing_components: tuple[str, ...] = ()
@@ -157,6 +187,8 @@ def database_evidence(
             source = (
                 "ChemSep interaction table" if found else "Explicit zero interaction assumption"
             )
+            if method == "nrtl":
+                source = NRTL_FITTED.get((min(a, b), max(a, b)), source)
             if not found and not allow_ideal:
                 source = "No interaction parameters in the curated table"
         elif method in ("unifac", "dortmund"):
@@ -186,15 +218,39 @@ def database_evidence(
         else:
             kind, source = "user_supplied", "Custom model; validation evidence unspecified"
         pairs.append(PairEvidence((a, b), kind, source))
-    if any(p.kind == "assumed_zero" for p in pairs):
-        assumptions.append("Some binary interactions are explicitly set to zero.")
+    zero = ["/".join(p.components) for p in pairs if p.kind == "assumed_zero"]
+    if zero:
+        assumptions.append(f"Binary interactions taken as zero: {', '.join(zero)}.")
+    if method in ("nrtl", "uniquac"):
+        warnings = (pair_warning(a, b, method=method) for a, b in combinations(names, 2))
+        assumptions += [text for text in warnings if text]
     if method in ("nrtl", "uniquac") and allow_ideal:
         assumptions.append(
             "Missing activity-model interactions may be zero; "
             "UNIQUAC retains its combinatorial term."
         )
     if method in ("pr", "srk", "rk", "vdw"):
-        assumptions.append("Cubic one-fluid mixing rule; kij = 0 where no correction was selected.")
+        assumptions.append("Cubic one-fluid mixing rule.")
+        if "water" in names and len(names) > 1:
+            assumptions.append(
+                "One kij can't describe both a water-rich liquid and the phase beside it; "
+                "the solubility of a gas in water can be wrong by a factor of ten. For a gas that "
+                "dissolves in water, choose the method 'henry'."
+            )
+    unknown = [name for name in names if get(name).cp_ig is None]
+    if unknown and method not in ("iapws", "reference"):
+        assumptions.append(
+            f"No ideal-gas heat capacity for {', '.join(unknown)}: no enthalpy or entropy."
+        )
+    # The acids of the database are all carboxylic, and their vapor consists largely of dimers.
+    # Hydrogen fluoride forms chains and rings.
+    clusters = [name for name in names if name.endswith(" acid") or name == "hydrogen fluoride"]
+    if clusters and method not in ("pcsaft", "iapws", "reference"):
+        assumptions.append(
+            f"The molecules of {', '.join(clusters)} bond to each other in the vapor, which isn't "
+            "modeled: heats of vaporization, and so condenser and reboiler duties, can be far "
+            "too high (60% for acetic acid at 1 atm), and vapor volumes too large."
+        )
     table = {
         "nrtl": "_binary_params.py",
         "uniquac": "_binary_params.py",

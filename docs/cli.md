@@ -14,10 +14,24 @@ fugacio example heater heater.json
 ```
 
 ```bash
-fugacio run heater.json --report report.md --jax-cache .jax_cache
+fugacio run heater.json
 ```
 
-The first command writes a built-in case. The second solves it, checks it, saves the run in `.fugacio-cases`, prints the result as JSON, and writes a report you can read. Each command starts a new process, so `--jax-cache` saves most of the compile time from the second run on.
+The first command writes a built-in case, to `heater.json` even without the second name. The second command solves it, checks it, saves the run in `.fugacio-cases`, and prints a report. Compiling the solvers takes most of a first run. Later commands reuse them from your user cache directory, which you can move with `--jax-cache` or turn off with `--jax-cache off`.
+
+To change a parameter for one run, set it by name. The value is in the parameter's own unit unless you add one:
+
+```bash
+fugacio run heater.json --set "temperature=80 degC"
+```
+
+`compare`, `inspect`, and `replay` take the ID at the top of a report. Its first few characters are enough:
+
+```text
+fugacio compare 91f928cb 46ade5cb
+```
+
+Commands that solve or read a result print its report. Add `--json` to print the complete record instead, for a script, or write files with `--report report.md` and `--output run.json`. For a spreadsheet, `--csv` writes the streams of a `run` or the points of a `sweep`. `registry` and `diagnose` always print JSON. With `--json`, an error is JSON too.
 
 From a clone of the repository, put `uv run` in front of each command.
 
@@ -26,14 +40,14 @@ From a clone of the repository, put `uv run` in front of each command.
 | Status | Meaning |
 | ---: | --- |
 | 0 | The command succeeded, and a run or study passed its checks |
-| 1 | The input was invalid, or the command couldn't finish |
-| 2 | The run or study finished but failed its checks; it's still saved. A mistyped command also returns 2 |
+| 1 | The command or a file was invalid, or the command couldn't finish |
+| 2 | The run or study finished but failed its checks; it's still saved |
 
-After `run`, `replay`, or a study, a script can therefore treat status 0 as an accepted result. `compare` and `inspect --report` return 0 even for a run that failed its checks.
+After `run`, `replay`, or a study, a script can therefore treat status 0 as an accepted result. `compare` returns 0 even for a run that failed its checks.
 
 ## Study requests
 
-`sweep`, `optimize`, `sensitivities`, and `profile` read their arguments from a JSON file. `profile` takes the same request as `sensitivities`, or an empty one, `{}`, to time only the run.
+`sweep`, `optimize`, `sensitivities`, and `profile` read their arguments from a JSON file. `profile` takes `parameters` and `metrics` like `sensitivities`, or an empty request, `{}`, to time only the run.
 
 === "Sweep"
 

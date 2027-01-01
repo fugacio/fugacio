@@ -27,6 +27,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._shapes import checks_scalars
 from fugacio.thermo.activity.margules import margules_ln_gamma
 from fugacio.thermo.activity.nrtl import nrtl_ln_gamma
 from fugacio.thermo.activity.regular_solution import (
@@ -57,7 +58,16 @@ class ActivityModel(Protocol):
 
 
 def gamma(model: ActivityModel, x: Array, t: ArrayLike) -> Array:
-    """Activity coefficients ``gamma_i`` from any `ActivityModel`."""
+    """Activity coefficients ``gamma_i`` from any `ActivityModel`.
+
+    Args:
+        model: Liquid activity model.
+        x: Liquid mole fractions, shape ``(n,)``.
+        t: Temperature (K).
+
+    Returns:
+        The activity coefficients, shape ``(n,)``.
+    """
     return jnp.exp(model.ln_gamma(x, t))
 
 
@@ -67,6 +77,14 @@ def excess_gibbs(model: ActivityModel, x: Array, t: ArrayLike) -> Array:
     This identity holds for *every* activity model (the log activity coefficients
     are the partial molar excess Gibbs energies), so it gives a single, exact,
     model-independent ``g^E``, handy for plotting and for stability tests.
+
+    Args:
+        model: Liquid activity model.
+        x: Liquid mole fractions, shape ``(n,)``.
+        t: Temperature (K).
+
+    Returns:
+        ``g^E / (R T)``.
     """
     x = jnp.asarray(x)
     return jnp.sum(x * model.ln_gamma(x, t))
@@ -96,6 +114,7 @@ class NRTL:
         t = jnp.asarray(t)
         return self.a + self.b / t + self.e * jnp.log(t)
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)``."""
         return nrtl_ln_gamma(x, self.tau(t), self.alpha)
@@ -122,6 +141,7 @@ class UNIQUAC:
         t = jnp.asarray(t)
         return jnp.exp(self.a + self.b / t)
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)``."""
         return uniquac_ln_gamma(x, self.r, self.q, self.tau(t))
@@ -143,6 +163,7 @@ class Wilson:
         """Temperature-dependent Wilson ``Lambda`` matrix."""
         return wilson_lambda(t, self.volume, self.energy)
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)`` (cannot predict an LLE split)."""
         return wilson_ln_gamma(x, self.lam(t))
@@ -173,6 +194,7 @@ class Margules:
     a21: Array
     b21: Array
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``[ln(gamma_1), ln(gamma_2)]`` for the binary.
 
@@ -201,6 +223,7 @@ class VanLaar:
     a21: Array
     b21: Array
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``[ln(gamma_1), ln(gamma_2)]`` for the binary.
 
@@ -230,6 +253,7 @@ class RegularSolution:
     volume: Array
     delta: Array
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)`` (all non-negative)."""
         return regular_solution_ln_gamma(x, self.volume, self.delta, t)
@@ -245,6 +269,7 @@ class FloryHuggins:
 
     volume: Array
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)`` (the combinatorial part)."""
         return flory_huggins_ln_gamma(x, self.volume)
@@ -262,6 +287,7 @@ class Hildebrand:
     volume: Array
     delta: Array
 
+    @checks_scalars
     def ln_gamma(self, x: Array, t: ArrayLike) -> Array:
         """Log activity coefficients ``ln(gamma_i)``."""
         return hildebrand_ln_gamma(x, self.volume, self.delta, t)
@@ -284,7 +310,17 @@ for _cls, _fields in (
 
 
 def nrtl(a: Array, b: Array, alpha: Array, e: Array | None = None) -> NRTL:
-    """Build an `NRTL` model, defaulting the ``ln T`` term ``e`` to zero."""
+    """Build an `NRTL` model, defaulting the ``ln T`` term ``e`` to zero.
+
+    Args:
+        a: Constant terms ``a_ij`` of the interaction parameters, shape ``(n, n)``.
+        b: Coefficients ``b_ij`` (K) of ``1/T``, shape ``(n, n)``.
+        alpha: Nonrandomness factors ``alpha_ij``, shape ``(n, n)``.
+        e: Coefficients ``e_ij`` of ``ln T``, shape ``(n, n)``. ``None`` means zeros.
+
+    Returns:
+        The model.
+    """
     a = jnp.asarray(a, dtype=float)
     return NRTL(
         a=a,
@@ -299,6 +335,13 @@ def nrtl_from_energies(dg: Array, alpha: Array) -> NRTL:
 
     Uses ``tau_ij = dg_ij / (R T)`` (i.e., ``a = 0``, ``b = dg / R``), the common
     "g_ij - g_jj" parameterization.
+
+    Args:
+        dg: Interaction energies ``dg_ij`` (J/mol), shape ``(n, n)``, with a zero diagonal.
+        alpha: Nonrandomness factors ``alpha_ij``, shape ``(n, n)``.
+
+    Returns:
+        The model.
     """
     dg = jnp.asarray(dg, dtype=float)
     zeros = jnp.zeros_like(dg)
@@ -306,7 +349,17 @@ def nrtl_from_energies(dg: Array, alpha: Array) -> NRTL:
 
 
 def uniquac(r: Array, q: Array, a: Array, b: Array) -> UNIQUAC:
-    """Build a `UNIQUAC` model with ``tau_ij = exp(a_ij + b_ij/T)``."""
+    """Build a `UNIQUAC` model with ``tau_ij = exp(a_ij + b_ij/T)``.
+
+    Args:
+        r: Volume parameters of the molecules, shape ``(n,)``.
+        q: Surface-area parameters of the molecules, shape ``(n,)``.
+        a: Constant terms ``a_ij`` of the interaction parameters, shape ``(n, n)``.
+        b: Coefficients ``b_ij`` (K) of ``1/T``, shape ``(n, n)``.
+
+    Returns:
+        The model.
+    """
     return UNIQUAC(
         r=jnp.asarray(r, dtype=float),
         q=jnp.asarray(q, dtype=float),
@@ -319,6 +372,14 @@ def uniquac_from_energies(r: Array, q: Array, du: Array) -> UNIQUAC:
     """Build a temperature-dependent `UNIQUAC` from energies ``du_ij`` (J/mol).
 
     Uses ``tau_ij = exp(-du_ij / (R T))`` (``a = 0``, ``b = -du / R``).
+
+    Args:
+        r: Volume parameters of the molecules, shape ``(n,)``.
+        q: Surface-area parameters of the molecules, shape ``(n,)``.
+        du: Interaction energies ``du_ij`` (J/mol), shape ``(n, n)``, with a zero diagonal.
+
+    Returns:
+        The model.
     """
     du = jnp.asarray(du, dtype=float)
     return UNIQUAC(
@@ -332,7 +393,17 @@ def uniquac_from_energies(r: Array, q: Array, du: Array) -> UNIQUAC:
 def margules(
     a12: ArrayLike, a21: ArrayLike, b12: ArrayLike = 0.0, b21: ArrayLike = 0.0
 ) -> Margules:
-    """Build a `Margules` binary model (constant ``A`` unless ``b`` given)."""
+    """Build a `Margules` binary model (constant ``A`` unless ``b`` given).
+
+    Args:
+        a12: Constant term of ``A12`` (dimensionless).
+        a21: Constant term of ``A21`` (dimensionless).
+        b12: Coefficient (K) of ``1/T`` in ``A12``.
+        b21: Coefficient (K) of ``1/T`` in ``A21``.
+
+    Returns:
+        The model.
+    """
     return Margules(
         a12=jnp.asarray(a12, dtype=float),
         b12=jnp.asarray(b12, dtype=float),
@@ -342,7 +413,17 @@ def margules(
 
 
 def van_laar(a12: ArrayLike, a21: ArrayLike, b12: ArrayLike = 0.0, b21: ArrayLike = 0.0) -> VanLaar:
-    """Build a `VanLaar` binary model (constant ``A`` unless ``b`` given)."""
+    """Build a `VanLaar` binary model (constant ``A`` unless ``b`` given).
+
+    Args:
+        a12: Constant term of ``A12`` (dimensionless).
+        a21: Constant term of ``A21`` (dimensionless).
+        b12: Coefficient (K) of ``1/T`` in ``A12``.
+        b21: Coefficient (K) of ``1/T`` in ``A21``.
+
+    Returns:
+        The model.
+    """
     return VanLaar(
         a12=jnp.asarray(a12, dtype=float),
         b12=jnp.asarray(b12, dtype=float),

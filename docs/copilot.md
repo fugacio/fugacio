@@ -40,12 +40,12 @@ result = run_llm_agent(
 )
 result.answer       # the model's summary
 result.transcript   # each tool call, with its arguments and result
-result.stop_reason  # "answer", "budget", "refusal", or "max_tokens"
+result.stop_reason  # "answer", "budget", or why the model stopped early
 ```
 
-The answer is the model's own text, so check it against the transcript. When a tool call fails, the model sees the error and can correct its arguments. Most engine tools raise on a failed solve. `solve_case` returns the failed run instead, marked `accepted: false`, and `saft_density` returns a density even when [the phase it was asked for](https://github.com/fugacio/fugacio/issues/52) doesn't exist.
+The answer is the model's own text, so check it against the transcript. When a tool call fails, the model sees the error and can correct its arguments. Engine tools raise on a failed solve, except for `solve_case`, which returns the failed run marked `accepted: false`.
 
-If the model declines or runs out of tokens, the loop stops, and `stop_reason` tells you which. Replies are capped at 16,000 tokens by default. Change that with `max_tokens`.
+If the model stops early, for example because it declines (`"refusal"`) or runs out of tokens (`"max_tokens"`), its reply is never used as the answer, and `stop_reason` tells you why. Replies are capped at 16,000 tokens by default. Change that with `max_tokens`.
 
 ## Get an accountable design
 
@@ -89,12 +89,31 @@ result = call_tool("flash_drum", {
     "temperature": 320.0,
     "pressure": 20e5,
 })
-result["vapor_fraction"]                   # 0.7474
+result["vapor_fraction"]                   # 0.7657
 result["physical_acceptance"]["accepted"]  # True
 result["empirical_qualification"]          # "not_checked"
 ```
 
 To use the tools in your own agent, pass `tool_schemas()` to any API that supports function calling, and send each request to `call_tool`.
+
+`call_tool` checks the arguments before the engine sees them, and the error says how to correct the call. A model that reads it usually gets the next call right:
+
+<!-- docs-test: raises ValueError -->
+```python
+call_tool("flash_drum", {
+    "components": ["methane", "propane"],
+    "z": [0.5, 0.6],
+    "flow": 100.0,
+    "temperature": 320.0,
+    "pressure": 20e5,
+})
+# ValueError: z must be mole fractions from 0 to 1 that add up
+# to 1; these add up to 1.1
+```
+
+If Fugacio warns about a result, `call_tool` adds the text under `warnings`, so the model hears about it too.
+
+A number in the wrong unit can still describe a real state, so `call_tool` doesn't refuse it. If a pressure is below 1000 Pa or above 10,000 bar, or a temperature is low enough to freeze every component, the result has a `check_units` entry that says so, such as when a model sends `1.013` for 1.013 bar. In the same way, `absorber` adds a `check_method` entry if a gas has to dissolve in water and the method isn't `henry`. For a CO2 scrubber, Peng-Robinson can report 3% absorbed when Henry's law gives 83%.
 
 ## Design a controller
 
@@ -111,7 +130,7 @@ print(summarize_pid_tuning(tuning))
 
 Functions such as `summarize_pid_tuning`, `summarize_heat_integration`, and `summarize_mpc_simulation` turn a tool's result into Markdown. The [reporting reference](api/copilot/report.md) lists them all.
 
-When you report on a predictive controller, trust the Offset column of the table. The sentence below it [always says that the offset is zero](https://github.com/fugacio/fugacio/issues/50), even when an input limit keeps the plant from its setpoint.
+A loop that never settles isn't an error, because it's what you most need to see. The `settling_time_s` of its result is null, `settled` is false, and `note` says why, such as an input at its limit.
 
 ## Test without a model
 
@@ -150,7 +169,7 @@ result.stop_reason  # "submitted"
 print(result.answer)
 ```
 
-This prints the full engineering report for the run, including a duty of 2.47 kW and an annual cost of about $570.
+This prints the full engineering report for the run, including a duty of 2.46 kW and an annual cost of about $567.
 
 ## Provider details
 
@@ -158,7 +177,7 @@ Most people can skip this section.
 
 - **Sampling.** A provider's `chat` method sends a `temperature` only if you pass one, because recent reasoning models reject it. The agent loops never send one.
 - **Paused turns.** If a provider pauses a long turn, the loop resends the conversation so that the model can continue.
-- **Anthropic.** The provider replays thinking blocks verbatim, as the API requires. It also asks Anthropic to rerun a declined request on a fallback model. Pass `fallbacks=None` on platforms that don't support this.
-- **Your own registry.** Build a dictionary of `ToolSpec` objects, and pass it to `run_llm_agent` as `registry`. Start from `default_registry()` to extend the built-in tools.
+- **Anthropic.** The provider sends each earlier reply back block for block, thinking included, as the API requires. It also asks Anthropic to rerun a declined request on a fallback model. Pass `fallbacks=None` on platforms that don't support this.
+- **Your own registry.** Build a dictionary of `ToolSpec` objects, and pass it to `run_llm_agent` as `registry`. Calls to your tools are checked against their schemas too. Start from `default_registry()` to extend the built-in tools.
 
 The API reference covers the [tool registry](api/copilot/tools.md), [agent loops](api/copilot/agent.md), and [providers](api/copilot/providers.md).

@@ -163,6 +163,13 @@ def water_viscosity(t: ArrayLike, rho: ArrayLike) -> Array:
 
     IAPWS R12-08 including the critical enhancement, with the required
     ``(d rho/d P)_T`` derivatives taken from IAPWS-95 by autodiff.
+
+    Args:
+        t: Temperature (K).
+        rho: Molar density (mol/m^3).
+
+    Returns:
+        Viscosity (Pa*s).
     """
     return _water_viscosity(
         reference_fluid("water"), jnp.asarray(t, dtype=float), jnp.asarray(rho, dtype=float)
@@ -186,6 +193,7 @@ def _water_thermal_conductivity(fluid: HelmholtzFluid, t: Array, rho: Array) -> 
     y = _K_QD * xi
     active = y > 1.2e-7
     y_safe = jnp.where(active, y, 1.0)
+    dense = jnp.where(active, rho_bar, 1.0)  # Zero in the dilute limit.
     cp = isobaric_heat_capacity(fluid, rho, t)
     cv = isochoric_heat_capacity(fluid, rho, t)
     cp_bar = jnp.clip(cp / fluid.gas_constant, 0.0, 1e13)
@@ -195,7 +203,7 @@ def _water_thermal_conductivity(fluid: HelmholtzFluid, t: Array, rho: Array) -> 
         / (jnp.pi * y_safe)
         * (
             ((1.0 - kappa_inv) * jnp.arctan(y_safe) + kappa_inv * y_safe)
-            - (1.0 - jnp.exp(-1.0 / (1.0 / y_safe + y_safe**2 / (3.0 * rho_bar**2))))
+            - (1.0 - jnp.exp(-1.0 / (1.0 / y_safe + y_safe**2 / (3.0 * dense**2))))
         )
     )
     mu_bar = _viscosity_base(fluid, rho, t) * _viscosity_enhancement(fluid, rho, t)
@@ -210,6 +218,13 @@ def water_thermal_conductivity(t: ArrayLike, rho: ArrayLike) -> Array:
     IAPWS R15-11 including the critical enhancement; the correlation length is
     built from autodiff compressibilities of IAPWS-95 and the enhancement's
     ``cp``, ``cv`` and (non-enhanced) viscosity come from the same graph.
+
+    Args:
+        t: Temperature (K).
+        rho: Molar density (mol/m^3).
+
+    Returns:
+        Thermal conductivity (W/m/K).
     """
     return _water_thermal_conductivity(
         reference_fluid("water"), jnp.asarray(t, dtype=float), jnp.asarray(rho, dtype=float)

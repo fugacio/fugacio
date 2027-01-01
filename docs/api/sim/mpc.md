@@ -22,5 +22,3 @@ Guide: [Model predictive control](../../advanced-control.md)
 ::: fugacio.sim.mpc.simulate
 
 ::: fugacio.sim.mpc.riccati
-
-::: fugacio.sim.mpc.qp

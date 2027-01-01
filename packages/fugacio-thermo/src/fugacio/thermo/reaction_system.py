@@ -8,8 +8,6 @@ Kinetics may consume concentrations or dimensionless fugacity activities.
 
 from __future__ import annotations
 
-import re
-from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -19,47 +17,18 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from fugacio.thermo.components import get
+from fugacio.thermo.components import canonical_name
 from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.kinetics import _pow, arrhenius_ref
 from fugacio.thermo.package import HelmholtzPackage, PropertyPackage
-from fugacio.thermo.reactions import CpCoeffs, Reaction, delta_g_rxn, reaction_arrays
-
-
-def element_matrix(components: Sequence[str]) -> tuple[tuple[str, ...], list[list[float]]]:
-    """Return elemental incidence, rejecting incomplete or ambiguous formulas."""
-    compositions = []
-    for name in components:
-        formula = get(name).formula
-        tokens = re.findall(r"[A-Z][a-z]?|\d+|[()]", formula)
-        if not tokens or "".join(tokens) != formula:
-            raise ValueError(f"unsupported component formula {formula!r}")
-        stack: list[dict[str, float]] = [defaultdict(float)]
-        i = 0
-        while i < len(tokens):
-            token = tokens[i]
-            if token == "(":
-                stack.append(defaultdict(float))
-                i += 1
-                continue
-            if token == ")" and len(stack) > 1:
-                group = stack.pop()
-            elif token[0].isalpha():
-                group = {token: 1.0}
-            else:
-                raise ValueError(f"unsupported component formula {formula!r}")
-            multiplier = 1
-            if i + 1 < len(tokens) and tokens[i + 1].isdigit():
-                multiplier = int(tokens[i + 1])
-                i += 1
-            for element, count in group.items():
-                stack[-1][element] += multiplier * count
-            i += 1
-        if len(stack) != 1:
-            raise ValueError(f"unbalanced component formula {formula!r}")
-        compositions.append(stack[0])
-    elements = tuple(sorted({key for item in compositions for key in item}))
-    return elements, [[item.get(key, 0.0) for item in compositions] for key in elements]
+from fugacio.thermo.reactions import (
+    CpCoeffs,
+    Reaction,
+    check_elements,
+    delta_g_rxn,
+    element_matrix,
+    reaction_arrays,
+)
 
 
 @dataclass(frozen=True)
@@ -70,8 +39,8 @@ class ReferenceRate:
     ``reference_temperature`` for unit dimensionless inputs. Concentrations
     are divided by the reaction set's declared reference concentration first.
     Independent reverse coefficients are empirical kinetics and don't imply
-    thermodynamic detailed balance. Use ``detailed_balance=True`` with
-    fugacity activities to derive the reverse rate from thermochemistry.
+    thermodynamic detailed balance. Use ``detailed_balance=True`` to derive the
+    reverse rate from thermochemistry, so that the net rate vanishes at equilibrium.
     """
 
     k_forward: Array
@@ -184,8 +153,8 @@ class ReactionSet:
                 or np.any(np.min(values, axis=1) >= 0)
             ):
                 raise ValueError("reactions need finite reactant and product coefficients")
-            if np.max(np.abs(np.asarray(atom_rows) @ values.T)) > 1e-9:
-                raise ValueError("reactions must conserve every element")
+            for row in values:
+                check_elements(components, row)
             if np.linalg.matrix_rank(values) < len(rxns):
                 raise ValueError("reaction stoichiometries must be independent")
         for i, law in enumerate(laws):
@@ -218,8 +187,6 @@ class ReactionSet:
                         )
                 if rate_basis == "concentration":
                     raise ValueError("ReferenceRate requires activity or normalized_concentration")
-                if law.detailed_balance and rate_basis != "activity":
-                    raise ValueError("detailed balance requires fugacity activities")
                 if (
                     law.detailed_balance
                     and not isinstance(nu, jax.core.Tracer)
@@ -248,7 +215,8 @@ class ReactionSet:
         if package.n_components != len(self.components):
             raise ValueError("reaction and property-package component counts differ")
         names = getattr(getattr(package, "evidence", None), "components", ())
-        if names and tuple(names) != self.components:
+        ours = tuple(canonical_name(name) for name in self.components)
+        if names and tuple(canonical_name(name) for name in names) != ours:
             raise ValueError("reaction and property-package component order differs")
 
     def ln_equilibrium_constants(self, t: Array) -> Array:
@@ -272,19 +240,22 @@ class ReactionSet:
         """Net reaction rates in mol/(m^3 s) of reacting phase."""
         if not self.rate_laws:
             raise ValueError("kinetic calculation requires rate laws")
+        balanced = any(
+            isinstance(law, ReferenceRate) and law.detailed_balance for law in self.rate_laws
+        )
+        ln_k = self.ln_equilibrium_constants(t) if balanced else jnp.zeros(self.nu.shape[0])
         if self.rate_basis == "activity":
             inputs = jnp.exp(self.log_activities(package, t, p, z))
         else:
-            inputs = z / package.volume(t, p, z, phase=self.phase)
+            volume = package.volume(t, p, z, phase=self.phase)
             if self.rate_basis == "normalized_concentration":
-                inputs = inputs / self.reference_concentration
-        ln_k = (
-            self.ln_equilibrium_constants(t)
-            if any(
-                isinstance(law, ReferenceRate) and law.detailed_balance for law in self.rate_laws
-            )
-            else jnp.zeros(self.nu.shape[0])
-        )
+                volume = volume * self.reference_concentration
+            inputs = z / volume
+            if balanced:
+                # The equilibrium constant holds for activities, and the ratio of a
+                # concentration to its activity doesn't depend on the amount.
+                ln_phi = package.ln_phi(t, p, z, phase=self.phase)
+                ln_k = ln_k - self.nu @ (jnp.log(volume * p / P_REF) + ln_phi)
         return jnp.stack(
             [
                 law.rate(t, inputs, ln_k[i])

@@ -13,20 +13,20 @@ api:
 
 ## Control a heated tank
 
-This tank holds 200 mol of nitrogen. Cold nitrogen flows in at 5 mol/s, and a controller adjusts the heater to reach 330 K:
+This tank holds 200 mol of water. Cold water flows in at 5 mol/s, and a controller adjusts the heater to reach 330 K:
 
 ```python
 import jax.numpy as jnp
-from fugacio.sim import Stream, pi
+from fugacio.sim import Stream, package_for, pi
 from fugacio.sim.dynamics import DynamicFlowsheet, ThermalMass
 
 feed = Stream(
     n=jnp.array([5.0]), t=jnp.asarray(290.0), p=jnp.asarray(101325.0),
-    components=("nitrogen",),
+    components=("water",),
 )
 tank = ThermalMass(
-    name="tank", components=("nitrogen",), holdup=200.0,
-    ua=20.0, t_ambient=290.0, t0=300.0,
+    name="tank", components=("water",), holdup=200.0,
+    ua=20.0, t_ambient=290.0, t0=300.0, model=package_for(("water",), "iapws"),
 )
 
 plant = DynamicFlowsheet()
@@ -40,29 +40,37 @@ plant.control(
 
 result = plant.simulate(ts=jnp.linspace(0.0, 6000.0, 601))
 temperature = result.measurement("tank", "temperature")
-temperature[60]                         # 329.56 K after 10 minutes
+temperature[60]                         # 327.68 K after 10 minutes
 temperature[-1]                         # 330.00 K at the end
-result.controls["tank.duty"][-1] / 1e3  # 6.63 kW
+result.controls["tank.duty"][-1] / 1e3  # 15.86 kW
 ```
 
-A dynamic unit stores material or energy, and that inventory changes with time. Add units in flow order, because a unit can take its inlet only from a feed or from a unit you've already added. Recycles [aren't supported yet](https://github.com/fugacio/fugacio/issues/35).
+A controller's gain has the units of its actuator over those of its measurement, so `kc` is in W/K here. `tau_i` is in seconds.
+
+At steady state, 15.06 kW heats the water, exactly as in a [heater](flowsheeting.md) with the same `model`, and 0.80 kW escapes to the surroundings. Without a `model`, the tank uses Peng-Robinson, as every other unit does.
+
+A dynamic unit stores material or energy, and that inventory changes with time. Units can be added in any order, and they can form a recycle. The loop needs at least one unit whose outlet flow doesn't depend on its inlet, such as a `LevelTank`. A loop of only `MixingTank` and `ThermalMass` units, which pass their inlet flow straight through, raises an error.
 
 | Unit | What it stores | Use it for |
 | --- | --- | --- |
-| `LevelTank` | Moles of each component | Liquid level and composition, until it [runs empty](https://github.com/fugacio/fugacio/issues/51) |
+| `LevelTank` | Moles of each component | Liquid level and composition, and overflow if you give it a `height` |
 | `MixingTank` | Composition | A tank with constant holdup |
-| `ThermalMass` | Temperature | A heated or cooled tank of gas |
-| `DynamicCSTR` | Concentrations and temperature | A reactor that can run away, with [one inlet](https://github.com/fugacio/fugacio/issues/49) |
+| `ThermalMass` | Temperature | A heated or cooled tank of liquid or gas |
+| `DynamicCSTR` | Concentrations and temperature | A reactor that can run away |
 | `GasReceiver` | Moles of gas | Pressure in a surge drum |
 | `DynamicFlash` | Moles of liquid | Composition in a separator |
 
 A feed can be constant or a function of time.
 
-A controller can read only what follows from a unit's contents, such as its level, temperature, pressure, or composition. Flows and heat release are recorded in the results, but they can't drive a controller. A valve that nothing drives stays shut.
+A controller can read only what follows from a unit's contents, such as its level, temperature, pressure, or composition. Flows and heat release are recorded in the results, but they can't drive a controller. A valve that nothing drives stays shut. A misspelled unit, measurement, or actuator raises an error that lists the valid names.
 
-!!! warning "`ThermalMass` uses ideal-gas heat capacities"
+A few settings matter more than their defaults suggest:
 
-    For a liquid, that can be less than half the real value. Liquid water, for example, would need only about half the duty it should, and it would warm up about twice as fast. [Issue 32](https://github.com/fugacio/fugacio/issues/32) tracks this.
+- **A tank's temperature.** Only `ThermalMass` and `DynamicCSTR` have an energy balance. Every other unit stays at its own `t`, which is 298.15 K unless you set it, and its outlets leave at that temperature whatever the inlet's is.
+- **The direction of a controller.** A controller raises its output when the measurement is too low. If the output drains the tank, as a valve on its outlet does, pass `direction="direct"` to turn that around.
+- **The starting output.** A controller starts from an output of 0. To start from a steady state instead, pass its value to `control` as `u0`.
+
+`ThermalMass` holds a liquid unless you pass `phase="vapor"`. Its contents never boil or condense, so keep them on one side of the boiling point.
 
 ## Tune a controller
 
@@ -125,16 +133,37 @@ tuned = tune_pid(
 )
 tuned.x["kc"]                         # 1.16
 iae(ts, response(start), 1.0)         # 3.60
-iae(ts, response(tuned.x), 1.0)       # 3.09
+iae(ts, response(tuned.x), 1.0)       # 3.08
+tuned.at_bound["kc"]                  # 0.0, between its bounds
 ```
 
 The tuned loop has 14% less accumulated error, but its overshoot rises from 1% to 13%. A controller does exactly what its objective asks, so choose the objective with care. You can minimize the absolute error (`"iae"`), the squared error (`"ise"`), or the time-weighted error (`"itae"`), which punishes a slow finish.
 
 !!! note "Check the result, not only the flag"
 
-    A tuning run often stops at its iteration limit, so `converged` can be false for a perfectly good result, as it is here. The absolute error also has a kink wherever the response crosses the setpoint, which keeps the gradient from settling at zero. Compare the error before and after, and look at the response.
+    `converged` can be false for a perfectly good result, as it is here. The absolute error has a kink wherever the response crosses the setpoint, so the gradient doesn't settle at zero, and the search ends where it can't improve any further. Compare the error before and after, and look at the response.
 
-`step_info` summarizes any response: overshoot, rise time, settling time, and error.
+    The opposite happens too: a run can converge with a gain on its bound. Then you chose that gain, not the objective. `at_bound` shows it, with -1 for the lower bound and 1 for the upper one. A tank without dead time always asks for the highest gain you allow, so limit it to what your valve and your measurement noise can take.
+
+Each iteration simulates the response several times, so tune with a quick model. Tuning the heated tank above takes about ten times as long with `"iapws"` as with Peng-Robinson, and the gains differ by less than 1%.
+
+`step_info` summarizes any response: overshoot, rise time, settling time, and error. The settling time is NaN if the record ends before the response settles.
+
+After a setpoint change, the response has settled once it stays within 2% of the step. After a disturbance, it starts at its setpoint, and there's no step. `step_info` then uses 2% of the largest deviation, which it reports as `peak_deviation`, and the overshoot and the rise time are NaN. To compare two controllers under the same disturbance, pass the same `size` to both. Otherwise, the one that holds the variable closer also has to meet a narrower band:
+
+```python
+from fugacio.sim import step_info
+
+t = jnp.linspace(0.0, 60.0, 601)
+level = 2.0 + 0.3 * (t / 5.0) * jnp.exp(1.0 - t / 5.0)  # an upset that dies out
+
+upset = step_info(t, level, 2.0)
+upset.peak_deviation  # 0.30 m
+upset.settling_time   # 34.2 s
+
+same_band = step_info(t, level, 2.0, size=1.0)
+same_band.settling_time  # 27.0 s, to within 0.02 m
+```
 
 ### What the PID does
 
@@ -170,13 +199,47 @@ end.y  # [-0.001536, 0.003415]
 | --- | --- | --- |
 | Returns | The whole trajectory | The final state |
 | Step size | Fixed; set it with `ts` and `substeps` | Adapts to meet `rtol` and `atol` |
-| Methods | Euler, RK4, Dormand-Prince, implicit Euler, trapezoidal | Dormand-Prince |
-| Gradient | Through each step | From the adjoint equation |
+| Methods | Euler, RK4, Dormand-Prince, implicit Euler, trapezoidal, TR-BDF2 | Dormand-Prince |
+| Gradient | Forward and reverse mode | Reverse mode only |
 | Best for | Control loops, plots, and stiff systems | Accurate end points |
 
-Check `end.success` after `integrate`. If it runs out of steps, `end.y` holds [the state where it stopped](https://github.com/fugacio/fugacio/issues/37), not the end point.
+If `integrate` runs out of steps, or the solution blows up before the end, `end.y` is NaN, `end.converged` is false, and `end.report` says why.
 
-Choose an implicit method for a stiff system, which has both very fast and very slow parts. If the system is also strongly nonlinear, raise `substeps` until the result stops changing, because a step that [fails to converge](https://github.com/fugacio/fugacio/issues/56) gives no warning.
+### Choose a step that's short enough
+
+The default method, `"rk4"`, needs a step shorter than about 2.8 times the fastest time constant of your system. Beyond that, the path blows up, or it settles smoothly at a state that isn't steady. A well-controlled loop is faster than the plant alone, so it needs shorter steps too. A `StepSizeWarning` tells you when a step is too long.
+
+Either raise `substeps`, or choose an implicit method, which stays stable at any step. That's the better choice for a stiff system, which has both very fast and very slow parts:
+
+| Method | Error | With steps much longer than the fastest time constant |
+| --- | --- | --- |
+| `"tr_bdf2"` | Falls with the square of the step | Settles at once |
+| `"implicit_euler"` | Falls with the step | Settles at once |
+| `"trapezoidal"` | Falls with the square of the step | Rings |
+
+This tank passes 20 mol/s and holds only 20 mol, so its time constant is one second. Steps of 2.85 seconds are too long for RK4:
+
+```python
+plant = DynamicFlowsheet()
+plant.feed("feed", Stream(
+    n=jnp.array([10.0, 10.0]), t=jnp.asarray(300.0), p=jnp.asarray(1e5),
+    components=("benzene", "toluene"),
+))
+plant.add(ThermalMass(
+    name="tank", components=("benzene", "toluene"),
+    holdup=20.0, t0=300.0, duty_setpoint=8e4,
+), inputs=["feed"])
+
+def final_temperature(**options):
+    path = plant.simulate(2.85 * jnp.arange(200), **options)
+    return path.measurement("tank", "temperature")[-1]
+
+final_temperature(substeps=1)                    # 309.6 K, with a warning
+final_temperature(substeps=4)                    # 329.1 K
+final_temperature(method="tr_bdf2", substeps=1)  # 329.1 K
+```
+
+An implicit method takes several times as long to compile, because it solves equations at every step. Each step checks its own convergence, and one that fails makes the rest of the path NaN.
 
 ## Analyze a linear model
 
@@ -214,4 +277,27 @@ fit = estimate_dynamics(
 fit.theta["k"]  # 0.7
 ```
 
-`optimal_control` goes the other way. It finds the sequence of inputs that gives the best trajectory, such as the cheapest way to move between two operating points.
+`optimal_control` goes the other way. It finds the sequence of inputs that gives the best trajectory. This batch turns A into B, but B decomposes into C, faster when it's hot. Which temperature profile makes the most B in one hour?
+
+```python
+from fugacio.sim.dynamics import optimal_control
+
+def batch(t, y, temperature, theta):
+    a, b = y
+    k1 = 4000.0 * jnp.exp(-2500.0 / temperature[0])
+    k2 = 6.2e5 * jnp.exp(-5000.0 / temperature[0])
+    return jnp.array([-k1 * a**2, k1 * a**2 - k2 * b])
+
+best = optimal_control(
+    batch, jnp.array([1.0, 0.0]), jnp.linspace(0.0, 1.0, 21),
+    u_init=jnp.full((20, 1), 340.0),
+    stage_cost=lambda t, y, u, theta: 0.0,
+    terminal_cost=lambda y, theta: -y[1],
+    bounds=(298.0, 398.0),
+)
+best.result.converged    # True
+best.trajectory[-1, 1]   # 0.6105
+best.u[jnp.array([0, 10, 19]), 0]  # [372, 331, 327] K
+```
+
+The published optimum is 0.6108. The batch starts hot, to make B quickly, and cools as there's more of it to lose.

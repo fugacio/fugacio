@@ -13,6 +13,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  oracles:
+    uses: ./.github/workflows/oracle-tests.yml
+
   qualification:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -85,6 +88,60 @@ jobs:
 
       - name: Stamp a version, run build_command, and build every package
         run: python scripts/rehearse_release.py
+
+  # The lockfile holds one recent JAX, but the packages promise an older one, which is
+  # also the last that Intel Macs can install, and a new installation gets the newest of
+  # every dependency. Keep both tested.
+  jax-range:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - jax: oldest
+            python: "3.11"
+          - jax: newest
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install the packages with the ${{ matrix.jax }} JAX they allow
+        run: |
+          set -euo pipefail
+          pins=()
+          if [ "${{ matrix.jax }}" = oldest ]; then
+            jax=$(grep -oP '"jax>=\K[0-9.]+' packages/fugacio-thermo/pyproject.toml)
+            pins=("jax==$jax" "jaxlib==$jax")
+          fi
+          uv venv --python ${{ matrix.python }} .edge
+          uv pip install --python .edge "${pins[@]}" pytest \
+            -e packages/fugacio-thermo -e packages/fugacio-sim -e packages/fugacio-copilot
+          uv pip list --python .edge
+
+      - name: Tests (pytest)
+        run: |
+          set -euo pipefail
+          for module in \
+            fugacio-thermo/tests/test_eos.py \
+            fugacio-thermo/tests/test_equilibrium.py \
+            fugacio-thermo/tests/test_gating.py \
+            fugacio-thermo/tests/test_implicit_linearization.py \
+            fugacio-thermo/tests/test_linear.py \
+            fugacio-sim/tests/test_units.py \
+            fugacio-sim/tests/test_optimize.py \
+            fugacio-sim/tests/test_design.py \
+            fugacio-sim/tests/test_flowsheet.py \
+            fugacio-sim/tests/test_dynamic_flowsheet.py \
+            fugacio-sim/tests/test_column_structure.py
+          do
+            .edge/bin/python -m pytest -q --durations=5 "packages/$module"
+          done
 
   test:
     runs-on: ubuntu-latest

@@ -41,6 +41,10 @@ from fugacio.thermo.helmholtz.fluids import HelmholtzFluid
 
 ArrayLike = Array | float
 
+#: Added to the reduced density. It's lost to rounding at any density of a real fluid, and at
+#: zero it keeps ``0 * delta**-1``, which the derivatives of a linear term contain, from being NaN.
+_VANISHING = 1e-30
+
 
 def _safe_pow(base: Array, exponent: Array) -> Array:
     """``base**exponent`` for ``base >= 0`` with finite gradients at ``base == 0``.
@@ -72,7 +76,16 @@ def _delta_power(delta: Array, exponent: Array) -> Array:
 
 
 def ideal_alpha(fluid: HelmholtzFluid, delta: ArrayLike, tau: ArrayLike) -> Array:
-    """Ideal-gas part ``alpha0(delta, tau)`` of the reduced Helmholtz energy."""
+    """Ideal-gas part ``alpha0(delta, tau)`` of the reduced Helmholtz energy.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        delta: Density over its reducing value.
+        tau: Reducing temperature over the temperature.
+
+    Returns:
+        ``alpha0``, dimensionless.
+    """
     delta = jnp.asarray(delta)
     tau = jnp.asarray(tau)
     total = jnp.log(delta) + fluid.lead_a1 + fluid.lead_a2 * tau + fluid.log_tau * jnp.log(tau)
@@ -84,8 +97,17 @@ def ideal_alpha(fluid: HelmholtzFluid, delta: ArrayLike, tau: ArrayLike) -> Arra
 
 
 def residual_alpha(fluid: HelmholtzFluid, delta: ArrayLike, tau: ArrayLike) -> Array:
-    """Residual part ``alphar(delta, tau)`` of the reduced Helmholtz energy."""
-    delta = jnp.asarray(delta)
+    """Residual part ``alphar(delta, tau)`` of the reduced Helmholtz energy.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        delta: Density over its reducing value.
+        tau: Reducing temperature over the temperature.
+
+    Returns:
+        ``alphar``, dimensionless.
+    """
+    delta = jnp.asarray(delta) + _VANISHING
     tau = jnp.asarray(tau)
     total = jnp.asarray(0.0)
     if fluid.power_n.shape[0]:
@@ -161,20 +183,29 @@ def first_derivatives(
     One reverse-mode pass over each scalar term sum produces both reduced
     partials at once, which keeps the traced graph small enough to embed in
     iterative solvers (density, Maxwell construction).
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        ``(a0, a0_t, ar, ar_d, ar_t)``.
     """
     delta = jnp.asarray(rho, dtype=float) / fluid.rho_reducing
     tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
     x = jnp.stack([delta, tau])
 
-    def a0(v: Array) -> Array:
-        return ideal_alpha(fluid, v[0], v[1])
+    # Only in tau: the slope of ln(delta) is infinite in the ideal-gas limit, and unused.
+    def a0(tau: Array) -> Array:
+        return ideal_alpha(fluid, delta, tau)
 
     def ar(v: Array) -> Array:
         return residual_alpha(fluid, v[0], v[1])
 
-    a0_value, a0_grad = jax.value_and_grad(a0)(x)
+    a0_value, a0_t = jax.value_and_grad(a0)(tau)
     ar_value, ar_grad = jax.value_and_grad(ar)(x)
-    return a0_value, a0_grad[1], ar_value, ar_grad[0], ar_grad[1]
+    return a0_value, a0_t, ar_value, ar_grad[0], ar_grad[1]
 
 
 def alpha_derivatives(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> AlphaDerivatives:
@@ -183,25 +214,34 @@ def alpha_derivatives(fluid: HelmholtzFluid, rho: ArrayLike, t: ArrayLike) -> Al
     First derivatives come from one reverse pass over the packed
     ``(delta, tau)`` vector; second derivatives from one forward-over-reverse
     Hessian. Nothing is hand-derived.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+
+    Returns:
+        The derivatives.
     """
     delta = jnp.asarray(rho, dtype=float) / fluid.rho_reducing
     tau = fluid.t_reducing / jnp.asarray(t, dtype=float)
     x = jnp.stack([delta, tau])
 
-    def a0(v: Array) -> Array:
-        return ideal_alpha(fluid, v[0], v[1])
+    # Only in tau: the slope of ln(delta) is infinite in the ideal-gas limit, and unused.
+    def a0(tau: Array) -> Array:
+        return ideal_alpha(fluid, delta, tau)
 
     def ar(v: Array) -> Array:
         return residual_alpha(fluid, v[0], v[1])
 
-    a0_value, a0_grad = jax.value_and_grad(a0)(x)
-    a0_hess = jax.hessian(a0)(x)
+    a0_value, a0_t = jax.value_and_grad(a0)(tau)
+    a0_tt = jax.grad(jax.grad(a0))(tau)
     ar_value, ar_grad = jax.value_and_grad(ar)(x)
     ar_hess = jax.hessian(ar)(x)
     return AlphaDerivatives(
         a0=a0_value,
-        a0_t=a0_grad[1],
-        a0_tt=a0_hess[1, 1],
+        a0_t=a0_t,
+        a0_tt=a0_tt,
         ar=ar_value,
         ar_d=ar_grad[0],
         ar_dd=ar_hess[0, 0],

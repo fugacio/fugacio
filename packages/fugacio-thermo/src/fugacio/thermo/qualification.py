@@ -2,8 +2,9 @@
 
 The matrix evaluates the current curated NRTL bank against every selected
 measured system. Missing parameters are unsupported, and failed tolerances are
-unqualified. Neither is relabeled as a passing test. A separate independent
-publication holdout qualifies the reproducible ethanol-water fit.
+unqualified. Neither is relabeled as a passing test. Two holdouts test fits to one
+ethanol-water publication: another publication at higher temperatures, which the
+complete fit fails, and temperatures inside the fitted range.
 """
 
 from __future__ import annotations
@@ -19,22 +20,58 @@ from fugacio.thermo.experimental import Observation, grouped_split, load_corpus
 from fugacio.thermo.lle import binary_binodal
 from fugacio.thermo.measured_regression import (
     DEFAULT_LIMITS,
-    DEFAULT_WEIGHTS,
     MeasuredFit,
-    _arrays,
-    _predictions,
     fit_measured_nrtl,
+    prediction_errors,
     validate_fit,
 )
 
 
-def qualify_ethanol_water() -> tuple[MeasuredFit, dict[str, Any]]:
-    """Fit the 2011 publication and hold out all unambiguous 2012 measurements."""
+def _ethanol_water_publications() -> tuple[tuple[Observation, ...], tuple[Observation, ...]]:
+    """The 2011 publication (307 K to 335 K) and the 2012 one (363 K to 424 K)."""
     observations = tuple(o for o in load_corpus() if set(o.components) == {"ethanol", "water"})
-    train, test = grouped_split(observations, by="source", holdout=("10.1016/j.fluid.2012.12.014",))
+    return grouped_split(observations, by="source", holdout=("10.1016/j.fluid.2012.12.014",))
+
+
+def qualify_ethanol_water() -> tuple[MeasuredFit, dict[str, Any]]:
+    """Fit the 2011 publication and hold out all unambiguous 2012 measurements.
+
+    This tests an extrapolation of at least 28 K, and the fit misses the pressure limit.
+    ``report["curated_nrtl"]`` has the same test of the curated parameters.
+
+    Returns:
+        ``(fit, report)``.
+    """
+    train, test = _ethanol_water_publications()
     fit = fit_measured_nrtl(train)
     report = validate_fit(fit, test)
     report["id"] = "ethanol-water-publication-holdout"
+    report["training_source"] = "10.1016/j.fluid.2011.06.009"
+    metrics, _ = prediction_errors(nrtl_from_database(list(fit.components)), test)
+    report["curated_nrtl"] = {
+        "accepted": all(v <= report["limits"][k] for k, v in metrics.items()),
+        "metrics": metrics,
+    }
+    return fit, report
+
+
+def qualify_ethanol_water_interpolation() -> tuple[MeasuredFit, dict[str, Any]]:
+    """Fit the 2011 publication without the middle third of its temperatures.
+
+    The held-out temperatures lie inside the fitted range, so a pass qualifies the fit
+    for interpolation in that range only.
+
+    Returns:
+        ``(fit, report)``.
+    """
+    observations, _ = _ethanol_water_publications()
+    temperatures = sorted({o.temperature for o in observations})
+    n = len(temperatures)
+    middle = tuple(format(t, ".12g") for t in temperatures[n // 3 : 2 * n // 3])
+    train, test = grouped_split(observations, by="temperature", holdout=middle)
+    fit = fit_measured_nrtl(train)
+    report = validate_fit(fit, test)
+    report["id"] = "ethanol-water-interpolation-holdout"
     report["training_source"] = "10.1016/j.fluid.2011.06.009"
     return fit, report
 
@@ -46,6 +83,9 @@ def measured_matrix() -> list[dict[str, Any]]:
     limit is 150 J/mol. Cloud-point compositions are compared with the nearest
     nontrivial binodal branch, with 0.05 mole-fraction RMSE. Cloud-point tests
     don't infer unreported conjugate compositions from the measured data.
+
+    Returns:
+        One record per system and property.
     """
     groups: dict[tuple[tuple[str, str], str], list[Observation]] = defaultdict(list)
     for obs in load_corpus():
@@ -66,7 +106,7 @@ def measured_matrix() -> list[dict[str, Any]]:
             ],
         }
         try:
-            model = nrtl_from_database(list(components), strict=True)
+            model = nrtl_from_database(list(components))
         except KeyError as exc:
             cases.append({**case, "status": "unsupported", "reason": str(exc)})
             continue
@@ -107,16 +147,7 @@ def measured_matrix() -> list[dict[str, Any]]:
                     "liquid_stability_scope": "101-point liquid simplex grid; no global proof.",
                 }
             else:
-                a = _arrays(tuple(observations), DEFAULT_WEIGHTS)
-                p, y, h = _predictions(model, a)
-                residuals = {
-                    "pressure_relative_rmse": (p - a["p"]) / a["p"],
-                    "vapor_fraction_rmse": y - a["y"],
-                    "excess_enthalpy_rmse": h - a["h"],
-                }
-                metrics = {
-                    k: float(jnp.sqrt(jnp.mean(v**2))) for k, v in residuals.items() if v.size
-                }
+                metrics, _ = prediction_errors(model, tuple(observations))
                 limits = {k: getattr(DEFAULT_LIMITS, k) for k in metrics}
                 extra, nontrivial = {}, True
             finite = all(bool(jnp.isfinite(v)) for v in metrics.values())

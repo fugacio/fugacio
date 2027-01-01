@@ -7,7 +7,7 @@ import pytest
 from jax.flatten_util import ravel_pytree
 
 from fugacio.sim import Stream
-from fugacio.sim.eo import EOFlowsheet, Heater
+from fugacio.sim.eo import EOFlowsheet, Heater, Splitter
 
 
 def train(count=6, mode="sparse"):
@@ -30,7 +30,7 @@ def test_structural_incidence_matches_dense_jacobian_and_reduces_directions():
     tree = fs._initial_unknowns(ctx, names, {}, {"t": 350.0}, fs.feeds, None, 0)
     x, unravel = ravel_pytree(tree)
     residual = fs._residual_fn(ctx, names, {}, unravel)
-    theta = {"params": {"t": 350.0}, "pkg": ctx.package, "feeds": fs.feeds}
+    theta = fs._theta({"t": 350.0}, fs.feeds, ctx.package)
     pattern, labels = fs._incidence(ctx)
     assert labels[:4] == ("out0:n[methane]", "out0:n[ethane]", "out0:temperature", "out0:pressure")
     np.testing.assert_allclose(
@@ -85,7 +85,7 @@ def test_duplicate_auxiliaries_and_freed_variables_are_rejected():
 
 def test_empty_outputs_and_invalid_dependency_contract_are_rejected():
     fs = train(1)
-    fs.blocks = [Heater(("feed",), (), t_out=350.0)]
+    fs.blocks = [Splitter(("feed",), (), fractions=1.0)]
     with pytest.raises(ValueError, match="at least one outlet"):
         fs.diagnose_structure()
 

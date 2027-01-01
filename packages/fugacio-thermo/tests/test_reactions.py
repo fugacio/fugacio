@@ -11,6 +11,7 @@ import jax.numpy as jnp
 import pytest
 
 from fugacio.thermo.constants import R
+from fugacio.thermo.reaction_equilibrium import equilibrium
 from fugacio.thermo.reactions import (
     Reaction,
     reaction_properties,
@@ -122,3 +123,25 @@ def test_missing_gibbs_data_raises() -> None:
 
     with pytest.raises(KeyError):
         reaction_arrays(["unobtanium"])
+
+
+def test_a_species_outside_the_component_list_is_named() -> None:
+    with pytest.raises(ValueError, match="argon"):
+        stoichiometry(["water", "hydrogen"], {"argon": 1}, {"water": 1})
+
+
+def test_an_unbalanced_reaction_has_no_thermochemistry() -> None:
+    names = ["methane", "oxygen", "carbon dioxide", "water"]
+    rx = Reaction.parse("methane + oxygen = carbon dioxide + water", names)
+    with pytest.raises(ValueError, match=r"H by -2, O by \+1"):
+        reaction_properties(rx, 300.0)
+    with pytest.raises(ValueError, match="conserve"):
+        equilibrium(rx, jnp.ones(4), 1000.0, 1e5)
+
+
+def test_names_can_start_with_a_number() -> None:
+    names = ("propylene", "water", "2-propanol")
+    reaction = Reaction.parse("propylene + water = 2-propanol", names)
+    assert reaction.nu.tolist() == [-1.0, -1.0, 1.0]
+    twice = Reaction.parse("2 propylene + 2 water = 2 2-propanol", names)
+    assert twice.nu.tolist() == [-2.0, -2.0, 2.0]

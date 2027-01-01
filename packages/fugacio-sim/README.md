@@ -47,7 +47,6 @@ you pass `parameter_policy="allow_ideal"`.
   rigorous T-Q curves on both sides, zone-wise LMTD, and one closing spec
   (`duty`, `t_hot_out`, `t_cold_out`, `min_approach`, or `ua`); each side may
   use its own property package.
-- `bubble_pressure` / `antoine_psat`: lightweight modified-Raoult helpers.
 
 Every unit is one compiled kernel with the property package and every
 operating value as dynamic arguments, so it compiles once per package structure
@@ -63,7 +62,7 @@ processes.
 ## Flowsheets with recycle
 
 `tear_solve` closes a recycle by solving the tear fixed point
-`tear = g(tear, theta)` by Broyden (the default), Wegstein acceleration, or full
+`tear = g(tear, theta)` by Anderson (the default), Wegstein acceleration, or full
 Newton (`method=`), and differentiates the *converged* flowsheet by the implicit
 function theorem: a gradient through the recycle costs one adjoint solve
 regardless of iteration count. `Flowsheet` is the declarative builder on top of
@@ -149,8 +148,9 @@ adiabatic operation, solving the outlet temperature): `equilibrium_reactor` (che
 equilibrium), `cstr(feed, reactions, volume, rate_laws)`, and
 `pfr(feed, reactions, volume, rate_laws)` return a `ReactionResult`, and
 `stoichiometric_reactor` (specified extent or conversion) returns a
-`StoichiometricResult`. `batch_reactor` integrates a closed, constant-volume
-ideal-gas vessel over time and returns a `BatchResult`. `conversion` is a small
+`StoichiometricResult`. `batch_reactor(feed, reactions, time, rate_laws)` integrates
+a closed batch over time, in a rigid vessel of a given `volume` or at a constant
+pressure, and returns a `BatchResult`. `conversion` is a small
 helper on the inlet/outlet streams.
 
 ## Reactive separations
@@ -215,7 +215,7 @@ col.reboiler_duty, col.t             # duty from the stage energy balances; T pr
 # Impose the purity instead and ask for the reflux it takes, and its energy cost:
 def reboiler_duty(x_target):
     res = rigorous_column([ColumnFeed(feed, 6)], 12, p=10e5,
-                          specs=[distillate_rate(50.0), purity("distillate", 0, x_target)])
+                          specs=[distillate_rate(50.0), purity("propane", "distillate", x_target)])
     return res.reboiler_duty
 
 jax.grad(reboiler_duty)(0.97)        # W per unit mole fraction, exact

@@ -34,7 +34,6 @@ def test_block_solve_transpose_and_multiple_rhs(n, b, k):
         for r in (rhs, jnp.stack((rhs, rhs**2), axis=1)):
             solved = jax.jit(lambda m, v: m.solve_with_info(v))(a, r)
             assert solved.report.accepted
-            assert not solved.report.used_dense_fallback
             np.testing.assert_allclose(
                 solved.value, np.linalg.solve(expected, r), rtol=1e-11, atol=1e-11
             )
@@ -44,7 +43,7 @@ def test_block_solve_transpose_and_multiple_rhs(n, b, k):
     )
 
 
-def test_pivot_across_blocks_uses_checked_dense_fallback():
+def test_singular_diagonal_blocks_are_eliminated_across_blocks():
     matrix = BorderedBlockJacobian(
         jnp.array([[[0.0]], [[1.0]]]),
         jnp.zeros((2, 1, 1)),
@@ -54,7 +53,7 @@ def test_pivot_across_blocks_uses_checked_dense_fallback():
         jnp.empty((0, 0)),
     )
     result = matrix.solve_with_info(jnp.array([2.0, 3.0]))
-    assert result.report.accepted and result.report.used_dense_fallback
+    assert result.report.accepted
     np.testing.assert_allclose(result.value, [3.0, 2.0])
     np.testing.assert_allclose(jax.jacfwd(matrix.solve)(jnp.ones(2)), [[0.0, 1.0], [1.0, 0.0]])
 
@@ -62,10 +61,36 @@ def test_pivot_across_blocks_uses_checked_dense_fallback():
         changed = matrix._replace(lower=matrix.lower * scale, upper=matrix.upper * scale)
         return jnp.sum(changed.solve(jnp.array([2.0, 3.0])))
 
-    # Cross-block pivoting remains necessary for every scale. Its solution is
-    # [3 / scale, 2 / scale], even though the attempted local factors are NaN.
+    # The solution is [3 / scale, 2 / scale].
     assert jax.jit(jax.grad(objective))(2.0) == pytest.approx(-1.25)
     assert jax.jit(jax.hessian(objective))(2.0) == pytest.approx(1.25)
+
+
+def test_a_long_chain_that_defeats_local_pivots_stays_accurate():
+    # Neighboring blocks hold each other's unknowns, and their own diagonals are nearly
+    # singular. The matrix is well conditioned, but elimination that pivots within each
+    # block loses every digit.
+    n, b, k = 60, 3, 2
+    rng = np.random.default_rng(4)
+    lower, upper = (np.linalg.qr(rng.normal(size=(n, b, b)))[0] for _ in range(2))
+    lower[::2] *= 0.1
+    upper[1::2] *= 0.1
+    lower[0], upper[-1] = 0, 0
+    matrix = BorderedBlockJacobian(
+        jnp.array(lower),
+        jnp.array(1e-9 * rng.normal(size=(n, b, b))),
+        jnp.array(upper),
+        jnp.array(rng.normal(size=(n, b, k))),
+        jnp.array(rng.normal(size=(k, n, b))),
+        jnp.array(rng.normal(size=(k, k))),
+    )
+    rhs = jnp.array(rng.normal(size=(matrix.shape[0], 2)))
+    for a in (matrix, matrix.transpose()):
+        result = jax.jit(lambda m, v: m.solve_with_info(v))(a, rhs)
+        assert result.report.accepted
+        assert result.report.relative_residual < 1e-12
+        expected = np.linalg.solve(np.asarray(a.to_dense()), np.asarray(rhs))
+        np.testing.assert_allclose(result.value, expected, rtol=1e-9, atol=1e-9)
 
 
 def test_singular_linear_system_is_rejected():
@@ -86,7 +111,6 @@ def test_checked_solve_and_adjoint_acceptance_are_invariant_to_output_units():
         for scale in (1e-8, 1.0, 1e7, 1e12):
             result = solve(a, direction * scale)
             assert result.report.accepted
-            assert not result.report.used_dense_fallback
             np.testing.assert_allclose(result.value / scale, expected, rtol=1e-10, atol=1e-12)
         zero = solve(a, jnp.zeros_like(direction))
         assert zero.report.accepted and zero.report.backward_error == 0.0
@@ -132,7 +156,7 @@ def test_small_backward_error_cannot_hide_an_inaccurate_newton_direction():
     )
     rhs = jnp.array([1.0, 1.0, 0.1])
     result = jax.jit(lambda a, b: a.solve_with_info(b))(matrix, rhs)
-    assert result.report.accepted and result.report.used_dense_fallback
+    assert result.report.accepted
     assert result.report.relative_residual < 1e-10
     np.testing.assert_allclose(
         result.value, np.linalg.solve(np.asarray(matrix.to_dense()), rhs), rtol=1e-12, atol=1e-12
@@ -180,8 +204,8 @@ def test_structured_newton_forward_reverse_hessian_batch_and_scaling():
     def solve(theta, structured=True):
         result = newton_system_with_info(
             residual,
-            jnp.ones(layout.size),
             theta,
+            jnp.ones(layout.size),
             jacobian=(lambda x, th: layout.linearize(residual, x, th)) if structured else None,
             scale=jnp.linspace(0.5, 2.0, layout.size),
             residual_scale=jnp.linspace(1.0, 3.0, layout.size),
@@ -210,7 +234,9 @@ def test_matrix_parameter_gradient_including_border_and_transpose():
         return jnp.sum(jnp.sin(value))
 
     for op in (jax.grad, jax.hessian):
-        assert op(objective)(1.1) == pytest.approx(op(lambda t: objective(t, True))(1.1), rel=1e-9)
+        assert op(objective)(1.1) == pytest.approx(
+            float(op(lambda t: objective(t, True))(1.1)), rel=1e-9
+        )
 
 
 def test_sequential_dense_assembly_matches_vectorized_and_higher_derivatives():

@@ -35,7 +35,15 @@ Z_COORD = 10.0
 
 
 def uniquac_tau(t: ArrayLike, du: Array) -> Array:
-    """Build ``tau_ij = exp(-Delta u_ij / (R T))`` from interaction energies (J/mol)."""
+    """Build ``tau_ij = exp(-Delta u_ij / (R T))`` from interaction energies (J/mol).
+
+    Args:
+        t: Temperature (K).
+        du: Interaction energies ``du_ij`` (J/mol), shape ``(n, n)``, with a zero diagonal.
+
+    Returns:
+        ``tau_ij``, shape ``(n, n)``.
+    """
     t = jnp.asarray(t)
     return jnp.exp(-jnp.asarray(du) / (R * t))
 
@@ -75,8 +83,3 @@ def uniquac_ln_gamma(x: Array, r: Array, q: Array, tau: Array) -> Array:
     s = theta @ tau  # S_j = sum_k theta_k tau_kj
     ln_gamma_r = q * (1.0 - jnp.log(s) - tau @ (theta / s))
     return ln_gamma_c + ln_gamma_r
-
-
-def uniquac_gamma(x: Array, r: Array, q: Array, tau: Array) -> Array:
-    """Activity coefficients for a multicomponent UNIQUAC mixture."""
-    return jnp.exp(uniquac_ln_gamma(x, r, q, tau))

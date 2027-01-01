@@ -25,6 +25,7 @@ offline use.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -55,7 +56,9 @@ DEFAULT_SYSTEM_PROMPT = (
     "the reported cause and adjust the inputs before using those results."
 )
 
-#: Answers for model stop reasons that end a loop without a usable reply.
+#: Stop reasons after which a reply is complete: its text is an answer, or its calls can run.
+_COMPLETE = frozenset({"", "end_turn", "stop_sequence", "tool_use"})
+#: Answers for the usual stop reasons that end a loop without a usable reply.
 _STOPPED_ANSWERS = {
     "refusal": (
         "The model declined the request (stop reason: refusal); its reply was "
@@ -66,6 +69,31 @@ _STOPPED_ANSWERS = {
         "reason: max_tokens); raise max_tokens and retry."
     ),
 }
+
+
+def stopped_early(reason: str | None) -> bool:
+    """Whether a reply with this stop reason must not be used.
+
+    Anything but a known way to finish (or pause) counts, because a provider can add
+    reasons, such as a full context window, that leave a reply cut off.
+
+    Args:
+        reason: The reply's stop reason, if it has one.
+
+    Returns:
+        Whether it must not.
+    """
+    return (reason or "") not in _COMPLETE | {"pause_turn"}
+
+
+def _stopped_answer(reason: str) -> str:
+    """What to tell the user about a reply that stopped early."""
+    return _STOPPED_ANSWERS.get(
+        reason,
+        f"The model stopped before it finished (stop reason: {reason}), so there's no answer.",
+    )
+
+
 #: Resends allowed for a paused turn within one `llm_planner` decision.
 _MAX_PAUSE_RESUMES = 4
 #: Keys of the error envelope `_safe_call` returns for a failed tool call.
@@ -80,8 +108,9 @@ class AgentResult:
         answer: The final natural-language (or structured) answer.
         transcript: Ordered tool calls with their arguments and results.
         stop_reason: Why the loop ended: ``"answer"``, ``"budget"``,
-            ``"refusal"`` (the model declined, so there's no answer), or
-            ``"max_tokens"`` (a reply hit the token cap before it finished).
+            ``"refusal"`` (the model declined, so there's no answer),
+            ``"max_tokens"`` (a reply hit the token cap before it finished), or
+            another reason of the provider's for stopping early.
         steps: Number of planner / model turns taken.
     """
 
@@ -99,6 +128,9 @@ def run_agent(
     max_steps: int = 6,
 ) -> AgentResult:
     """Run the plan/act loop until the planner returns a final answer.
+
+    A failed tool call doesn't raise. Its result in the transcript is
+    ``{"error": message}``, so the planner can correct the call.
 
     Args:
         goal: The natural-language design goal.
@@ -125,7 +157,7 @@ def run_agent(
             )
         name = decision["tool"]
         arguments = decision.get("arguments", {})
-        result = call_tool(name, arguments, registry)
+        result = _safe_call(name, arguments, registry)
         transcript.append({"tool": name, "arguments": arguments, "result": result})
     return AgentResult(
         answer="step budget exhausted before a final answer",
@@ -150,10 +182,11 @@ def run_llm_agent(
     executes each requested tool (validating arguments and turning errors into a
     JSON error result, flagged as an error, that the model can recover from),
     and loops until the model replies with plain text or the step budget is
-    exhausted. A ``"refusal"`` or ``"max_tokens"`` reply ends the loop with that
-    stop reason: its content never becomes the answer, and its tool calls never
-    run. A ``"pause_turn"`` reply is resent so the model can resume it. No
-    temperature is sent, so the provider's sampling defaults apply.
+    exhausted. A ``"refusal"`` or ``"max_tokens"`` reply, or one that stops early for
+    another reason, ends the loop with that stop reason: its content never becomes the
+    answer, and its tool calls never run. A ``"pause_turn"`` reply is resent so the
+    model can resume it. No temperature is sent, so the provider's sampling defaults
+    apply.
 
     Args:
         goal: The user's natural-language request.
@@ -174,9 +207,9 @@ def run_llm_agent(
     for step in range(max_steps):
         reply = provider.chat(messages, tools=schemas, max_tokens=max_tokens)
         reason = reply.stop_reason or ""
-        if reason in _STOPPED_ANSWERS:
+        if stopped_early(reason):
             return AgentResult(
-                answer=_STOPPED_ANSWERS[reason],
+                answer=_stopped_answer(reason),
                 transcript=transcript,
                 stop_reason=reason,
                 steps=step + 1,
@@ -224,28 +257,33 @@ def _safe_call(name: str, arguments: JsonDict, registry: dict[str, ToolSpec]) ->
                 "resend the call with a JSON object that matches the tool's schema"
             )
         }
-    missing = _missing_required(registry[name], arguments)
-    if missing:
-        return {"error": f"missing required arguments for {name!r}: {missing}"}
     from fugacio.thermo.acceptance import PhysicalAcceptanceError
 
     try:
         return call_tool(name, arguments, registry)
     except (ConvergenceError, PhysicalAcceptanceError) as exc:
-        return {"error": str(exc), "context": exc.context, "report": exc.report.to_dict()}
+        result = {"error": str(exc), "context": exc.context, "report": exc.report.to_dict()}
+    except KeyError as exc:  # str() of a KeyError is the repr of its message
+        result = {"error": str(exc.args[0]) if exc.args else "KeyError"}
+    except ValueError as exc:
+        result = {"error": str(exc)}
     except Exception as exc:  # report any tool failure back to the model
-        return {"error": f"{type(exc).__name__}: {exc}"}
+        result = {"error": f"{type(exc).__name__}: {exc}"}
+    return _json_safe(result)
+
+
+def _json_safe(value: Any) -> Any:
+    """``value`` with every NaN and infinity as null, so a failed report is still JSON."""
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_json_safe(v) for v in value]
+    return None if isinstance(value, float) and not math.isfinite(value) else value
 
 
 def _is_tool_error(result: JsonDict) -> bool:
     """Whether ``result`` is the error envelope `_safe_call` returns for a failed call."""
     return "error" in result and result.keys() <= _ERROR_KEYS
-
-
-def _missing_required(spec: ToolSpec, arguments: JsonDict) -> list[str]:
-    """Names of required schema parameters absent from ``arguments``."""
-    required = spec.parameters.get("required", [])
-    return [key for key in required if key not in arguments]
 
 
 def llm_planner(
@@ -263,6 +301,14 @@ def llm_planner(
     reply, or one still paused after the resends, becomes a ``final_answer``
     that explains the stop, with its ``stop_reason``. No temperature is sent, so
     the provider's sampling defaults apply.
+
+    Args:
+        provider: The language model.
+        system: System prompt.
+        max_tokens: Cap on the length of each reply.
+
+    Returns:
+        The planner.
     """
 
     def planner(goal: str, schemas: list[JsonDict], transcript: list[JsonDict]) -> JsonDict:
@@ -274,8 +320,8 @@ def llm_planner(
             messages.append(Message.assistant(reply.content, (), reply.provider_blocks))
             reply = provider.chat(messages, tools=schemas, max_tokens=max_tokens)
         reason = reply.stop_reason or ""
-        if reason in _STOPPED_ANSWERS:
-            return {"final_answer": _STOPPED_ANSWERS[reason], "stop_reason": reason}
+        if stopped_early(reason):
+            return {"final_answer": _stopped_answer(reason), "stop_reason": reason}
         if reply.has_tool_calls:
             call = reply.tool_calls[0]
             return {"tool": call.name, "arguments": call.arguments}
@@ -315,6 +361,13 @@ def heuristic_planner(rules: Sequence[tuple[str, JsonDict]], *, default_answer: 
     (case-insensitive) triggers its ``decision`` once. After its tool runs (or if
     no rule matches), the planner returns ``default_answer``. Useful for offline
     demos and tests without an LLM.
+
+    Args:
+        rules: Pairs of a keyword and a decision, in order.
+        default_answer: The planner's final answer.
+
+    Returns:
+        The planner.
     """
 
     def planner(goal: str, schemas: list[JsonDict], transcript: list[JsonDict]) -> JsonDict:

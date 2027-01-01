@@ -29,16 +29,10 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.sim.control.metrics import iae, ise, itae
-from fugacio.sim.dynamics.integrate import odeint
+from fugacio.sim.dynamics.integrate import odeint, odeint_final
 from fugacio.sim.optimize import OptimizeResult, least_squares, minimize
 
 ArrayLike = Array | float
-
-
-def _piecewise_constant(u: Array, ts: Array, t: Array) -> Array:
-    """Value of a piecewise-constant control ``u`` (one value per ``ts`` interval) at ``t``."""
-    idx = jnp.clip(jnp.searchsorted(ts, t, side="right") - 1, 0, u.shape[0] - 1)
-    return u[idx]
 
 
 # --------------------------------------------------------------------------- #
@@ -92,42 +86,57 @@ def optimal_control(
         terminal_cost: Optional terminal cost ``terminal_cost(y_f, theta) -> ()``.
         theta: Optional fixed parameter pytree.
         bounds: Optional ``(lower, upper)`` box on the control.
-        method: Unconstrained optimizer used over the control (e.g., ``"bfgs"``).
+        method: Source of the Hessian, ``"bfgs"`` or ``"newton"`` (see
+            `fugacio.sim.optimize.minimize`).
         integrator: ODE integration scheme for the augmented state (e.g., ``"rk4"``).
         substeps: Integration substeps taken between consecutive ``ts`` points.
         max_iter: Maximum number of optimizer iterations.
 
     Returns:
-        An `OptimalControlResult`.
+        An `OptimalControlResult`. A failed optimization doesn't raise, so check
+        that its ``result`` has ``converged``.
+
+    Raises:
+        ValueError: If ``u_init`` doesn't have one entry per interval.
     """
     ts = jnp.asarray(ts, dtype=float)
     u_init = jnp.asarray(u_init, dtype=float)
+    if u_init.ndim < 1 or u_init.shape[0] != ts.shape[0] - 1:
+        raise ValueError(
+            f"u_init needs one entry for each of the {ts.shape[0] - 1} intervals of ts, "
+            f"got shape {u_init.shape}"
+        )
 
-    def aug_rhs(t: Array, aug: tuple[Any, Array], u: Array) -> tuple[Any, Array]:
+    start = jax.tree_util.tree_map(lambda leaf: jnp.asarray(leaf, dtype=float), y0)
+
+    def aug_rhs(t: Array, aug: tuple[Any, Array], u_k: Array) -> tuple[Any, Array]:
         y, _j = aug
-        u_t = _piecewise_constant(u, ts, t)
-        dy = dynamics(t, y, u_t, theta)
-        dj = stage_cost(t, y, u_t, theta)
-        return dy, dj
+        return dynamics(t, y, u_k, theta), stage_cost(t, y, u_k, theta)
+
+    def simulate(u: Array) -> tuple[Any, Array]:
+        """States and running costs on ``ts``, integrated one control interval at a time.
+
+        The input jumps at the interval's ends, so no step may see its neighbor's value.
+        """
+
+        def interval(aug: Any, piece: tuple[Array, Array, Array]) -> tuple[Any, Any]:
+            t0, t1, u_k = piece
+            end = odeint_final(aug_rhs, aug, t0, t1, u_k, method=integrator, steps=substeps)
+            return end, end
+
+        first = (start, jnp.zeros(()))
+        _, rest = jax.lax.scan(interval, first, (ts[:-1], ts[1:], u))
+        return jax.tree_util.tree_map(lambda a, b: jnp.concatenate([a[None], b]), first, rest)
 
     def total_cost(u: Array, _: Any) -> Array:
-        traj = odeint(aug_rhs, (y0, jnp.zeros(())), ts, u, method=integrator, substeps=substeps)
-        y_traj, j_traj = traj
-        y_final = _tree_last(y_traj)
-        running = j_traj[-1]
-        terminal = terminal_cost(y_final, theta) if terminal_cost is not None else jnp.asarray(0.0)
-        return running + terminal
+        states, running = simulate(u)
+        if terminal_cost is None:
+            return running[-1]
+        return running[-1] + terminal_cost(_tree_last(states), theta)
 
     res = minimize(total_cost, u_init, None, method=method, bounds=bounds, max_iter=max_iter)
-    traj = odeint(
-        lambda t, y, u: dynamics(t, y, _piecewise_constant(u, ts, t), theta),
-        y0,
-        ts,
-        res.x,
-        method=integrator,
-        substeps=substeps,
-    )
-    return OptimalControlResult(u=res.x, cost=res.fun, trajectory=traj, result=res)
+    trajectory, _ = simulate(res.x)
+    return OptimalControlResult(u=res.x, cost=res.fun, trajectory=trajectory, result=res)
 
 
 def _tree_last(traj: Any) -> Any:
@@ -173,8 +182,24 @@ def estimate_dynamics(
     ``ts``. ``observe`` maps the trajectory pytree to the measured quantity
     (defaults to the trajectory itself); ``weights`` optionally scales residuals.
 
+    Args:
+        dynamics: Right-hand side ``f(t, y, theta)``.
+        y0: Initial state.
+        ts: Times of the measurements (s).
+        data: Measurements, one row per time.
+        theta0: First guess of the parameters.
+        observe: Function from the trajectory to the measured quantity.
+        weights: Weight of each residual.
+        integrator: Fixed-step method of `odeint`.
+        substeps: Integration steps between measurements.
+        max_iter: Iteration cap of the fit.
+
     Returns:
-        A `DynamicEstimateResult`.
+        A `DynamicEstimateResult`. A failed fit doesn't raise, so check
+        that its ``result`` has ``converged``.
+
+    Raises:
+        ValueError: If the prediction and ``data`` have different shapes.
     """
     ts = jnp.asarray(ts, dtype=float)
     data = jnp.asarray(data, dtype=float)
@@ -183,7 +208,9 @@ def estimate_dynamics(
 
     def residual(theta: Any, _: Any) -> Array:
         traj = odeint(dynamics, y0, ts, theta, method=integrator, substeps=substeps)
-        pred = obs(traj)
+        pred = jnp.asarray(obs(traj))
+        if pred.shape != data.shape:
+            raise ValueError(f"the model predicts shape {pred.shape}, but data has {data.shape}")
         return jnp.ravel(w * (pred - data))
 
     sol = least_squares(residual, theta0, None, max_iter=max_iter)
@@ -210,6 +237,7 @@ def tune_pid(
     objective: str = "iae",
     bounds: tuple[Any, Any] | None = None,
     method: str = "bfgs",
+    tol: float = 1e-4,
     max_iter: int = 100,
 ) -> OptimizeResult:
     """Tune controller gains by minimizing a closed-loop error integral.
@@ -228,11 +256,19 @@ def tune_pid(
         objective: Error integral to minimize.
         bounds: Optional ``(lower, upper)`` box on the gains (recommended: keeps
             gains positive).
-        method: Unconstrained optimizer used over the gains (e.g., ``"bfgs"``).
+        method: Source of the Hessian, ``"bfgs"`` or ``"newton"`` (see
+            `fugacio.sim.optimize.minimize`).
+        tol: Relative change of the gains at which the search ends. Tighten it if you
+            differentiate the tuned gains.
         max_iter: Maximum number of optimizer iterations.
 
     Returns:
-        The `fugacio.sim.OptimizeResult`; ``result.x`` is the tuned gains.
+        The `fugacio.sim.OptimizeResult`; ``result.x`` is the tuned gains. A gain can
+        converge onto a bound, which then sets it instead of the response, so check
+        ``result.at_bound``: -1 is the lower bound, 1 the upper one, and 0 neither.
+
+    Raises:
+        ValueError: If ``objective`` is unknown or ``response`` doesn't match ``ts``.
     """
     if objective not in _OBJECTIVES:
         raise ValueError(f"objective must be one of {tuple(_OBJECTIVES)}, got {objective!r}")
@@ -240,10 +276,12 @@ def tune_pid(
     ts = jnp.asarray(ts, dtype=float)
 
     def loss(gains: Any, _: Any) -> Array:
-        pv = response(gains)
+        pv = jnp.asarray(response(gains))
+        if pv.shape != ts.shape:
+            raise ValueError(f"response must have the shape of ts, {ts.shape}, got {pv.shape}")
         return metric(ts, pv, setpoint)
 
-    return minimize(loss, gains0, None, method=method, bounds=bounds, max_iter=max_iter)
+    return minimize(loss, gains0, None, method=method, bounds=bounds, tol=tol, max_iter=max_iter)
 
 
 __all__ = [

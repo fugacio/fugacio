@@ -10,14 +10,23 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
-from fugacio.sim.numerics import SparseJacobian, is_traced
+from fugacio.sim.numerics import SparseJacobian
 from fugacio.sim.stream import Stream
+from fugacio.thermo._iteration import beneath, known
+from fugacio.thermo.diagnostics import (
+    ConvergenceError,
+    SolveReport,
+    SolveStatus,
+    residual_report,
+)
+from fugacio.thermo.implicit import attach_rule
 from fugacio.thermo.linear import DenseJacobian
 from fugacio.thermo.sparsity import SparsityPattern
 
@@ -64,7 +73,16 @@ def connection_edges(
     connections: Sequence[tuple[str, tuple[str, ...], tuple[str, ...]]],
     preferred_tears: Sequence[str] = (),
 ) -> list[Edge]:
-    """Validate unbound port declarations using the canonical graph contract."""
+    """Validate unbound port declarations using the canonical graph contract.
+
+    Args:
+        feeds: Names of the feeds.
+        connections: Name, inlets, and outlets of each unit.
+        preferred_tears: Streams to tear first.
+
+    Returns:
+        The connections between units.
+    """
     if len(set(feeds)) != len(feeds):
         raise ValueError("duplicate feed name")
     if len({name for name, _, _ in connections}) != len(connections):
@@ -85,8 +103,20 @@ def connection_edges(
                 )
             producer[name] = i
     edges = []
+    consumer: dict[str, str] = {}
     for i, (unit, inputs, _) in enumerate(connections):
         for name in inputs:
+            if name in consumer:
+                both = (
+                    f"unit {unit!r} twice"
+                    if consumer[name] == unit
+                    else (f"both units {consumer[name]!r} and {unit!r}")
+                )
+                raise ValueError(
+                    f"stream {name!r} feeds {both}, which would use its material twice; "
+                    "divide it with a splitter"
+                )
+            consumer[name] = unit
             if name in producer:
                 edges.append((producer[name], i, name))
             elif name not in feeds:
@@ -267,6 +297,12 @@ def stream_vector(stream: Stream) -> Array:
 
     Keeping both inventories preserves pure-fluid saturation quality without
     embedding an extra PH flash in every process connection.
+
+    Args:
+        stream: The stream.
+
+    Returns:
+        The coordinates.
     """
     return jnp.concatenate(
         (stream.n, jnp.atleast_1d(stream.t), jnp.atleast_1d(stream.p), jnp.asarray(stream.vapor_n))
@@ -274,16 +310,88 @@ def stream_vector(stream: Stream) -> Array:
 
 
 def vector_stream(vector: Array, components: tuple[str, ...]) -> Stream:
-    """Reconstruct a stream from its material and phase coordinates."""
+    """Reconstruct a stream from its material and phase coordinates.
+
+    Args:
+        vector: The coordinates that `stream_vector` returned.
+        components: Component names, in order.
+
+    Returns:
+        The stream.
+    """
     n = len(components)
     return Stream(vector[:n], vector[n], vector[n + 1], components, vector[n + 2 :])
 
 
 def unit_outlets(result: Any) -> tuple[Stream, ...]:
-    """Read the shared unit-result contract, including plain stream functions."""
+    """Read the shared unit-result contract, including plain stream functions.
+
+    Args:
+        result: What the unit returned.
+
+    Returns:
+        The outlet streams.
+    """
     if hasattr(result, "outlets"):
         return tuple(result.outlets)
     return tuple(result) if isinstance(result, tuple | list) else (result,)
+
+
+class UnitFailure(NamedTuple):
+    """Why an eager unit has no result: its report, and what it was calculating."""
+
+    report: SolveReport
+    context: str
+
+
+def _known_nonfinite(value: Any) -> bool:
+    """Whether a value has a nonfinite entry, or false while a trace hides it."""
+    if not isinstance(value, jax.core.Tracer):
+        return not np.all(np.isfinite(np.asarray(value)))
+    # Some versions of JAX know the outcome of a comparison while they differentiate.
+    finite = jnp.all(jnp.isfinite(value))
+    return not isinstance(finite, jax.core.Tracer) and not bool(finite)
+
+
+def call_unit(
+    unit: ProcessUnit, inputs: Sequence[Stream], theta: Any, *, trial: bool = False
+) -> tuple[Any, UnitFailure | None]:
+    """Run a unit, turning an eager numerical failure into the NaN result of a traced one.
+
+    A solver can then back away from a point where a unit fails, and a flowsheet can
+    report which unit failed. A unit whose inlets aren't finite isn't run at all.
+
+    Args:
+        unit: The unit to run.
+        inputs: Its inlet streams.
+        theta: The flowsheet's parameters.
+        trial: Whether a solver chose the inlets. An operating limit that they violate,
+            which is otherwise the caller's mistake, is then a failure as well.
+
+    Returns:
+        The outlets of the unit.
+    """
+    if any(_known_nonfinite(v) for s in inputs for v in (s.n, s.t, s.p)):
+        report = residual_report(jnp.full(1, jnp.nan))
+        failure = UnitFailure(report, "calculation with an inlet that isn't finite")
+    else:
+        try:
+            return unit.fn(*inputs, theta), None
+        except ConvergenceError as exc:
+            failure = UnitFailure(exc.report, exc.context)
+        except ValueError:
+            if not trial:
+                raise
+            report = residual_report(jnp.ones(1), failure=SolveStatus.INVALID_INPUT)
+            failure = UnitFailure(report, "calculation")
+    # Tracing gives the structure of the result without solving for it.
+    shape = jax.eval_shape(lambda streams, th: unit.fn(*streams, th), tuple(inputs), theta)
+
+    def missing(leaf: Any) -> Array:
+        inexact = jnp.issubdtype(leaf.dtype, jnp.inexact)
+        return jnp.full(leaf.shape, jnp.nan if inexact else 0, leaf.dtype)
+
+    return jax.tree_util.tree_map(missing, shape), failure
 
 
 class CompiledGraph:
@@ -361,7 +469,8 @@ class CompiledGraph:
             inputs[name] = vector_stream(local[start : start + width], self.components[name])
             start += width
         unit = self.graph.units[index]
-        outputs = unit_outlets(unit.fn(*(inputs[name] for name in unit.inputs), theta))
+        result, _ = call_unit(unit, [inputs[name] for name in unit.inputs], theta, trial=True)
+        outputs = unit_outlets(result)
         if len(outputs) != len(unit.outputs):
             raise ValueError(f"unit {unit.name!r} returned an incorrect outlet count")
         return jnp.concatenate([stream_vector(stream) for stream in outputs])
@@ -402,7 +511,7 @@ class CompiledGraph:
 
     def attach(self, value: Array, parameters: Any, valid: Array) -> Array:
         """Attach assembled implicit derivatives to a detached converged state."""
-        return _graph_solution(self, value, parameters, valid)
+        return attach_rule(partial(_graph_rule, self), value, (parameters, valid))
 
     def diagnose(self) -> dict[str, Any]:
         """Describe actual storage, scalar labels, and graph incidence."""
@@ -431,19 +540,10 @@ class CompiledGraph:
         }
 
 
-@partial(jax.custom_jvp, nondiff_argnums=(0,))
-def _graph_solution(graph: Any, value: Array, parameters: Any, valid: Array) -> Array:
-    return value
-
-
-@partial(_graph_solution.defjvp, symbolic_zeros=True)
-def _graph_jvp(graph: Any, primals: Any, tangents: Any) -> tuple[Array, Array]:
-    value, parameters, valid = primals
-    _, direction, _ = tangents
-    root = _graph_solution(graph, value, parameters, valid)
-    matrix, rhs = graph.linearize(root, parameters, direction)
-    tangent = matrix.solve(-rhs)
-    return root, tangent * jnp.where(valid, 1.0, jnp.nan)
+def _graph_rule(graph: Any, root: Array, inputs: Any, directions: Any) -> Array:
+    parameters, valid = inputs
+    matrix, rhs = graph.linearize(root, parameters, directions[0])
+    return matrix.solve(-rhs) * jnp.where(valid, 1.0, jnp.nan)
 
 
 class SpecifiedGraph:
@@ -546,7 +646,7 @@ class SpecifiedGraph:
 
     def attach(self, value: Array, parameters: Any, valid: Array) -> Array:
         """Attach the full bounded specification system's implicit derivative."""
-        return _graph_solution(self, value, parameters, valid)
+        return attach_rule(partial(_graph_rule, self), value, (parameters, valid))
 
 
 class ResidualGraph:
@@ -606,7 +706,7 @@ class ResidualGraph:
 
     def attach(self, value: Array, parameters: Any, valid: Array) -> Array:
         """Attach implicit derivatives assembled from the same residual blocks."""
-        return _graph_solution(self, value, parameters, valid)
+        return attach_rule(partial(_graph_rule, self), value, (parameters, valid))
 
 
 def _active_direction(direction: Any) -> tuple[tuple[int, ...], tuple[Any, ...]]:
@@ -632,21 +732,26 @@ def _local_linearizer(function: Any, active: tuple[int, ...]) -> Any:
 
     def linearize(local: Array, parameters: Any, direction: Any) -> tuple[Array, Array]:
         leaves, tree = jax.tree_util.tree_flatten(parameters)
-        selected = tuple(leaves[i] for i in active)
 
-        def evaluate(x: Array, selected: Any) -> Array:
-            values = list(leaves)
-            for index, item in zip(active, selected, strict=True):
-                values[index] = item
-            return function(x, jax.tree_util.tree_unflatten(tree, values))
+        def assemble(local: Array, leaves: list[Any]) -> tuple[Array, Any, Array]:
+            selected = tuple(leaves[i] for i in active)
 
-        primal, push = jax.linearize(evaluate, local, selected)
-        zeros = tuple(jnp.zeros_like(leaf) for leaf in selected)
-        matrix = (
-            _state_matrix(push, jnp.zeros_like(local), zeros)
-            if local.size
-            else jnp.empty((primal.size, 0), dtype=primal.dtype)
-        )
+            def evaluate(x: Array, selected: Any) -> Array:
+                values = list(leaves)
+                for index, item in zip(active, selected, strict=True):
+                    values[index] = item
+                return function(x, jax.tree_util.tree_unflatten(tree, values))
+
+            primal, push = jax.linearize(evaluate, local, selected)
+            zeros = tuple(jnp.zeros_like(leaf) for leaf in selected)
+            matrix = (
+                _state_matrix(push, jnp.zeros_like(local), zeros)
+                if local.size
+                else jnp.empty((primal.size, 0), dtype=primal.dtype)
+            )
+            return primal, push, matrix
+
+        primal, push, matrix = beneath(assemble, local, leaves)
         rhs = push(jnp.zeros_like(local), direction) if active else jnp.zeros_like(primal)
         return matrix, rhs
 
@@ -663,6 +768,6 @@ def _state_matrix(push: Any, local: Array, selected: Any) -> Array:
     sequential map, retaining bounded direction storage and higher derivatives.
     """
     basis = jnp.eye(local.size, dtype=local.dtype)
-    if is_traced((push, local, selected)):
+    if not known((push, local, selected)):
         return jax.lax.map(lambda v: push(v, selected), basis).T
     return jnp.stack([push(v, selected) for v in basis]).T

@@ -38,7 +38,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from fugacio.thermo.constants import R
-from fugacio.thermo.eos import CubicEOS, _ab_mixture, _departure_g, compress_factor
+from fugacio.thermo.eos import CubicEOS, _ab_mixture, _departure_g, compress_factor, is_vapor
 
 ArrayLike = Array | float
 
@@ -101,7 +101,7 @@ def residual_properties(
     pc: Array,
     omega: Array,
     *,
-    phase: str = "vapor",
+    phase: str | Array = "vapor",
     kij: Array | None = None,
 ) -> ResidualProperties:
     """All residual molar properties (G, H, S) at fixed ``T, P, x`` in one pass.
@@ -111,67 +111,34 @@ def residual_properties(
     from. The Gibbs residual equals ``R T sum_i x_i ln(phi_i)``, the
     partial-molar identity tying this module to
     `fugacio.thermo.eos.ln_phi_mixture`.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        The residual Gibbs energy (J/mol), enthalpy (J/mol), and entropy (J/mol/K).
     """
     t = jnp.asarray(t, dtype=float)
     p = jnp.asarray(p, dtype=float)
     x = jnp.asarray(x)
     kij_arr = _kij_matrix(x.shape[0], kij)
     big_a, big_b, _, a_mix, b_mix, _ = _ab_mixture(eos, t, p, x, tc, pc, omega, kij_arr)
-    z = compress_factor(big_a, big_b, eos.u, eos.w, phase == "vapor")
+    z = compress_factor(big_a, big_b, eos.u, eos.w, is_vapor(phase))
     g = _departure_g(z, big_b, eos)
     da_dt = _da_dt(eos, t, x, tc, pc, omega, kij_arr)
     gibbs = R * t * ((z - 1.0) - jnp.log(z - big_b) - (big_a / big_b) * g)
     enthalpy = R * t * (z - 1.0) + ((t * da_dt - a_mix) / b_mix) * g
     entropy = R * jnp.log(z - big_b) + (da_dt / b_mix) * g
     return ResidualProperties(gibbs=gibbs, enthalpy=enthalpy, entropy=entropy, z=z)
-
-
-def residual_gibbs(
-    eos: CubicEOS,
-    t: ArrayLike,
-    p: ArrayLike,
-    x: Array,
-    tc: Array,
-    pc: Array,
-    omega: Array,
-    *,
-    phase: str = "vapor",
-    kij: Array | None = None,
-) -> Array:
-    """Residual molar Gibbs energy ``G - G_ig`` at fixed ``T, P`` (J/mol)."""
-    return residual_properties(eos, t, p, x, tc, pc, omega, phase=phase, kij=kij).gibbs
-
-
-def residual_enthalpy(
-    eos: CubicEOS,
-    t: ArrayLike,
-    p: ArrayLike,
-    x: Array,
-    tc: Array,
-    pc: Array,
-    omega: Array,
-    *,
-    phase: str = "vapor",
-    kij: Array | None = None,
-) -> Array:
-    """Residual molar enthalpy ``H - H_ig`` at fixed ``T, P`` (J/mol)."""
-    return residual_properties(eos, t, p, x, tc, pc, omega, phase=phase, kij=kij).enthalpy
-
-
-def residual_entropy(
-    eos: CubicEOS,
-    t: ArrayLike,
-    p: ArrayLike,
-    x: Array,
-    tc: Array,
-    pc: Array,
-    omega: Array,
-    *,
-    phase: str = "vapor",
-    kij: Array | None = None,
-) -> Array:
-    """Residual molar entropy ``S - S_ig`` at fixed ``T, P`` (J/mol/K)."""
-    return residual_properties(eos, t, p, x, tc, pc, omega, phase=phase, kij=kij).entropy
 
 
 def residual_cp(
@@ -189,12 +156,27 @@ def residual_cp(
     """Residual molar heat capacity ``Cp - Cp_ig`` at fixed ``T, P`` (J/mol/K).
 
     Obtained as ``(d H_res / dT)_P`` by automatic differentiation of
-    `residual_enthalpy`, so it needs no separately derived second-derivative
+    the residual enthalpy, so it needs no separately derived second-derivative
     formula and stays consistent with the enthalpy departure.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        ``Cp - Cp_ig`` (J/mol/K).
     """
     t = jnp.asarray(t, dtype=float)
 
     def h_of_t(tt: Array) -> Array:
-        return residual_enthalpy(eos, tt, p, x, tc, pc, omega, phase=phase, kij=kij)
+        return residual_properties(eos, tt, p, x, tc, pc, omega, phase=phase, kij=kij).enthalpy
 
     return jax.grad(h_of_t)(t)

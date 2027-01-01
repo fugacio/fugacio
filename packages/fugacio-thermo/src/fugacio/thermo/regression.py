@@ -6,9 +6,8 @@ activity-model parameters (see `fugacio.thermo.gammaphi`,
 optimization: no finite-difference parameter sweeps, no black-box derivatives.
 This module supplies:
 
-* two self-contained optimizers, `levenberg_marquardt` for nonlinear
-  least squares (exact Gauss-Newton Hessian, adaptive damping) and a simple
-  `gradient_descent`, that operate on an arbitrary parameter *pytree*;
+* a self-contained optimizer, `levenberg_marquardt`, for nonlinear least squares
+  (exact Gauss-Newton Hessian, adaptive damping) over an arbitrary parameter *pytree*;
 * residual builders that turn experimental data into a residual vector:
   `bubble_pressure_residuals` (isothermal/isobaric P-x-y VLE),
   `activity_residuals` (measured ``ln gamma``), and
@@ -23,23 +22,37 @@ parameters are free and which are fixed.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import math
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.flatten_util import ravel_pytree
 
+from fugacio.thermo._iteration import ravel_floats
 from fugacio.thermo.activity.models import NRTL, UNIQUAC, ActivityModel
+from fugacio.thermo.components import Component, component_arrays, resolve
 from fugacio.thermo.data import uniquac_rq
+from fugacio.thermo.diagnostics import FugacioWarning, warn_caller
 from fugacio.thermo.gammaphi import bubble_pressure_gamma
 from fugacio.thermo.groupcontrib.dortmund import modified_unifac_activity
 from fugacio.thermo.groupcontrib.unifac import unifac_activity
+from fugacio.thermo.vapor_pressure import (
+    VaporPressure,
+    given_or_estimated,
+    vapor_pressures_for,
+    warn_of_estimates,
+)
 
 ArrayLike = Array | float
 ResidualFn = Callable[[Any], Array]
 ModelFactory = Callable[[Any], ActivityModel]
+
+
+#: Pairs of interaction coefficients (K) to try after the caller's own. A cost with a
+#: second minimum usually has it where one coefficient is large and the other negative.
+_OTHER_STARTS = ((-500.0, 2000.0), (2000.0, -500.0))
 
 
 def levenberg_marquardt(
@@ -50,6 +63,7 @@ def levenberg_marquardt(
     lambda0: float = 1e-2,
     factor: float = 5.0,
     tol: float = 1e-12,
+    others: Sequence[Any] = (),
 ) -> tuple[Any, Array]:
     """Minimize ``0.5 * sum(residual(theta)**2)`` by Levenberg-Marquardt.
 
@@ -58,11 +72,26 @@ def levenberg_marquardt(
     (via `jax.jacobian`), shrinking ``lambda`` after an accepted step and
     growing it after a rejected one. Operates on any parameter pytree ``theta0``.
 
+    Args:
+        residual: Function from the parameters to a vector of residuals.
+        theta0: First estimate: any pytree of arrays.
+        max_iter: Largest number of iterations.
+        lambda0: First damping factor.
+        factor: Factor by which the damping grows or shrinks.
+        tol: Decrease of the cost that ends the fit.
+        others: Other first estimates. A fit can have several minima, so each estimate
+            that gives finite residuals is improved too, and the lowest cost wins.
+
     Returns:
         ``(theta, cost)``: the fitted parameter pytree and the final
-        half-sum-of-squares cost.
+        half-sum-of-squares cost. A `FugacioWarning` says so if ``max_iter`` ran
+        out while the cost was still falling.
+
+    Raises:
+        ValueError: If the residuals or their Jacobian aren't finite at the start or
+            at an accepted step, so no search direction exists.
     """
-    flat0, unravel = ravel_pytree(theta0)
+    flat0, unravel = ravel_floats(theta0)
 
     # Compile the residual and its Jacobian *once*: both are called repeatedly on
     # identically-shaped inputs, so jitting here turns ``max_iter`` recompilations
@@ -74,53 +103,60 @@ def levenberg_marquardt(
         r = r_of_vec(v)
         return 0.5 * float(jnp.sum(r * r))
 
-    v = flat0
-    lam = lambda0
-    cost = cost_of(v)
-    for _ in range(max_iter):
-        r = r_of_vec(v)
-        jac = jac_of_vec(v)
-        g = jac.T @ r
-        h = jac.T @ jac
-        diag = jnp.diag(jnp.clip(jnp.diag(h), 1e-12, None))
-        step = jnp.linalg.solve(h + lam * diag, -g)
-        v_new = v + step
-        cost_new = cost_of(v_new)
-        if cost_new < cost:
-            improvement = cost - cost_new
-            v, cost = v_new, cost_new
-            lam = lam / factor
-            if improvement < tol:
-                break
-        else:
-            lam = lam * factor
-            if lam > 1e12:
-                break
-    return unravel(v), jnp.asarray(cost)
+    def descend(v: Array, cost: float) -> tuple[Array, float, bool]:
+        lam = lambda0
+        for _ in range(max_iter):
+            r = r_of_vec(v)
+            jac = jac_of_vec(v)
+            if not bool(jnp.all(jnp.isfinite(jac))):
+                raise ValueError(
+                    f"the residual Jacobian isn't finite at the parameters {unravel(v)}"
+                )
+            g = jac.T @ r
+            h = jac.T @ jac
+            diag = jnp.diag(jnp.clip(jnp.diag(h), 1e-12, None))
+            step = jnp.linalg.solve(h + lam * diag, -g)
+            v_new = v + step
+            cost_new = cost_of(v_new)
+            if cost_new < cost:
+                improvement = cost - cost_new
+                v, cost = v_new, cost_new
+                lam = lam / factor
+                if improvement < tol:
+                    return v, cost, True
+            else:
+                lam = lam * factor
+                if lam > 1e12:
+                    return v, cost, True
+        return v, cost, max_iter == 0
 
-
-def gradient_descent(
-    objective: Callable[[Any], Array],
-    theta0: Any,
-    *,
-    learning_rate: float = 1e-2,
-    max_iter: int = 500,
-) -> tuple[Any, Array]:
-    """Minimize a scalar ``objective(theta)`` by fixed-step gradient descent.
-
-    A dependency-free fallback for objectives that aren't least-squares; returns
-    ``(theta, objective(theta))``.
-    """
-    flat0, unravel = ravel_pytree(theta0)
-
-    def obj(v: Array) -> Array:
-        return objective(unravel(v))
-
-    grad = jax.jit(jax.grad(obj))
-    v = flat0
-    for _ in range(max_iter):
-        v = v - learning_rate * grad(v)
-    return unravel(v), obj(v)
+    cost = cost_of(flat0)
+    if not math.isfinite(cost):
+        bad = jnp.flatnonzero(~jnp.isfinite(r_of_vec(flat0))).tolist()
+        raise ValueError(
+            f"the residuals aren't finite at the starting parameters (entries {bad}); check those "
+            "data points, or start from other parameters"
+        )
+    best, least, finished = descend(flat0, cost)
+    for other in others:
+        # An estimate that isn't the caller's may leave the model's domain.
+        start = ravel_floats(other)[0]
+        cost = cost_of(start)
+        if least <= tol or not math.isfinite(cost):
+            continue
+        try:
+            v, cost, done = descend(start, cost)
+        except ValueError:
+            continue
+        if cost < least * (1.0 - 1e-6) - tol:
+            best, least, finished = v, cost, done
+    if not finished:
+        warn_caller(
+            FugacioWarning(
+                f"the fit stopped after {max_iter} iterations with the cost still falling"
+            )
+        )
+    return unravel(best), jnp.asarray(least)
 
 
 def bubble_pressure_residuals(
@@ -135,6 +171,7 @@ def bubble_pressure_residuals(
     y_exp: Array | None = None,
     p_scale: ArrayLike | None = None,
     y_weight: float = 1.0,
+    vapor_pressure: VaporPressure | None = None,
     **opts: Any,
 ) -> ResidualFn:
     """Residuals of predicted vs. measured bubble pressure (and optionally vapor).
@@ -150,7 +187,10 @@ def bubble_pressure_residuals(
         y_exp: Optional measured vapor compositions, shape ``(m, n)``.
         p_scale: Pressure normalizer (defaults to ``mean(p_exp)``).
         y_weight: Relative weight on the vapor-composition residuals.
-        **opts: Forwarded to `bubble_pressure_gamma` (``vapor``, ``poynting``, ...).
+        vapor_pressure: Vapor pressures of the components. An error in them ends up in the
+            fitted parameters. ``None`` estimates them from the critical constants, with a
+            warning.
+        **opts: Options of `bubble_pressure_gamma`.
 
     Returns:
         ``residual(theta) -> 1-D array`` for use with `levenberg_marquardt`.
@@ -158,13 +198,16 @@ def bubble_pressure_residuals(
     t = jnp.asarray(t)
     x = jnp.asarray(x)
     p_exp = jnp.asarray(p_exp)
+    curves = given_or_estimated(vapor_pressure, tc, pc, omega)
     scale = jnp.mean(p_exp) if p_scale is None else jnp.asarray(p_scale)
 
     def residual(theta: Any) -> Array:
         model = make_model(theta)
 
         def one(t_i: Array, x_i: Array) -> tuple[Array, Array]:
-            return bubble_pressure_gamma(model, t_i, x_i, tc, pc, omega, **opts)
+            return bubble_pressure_gamma(
+                model, t_i, x_i, tc, pc, omega, vapor_pressure=curves, **opts
+            )
 
         p_pred, y_pred = jax.vmap(one)(t, x)
         parts = [(p_pred - p_exp) / scale]
@@ -181,6 +224,15 @@ def activity_residuals(
     """Residuals of predicted vs. measured log activity coefficients.
 
     ``t`` is shape ``(m,)``, ``x`` and ``ln_gamma_exp`` are shape ``(m, n)``.
+
+    Args:
+        make_model: Function that builds an activity model from the fitted parameters.
+        t: Temperatures (K), shape ``(m,)``.
+        x: Liquid mole fractions, shape ``(m, n)``.
+        ln_gamma_exp: Measured log activity coefficients, shape ``(m, n)``.
+
+    Returns:
+        Function from the parameters to the residuals, in ``ln gamma``.
     """
     t = jnp.asarray(t)
     x = jnp.asarray(x)
@@ -202,6 +254,15 @@ def lle_residuals(
     A consistent model makes each experimental conjugate pair iso-active:
     ``x_i^I gamma_i^I = x_i^II gamma_i^II``. ``t`` is ``(m,)``; the compositions
     are ``(m, n)``.
+
+    Args:
+        make_model: Function that builds an activity model from the fitted parameters.
+        t: Temperatures (K), shape ``(m,)``.
+        x_i_exp: Measured mole fractions in the first liquid, shape ``(m, n)``.
+        x_ii_exp: Measured mole fractions in the second liquid, shape ``(m, n)``.
+
+    Returns:
+        Function from the parameters to the residuals, in activity.
     """
     t = jnp.asarray(t)
     x_i_exp = jnp.asarray(x_i_exp)
@@ -220,16 +281,29 @@ def lle_residuals(
     return residual
 
 
+def _pure_components(
+    components: Sequence[str] | Sequence[Component], t: Array, vapor_pressure: VaporPressure | None
+) -> tuple[tuple[Array, Array, Array], VaporPressure]:
+    """Critical constants and vapor pressures of a fitted pair, with a warning about estimates."""
+    records = resolve(components)
+    if len(records) != 2:
+        raise ValueError(f"a binary fit needs two component names, not {len(records)}")
+    constants = component_arrays(records)
+    if vapor_pressure is None:
+        vapor_pressure = vapor_pressures_for(records)
+        warn_of_estimates([c.name for c in records], vapor_pressure, t)
+    return (constants["tc"], constants["pc"], constants["omega"]), vapor_pressure
+
+
 def fit_nrtl_binary(
+    components: Sequence[str] | Sequence[Component],
     t: Array,
     x: Array,
     p_exp: Array,
-    tc: Array,
-    pc: Array,
-    omega: Array,
     *,
     alpha: float = 0.3,
     y_exp: Array | None = None,
+    vapor_pressure: VaporPressure | None = None,
     b0: tuple[float, float] = (0.0, 0.0),
     max_iter: int = 80,
     **opts: Any,
@@ -238,8 +312,29 @@ def fit_nrtl_binary(
 
     The free parameters are the two ``1/T`` interaction coefficients
     ``b12``, ``b21`` (Kelvin); ``a = 0`` and the non-randomness ``alpha`` are held
-    fixed. Returns ``(fitted NRTL, final cost)``.
+    fixed. For standard errors, or coefficients ``a`` as well, use
+    `fugacio.thermo.measured_regression.fit_measured_nrtl`.
+
+    Args:
+        components: The two component names, or `Component` records.
+        t: Temperatures (K), shape ``(m,)``.
+        x: Liquid mole fractions, shape ``(m, 2)``.
+        p_exp: Measured bubble pressures (Pa), shape ``(m,)``.
+        alpha: Fixed nonrandomness factor.
+        y_exp: Measured vapor mole fractions, shape ``(m, 2)``, if any.
+        vapor_pressure: Vapor pressures of the pure components. ``None`` takes the measured
+            curves of `vapor_pressures_for`, and warns if it has to estimate or extrapolate one.
+        b0: First estimates (K) of ``b12`` and ``b21``.
+        max_iter: Largest number of iterations.
+        **opts: Options of `bubble_pressure_residuals`.
+
+    Returns:
+        ``(model, cost)``.
+
+    Raises:
+        ValueError: If there aren't two components, or the residuals aren't finite at the start.
     """
+    constants, curves = _pure_components(components, jnp.asarray(t), vapor_pressure)
     alpha_m = jnp.array([[0.0, alpha], [alpha, 0.0]])
 
     def make_model(theta: Array) -> NRTL:
@@ -248,9 +343,10 @@ def fit_nrtl_binary(
         return NRTL(a=zeros, b=b, alpha=alpha_m, e=zeros)
 
     residual = bubble_pressure_residuals(
-        make_model, t, x, p_exp, tc, pc, omega, y_exp=y_exp, **opts
+        make_model, t, x, p_exp, *constants, y_exp=y_exp, vapor_pressure=curves, **opts
     )
-    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter)
+    others = [jnp.asarray(start) for start in _OTHER_STARTS]
+    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter, others=others)
     return make_model(theta), cost
 
 
@@ -318,6 +414,16 @@ def predict_nrtl_from_unifac(
     are fitted to it by `levenberg_marquardt`. Use it to bootstrap a
     correlative model for a pair without measured data.
 
+    Args:
+        components: The two component names.
+        t: Temperature or temperatures (K) of the grid.
+        alpha: Fixed nonrandomness factor.
+        dortmund: Whether to use modified UNIFAC (Dortmund).
+        points: Number of compositions on the grid.
+        x_min: Distance of the grid from the pure components, as a mole fraction.
+        b0: First estimates (K) of ``b12`` and ``b21``.
+        max_iter: Largest number of iterations.
+
     Returns:
         ``(fitted NRTL, final cost)``.
     """
@@ -332,7 +438,8 @@ def predict_nrtl_from_unifac(
         return NRTL(a=zeros, b=b, alpha=alpha_m, e=zeros)
 
     residual = activity_residuals(make_model, t_grid, x_grid, ln_gamma)
-    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter)
+    others = [jnp.asarray(start) for start in _OTHER_STARTS]
+    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter, others=others)
     return make_model(theta), cost
 
 
@@ -355,6 +462,17 @@ def predict_uniquac_from_unifac(
     (`fugacio.thermo.data.uniquac_rq`); the free parameters are the ``1/T``
     coefficients of ``tau = exp(b/T)``.
 
+    Args:
+        components: The two component names.
+        t: Temperature or temperatures (K) of the grid.
+        r: UNIQUAC volume parameters, shape ``(2,)``.
+        q: UNIQUAC surface-area parameters, shape ``(2,)``.
+        dortmund: Whether to use modified UNIFAC (Dortmund).
+        points: Number of compositions on the grid.
+        x_min: Distance of the grid from the pure components, as a mole fraction.
+        b0: First estimates (K) of ``b12`` and ``b21``.
+        max_iter: Largest number of iterations.
+
     Returns:
         ``(fitted UNIQUAC, final cost)``.
     """
@@ -371,30 +489,53 @@ def predict_uniquac_from_unifac(
         return UNIQUAC(r=r, q=q, a=jnp.zeros((2, 2)), b=b)
 
     residual = activity_residuals(make_model, t_grid, x_grid, ln_gamma)
-    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter)
+    others = [jnp.asarray(start) for start in _OTHER_STARTS]
+    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter, others=others)
     return make_model(theta), cost
 
 
 def fit_uniquac_binary(
+    components: Sequence[str] | Sequence[Component],
     t: Array,
     x: Array,
     p_exp: Array,
-    tc: Array,
-    pc: Array,
-    omega: Array,
-    r: Array,
-    q: Array,
     *,
+    r: Array | None = None,
+    q: Array | None = None,
     y_exp: Array | None = None,
+    vapor_pressure: VaporPressure | None = None,
     b0: tuple[float, float] = (0.0, 0.0),
     max_iter: int = 80,
     **opts: Any,
 ) -> tuple[UNIQUAC, Array]:
-    """Fit binary UNIQUAC ``b`` parameters (with given ``r``, ``q``) to bubble-point data.
+    """Fit binary UNIQUAC ``b`` parameters to bubble-point data.
 
     Free parameters are the ``1/T`` coefficients of ``ln tau = a + b/T`` with
-    ``a = 0``. Returns ``(fitted UNIQUAC, final cost)``.
+    ``a = 0``.
+
+    Args:
+        components: The two component names, or `Component` records.
+        t: Temperatures (K), shape ``(m,)``.
+        x: Liquid mole fractions, shape ``(m, 2)``.
+        p_exp: Measured bubble pressures (Pa), shape ``(m,)``.
+        r: Volume parameters, shape ``(2,)``. The default is `uniquac_rq`.
+        q: Surface-area parameters, shape ``(2,)``. The default is `uniquac_rq`.
+        y_exp: Measured vapor mole fractions, shape ``(m, 2)``, if any.
+        vapor_pressure: Vapor pressures of the pure components. ``None`` takes the measured
+            curves of `vapor_pressures_for`, and warns if it has to estimate or extrapolate one.
+        b0: First estimates (K) of ``b12`` and ``b21``.
+        max_iter: Largest number of iterations.
+        **opts: Options of `bubble_pressure_residuals`.
+
+    Returns:
+        ``(model, cost)``.
+
+    Raises:
+        ValueError: If there aren't two components, or the residuals aren't finite at the start.
     """
+    constants, curves = _pure_components(components, jnp.asarray(t), vapor_pressure)
+    if r is None or q is None:
+        r, q = uniquac_rq([c.name for c in resolve(components)])
     r = jnp.asarray(r)
     q = jnp.asarray(q)
 
@@ -403,7 +544,8 @@ def fit_uniquac_binary(
         return UNIQUAC(r=r, q=q, a=jnp.zeros((2, 2)), b=b)
 
     residual = bubble_pressure_residuals(
-        make_model, t, x, p_exp, tc, pc, omega, y_exp=y_exp, **opts
+        make_model, t, x, p_exp, *constants, y_exp=y_exp, vapor_pressure=curves, **opts
     )
-    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter)
+    others = [jnp.asarray(start) for start in _OTHER_STARTS]
+    theta, cost = levenberg_marquardt(residual, jnp.asarray(b0), max_iter=max_iter, others=others)
     return make_model(theta), cost

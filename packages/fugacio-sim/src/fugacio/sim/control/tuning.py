@@ -24,7 +24,9 @@ from jax import Array
 
 from fugacio.sim.control.blocks import fopdt_step
 from fugacio.sim.control.pid import PID
+from fugacio.sim.numerics import clamp
 from fugacio.sim.optimize import least_squares
+from fugacio.thermo._kernel import compile_function
 
 ArrayLike = Array | float
 
@@ -43,6 +45,7 @@ class FOPDTModel(NamedTuple):
     dead_time: Array
 
 
+@compile_function()
 def fit_fopdt(
     t: Array,
     y: Array,
@@ -53,42 +56,57 @@ def fit_fopdt(
     """Identify an FOPDT model from a step response ``(t, y)`` to an input step ``u_step``.
 
     Fits ``(K, tau, L)`` by Levenberg-Marquardt least squares against the analytic
-    FOPDT step response. A data-driven initial guess is used when ``guess`` is
-    omitted (gain from the final value; ``tau`` and ``L`` from the 28.3% / 63.2%
-    response times). The fit is differentiable in the data.
+    FOPDT step response, in units of the record's length and of the response's span. A
+    data-driven initial guess is used when ``guess`` is omitted (gain from the final
+    value; ``tau`` and ``L`` from the 28.3% / 63.2% response times).
+
+    Args:
+        t: Sample times (s), measured from the step.
+        y: Response, which starts at its value before the step.
+        u_step: Size of the input step.
+        guess: Optional starting point.
+
+    Returns:
+        The model, differentiable in every argument but ``guess``. It's NaN if the response ends
+        where it started or the fit runs out of iterations. Its derivatives are also NaN
+        where the best dead time falls exactly on a sample, because the fit isn't smooth
+        there.
     """
     t = jnp.asarray(t, dtype=float)
     y = jnp.asarray(y, dtype=float)
-    u = jnp.asarray(u_step)
+    length = jnp.max(jnp.abs(t))
+    span = y[-1] - y[0]
+    frac = (y - y[0]) / jnp.where(span == 0.0, 1.0, span)
     if guess is None:
-        k0 = (y[-1] - y[0]) / u
-        span = y[-1] - y[0]
-        frac = (y - y[0]) / (span + 1e-30)
-        t632 = t[jnp.argmax(frac >= 0.632)]
-        t283 = t[jnp.argmax(frac >= 0.283)]
-        tau0 = jnp.clip(1.5 * (t632 - t283), 1e-3, None)
-        l0 = jnp.clip(t632 - tau0, 0.0, None)
-        guess = FOPDTModel(gain=k0, tau=tau0, dead_time=l0)
+        t632 = t[jnp.argmax(frac >= 0.632)] / length
+        t283 = t[jnp.argmax(frac >= 0.283)] / length
+        tau0 = jnp.maximum(1.5 * (t632 - t283), 1e-3)
+        x0 = jnp.stack([jnp.ones(()), tau0, jnp.maximum(t632 - tau0, 0.0)])
+    else:
+        gain = guess.gain * jnp.asarray(u_step) / span
+        x0 = jnp.stack([gain, guess.tau / length, guess.dead_time / length])
+    # The logarithms keep the times positive.
+    x0 = x0.at[1:].set(jnp.log(x0[1:] + jnp.array([0.0, 1e-3])))
 
-    x0 = jnp.array([guess.gain, jnp.log(guess.tau), jnp.log(guess.dead_time + 1e-3)])
+    def unpack(x: Array) -> FOPDTModel:
+        return FOPDTModel(x[0], jnp.exp(x[1]), jnp.maximum(jnp.exp(x[2]) - 1e-3, 0.0))
 
-    def residual(x: Array, _: None) -> Array:
-        gain = x[0]
-        tau = jnp.exp(x[1])
-        dead = jnp.exp(x[2]) - 1e-3
-        return fopdt_step(t, gain, tau, jnp.clip(dead, 0.0, None), u=u) - (y - y[0])
+    def residual(x: Array, record: tuple[Array, Array]) -> Array:
+        times, response = record
+        return fopdt_step(times, *unpack(x)) - response
 
-    sol = least_squares(residual, x0, None, max_iter=200)
-    x = sol.x
+    fit = least_squares(residual, x0, (t / length, frac), max_iter=200)
+    x, fitted = fit.x, (span != 0.0) & fit.converged
+    gain, tau, dead_time = unpack(jnp.where(fitted, x, jnp.nan))
     return FOPDTModel(
-        gain=x[0], tau=jnp.exp(x[1]), dead_time=jnp.clip(jnp.exp(x[2]) - 1e-3, 0.0, None)
+        gain=gain * span / jnp.asarray(u_step), tau=tau * length, dead_time=dead_time * length
     )
 
 
 def _l(model: FOPDTModel) -> Array:
     # Floor the dead time so tuning rules that divide by it stay finite for a
     # delay-free process (a tiny effective delay ~ one integration step).
-    return jnp.maximum(jnp.asarray(model.dead_time), 1e-3 * jnp.asarray(model.tau) + 1e-6)
+    return clamp(model.dead_time, 1e-3 * jnp.asarray(model.tau) + 1e-6)
 
 
 def ziegler_nichols(model: FOPDTModel, *, controller: str = "PID", **kwargs: ArrayLike) -> PID:
@@ -97,6 +115,14 @@ def ziegler_nichols(model: FOPDTModel, *, controller: str = "PID", **kwargs: Arr
     ``controller`` is ``"P"``, ``"PI"`` or ``"PID"``. Aggressive (quarter-amplitude
     decay) tuning, a classic baseline, often detuned in practice. Extra
     keywords, such as output limits, go to `PID`.
+
+    Args:
+        model: First-order-plus-dead-time model of the process.
+        controller: ``"P"``, ``"PI"``, or ``"PID"``.
+        **kwargs: Other fields of `PID`.
+
+    Returns:
+        The controller.
     """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
     r = tau / (k * lag)
@@ -113,6 +139,14 @@ def cohen_coon(model: FOPDTModel, *, controller: str = "PID", **kwargs: ArrayLik
     """Cohen-Coon tuning from an FOPDT model (better than ZN for larger ``L/tau``).
 
     ``controller`` is ``"PI"`` or ``"PID"``. Extra keywords go to `PID`.
+
+    Args:
+        model: First-order-plus-dead-time model of the process.
+        controller: ``"PI"`` or ``"PID"``.
+        **kwargs: Other fields of `PID`.
+
+    Returns:
+        The controller.
     """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
     ratio = lag / tau
@@ -138,12 +172,21 @@ def imc_tuning(
     """Internal-model-control (lambda) tuning from an FOPDT model.
 
     ``tau_c`` is the desired closed-loop time constant; it defaults to
-    ``max(0.1 tau, 0.8 L)``, a robust middle-of-the-road choice. Larger ``tau_c``
-    gives a slower but more robust loop. ``controller`` is ``"PI"`` or ``"PID"``. Extra
-    keywords go to `PID`.
+    ``max(0.1 tau, 0.8 L)``, the usual choice for a fast loop. A larger ``tau_c``, such as
+    ``max(tau, 8 L)``, gives a slower but more robust one. ``controller`` is ``"PI"`` or
+    ``"PID"``. Extra keywords go to `PID`.
+
+    Args:
+        model: First-order-plus-dead-time model of the process.
+        tau_c: Closed-loop time constant (s). Defaults to ``max(0.1 tau, 0.8 L)``.
+        controller: ``"PI"`` or ``"PID"``.
+        **kwargs: Other fields of `PID`.
+
+    Returns:
+        The controller.
     """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
-    tc = jnp.maximum(0.1 * tau, 0.8 * lag) if tau_c is None else jnp.asarray(tau_c)
+    tc = clamp(0.8 * lag, 0.1 * tau) if tau_c is None else jnp.asarray(tau_c)
     if controller == "PI":
         return PID(kc=tau / (k * (tc + lag)), tau_i=tau, tau_d=0.0, **kwargs)  # type: ignore[arg-type]
     if controller == "PID":
@@ -158,6 +201,14 @@ def amigo(model: FOPDTModel, *, controller: str = "PI", **kwargs: ArrayLike) -> 
     """AMIGO (Astrom-Hagglund) robust tuning from an FOPDT model.
 
     ``controller`` is ``"PI"`` or ``"PID"``. Extra keywords go to `PID`.
+
+    Args:
+        model: First-order-plus-dead-time model of the process.
+        controller: ``"PI"`` or ``"PID"``.
+        **kwargs: Other fields of `PID`.
+
+    Returns:
+        The controller.
     """
     k, tau, lag = jnp.asarray(model.gain), jnp.asarray(model.tau), _l(model)
     if controller == "PI":

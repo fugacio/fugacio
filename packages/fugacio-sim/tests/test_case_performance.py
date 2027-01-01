@@ -127,7 +127,9 @@ def test_many_variable_reverse_study_matches_audited_finite_differences():
     runner = CaseRunner(heater_bank_case(4))
     assert runner.diagnose_structure()["unit_templates"] == 1
     recorder = PerformanceRecorder()
-    result = sensitivities(runner, list(runner.parameters), ["duty"], recorder=recorder)
+    result = sensitivities(
+        runner, list(runner.parameters), ["duty"], derivative_mode="reverse", recorder=recorder
+    )
     assert result.accepted, result.artifact
     assert result.artifact["derivatives"]["mode"] == "reverse"
     assert result.artifact["derivatives"]["directions"] == 1

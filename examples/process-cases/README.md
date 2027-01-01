@@ -8,17 +8,17 @@ illustrative screening assumptions.
 From the repository root:
 
 ```bash
-uv run fugacio run examples/process-cases/heater.json --report heater.md
+uv run fugacio run examples/process-cases/heater.json
 uv run fugacio optimize examples/process-cases/heater.json examples/process-cases/heater-optimization.json
-uv run fugacio run examples/process-cases/depropanizer.json --report depropanizer.md
+uv run fugacio run examples/process-cases/depropanizer.json
 uv run fugacio sweep examples/process-cases/depropanizer.json examples/process-cases/depropanizer-sweep.json
 uv run fugacio sensitivities examples/process-cases/depropanizer.json examples/process-cases/depropanizer-sensitivities.json
 uv run fugacio optimize examples/process-cases/depropanizer.json examples/process-cases/depropanizer-optimization.json
-uv run fugacio run examples/process-cases/measured-heater.json --report measured-heater.md
+uv run fugacio run examples/process-cases/measured-heater.json
 uv run fugacio profile examples/process-cases/depropanizer.json examples/process-cases/depropanizer-profile.json
 uv run fugacio sensitivities examples/process-cases/ethanol-train.json examples/process-cases/ethanol-train-sensitivities.json
 uv run fugacio sensitivities examples/process-cases/heater-bank.json examples/process-cases/heater-bank-sensitivities.json
-uv run fugacio run examples/process-cases/jt-separator.json --report jt-separator.md
+uv run fugacio run examples/process-cases/jt-separator.json
 ```
 
 `jt-separator` expands a rich natural gas from 90 bar to 25 bar across a
@@ -34,18 +34,13 @@ peak memory.
 The [performance guide](../../docs/performance.md) covers structured columns,
 explicit solver options, profiling, and isolated benchmarks with resource limits.
 
-To reuse compilation work across CLI invocations, pass `--jax-cache DIR` to
-`run`, `sweep`, `optimize`, `sensitivities`, `profile`, or `replay`, or set the
-`FUGACIO_JAX_CACHE` environment variable once for every command:
-
-```bash
-uv run fugacio run examples/process-cases/heater.json --jax-cache .jax_cache
-export FUGACIO_JAX_CACHE="$PWD/.jax_cache"
-```
+Each command keeps its compiled solvers in your user cache directory, so later
+commands start faster. Pass `--jax-cache DIR`, or set the `FUGACIO_JAX_CACHE`
+environment variable, to use another directory, or `off` to keep none.
 
 Results go to `.fugacio-cases` unless `--workspace` selects another directory.
 The printed `artifact_id` identifies a saved run or study. Use `fugacio inspect`
-to reopen it (`--report` renders any artifact as Markdown), and
+to reopen it (`--json` prints the complete record), and
 `fugacio compare` to compare compatible baseline and candidate runs. Failed
 points remain visible in study manifests.
 
@@ -64,10 +59,10 @@ The recycle uses a vapor CSTR; the separation uses liquid reaction volumes in
 energy-balanced MESH stages.
 
 ```bash
-uv run fugacio run examples/process-cases/reactive-recycle.json --report reactive-recycle.md
+uv run fugacio run examples/process-cases/reactive-recycle.json
 uv run fugacio sensitivities examples/process-cases/reactive-recycle.json examples/process-cases/reactive-recycle-sensitivities.json
 uv run fugacio optimize examples/process-cases/reactive-recycle.json examples/process-cases/reactive-recycle-optimization.json
-uv run fugacio run examples/process-cases/reactive-separation.json --report reactive-separation.md
+uv run fugacio run examples/process-cases/reactive-separation.json
 uv run fugacio sensitivities examples/process-cases/reactive-separation.json examples/process-cases/reactive-separation-sensitivities.json
 uv run fugacio optimize examples/process-cases/reactive-separation.json examples/process-cases/reactive-separation-optimization.json
 ```

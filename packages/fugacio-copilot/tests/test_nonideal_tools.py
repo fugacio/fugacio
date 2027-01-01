@@ -15,6 +15,7 @@ def test_new_nonideal_tools_are_registered() -> None:
         "find_azeotrope",
         "liquid_liquid_split",
         "three_phase_flash",
+        "decanter",
         "residue_curve_map",
         "solvent_screening",
         "fit_activity_parameters",
@@ -73,7 +74,7 @@ def test_vle_diagram_pxy_shapes_and_enrichment() -> None:
     )
     assert res["kind"] == "Pxy"
     assert len(res["x1"]) == len(res["y1"]) == len(res["pressure_pa"]) == 11
-    assert res["y1"][0] > res["x1"][0]
+    assert res["y1"][1] > res["x1"][1]
 
 
 def test_find_azeotrope_ethanol_water() -> None:
@@ -83,6 +84,36 @@ def test_find_azeotrope_ethanol_water() -> None:
     )
     assert res["exists"]
     assert 0.0 < res["x_azeotrope"][0] < 1.0
+    assert res["heterogeneous"] is False
+
+
+def test_find_azeotrope_marks_two_liquids() -> None:
+    res = call_tool(
+        "find_azeotrope",
+        {"components": ["benzene", "water"], "method": "unifac", "pressure": 101325.0},
+    )
+    assert res["exists"] and res["heterogeneous"] is True
+
+
+def test_decanter_returns_streams_and_duty() -> None:
+    feed = {
+        "components": ["benzene", "water"],
+        "z": [0.4, 0.6],
+        "flow": 10.0,
+        "temperature": 320.0,
+        "pressure": 2e5,
+        "method": "unifac",
+    }
+    res = call_tool("decanter", feed | {"t_out": 300.0})
+    organic, aqueous = res["liquid_I"], res["liquid_II"]
+    assert res["splits_into_two_liquids"] and res["duty_w"] < 0.0
+    assert organic["composition"][0] > 0.99 and aqueous["composition"][1] > 0.99
+    benzene = sum(s["flow_mol_s"] * s["composition"][0] for s in (organic, aqueous))
+    assert benzene == pytest.approx(4.0, rel=1e-9)
+    single = call_tool("decanter", feed | {"components": ["ethanol", "water"]})
+    assert not single["splits_into_two_liquids"] and single["liquid_II"] is None
+    with pytest.raises(ValueError, match="would boil"):
+        call_tool("decanter", feed | {"temperature": 370.0, "pressure": 101325.0})
 
 
 def test_liquid_liquid_split_detects_gap() -> None:
@@ -122,12 +153,28 @@ def test_three_phase_flash_well_formed() -> None:
             "z": [0.47, 0.47, 0.06],
             "temperature": 340.0,
             "pressure": 101325.0,
+            "flow": 20.0,
             "method": "unifac",
         },
     )
+    assert res["vapor"]["flow_mol_s"] == pytest.approx(20.0 * res["vapor"]["fraction"])
     fracs = res["vapor"]["fraction"] + res["liquid_I"]["fraction"] + res["liquid_II"]["fraction"]
     assert fracs == pytest.approx(1.0, abs=1e-4)
     assert len(res["vapor"]["composition"]) == 3
+
+
+def test_three_phase_flash_of_wet_gas() -> None:
+    res = call_tool(
+        "three_phase_flash",
+        {
+            "components": ["methane", "propane", "n-pentane", "water"],
+            "z": [0.6, 0.15, 0.1, 0.15],
+            "temperature": 280.0,
+            "pressure": 30e5,
+            "method": "pr",
+        },
+    )
+    assert res["three_phase"] and res["liquid_II"]["composition"][3] > 0.99
 
 
 def test_solvent_screening_ranks_ascending() -> None:
@@ -162,5 +209,6 @@ def test_fit_activity_parameters_recovers_low_residual() -> None:
         },
     )
     assert res["model"] == "nrtl"
-    # A good fit exists (data come from an NRTL), so the residual should be small.
-    assert res["rmse_pa"] < 0.02 * (sum(p_data) / len(p_data))
+    # The data come from an NRTL model over the same measured vapor pressures.
+    assert res["rmse_pa"] < 1e-3 * (sum(p_data) / len(p_data))
+    assert "Perry" in res["vapor_pressures"]["water"]

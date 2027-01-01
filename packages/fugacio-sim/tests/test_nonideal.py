@@ -2,10 +2,12 @@
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from fugacio.sim import (
     Stream,
+    absorber,
     azeotrope_pressure,
     decanter,
     flash_drum,
@@ -16,7 +18,7 @@ from fugacio.sim import (
     three_phase_flash,
     txy_diagram,
 )
-from fugacio.thermo import component_arrays, get
+from fugacio.thermo import component_arrays, get, vapor_pressures_for
 from fugacio.thermo.activity.models import nrtl
 from fugacio.thermo.ideal import ideal_gas_coeffs
 from fugacio.thermo.package import CubicPackage, GammaPhiPackage, gamma_phi_package
@@ -28,7 +30,9 @@ ALKANES = ("n-pentane", "n-hexane", "n-heptane")  # light -> heavy
 def _activity_package(names: list[str], activity) -> GammaPhiPackage:
     arr = component_arrays(names)
     cp = ideal_gas_coeffs([get(n) for n in names])
-    return gamma_phi_package(activity, arr["tc"], arr["pc"], arr["omega"], cp)
+    return gamma_phi_package(
+        activity, arr["tc"], arr["pc"], arr["omega"], cp, vapor_pressure=vapor_pressures_for(names)
+    )
 
 
 def _ternary_vlle_model() -> GammaPhiPackage:
@@ -43,6 +47,115 @@ def test_package_bridge_constructs_expected_types() -> None:
     assert isinstance(package_for(EW, "uniquac"), GammaPhiPackage)
     assert isinstance(package_for(EW, "dortmund"), GammaPhiPackage)
     assert isinstance(package_for(["propane", "n-butane"]), CubicPackage)
+
+
+def test_ideal_package_is_raoults_law() -> None:
+    components = ("acetone", "acetonitrile", "nitromethane")
+    package = package_for(components, "ideal")
+    x = jnp.array([0.45, 0.35, 0.2])
+    pressures = vapor_pressures_for(components).pressure(353.15)
+    bubble = package.bubble_pressure(353.15, x)
+    assert float(bubble.value) == pytest.approx(float(x @ pressures), rel=1e-9)
+    np.testing.assert_allclose(bubble.composition, x * pressures / bubble.value, rtol=1e-9)
+    assert {pair.kind for pair in package.evidence.pairs} == {"assumed_zero"}
+
+    # With zero interactions, UNIQUAC still has its combinatorial term.
+    uniquac = package_for(components, "uniquac", parameter_policy="allow_ideal")
+    assert float(uniquac.bubble_pressure(353.15, x).value) != pytest.approx(float(bubble.value))
+
+
+@pytest.mark.parametrize(
+    ("components", "method", "message"),
+    [
+        (("acetone", "n-hexane"), "nrtl", r"\('acetone', 'n-hexane'\).*'unifac'.*allow_ideal"),
+        (("acetone", "n-hexane"), "uniquac", r"no curated UNIQUAC .*allow_ideal"),
+        (("water", "hydrogen"), "dortmund", "no group assignment for hydrogen"),
+        (("propane", "carbon dioxide"), "unifac", "no group assignment for carbon dioxide"),
+        (("1,1,1-trichloroethane", "1-butyne"), "unifac", "no interaction parameters .*1-butyne"),
+    ],
+)
+def test_missing_parameters_are_named(components, method: str, message: str) -> None:
+    with pytest.raises(KeyError, match=message):
+        package_for(components, method)
+
+
+def test_henry_package_dissolves_the_gases_in_water() -> None:
+    names = ("CO2", "methane", "water")
+    package = package_for(names, "henry")
+    assert package.vapor == "eos" and package.poynting and package.phi_saturation
+    flash = package.flash_pt(298.15, 50e5, jnp.array([0.3, 0.3, 0.4]))
+    # Water takes up some 20 times as much carbon dioxide as methane.
+    solubility = flash.x[:2] / flash.y[:2]
+    assert float(solubility[0] / solubility[1]) == pytest.approx(20.0, rel=0.15)
+    assert 0.007 < float(flash.x[0]) < 0.012
+    evidence = package.evidence
+    assert evidence.method == "henry" and evidence.components == package.component_names
+    assert [pair.kind for pair in evidence.pairs] == ["assumed_zero", "curated", "curated"]
+    assert (
+        "273.21 to 553.18 K" in package_for(("helium", "water"), "henry").evidence.pairs[0].source
+    )
+    plain = package_for(names, "ideal", henry=["CO2", "methane"], vapor="ideal", poynting=False)
+    assert plain.vapor == "ideal" and not plain.poynting and plain.phi_saturation
+
+
+def test_henry_leaves_the_activity_model_to_the_solvents() -> None:
+    names = ("ethanol", "nitrogen", "water")
+    package = package_for(names, "nrtl", henry="N2", poynting=False, phi_saturation=False)
+    solvents = package_for(EW, "nrtl")
+    x = jnp.array([0.2, 0.0, 0.8])
+    for prop in ("enthalpy", "entropy", "volume"):
+        ours = getattr(package, prop)(320.0, 1e5, x, phase="liquid")
+        theirs = getattr(solvents, prop)(320.0, 1e5, x[jnp.array([0, 2])], phase="liquid")
+        assert float(ours) == pytest.approx(float(theirs), rel=1e-12)
+    assert any("also beside ethanol" in line for line in package.evidence.assumptions)
+
+
+@pytest.mark.parametrize(
+    ("names", "method", "options", "error", "message"),
+    [
+        (("propane", "water"), "henry", {}, ValueError, "no Henry's constant for any of propane"),
+        (("methane", "ethanol"), "henry", {}, ValueError, "water must be a component"),
+        (("propane", "water"), "ideal", {"henry": ["propane"]}, KeyError, "for 'propane'"),
+        (("methane", "water"), "ideal", {"henry": ["CO2"]}, ValueError, "carbon dioxide"),
+        (("methane", "water"), "pr", {"henry": ["methane"]}, TypeError, "henry"),
+        (("methane", "water"), "nrtl", {}, KeyError, "choose 'henry'"),
+    ],
+)
+def test_henry_errors_say_what_is_wrong(names, method, options, error, message: str) -> None:
+    with pytest.raises(error, match=message):
+        package_for(names, method, **options)
+
+
+def test_water_scrubber_with_dissolved_gases() -> None:
+    names = ("methane", "carbon dioxide", "water")
+    biogas = Stream.from_fractions(names, jnp.array([0.6, 0.4, 0.0]), flow=10.0, t=293.0, p=10e5)
+    water = Stream.from_fractions(names, jnp.array([0.0, 0.0, 1.0]), flow=1500.0, t=288.0, p=10e5)
+    column = absorber(
+        gas=biogas, liquid=water, n_stages=8, p=10e5, model=package_for(names, "henry")
+    )
+    product = column.distillate.n
+    assert float(product[1] / (product[0] + product[1])) < 0.02
+    # The water carries off a few percent of the methane, as it does in real scrubbers.
+    assert 0.02 < 1.0 - float(product[0]) / 6.0 < 0.08
+
+
+def test_reference_package_holds_any_pure_fluid_with_a_reference_equation() -> None:
+    propane = package_for("C3H8", "reference")
+    assert propane.component_names == ("propane",)
+    # The normal boiling point of propane is 231.04 K.
+    p = propane.bubble_pressure(231.04, jnp.ones(1))[0]
+    assert float(p) == pytest.approx(101325.0, rel=1e-3)
+    steam, water = package_for("steam", "iapws"), package_for("water", "reference")
+    assert steam.component_names == ("water",)
+    assert float(steam.bubble_pressure(373.0, jnp.ones(1))[0]) == pytest.approx(
+        float(water.bubble_pressure(373.0, jnp.ones(1))[0]), rel=1e-12
+    )
+    with pytest.raises(ValueError, match="use 'reference' for propane"):
+        package_for("propane", "iapws")
+    with pytest.raises(ValueError, match="exactly one pure component"):
+        package_for(("propane", "n-butane"), "reference")
+    with pytest.raises(KeyError, match="no reference Helmholtz EOS"):
+        package_for("acetic acid", "reference")
 
 
 def test_gamma_phi_flash_drum_two_phase_balance() -> None:
@@ -76,7 +189,7 @@ def test_decanter_splits_immiscible_binary() -> None:
     gp = _strong_water_benzene()
     z = jnp.array([0.5, 0.5])
     feed = Stream.from_fractions(("water", "benzene"), z, 100.0, 330.0, 101325.0)
-    liq_i, liq_ii = decanter(feed, gp, t=330.0)
+    liq_i, liq_ii = decanter(feed, model=gp, t=330.0)
     # Conjugate liquids are nearly pure and mirror-symmetric for the symmetric model.
     assert float(liq_i.z[0]) > 0.9
     assert float(liq_ii.z[1]) > 0.9
@@ -95,8 +208,8 @@ def _strong_water_benzene() -> GammaPhiPackage:
 def test_three_phase_flash_balance_and_positive_flows() -> None:
     gp = _ternary_vlle_model()
     z = jnp.array([0.47, 0.47, 0.06])
-    feed = Stream.from_fractions(("water", "benzene", "ethanol"), z, 100.0, 340.0, 101325.0)
-    vapor, liq_i, liq_ii = three_phase_flash(feed, 340.0, 101325.0, gp)
+    feed = Stream.from_fractions(("water", "benzene", "ethanol"), z, 100.0, 341.0, 101325.0)
+    vapor, liq_i, liq_ii = three_phase_flash(feed, 340.3, 101325.0, model=gp)
     for stream in (vapor, liq_i, liq_ii):
         assert float(stream.total) > 0.0
     total = vapor.n + liq_i.n + liq_ii.n
@@ -112,7 +225,8 @@ def test_pxy_diagram_shapes_and_vapor_enrichment() -> None:
     assert pxy.y1.shape == (11,)
     assert pxy.p.shape == (11,)
     # On the ethanol-dilute side the vapour is ethanol-enriched.
-    assert float(pxy.y1[0]) > float(pxy.x1[0])
+    assert float(pxy.y1[1]) > float(pxy.x1[1])
+    assert float(pxy.y1[0]) == float(pxy.x1[0]) == 0.0
 
 
 def test_txy_diagram_brackets_pure_boiling_points() -> None:
@@ -137,8 +251,8 @@ def test_azeotrope_pressure_found_for_ethanol_water() -> None:
 def test_database_kij_shifts_eos_bubble_pressure() -> None:
     comps = ["carbon dioxide", "benzene"]
     x = jnp.array([0.3, 0.7])
-    p_ideal, _ = package_for(comps).bubble_pressure(313.15, x)
-    p_kij, _ = package_for(comps, use_database_kij=True).bubble_pressure(313.15, x)
+    p_ideal, _ = package_for(comps, use_database_kij=False).bubble_pressure(313.15, x)
+    p_kij, _ = package_for(comps).bubble_pressure(313.15, x)
     # The curated positive k_ij weakens cross-attraction, raising the bubble pressure.
     assert float(p_kij) > 1.1 * float(p_ideal)
 
@@ -186,8 +300,15 @@ def test_decanter_split_is_differentiable_in_parameters() -> None:
             b=jnp.array([[0.0, b12], [b12, 0.0]]),
             alpha=jnp.array([[0.0, 0.2], [0.2, 0.0]]),
         )
-        liq_i, _ = decanter(feed, _activity_package(["water", "benzene"], activity), t=330.0)
+        pkg = _activity_package(["water", "benzene"], activity)
+        liq_i, _ = decanter(feed, model=pkg, t=330.0)
         return liq_i.z[0]
 
     grad = float(jax.grad(water_purity)(1500.0))
     assert jnp.isfinite(grad)
+
+
+def test_package_for_takes_one_name_and_checks_the_shape_of_kij() -> None:
+    assert package_for("water").n_components == 1
+    with pytest.raises(ValueError, match=r"\(2, 2\)"):
+        package_for(("methane", "propane"), kij=jnp.zeros((3, 3)))

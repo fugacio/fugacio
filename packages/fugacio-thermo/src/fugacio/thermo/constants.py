@@ -51,13 +51,3 @@ PSI = 6894.757293168361
 
 #: Convert a molar mass in g/mol to kg/mol.
 G_PER_MOL_TO_KG_PER_MOL = 1.0e-3
-
-
-def celsius_to_kelvin(t_celsius: float) -> float:
-    """Convert a temperature from degrees Celsius to kelvin."""
-    return t_celsius + T_ZERO_CELSIUS
-
-
-def kelvin_to_celsius(t_kelvin: float) -> float:
-    """Convert a temperature from kelvin to degrees Celsius."""
-    return t_kelvin - T_ZERO_CELSIUS

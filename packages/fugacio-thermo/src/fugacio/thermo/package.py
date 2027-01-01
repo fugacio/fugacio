@@ -47,17 +47,20 @@ references across one energy balance.
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple, Protocol, runtime_checkable
+from typing import Any, ClassVar, NamedTuple, Protocol, runtime_checkable
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array, lax
 
+from fugacio.thermo._kernel import compile_kernel
+from fugacio.thermo._saturation import SaturationSeed, solve_saturation
+from fugacio.thermo._shapes import require_fractions, require_scalar
 from fugacio.thermo.activity.models import ActivityModel
-from fugacio.thermo.constants import R
+from fugacio.thermo.constants import P_REF, R
 from fugacio.thermo.departure import residual_properties
 from fugacio.thermo.diagnostics import (
     SolveReport,
@@ -66,19 +69,18 @@ from fugacio.thermo.diagnostics import (
     residual_report,
     with_status,
 )
-from fugacio.thermo.energy import EnergyFlashResult, _implicit_temperature
-from fugacio.thermo.eos import PR, CubicEOS, ln_phi_mixture, molar_volume
+from fugacio.thermo.energy import EnergyFlashResult, locate_temperature
+from fugacio.thermo.eos import PR, CubicEOS, is_vapor, ln_phi_mixture, molar_volume
 from fugacio.thermo.equilibrium import (
     FlashResult,
     FlashSolveResult,
     SaturationResult,
     SaturationSolveResult,
-    bubble_pressure_eos_with_info,
-    dew_pressure_eos_with_info,
     flash_pt_with_info,
     input_report,
     phase_compositions,
-    rachford_rice,
+    saturation_seed,
+    solve_flash,
     wilson_k,
 )
 from fugacio.thermo.gammaphi import (
@@ -89,16 +91,20 @@ from fugacio.thermo.gammaphi import (
     dew_temperature_gamma_with_info,
     flash_pt_gamma_with_info,
     reference_domain,
+    reference_temperature_bracket,
+    vapor_pressure_limit,
 )
-from fugacio.thermo.helmholtz.fluids import HelmholtzFluid
+from fugacio.thermo.helmholtz.fluids import HelmholtzFluid, in_published_range
 from fugacio.thermo.helmholtz.props import ln_fugacity_coefficient as _hf_ln_phi
+from fugacio.thermo.helmholtz.props import phase_properties
 from fugacio.thermo.helmholtz.saturation import (
     T_SAT_MAX_FRACTION,
     saturation_pressure_with_info,
     saturation_temperature_with_info,
 )
-from fugacio.thermo.helmholtz.states import state_ph, state_ps, state_tp
+from fugacio.thermo.helmholtz.states import density_tp, inverse_state
 from fugacio.thermo.ideal import (
+    CpCoeffs,
     enthalpy_ig,
     enthalpy_ig_mixture,
     entropy_ig,
@@ -106,40 +112,44 @@ from fugacio.thermo.ideal import (
 )
 from fugacio.thermo.implicit import (
     bracketed_root_with_info,
-    fixed_point_with_info,
+    gate_derivative,
     gate_tree,
-    newton_system_with_info,
-    scanned_root_with_info,
+    implicit_solution,
 )
 from fugacio.thermo.provenance import PackageEvidence
 from fugacio.thermo.reference import (
-    liquid_reference_fugacity,
+    ln_liquid_reference_fugacity,
     pure_liquid_volumes,
-    saturation_pressures_with_info,
 )
 from fugacio.thermo.saft.equilibrium import (
-    bubble_pressure_saft_with_info,
-    dew_pressure_saft_with_info,
     flash_pt_saft_with_info,
 )
 from fugacio.thermo.saft.parameters import SaftParameters
-from fugacio.thermo.saft.properties import ln_fugacity_coefficients as _saft_ln_phi
-from fugacio.thermo.saft.properties import molar_density as _saft_density
-from fugacio.thermo.saft.properties import residual_properties as _saft_residual
+from fugacio.thermo.saft.properties import PhaseState, phase_state
 from fugacio.thermo.stability import (
     StabilityResult,
     enrichment_starts,
     feed_potentials,
     tpd_search,
 )
+from fugacio.thermo.vapor_pressure import VaporPressure, given_or_estimated
 
 ArrayLike = Array | float
-CpCoeffs = tuple[Array, Array, Array, Array, Array]
 LnPhiFn = Callable[[Array], Array]
 
 #: Vapor fractions closer than this to 0 or 1 are treated as single-phase when a
 #: bulk property is differentiated (so the absent phase is never differentiated).
 _SINGLE_PHASE_EPS = 1.0e-9
+#: Largest scaled error of an energy flash that's accepted.
+_ENERGY_TOLERANCE = 1.0e-7
+
+#: The scaled error at which the vapor fraction of a boiling fluid is exact enough, and the
+#: most steps to get there. A nearly pure fluid needs about five.
+_BOILING_TOLERANCE = 1.0e-10
+_BOILING_STEPS = 40
+
+#: Whether each of two phases is a vapor, where the liquid comes first.
+_BOTH = np.array([False, True])
 
 #: Solve methods that run through a compiled kernel (see `_compiled`). The
 #: value-only wrappers (``flash_pt``, ``bubble_pressure``, ...) aren't listed:
@@ -167,6 +177,53 @@ def _strip_weak_type(value: Any) -> Any:
     return jnp.asarray(value, dtype=jnp.asarray(value).dtype)
 
 
+def _check_state(values: Sequence[Any], named: Mapping[str, Any]) -> None:
+    """Check that a temperature, a pressure, and the like are single numbers."""
+    for value in values:
+        require_scalar("a temperature, pressure, enthalpy, or entropy", value)
+    for name in ("t", "p", "h", "s"):
+        if name in named:
+            require_scalar(name, named[name])
+
+
+def _check_composition(pkg: Any, args: Sequence[Any], kwargs: dict[str, Any]) -> None:
+    """Explain a composition of the wrong length before the calculation trips over it."""
+    composition = next((kwargs[name] for name in ("z", "x", "y") if name in kwargs), None)
+    if composition is None and args:
+        *args, composition = args  # every compiled method takes it last
+    _check_state(args, kwargs)
+    if composition is not None:
+        require_fractions("the composition", composition, pkg.n_components, pkg.component_names)
+
+
+#: Methods that evaluate one phase, whose compositions follow the temperature and pressure.
+_PHASE_METHODS = (
+    "ln_phi",
+    "enthalpy",
+    "entropy",
+    "volume",
+    "gibbs",
+    "heat_capacity",
+    "fugacity_and_z",
+    "in_domain",
+    "k_values",
+    "k_seed",
+)
+
+
+def _sized(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Check the shape of the state, which could broadcast to a wrong answer."""
+
+    @functools.wraps(method)
+    def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+        _check_state(args[:2], kwargs)
+        for value in (*args[2:], *(kwargs[name] for name in ("x", "y", "z") if name in kwargs)):
+            require_fractions("the composition", value, self.n_components, self.component_names)
+        return method(self, *args, **kwargs)
+
+    return call
+
+
 def _compiled(method: Callable[..., Any]) -> Callable[..., Any]:
     """Evaluate a package method through a compiled kernel cached per method and options.
 
@@ -180,6 +237,7 @@ def _compiled(method: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(method)
     def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+        _check_composition(self, args, kwargs)
         if not _is_pytree(self):
             return method(self, *args, **kwargs)
         dynamic = {
@@ -197,7 +255,7 @@ def _compiled(method: Callable[..., Any]) -> Callable[..., Any]:
             def run(pkg: Any, positional: tuple[Any, ...], named: dict[str, Any]) -> Any:
                 return method(pkg, *positional, **named, **fixed)
 
-            kernel = _KERNELS.setdefault(key, jax.jit(run))
+            kernel = _KERNELS.setdefault(key, compile_kernel(run))
         positional = tuple(jnp.asarray(a, dtype=float) for a in args)
         pkg, named = jax.tree_util.tree_map(_strip_weak_type, (self, dynamic))
         return kernel(pkg, positional, named)
@@ -396,20 +454,44 @@ class PropertyPackage(Protocol):
         ...
 
 
-def _phase_classification(pkg: Any, t: ArrayLike, p: ArrayLike, z: Array) -> FlashResult:
-    """Evaluate a detached phase locator without tracing an unused flash derivative.
+class _BulkState(NamedTuple):
+    """An equilibrium state at ``(T, P, z)`` and one bulk property, without derivatives.
 
-    Stopping only the output is too late for eager linearization: the flash's
-    implicit rule can already have assembled its Jacobian. Detach input array
-    leaves, including registered package parameters, before calling the flash.
-    The output gate also supports custom packages held as opaque Python objects.
+    ``regime`` is 0 for a liquid, 1 for two phases, and 2 for a vapor. ``imbalance`` is
+    the largest error of the equilibrium equations ``ln K = ln phi^L - ln phi^V``.
     """
-    package, temperature, pressure, composition = jax.tree_util.tree_map(
+
+    flash: FlashResult
+    regime: Array
+    liquid: Array
+    vapor: Array
+    value: Array
+    imbalance: Array
+    solved: Array
+
+
+def _energy_scale(target: ArrayLike, prop: str) -> Array:
+    """The size that an error of a molar enthalpy or entropy is compared with."""
+    return jnp.maximum(jnp.abs(target), 1e4 if prop == "enthalpy" else 10.0)
+
+
+def _detached(tree: Any) -> Any:
+    """``tree`` with every array leaf cut off from differentiation.
+
+    Stopping only a solver's output is too late for eager linearization: its implicit
+    rule can already have assembled a Jacobian. An opaque custom package passes through.
+    """
+    return jax.tree_util.tree_map(
         lambda value: (
             lax.stop_gradient(value) if isinstance(value, Array | jax.core.Tracer) else value
         ),
-        (pkg, t, p, z),
+        tree,
     )
+
+
+def _phase_classification(pkg: Any, t: ArrayLike, p: ArrayLike, z: Array) -> FlashResult:
+    """Flash without tracing its derivative, to locate the phase regime."""
+    package, temperature, pressure, composition = _detached((pkg, t, p, z))
     return lax.stop_gradient(package.flash_pt(temperature, pressure, composition))
 
 
@@ -429,13 +511,96 @@ def _is_pytree(pkg: Any) -> bool:
     )
 
 
-def _distinct_phases(pkg: Any, t: ArrayLike, p: Array, liquid: Array, vapor: Array) -> Array:
-    """Whether a converged saturation point has two genuinely different phases."""
-    v_l = pkg.volume(t, p, liquid, phase="liquid")
-    v_v = pkg.volume(t, p, vapor, phase="vapor")
-    same_density = jnp.abs(v_v - v_l) <= 1e-6 * jnp.maximum(jnp.abs(v_v), 1e-30)
-    same_composition = jnp.max(jnp.abs(vapor - liquid)) <= 1e-6
-    return lax.stop_gradient(~(same_density & same_composition))
+def _checked_energy_flash(
+    pkg: Any, result: EnergyFlashResult, p: ArrayLike, target: ArrayLike, z: Array, prop: str
+) -> EnergySolveResult:
+    """Attach the report of an energy flash, and gate its derivatives with it."""
+    report = energy_flash_report(pkg, result, p, target, z, prop=prop)
+    return EnergySolveResult(gate_tree(result, report.converged, (pkg, p, target, z)), report)
+
+
+def _heat_capacity(pkg: Any) -> CpCoeffs:
+    """The ideal-gas heat capacities behind a package's enthalpy and entropy.
+
+    Raises:
+        ValueError: If the package was built without them.
+    """
+    if pkg.cp is None:
+        from fugacio.thermo.components import get, names
+
+        database = set(names())
+        missing = [n for n in pkg.component_names if n in database and get(n).cp_ig is None]
+        whose = f" of {', '.join(missing)}" if missing else ""
+        raise ValueError(
+            "this calculation needs an enthalpy or entropy, but the ideal-gas heat capacity"
+            f"{whose} is unknown; phase equilibrium and volumes still work"
+        )
+    return pkg.cp
+
+
+def _boil(
+    pkg: Any,
+    p: Array,
+    z: Array,
+    start: tuple[Array, Array, Array],
+    prop: str | None,
+    specify: Callable[[Array, Array], tuple[Array, Array]],
+    missed: Array,
+) -> tuple[Array, FlashResult, Array, Array, Array]:
+    """Solve for a boiling state with the vapor fraction as an unknown of its own.
+
+    A nearly pure fluid, or an azeotrope, boils over a range too narrow for the temperature
+    to say how much of it is vapor. A step takes the vapor fraction from the specification
+    and ``ln K`` from the fugacities, and corrects the temperature by Newton's method on the
+    material balance, with the slope of the package's estimated K-values. A pure fluid is
+    the limit ``K = 1``.
+
+    Args:
+        pkg: Property package, detached from differentiation.
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+        start: Temperature close to the boiling range (K), vapor fraction, and ``ln K``.
+        prop: Property of the phases that the specification depends on, if any.
+        specify: Maps a vapor fraction and that property of the liquid and the vapor to the
+            fraction to use next and the error of the specification.
+        missed: Error of the state to start from. If it's small, nothing runs.
+
+    Returns:
+        The temperature, the split, the property of both phases, the largest error,
+        which is infinite if nothing ran or the two phases are the same, and the number of
+        steps.
+    """
+
+    def step(t: Array, beta: Array, ln_k: Array) -> tuple[Any, Any]:
+        k = jnp.exp(ln_k)
+        x, y = phase_compositions(z, k, beta)
+        unbalanced = jnp.abs(jnp.sum(y) - jnp.sum(x))
+        split = FlashResult(beta, x / jnp.sum(x), y / jnp.sum(y), k)
+        props = ("z",) if prop is None else ("z", prop)
+        ln_phi, (z_, *values) = pkg._phases(t, p, jnp.stack([split.x, split.y]), _BOTH, props)
+        gap = ln_phi[0] - ln_phi[1]
+        kept = values[0] if values else jnp.zeros(2)
+        beta, off = specify(beta, kept)
+        error = jnp.max(jnp.append(jnp.abs(gap - ln_k), jnp.maximum(unbalanced, off)))
+        _, slope = jax.jvp(lambda t_: jnp.log(pkg.k_seed(t_, p, split.x)), (t,), (jnp.ones(()),))
+        k = jnp.exp(gap)
+        share = 1.0 + beta * (k - 1.0)
+        change = -jnp.sum(z * (k - 1.0) / share) / jnp.sum(slope * z * k / share**2)
+        error = jnp.where(jnp.isfinite(error) & (z_[1] > (1.0 + 1e-6) * z_[0]), error, jnp.inf)
+        return (t + change, beta, gap + slope * change), (t, split, kept, error)
+
+    def unfinished(carry: tuple) -> Array:
+        _, (*_, error), i = carry
+        return (error > _BOILING_TOLERANCE) & (i < _BOILING_STEPS)
+
+    def body(carry: tuple) -> tuple:
+        following, _, i = carry
+        return *step(*following), i + 1
+
+    begin = jnp.where(missed <= _BOILING_TOLERANCE, _BOILING_STEPS, 0)
+    nothing = (start[0], FlashResult(start[1], z, z, z), jnp.zeros(2), jnp.asarray(jnp.inf))
+    _, found, end = lax.while_loop(unfinished, body, (start, nothing, begin))
+    return *found, end - begin
 
 
 class _PackageBase:
@@ -450,12 +615,20 @@ class _PackageBase:
     which they have faster specialized solvers.
     """
 
+    #: Whether one equation of state describes both phases, so that `_state` can take the
+    #: kind of phase as a traced value.
+    _one_model: ClassVar[bool] = False
+
     component_names: tuple[str, ...] = ()
     evidence: PackageEvidence = PackageEvidence()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
-        """Compile the solve methods a subclass defines (see `_compiled`)."""
+        """Compile the solve methods a subclass defines (see `_compiled`), and check others."""
         super().__init_subclass__(**kwargs)
+        for name in _PHASE_METHODS:
+            method = cls.__dict__.get(name)
+            if method is not None:
+                setattr(cls, name, _sized(method))
         for name in _COMPILED_METHODS:
             method = cls.__dict__.get(name)
             if method is not None:
@@ -552,28 +725,23 @@ class _PackageBase:
         k0 = jnp.clip(lax.stop_gradient(self.k_seed(t_arr, p_arr, z)), 1e-10, 1e10)
         differentiable = _is_pytree(self)
 
-        def g(ln_k: Array, theta: Any) -> Array:
-            pkg, t_, p_, z_ = theta if differentiable else (self, *theta)
-            k = jnp.exp(ln_k)
-            x, y = phase_compositions(z_, k, rachford_rice(z_, k))
-            y = y / jnp.sum(y)
-            x = x / jnp.sum(x)
-            return pkg.ln_phi(t_, p_, x, phase="liquid") - pkg.ln_phi(t_, p_, y, phase="vapor")
+        def phases(theta: Any, x: Array, y: Array) -> tuple[Array, Array, Array]:
+            pkg, t_, p_, _ = theta if differentiable else (self, *theta)
+            ln_phi, (z_,) = pkg._phases(t_, p_, jnp.stack([x, y]), _BOTH, ("z",))
+            return ln_phi[0], ln_phi[1], z_[1]
+
+        def single_phase(*_: Array) -> Array:
+            support = z > 0
+            ln_z = jnp.log(jnp.where(support, z, 1.0))
+            ln_phi, _ = self._phases(t_arr, p_arr, jnp.stack([z, z]), _BOTH)
+            g_l, g_v = jnp.sum(jnp.where(support, z * (ln_z + ln_phi), 0.0), axis=1)
+            return jnp.where(lax.stop_gradient(g_l <= g_v), 0.0, 1.0)
 
         theta = (self, t_arr, p_arr, z) if differentiable else (t_arr, p_arr, z)
-        solved = fixed_point_with_info(g, jnp.log(k0), theta, tol, max_iter)
-        k = jnp.exp(solved.value)
-        beta = rachford_rice(z, k)
-        support = z > 0
-        trivial = jnp.max(jnp.where(support, jnp.abs(solved.value), 0.0)) < 1e-6
-        ln_z = jnp.log(jnp.where(support, z, 1.0))
-        g_l = jnp.sum(jnp.where(support, z * (ln_z + self.ln_phi(t, p, z, phase="liquid")), 0.0))
-        g_v = jnp.sum(jnp.where(support, z * (ln_z + self.ln_phi(t, p, z, phase="vapor")), 0.0))
-        beta = jnp.where(trivial, jnp.where(lax.stop_gradient(g_l <= g_v), 0.0, 1.0), beta)
-        x, y = phase_compositions(z, k, beta)
+        solved = solve_flash(phases, theta, z, k0, single_phase, tol=tol, max_iter=max_iter)
         report = with_status(solved.report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
         report = with_status(report, ~self.in_domain(t, p, z), SolveStatus.OUT_OF_DOMAIN)
-        return FlashSolveResult(FlashResult(beta=beta, x=x, y=y, k=k), report)
+        return FlashSolveResult(gate_tree(solved.value, report.converged, theta), report)
 
     def flash_pt(self, t: ArrayLike, p: ArrayLike, z: Array) -> FlashResult:
         """Isothermal-isobaric flash; NaN when `flash_pt_with_info` reports failure."""
@@ -607,56 +775,151 @@ class _PackageBase:
         d = feed_potentials(branches, z, support)
         k = jnp.clip(lax.stop_gradient(self.k_seed(t, p, z)), 1e-10, 1e10)
         starts = jnp.concatenate((enrichment_starts(z), (z * k)[None, :], (z / k)[None, :]))
-        return tpd_search(branches, d, support, starts, iterations=iterations, tol=tol)
+        return tpd_search(branches, d, support, starts, z=z, iterations=iterations, tol=tol)
 
-    # -- saturation pressures (generic phi-phi) ------------------------------ #
-    def _saturation_pressure(
-        self, t: ArrayLike, fixed: Array, *, bubble: bool, tol: float = 1e-12, max_iter: int = 300
-    ) -> SaturationSolveResult:
-        fixed = jnp.asarray(fixed, dtype=float)
-        t_arr = jnp.asarray(t, dtype=float)
-        p_ref = jnp.asarray(1e5)
-        k = jnp.clip(lax.stop_gradient(self.k_seed(t_arr, p_ref, fixed)), 1e-10, 1e10)
-        p0 = p_ref * (jnp.sum(fixed * k) if bubble else 1.0 / jnp.sum(fixed / k))
-        other0 = fixed * k if bubble else fixed / k
-        state0 = jnp.concatenate([jnp.log(p0)[None], other0 / jnp.sum(other0)])
-        differentiable = _is_pytree(self)
+    # -- saturation points (generic phi-phi) --------------------------------- #
+    def fugacity_and_z(
+        self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str
+    ) -> tuple[Array, Array]:
+        """``ln phi`` and the compressibility factor of one phase branch.
 
-        def g(state: Array, theta: Any) -> Array:
-            pkg, t_, fixed_ = theta if differentiable else (self, *theta)
-            pressure = jnp.exp(state[0])
-            other = state[1:]
-            liquid, vapor = (fixed_, other) if bubble else (other, fixed_)
-            ratio = jnp.exp(
-                pkg.ln_phi(t_, pressure, liquid, phase="liquid")
-                - pkg.ln_phi(t_, pressure, vapor, phase="vapor")
-            )
-            unnormalized = fixed_ * ratio if bubble else fixed_ / ratio
-            s = jnp.sum(unnormalized)
-            shift = jnp.log(s) if bubble else -jnp.log(s)
-            return jnp.concatenate([(state[0] + shift)[None], unnormalized / s])
+        A package that finds both from one density solve overrides this.
+        """
+        z = jnp.asarray(p) * self.volume(t, p, x, phase=phase) / (R * jnp.asarray(t))
+        return self.ln_phi(t, p, x, phase=phase), z
 
-        theta = (self, t_arr, fixed) if differentiable else (t_arr, fixed)
-        solved = fixed_point_with_info(g, state0, theta, tol, max_iter)
-        pressure, other = jnp.exp(solved.value[0]), solved.value[1:]
-        liquid, vapor = (fixed, other) if bubble else (other, fixed)
-        report = with_status(
-            solved.report,
-            ~_distinct_phases(self, t_arr, pressure, liquid, vapor),
-            SolveStatus.TRIVIAL,
+    def _state(
+        self, t: Array, p: Array, x: Array, phase: Any, props: tuple[str, ...]
+    ) -> tuple[Array, tuple[Array, ...]]:
+        """``ln phi`` of one phase, and its ``z`` (compressibility), enthalpy, or entropy.
+
+        Packages override this to share work between them. One whose ``_one_model`` is set
+        also takes ``phase`` as a traced value, which says whether it's a vapor.
+        """
+
+        def value(prop: str) -> Array:
+            if prop == "z":
+                return p * self.volume(t, p, x, phase=phase) / (R * t)
+            return getattr(self, prop)(t, p, x, phase=phase)
+
+        return self.ln_phi(t, p, x, phase=phase), tuple(value(prop) for prop in props)
+
+    def _phases(
+        self, t: Array, p: Array, w: Array, vapor: np.ndarray, props: tuple[str, ...] = ()
+    ) -> tuple[Array, tuple[Array, ...]]:
+        """`_state` of several phases, one per row of ``w``.
+
+        If one model describes both kinds of phase, it's compiled once.
+        """
+        if self._one_model:
+            return jax.vmap(lambda x, v: self._state(t, p, x, v, props))(w, jnp.asarray(vapor))
+        rows = [
+            self._state(t, p, x, "vapor" if v else "liquid", props)
+            for x, v in zip(w, vapor, strict=True)
+        ]
+        return jax.tree_util.tree_map(lambda *parts: jnp.stack(parts), *rows)
+
+    def _present(
+        self, t: Array, p: Array, w: Array, regime: Array, props: tuple[str, ...]
+    ) -> tuple[Array, tuple[Array, ...]]:
+        """`_phases` of a liquid and a vapor. If one of them is absent, both are the other.
+
+        An absent phase may have no root, and its derivative would be NaN.
+        """
+        if self._one_model:
+            vapor = jnp.stack([regime == 2, regime >= 1])
+            return jax.vmap(lambda x, v: self._state(t, p, x, v, props))(w, vapor)
+
+        def unless(absent: Array, x: Array, phase: str) -> Any:
+            """The state of a phase, or zeros in its place."""
+
+            def state(_: None) -> Any:
+                return self._state(t, p, x, phase, props)
+
+            blank = jnp.zeros_like(x), tuple(jnp.zeros(()) for _ in props)
+            return lax.cond(absent, lambda _: blank, state, None)
+
+        # One conditional per phase compiles each phase once.
+        liquid = unless(regime == 2, w[0], "liquid")
+        vapor = unless(regime == 0, w[1], "vapor")
+        return jax.tree_util.tree_map(
+            lambda a, b: jnp.stack([jnp.where(regime == 2, b, a), jnp.where(regime == 0, a, b)]),
+            liquid,
+            vapor,
         )
-        report = with_status(report, ~input_report(t, 1.0, fixed), SolveStatus.INVALID_INPUT)
-        report = with_status(report, ~self.in_domain(t, pressure, fixed), SolveStatus.OUT_OF_DOMAIN)
-        value = SaturationResult(pressure, other)
-        return SaturationSolveResult(gate_tree(value, report.converged), report)
+
+    def _saturation_seed(
+        self,
+        given: Array,
+        feed: Array,
+        bracket: tuple[ArrayLike, ArrayLike] | None,
+        *,
+        bubble: bool,
+    ) -> SaturationSeed:
+        """Where to start a pressure solve (no ``bracket``) or a temperature solve."""
+        tc, pc, omega = (getattr(self, name, None) for name in ("tc", "pc", "omega"))
+        if tc is not None and pc is not None and omega is not None:
+            return saturation_seed(
+                given, feed, tc, pc, omega, bubble=bubble, pressure=bracket is None, bracket=bracket
+            )
+        t = given if bracket is None else 0.5 * (jnp.asarray(bracket[0]) + jnp.asarray(bracket[1]))
+        p = jnp.asarray(1e5) if bracket is None else given
+        k = jnp.clip(self.k_seed(t, p, feed), 1e-10, 1e10)
+        if bracket is not None:
+            return SaturationSeed(t, k, jnp.asarray(bracket[0]), jnp.asarray(bracket[1]))
+        scale = jnp.sum(feed * k) if bubble else 1.0 / jnp.sum(feed / k)
+        return SaturationSeed(p * scale, k / scale, jnp.asarray(1e3), jnp.asarray(5e8))
+
+    def _saturation(
+        self,
+        given: ArrayLike,
+        feed: Array,
+        bracket: tuple[ArrayLike, ArrayLike] | None = None,
+        *,
+        bubble: bool,
+    ) -> SaturationSolveResult:
+        """A bubble or dew pressure, or with a temperature ``bracket``, a temperature."""
+        given = jnp.asarray(given, dtype=float)
+        feed = jnp.asarray(feed, dtype=float)
+        params = self if _is_pytree(self) else None
+
+        def fugacity(
+            pkg: Any, t: Array, p: Array, w: Array, vapor: np.ndarray
+        ) -> tuple[Array, Array]:
+            ln_phi, (z,) = (self if pkg is None else pkg)._phases(t, p, w, vapor, ("z",))
+            return ln_phi, z
+
+        found, other, report = solve_saturation(
+            fugacity,
+            params,
+            given,
+            feed,
+            self._saturation_seed(given, feed, bracket, bubble=bubble),
+            bubble=bubble,
+            pressure=bracket is None,
+        )
+        t, p = (given, found) if bracket is None else (found, given)
+        report = with_status(report, ~self.in_domain(t, p, feed), SolveStatus.OUT_OF_DOMAIN)
+        report = with_status(report, ~input_report(given, 1.0, feed), SolveStatus.INVALID_INPUT)
+        value = SaturationResult(found, other)
+        return SaturationSolveResult(
+            gate_tree(value, report.converged, (params, given, feed)), report
+        )
+
+    def _bracket(
+        self, feed: Array, t_min: ArrayLike | None, t_max: ArrayLike | None
+    ) -> tuple[ArrayLike, ArrayLike]:
+        lower, upper = self.saturation_bracket(jnp.asarray(feed))
+        return (lower if t_min is None else t_min, upper if t_max is None else t_max)
 
     def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
         """Bubble pressure and incipient vapor at fixed ``T``, ``x``, with a report.
 
-        A coupled fixed point in ``(ln P, y)`` on the package's fugacity
-        coefficients; a collapse onto one phase is ``TRIVIAL``.
+        Substitution and Newton's method on the package's fugacity coefficients,
+        with a search for the two-phase envelope if they fail. The report is
+        ``TRIVIAL`` or ``INFEASIBLE`` where no bubble point exists.
         """
-        return self._saturation_pressure(t, x, bubble=True)
+        return self._saturation(t, x, bubble=True)
 
     def bubble_pressure(self, t: ArrayLike, x: Array) -> SaturationResult:
         """Bubble pressure and incipient vapor ``(P, y)``; NaN on failure."""
@@ -664,47 +927,17 @@ class _PackageBase:
         return nan_unless_converged(solved.value, solved.report)
 
     def dew_pressure_with_info(self, t: ArrayLike, y: Array) -> SaturationSolveResult:
-        """Dew pressure and incipient liquid at fixed ``T``, ``y``, with a report."""
-        return self._saturation_pressure(t, y, bubble=False)
+        """Dew pressure and incipient liquid at fixed ``T``, ``y``, with a report.
+
+        Above the critical temperature, a mixture can have two dew pressures.
+        This is the lower one.
+        """
+        return self._saturation(t, y, bubble=False)
 
     def dew_pressure(self, t: ArrayLike, y: Array) -> SaturationResult:
         """Dew pressure and incipient liquid ``(P, x)``; NaN on failure."""
         solved = self.dew_pressure_with_info(t, y)
         return nan_unless_converged(solved.value, solved.report)
-
-    # -- saturation temperatures (pressure inversion on a scanned bracket) --- #
-    def _saturation_temperature(
-        self,
-        p: ArrayLike,
-        fixed: Array,
-        t_min: ArrayLike | None,
-        t_max: ArrayLike | None,
-        *,
-        bubble: bool,
-    ) -> SaturationSolveResult:
-        fixed = jnp.asarray(fixed, dtype=float)
-        lo, hi = self.saturation_bracket(fixed)
-        lo = lo if t_min is None else jnp.asarray(t_min, dtype=float)
-        hi = hi if t_max is None else jnp.asarray(t_max, dtype=float)
-        differentiable = _is_pytree(self)
-
-        def residual(t: Array, params: Any) -> Array:
-            pkg, p_, fixed_ = params if differentiable else (self, *params)
-            point = pkg.bubble_pressure(t, fixed_) if bubble else pkg.dew_pressure(t, fixed_)
-            # NaN wherever no saturation point exists; the bracket scan skips it.
-            return jnp.log(point.value) - jnp.log(p_)
-
-        p_arr = jnp.asarray(p, dtype=float)
-        params = (self, p_arr, fixed) if differentiable else (p_arr, fixed)
-        solved = scanned_root_with_info(residual, params, lo, hi, 1e-9, 200)
-        at_root = (
-            self.bubble_pressure_with_info(solved.value, fixed)
-            if bubble
-            else self.dew_pressure_with_info(solved.value, fixed)
-        )
-        report = with_status(solved.report, ~at_root.report.converged, at_root.report.status)
-        value = SaturationResult(solved.value, at_root.value.composition)
-        return SaturationSolveResult(gate_tree(value, report.converged), report)
 
     def bubble_temperature_with_info(
         self,
@@ -716,12 +949,12 @@ class _PackageBase:
     ) -> SaturationSolveResult:
         """Bubble temperature and incipient vapor at fixed ``P``, ``x``, with a report.
 
-        Inverts `bubble_pressure` on ``[t_min, t_max]`` (by default
-        `saturation_bracket`), scanning for the first finite sign change, so a
-        bracket that only partly admits a bubble point still works and one that
-        admits none is reported rather than returning an endpoint.
+        Solved like `bubble_pressure_with_info`, with the temperature as the
+        unknown. It's confined to ``[t_min, t_max]`` (by default
+        `saturation_bracket`), and a bracket without a bubble point is reported
+        rather than returning an end of it.
         """
-        return self._saturation_temperature(p, x, t_min, t_max, bubble=True)
+        return self._saturation(p, x, self._bracket(x, t_min, t_max), bubble=True)
 
     def bubble_temperature(
         self,
@@ -744,7 +977,7 @@ class _PackageBase:
         t_max: ArrayLike | None = None,
     ) -> SaturationSolveResult:
         """Dew temperature and incipient liquid at fixed ``P``, ``y``, with a report."""
-        return self._saturation_temperature(p, y, t_min, t_max, bubble=False)
+        return self._saturation(p, y, self._bracket(y, t_min, t_max), bubble=False)
 
     def dew_temperature(
         self,
@@ -759,37 +992,87 @@ class _PackageBase:
         return nan_unless_converged(solved.value, solved.report)
 
     # -- derived: two-phase-aware bulk properties -------------------------- #
-    def _blend(self, t: ArrayLike, p: ArrayLike, z: Array, prop: str) -> Array:
-        """Bulk molar property of feed ``z``: ``(1 - beta) M^L(x) + beta M^V(y)``.
-
-        The blend is evaluated with a `jax.lax.switch` on the phase regime so a
-        single-phase feed differentiates *only* the phase that exists. Naively
-        multiplying an absent phase by zero would still propagate the ``NaN``
-        gradient of a cubic root that doesn't exist in that region. A failed
-        flash (NaN phase fraction) gives a NaN property.
-        """
-        beta = _phase_classification(self, t, p, z).beta
-        fn = getattr(self, prop)
-
-        def liquid(_: None) -> Array:
-            return fn(t, p, z, phase="liquid")
-
-        def vapor(_: None) -> Array:
-            return fn(t, p, z, phase="vapor")
-
-        def both(_: None) -> Array:
-            # Differentiate the equilibrium split only when both phases exist.
-            # A single-phase K iteration can have a singular adjoint even though
-            # its bulk property is a regular single-phase EOS evaluation.
-            r = self.flash_pt(t, p, z)
-            return (1.0 - r.beta) * fn(t, p, r.x, phase="liquid") + r.beta * fn(
-                t, p, r.y, phase="vapor"
-            )
-
-        idx = jnp.where(
+    def _bulk_state(self, t: Array, p: Array, z: Array, prop: str) -> _BulkState:
+        """Flash ``z``, and blend the molar property ``prop`` of the phases, detached."""
+        solved = self.flash_pt_with_info(t, p, z)
+        flash = solved.value
+        beta = flash.beta
+        regime = jnp.where(
             beta <= _SINGLE_PHASE_EPS, 0, jnp.where(beta >= 1.0 - _SINGLE_PHASE_EPS, 2, 1)
-        ).astype(jnp.int32)
-        return lax.switch(idx, [liquid, both, vapor], None)
+        )
+        # A present phase of a single-phase state has the composition of the feed.
+        flash = flash._replace(
+            x=jnp.where(regime == 0, z, flash.x), y=jnp.where(regime == 2, z, flash.y)
+        )
+        # Normalized, as in the equations that differentiate this.
+        phases = jnp.stack([flash.x / jnp.sum(flash.x), flash.y / jnp.sum(flash.y)])
+        both = jnp.where(regime == 1, phases, z)
+        liquid, vapor = self._phases(t, p, both, _BOTH, (prop,))[1][0]
+        blend = (1.0 - beta) * liquid + beta * vapor
+        value = jnp.where(regime == 0, liquid, jnp.where(regime == 2, vapor, blend))
+        value = jnp.where(solved.report.converged, value, jnp.nan)
+        return _BulkState(
+            flash,
+            regime,
+            liquid,
+            vapor,
+            value,
+            solved.report.residual_norm,
+            solved.report.converged,
+        )
+
+    @staticmethod
+    def _split_equations(
+        theta: tuple[Any, ...], regime: Array, u: Array, known: Array, prop: str | None = None
+    ) -> tuple[Array, Array]:
+        """Equations for ``u = (beta, ln K)``, and the bulk property ``prop`` of the split.
+
+        A single-phase state keeps its ``known`` value. ``theta`` is ``(package, T, P, z)``.
+        """
+        pkg, t, p, z = theta
+        two = regime == 1
+        beta, ln_k = jnp.where(two, u[0], 0.5), jnp.where(two, u[1:], 0.0)
+        k = jnp.exp(ln_k)
+        x, y = phase_compositions(z, k, beta)
+        both = jnp.where(two, jnp.stack([x / jnp.sum(x), y / jnp.sum(y)]), z)
+        ln_phi, values = pkg._present(t, p, both, regime, () if prop is None else (prop,))
+        balance = jnp.sum(z * (k - 1.0) / (1.0 + beta * (k - 1.0)))
+        split = jnp.concatenate([balance[None], ln_k - (ln_phi[0] - ln_phi[1])])
+        # Where there's one phase, both rows hold it.
+        value = (1.0 - beta) * values[0][0] + beta * values[0][1] if values else jnp.zeros(())
+        return jnp.where(two, split, u - known), value
+
+    def _parameters(self, *values: Array) -> tuple[tuple[Any, ...], Callable[[Any], Any]]:
+        """Differentiable parameters, and a function that restores ``(package, *values)``."""
+        if _is_pytree(self):
+            return (self, *values), lambda theta: theta
+        return values, lambda theta: (self, *theta)
+
+    def _bulk_property(self, t: ArrayLike, p: ArrayLike, z: Array, prop: str) -> Array:
+        """Phase-fraction-weighted molar property of the equilibrium mixture at ``(T, P)``.
+
+        A detached flash gives the value. Its derivative, traced only when it's needed, comes
+        from one system in the split and the property. A failed flash gives a NaN property.
+        """
+        theta, restore = self._parameters(
+            jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float), jnp.asarray(z, dtype=float)
+        )
+        pkg, *point = restore(_detached(theta))
+        state = pkg._bulk_state(*point, prop)
+        known = jnp.concatenate([state.flash.beta[None], jnp.log(state.flash.k), state.value[None]])
+        detached = lax.stop_gradient((state.regime.astype(float), known))
+
+        def equations(u: Array, arguments: Any) -> Array:
+            current, (regime, known_) = arguments
+            split, value = self._split_equations(
+                restore(current), regime.astype(jnp.int32), u[:-1], known_[:-1], prop
+            )
+            return jnp.concatenate([split, (u[-1] - value)[None]])
+
+        u = implicit_solution(
+            equations, lax.stop_gradient(known), (theta, detached), jnp.asarray(True)
+        )
+        return gate_derivative(u[-1], state.solved, theta)
 
     def mixture_enthalpy(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Molar enthalpy of an equilibrium feed ``z`` at ``(T, P)`` (J/mol of feed).
@@ -798,15 +1081,15 @@ class _PackageBase:
         fraction, so the latent heat is included automatically; in a single-phase
         region it reduces to that phase's enthalpy.
         """
-        return self._blend(t, p, z, "enthalpy")
+        return self._bulk_property(t, p, z, "enthalpy")
 
     def mixture_entropy(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Molar entropy of an equilibrium feed ``z`` at ``(T, P)`` (J/mol/K of feed)."""
-        return self._blend(t, p, z, "entropy")
+        return self._bulk_property(t, p, z, "entropy")
 
     def mixture_volume(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Molar volume of an equilibrium feed ``z`` at ``(T, P)`` (m^3/mol of feed)."""
-        return self._blend(t, p, z, "volume")
+        return self._bulk_property(t, p, z, "volume")
 
     # -- derived: energy-specified flashes --------------------------------- #
     def _energy_flash(
@@ -816,104 +1099,116 @@ class _PackageBase:
         z: Array,
         prop: str,
         t_init: ArrayLike,
-        t_min: float,
-        t_max: float,
+        t_min: ArrayLike,
+        t_max: ArrayLike,
         tol: float,
         max_iter: int,
-    ) -> EnergyFlashResult:
-        """Resolve temperature and, for pure fluids, saturation quality."""
-        params = (
-            self,
+    ) -> EnergySolveResult:
+        """Find the temperature, and the split, at which ``prop`` equals ``target``.
+
+        A detached search returns the last state that it evaluated, along with that
+        state's own residuals, which grade the result. The derivative comes from one
+        system in ``(T, beta, ln K)``, or in ``T`` alone where one phase exists.
+        """
+        theta, restore = self._parameters(
             jnp.asarray(p, dtype=float),
             jnp.asarray(target, dtype=float),
-            jnp.asarray(z),
+            jnp.asarray(z, dtype=float),
         )
+        pkg, p_, target_, z_ = restore(_detached(theta))
+        t_init, t_min, t_max = lax.stop_gradient((t_init, t_min, t_max))
 
-        def residual(t: Array, th: Any) -> Array:
-            pkg, pressure, specified, composition = th
-            return getattr(pkg, "mixture_" + prop)(t, pressure, composition) - specified
+        def evaluate(t: Array) -> tuple[Array, _BulkState]:
+            state = pkg._bulk_state(t, p_, z_, prop)
+            return state.value - target_, state
 
-        # For a pure fluid this first solve only locates the phase regime. Its
-        # temperature-only residual jumps inside the saturation dome, so its
-        # failed implicit derivative must never enter the saturation branch,
-        # even with a zero reverse-mode cotangent.
-        locator_params = lax.stop_gradient(params) if self.n_components == 1 else params
-        locator_init = lax.stop_gradient(t_init) if self.n_components == 1 else t_init
-        t_star = _implicit_temperature(
-            residual, locator_params, locator_init, t_min, t_max, tol, max_iter
+        ended, state, _, count = locate_temperature(
+            evaluate, t_init, t_min, t_max, tol=tol, max_iter=max_iter
         )
+        t, state, steps = pkg._boiling_state(ended, p_, target_, z_, state, prop)
+        flash, regime, two_phase = state.flash, state.regime, state.regime == 1
+        scale = _energy_scale(target_, prop)
+        beta = flash.beta
+        closure = (1.0 - beta) * flash.x + beta * flash.y - z_
+        checks = [
+            jnp.where(two_phase, state.imbalance, 0.0),
+            (state.value - target_) / scale,
+            jnp.sum(z_) - 1.0,
+            jnp.maximum(-beta, 0.0) + jnp.maximum(beta - 1.0, 0.0),
+        ]
+        report = residual_report(
+            jnp.concatenate([closure, jnp.stack(checks)]),
+            _ENERGY_TOLERANCE,
+            iterations=count + steps,
+        )
+        # A search for a target that it can't reach stops at a limit: its own or the model's.
+        below, above = (1.0 - 1e-6) * ended, (1.0 + 1e-6) * ended
+        missed = ~report.converged & jnp.isfinite(target_)
+        at_end = (below <= t_min) | (above >= t_max)
+        report = with_status(report, missed & at_end, SolveStatus.INFEASIBLE)
+        beyond = ~(pkg.in_domain(below, p_, z_) & pkg.in_domain(above, p_, z_))
+        outside = (missed & beyond) | ~pkg.in_domain(t, p_, z_)
+        report = with_status(report, outside, SolveStatus.OUT_OF_DOMAIN)
 
-        def pt(_: None) -> EnergyFlashResult:
-            temperature = t_star
-            if self.n_components == 1:
-                temperature = _implicit_temperature(
-                    residual, params, t_star, t_min, t_max, tol, max_iter
-                )
-            classified = _phase_classification(self, temperature, p, z)
+        known = jnp.concatenate([t[None], beta[None], jnp.log(flash.k)])
+        detached = lax.stop_gradient((regime.astype(float), known))
 
-            def two_phase(_: None) -> EnergyFlashResult:
-                r = self.flash_pt(temperature, p, z)
-                return EnergyFlashResult(t=temperature, beta=r.beta, x=r.x, y=r.y, k=r.k)
+        def equations(u: Array, arguments: Any) -> Array:
+            current, (regime_, known_) = arguments
+            package, pressure, specified, feed = restore(current)
+            index = regime_.astype(jnp.int32)
+            point = (package, u[0], pressure, feed)
+            split, value = self._split_equations(point, index, u[1:], known_[1:], prop)
+            return jnp.concatenate([(value - specified)[None], split])
 
-            def single_phase(_: None) -> EnergyFlashResult:
-                # Present-phase composition is the feed composition. An absent
-                # phase's trial K iteration must not supply its derivative to
-                # an otherwise regular single-phase energy state.
-                return EnergyFlashResult(
-                    t=temperature,
-                    beta=classified.beta,
-                    x=jnp.where(classified.beta <= 0.0, z, classified.x),
-                    y=jnp.where(classified.beta >= 1.0, z, classified.y),
-                    k=classified.k,
-                )
+        u = implicit_solution(
+            equations, lax.stop_gradient(known), (theta, detached), report.converged
+        )
+        k = jnp.exp(u[2:])
+        feed = restore(theta)[-1]
+        x, y = phase_compositions(feed, k, u[1])
+        result = EnergyFlashResult(
+            t=u[0],
+            beta=u[1],
+            x=jnp.where(two_phase, x, jnp.where(regime == 0, feed, lax.stop_gradient(flash.x))),
+            y=jnp.where(two_phase, y, jnp.where(regime == 2, feed, lax.stop_gradient(flash.y))),
+            k=k,
+        )
+        return EnergySolveResult(gate_tree(result, report.converged, theta), report)
 
-            return lax.cond(
-                (classified.beta > 0.0) & (classified.beta < 1.0), two_phase, single_phase, None
-            )
+    def _boiling_state(
+        self, t: Array, p: Array, target: Array, z: Array, state: _BulkState, prop: str
+    ) -> tuple[Array, _BulkState, Array]:
+        """Finish an energy flash that stopped inside or beside a narrow boiling range.
 
-        if self.n_components != 1:
-            return pt(None)
+        The lever rule between the phases gives the vapor fraction. The better of the two
+        states is returned, because a single phase can meet the target too. The last result
+        is the number of steps.
+        """
+        scale = _energy_scale(target, prop)
 
-        # A temperature-only PH/PS solve encounters a jump at pure-fluid
-        # saturation. Its temperature locates the jump, but its PT flash cannot
-        # determine the phase amounts. Close fugacity and energy together there.
-        seed_t = lax.stop_gradient(t_star)
-        fn = getattr(self, prop)
-        ml = fn(seed_t, p, z, phase="liquid")
-        mv = fn(seed_t, p, z, phase="vapor")
-        gap = mv - ml
-        beta = (target - ml) / jnp.where(jnp.abs(gap) > 1e-12, gap, 1.0)
-        inside = (gap > 1e-6) & (beta > 1e-8) & (beta < 1.0 - 1e-8)
+        def lever(beta: Array, values: Array) -> tuple[Array, Array]:
+            liquid, vapor = values
+            value = (1.0 - beta) * liquid + beta * vapor
+            following = jnp.clip((target - liquid) / (vapor - liquid), 0.0, 1.0)
+            return following, jnp.abs(value - target) / scale
 
-        def saturated(_: None) -> EnergyFlashResult:
-            def equations(u: Array, th: Any) -> Array:
-                pkg, pressure, specified, composition = th
-                temperature, quality = u
-                phase_property = getattr(pkg, prop)
-                liquid = phase_property(temperature, pressure, composition, phase="liquid")
-                vapor = phase_property(temperature, pressure, composition, phase="vapor")
-                fugacity = pkg.ln_phi(
-                    temperature, pressure, composition, phase="liquid"
-                ) - pkg.ln_phi(temperature, pressure, composition, phase="vapor")
-                energy = ((1 - quality) * liquid + quality * vapor - specified) / jnp.maximum(
-                    jnp.abs(specified), 1.0
-                )
-                return jnp.array([fugacity[0], energy])
-
-            result = newton_system_with_info(
-                equations,
-                jnp.array([seed_t, beta]),
-                params,
-                tol=1e-10,
-                max_iter=max_iter,
-                scale=jnp.array([300.0, 1.0]),
-                lower=jnp.array([t_min, 0.0]),
-                upper=jnp.array([t_max, 1.0]),
-            )
-            state = jnp.where(result.report.converged, result.value, jnp.nan)
-            return EnergyFlashResult(t=state[0], beta=state[1], x=z, y=z, k=jnp.ones_like(z))
-
-        return lax.cond(lax.stop_gradient(inside), saturated, pt, None)
+        two_phase = state.regime == 1
+        missed = jnp.abs(state.value - target) / scale
+        missed = jnp.where(two_phase, jnp.maximum(missed, state.imbalance), missed)
+        start = (
+            t,
+            jnp.where(two_phase, state.flash.beta, 0.5),
+            jnp.where(two_phase, jnp.log(state.flash.k), 0.0),
+        )
+        t_boil, split, (liquid, vapor), error, steps = _boil(self, p, z, start, prop, lever, missed)
+        value = (1.0 - split.beta) * liquid + split.beta * vapor
+        boiling = _BulkState(
+            split, jnp.ones_like(state.regime), liquid, vapor, value, error, state.solved
+        )
+        better = error < jnp.where(jnp.isfinite(missed), missed, jnp.inf)
+        chosen = jax.tree_util.tree_map(lambda a, b: jnp.where(better, a, b), boiling, state)
+        return jnp.where(better, t_boil, t), chosen, steps
 
     def flash_ph_with_info(
         self,
@@ -935,8 +1230,7 @@ class _PackageBase:
         package's own parameters. The report independently verifies energy,
         material, and equilibrium closure of the returned state.
         """
-        result = self._energy_flash(p, h, z, "enthalpy", t_init, t_min, t_max, tol, max_iter)
-        return EnergySolveResult(result, energy_flash_report(self, result, p, h, z))
+        return self._energy_flash(p, h, z, "enthalpy", t_init, t_min, t_max, tol, max_iter)
 
     def flash_ph(self, p: ArrayLike, h: ArrayLike, z: Array, **options: Any) -> EnergyFlashResult:
         """Isenthalpic flash; NaN when `flash_ph_with_info` reports failure."""
@@ -960,8 +1254,7 @@ class _PackageBase:
         The backbone of isentropic compressor and turbine models; same solver,
         differentiability, and independent verification as `flash_ph_with_info`.
         """
-        result = self._energy_flash(p, s, z, "entropy", t_init, t_min, t_max, tol, max_iter)
-        return EnergySolveResult(result, energy_flash_report(self, result, p, s, z, prop="entropy"))
+        return self._energy_flash(p, s, z, "entropy", t_init, t_min, t_max, tol, max_iter)
 
     def flash_ps(self, p: ArrayLike, s: ArrayLike, z: Array, **options: Any) -> EnergyFlashResult:
         """Isentropic flash; NaN when `flash_ps_with_info` reports failure."""
@@ -984,7 +1277,9 @@ class _PackageBase:
         Solves ``V(T, P, z) = v`` for ``ln P`` on ``[p_min, p_max]`` (the bulk
         molar volume decreases monotonically with pressure), the specification a
         fixed-volume vessel or a receiver imposes. Returns ``(P, flash)``, NaN
-        when no pressure in the bracket reproduces ``v``.
+        when no pressure in the bracket reproduces ``v``, or when every high one
+        does. The liquid of an activity model is incompressible, so its volume
+        doesn't say what its pressure is.
         """
         params = (self, jnp.asarray(t, dtype=float), jnp.asarray(v, dtype=float), jnp.asarray(z))
 
@@ -1000,12 +1295,24 @@ class _PackageBase:
             tol,
             max_iter,
         )
-        p_star = nan_unless_converged(jnp.exp(solved.value), solved.report)
-        return p_star, self.flash_pt(t, p_star, z)
+        found = with_status(
+            solved.report,
+            solved.value >= jnp.log(jnp.asarray(p_max)) - 1e-9,
+            SolveStatus.INFEASIBLE,
+        )
+        p_star = nan_unless_converged(jnp.exp(solved.value), found)
+        flash = self.flash_pt(t, p_star, z)
+        # Any higher pressure gives an incompressible liquid the same volume.
+        now, compressed = (self.volume(t, p, z, phase="liquid") for p in (p_star, 1.01 * p_star))
+        rigid = (flash.beta <= 1e-8) & (jnp.abs(now - compressed) <= 1e-13 * now)
+        fixed = with_status(found, rigid, SolveStatus.INFEASIBLE)
+        return nan_unless_converged((p_star, flash), fixed)
 
 
 for _name in _COMPILED_METHODS:
     setattr(_PackageBase, _name, _compiled(_PackageBase.__dict__[_name]))
+for _name in _PHASE_METHODS:
+    setattr(_PackageBase, _name, _sized(_PackageBase.__dict__[_name]))
 
 
 # --------------------------------------------------------------------------- #
@@ -1021,7 +1328,8 @@ class CubicPackage(_PackageBase):
         tc: Critical temperatures (K).
         pc: Critical pressures (Pa).
         omega: Acentric factors.
-        cp: Ideal-gas heat-capacity coefficient arrays ``(a, b, c, d, e)``.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
         kij: Binary interaction matrix (``None`` means zeros).
         eos: Cubic equation of state (static; default Peng-Robinson).
         component_names: Component names, in the order of the arrays.
@@ -1031,7 +1339,7 @@ class CubicPackage(_PackageBase):
     tc: Array
     pc: Array
     omega: Array
-    cp: CpCoeffs
+    cp: CpCoeffs | None
     kij: Array | None = None
     eos: CubicEOS = PR
 
@@ -1053,17 +1361,31 @@ class CubicPackage(_PackageBase):
             self.component_names,
         )
 
-    def ln_phi(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
-        """Log fugacity coefficients from the cubic EOS."""
-        ln_phi, _ = ln_phi_mixture(
+    def fugacity_and_z(
+        self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str
+    ) -> tuple[Array, Array]:
+        """``ln phi`` and ``Z`` on the requested cubic root."""
+        return ln_phi_mixture(
             self.eos, t, p, x, self.tc, self.pc, self.omega, phase=phase, kij=self.kij
         )
-        return ln_phi
+
+    def ln_phi(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
+        """Log fugacity coefficients from the cubic EOS."""
+        return self.fugacity_and_z(t, p, x, phase=phase)[0]
+
+    _one_model = True
+
+    def _state(
+        self, t: Array, p: Array, x: Array, phase: Any, props: tuple[str, ...]
+    ) -> tuple[Array, tuple[Array, ...]]:
+        ln_phi, z = self.fugacity_and_z(t, p, x, phase=phase)
+        return ln_phi, tuple(
+            z if prop == "z" else getattr(self, prop)(t, p, x, phase=phase) for prop in props
+        )
 
     def enthalpy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas enthalpy plus the cubic residual enthalpy (J/mol)."""
-        a, b, c, d, e = self.cp
-        h_ig = enthalpy_ig_mixture(t, x, a, b, c, d, e)
+        h_ig = enthalpy_ig_mixture(t, x, *_heat_capacity(self))
         res = residual_properties(
             self.eos, t, p, x, self.tc, self.pc, self.omega, phase=phase, kij=self.kij
         )
@@ -1071,8 +1393,7 @@ class CubicPackage(_PackageBase):
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas entropy (with mixing) plus the cubic residual entropy (J/mol/K)."""
-        a, b, c, d, e = self.cp
-        s_ig = entropy_ig_mixture(t, p, x, a, b, c, d, e)
+        s_ig = entropy_ig_mixture(t, p, x, *_heat_capacity(self))
         res = residual_properties(
             self.eos, t, p, x, self.tc, self.pc, self.omega, phase=phase, kij=self.kij
         )
@@ -1099,18 +1420,6 @@ class CubicPackage(_PackageBase):
             kij=self.kij,
             tol=tol,
             max_iter=max_iter,
-        )
-
-    def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
-        """Bubble pressure and incipient vapor at fixed ``T``, ``x``, with a report."""
-        return bubble_pressure_eos_with_info(
-            self.eos, t, x, self.tc, self.pc, self.omega, kij=self.kij
-        )
-
-    def dew_pressure_with_info(self, t: ArrayLike, y: Array) -> SaturationSolveResult:
-        """Dew pressure and incipient liquid at fixed ``T``, ``y``, with a report."""
-        return dew_pressure_eos_with_info(
-            self.eos, t, y, self.tc, self.pc, self.omega, kij=self.kij
         )
 
 
@@ -1150,30 +1459,26 @@ def excess_enthalpy(activity: ActivityModel, x: Array, t: ArrayLike) -> Array:
     """
     t_arr = jnp.asarray(t, dtype=float)
     x = jnp.asarray(x)
-    dg_dt = jax.grad(lambda tt: _excess_gibbs_over_rt(activity, x, tt))(t_arr)
+    along = jnp.ones_like(t_arr)
+    _, dg_dt = jax.jvp(lambda tt: _excess_gibbs_over_rt(activity, x, tt), (t_arr,), (along,))
     return -R * t_arr**2 * dg_dt
 
 
 def excess_entropy(activity: ActivityModel, x: Array, t: ArrayLike) -> Array:
-    """Excess entropy ``s^E = (h^E - g^E) / T`` (J/mol/K)."""
+    """Excess entropy ``s^E = (h^E - g^E) / T`` (J/mol/K).
+
+    Args:
+        activity: Liquid activity model.
+        x: Mole fractions, shape ``(n,)``.
+        t: Temperature (K).
+
+    Returns:
+        Entropy (J/mol/K).
+    """
     t_arr = jnp.asarray(t, dtype=float)
     x = jnp.asarray(x)
     g_e = R * t_arr * _excess_gibbs_over_rt(activity, x, t_arr)
     return (excess_enthalpy(activity, x, t_arr) - g_e) / t_arr
-
-
-def _pure_saturated_liquid_residuals(
-    eos: CubicEOS, t: Array, psat: Array, tc: Array, pc: Array, omega: Array
-) -> tuple[Array, Array]:
-    """Per-component residual ``(h, s)`` of each *pure* saturated liquid from the EOS."""
-
-    def one(ps: Array, a: Array, b: Array, c: Array) -> tuple[Array, Array]:
-        res = residual_properties(
-            eos, t, ps, jnp.ones(1), a[None], b[None], c[None], phase="liquid"
-        )
-        return res.enthalpy, res.entropy
-
-    return jax.vmap(one)(psat, tc, pc, omega)
 
 
 @dataclass(frozen=True)
@@ -1187,14 +1492,17 @@ class GammaPhiPackage(_PackageBase):
 
         h^L(T, P, x) = sum_i x_i h_i^{L,pure}(T, P) + h^E(T, x)
 
-    with each pure-liquid enthalpy taken from the cubic EOS at that component's
-    saturation point (plus the small ``v_i^L (P - Psat_i)`` pressure term that
-    partners the Poynting factor) and the excess enthalpy from `excess_enthalpy`
-    (autodiff Gibbs-Helmholtz on the activity model). The liquid entropy follows
-    the same construction with the ideal entropy of mixing and ``s^E``.
+    where the pure liquid follows from its reference fugacity by the Gibbs-Helmholtz
+    relation, ``h_i^{L,pure} = h_i^ig - R T**2 d(ln f_i^{0,L})/dT``, and the excess
+    enthalpy from the activity model by the same relation (`excess_enthalpy`). The
+    entropy is built the same way, so the fugacities, enthalpies, and entropies always
+    agree. With an ideal vapor, the heat of vaporization is then the Clapeyron value
+    ``R T**2 d(ln Psat)/dT``, which is a few percent high at 1 atm because a real
+    vapor takes up less space.
 
-    The saturation-based reference exists only below each component's critical
-    temperature: a state with a present supercritical component is out of the
+    ``Psat`` is a measured vapor pressure (`fugacio.thermo.vapor_pressure`), as in the
+    data that activity-model parameters are fitted to. It exists only below each
+    component's critical temperature: a state with a present supercritical component is out of the
     package's domain (every checked calculation reports ``OUT_OF_DOMAIN``).
 
     Attributes:
@@ -1202,7 +1510,9 @@ class GammaPhiPackage(_PackageBase):
         tc: Critical temperatures (K).
         pc: Critical pressures (Pa).
         omega: Acentric factors.
-        cp: Ideal-gas heat-capacity coefficient arrays ``(a, b, c, d, e)``.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
+        vapor_pressure: Vapor pressures of the components.
         kij: Binary interaction matrix for an EOS vapor (``None`` means zeros).
         eos: Cubic EOS used for the saturation reference and, if selected, the vapor.
         vapor: ``"ideal"`` (phi^V = 1) or ``"eos"`` (static).
@@ -1216,7 +1526,8 @@ class GammaPhiPackage(_PackageBase):
     tc: Array
     pc: Array
     omega: Array
-    cp: CpCoeffs
+    cp: CpCoeffs | None
+    vapor_pressure: VaporPressure
     kij: Array | None = None
     eos: CubicEOS = PR
     vapor: str = "ideal"
@@ -1245,61 +1556,110 @@ class GammaPhiPackage(_PackageBase):
             self.kij is not None,
         )
 
-    def _psat(self, t: ArrayLike) -> Array:
-        """Finite saturation pressures (extrapolated for supercritical components)."""
-        return saturation_pressures_with_info(self.eos, t, self.tc, self.pc, self.omega)[0]
-
-    def _liquid_reference(self, t: ArrayLike, p: ArrayLike) -> Array:
-        """Composition-independent ``ln f^{0,L} - ln P`` of the liquid branch."""
-        f_ref, _ = liquid_reference_fugacity(
-            self.eos,
+    def _ln_reference(self, t: ArrayLike, p: ArrayLike) -> Array:
+        """``ln f_i^{0,L}(T, P)`` of the pure liquids."""
+        return ln_liquid_reference_fugacity(
+            self.vapor_pressure,
             t,
             p,
-            self.tc,
-            self.pc,
             self.omega,
+            eos=self.eos,
             poynting=self.poynting,
             phi_saturation=self.phi_saturation,
         )
-        return jnp.log(f_ref) - jnp.log(jnp.asarray(p))
+
+    def _vapor_pressure(self, t: ArrayLike, p: ArrayLike, y: Array) -> Array:
+        """The pressure at which the cubic equation still has a vapor; ``p`` if it has one."""
+        return vapor_pressure_limit(
+            self.eos,
+            t,
+            p,
+            y,
+            self.tc,
+            self.pc,
+            self.omega,
+            self.kij,
+            self.vapor_pressure.condensable,
+        )
+
+    def _liquid_reference(self, t: ArrayLike, p: ArrayLike) -> Array:
+        """Composition-independent ``ln f^{0,L} - ln P`` of the liquid branch."""
+        return self._ln_reference(t, p) - jnp.log(jnp.asarray(p))
 
     def in_domain(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
-        """Every present component must have a saturation reference at ``T``."""
-        return reference_domain(t, z, self.tc, self.eos, self.pc, self.omega)
+        """Every present component must have a vapor pressure at ``T``."""
+        return reference_domain(t, z, self.vapor_pressure)
+
+    def saturation_bracket(self, composition: Array) -> tuple[Array, Array]:
+        """Temperatures between which every present component has a vapor pressure."""
+        return reference_temperature_bracket(self.vapor_pressure, composition)
 
     def ln_phi(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Effective ``ln phi``: ``ln gamma + ln f^{0,L} - ln P`` (liquid) or the vapor model."""
         x = jnp.asarray(x)
-        if phase == "liquid":
+        if not is_vapor(phase):
             return self.activity.ln_gamma(x, t) + self._liquid_reference(t, p)
         if self.vapor == "ideal":
             return jnp.zeros_like(x)
         ln_phi, _ = ln_phi_mixture(
-            self.eos, t, p, x, self.tc, self.pc, self.omega, phase="vapor", kij=self.kij
+            self.eos,
+            t,
+            self._vapor_pressure(t, p, x),
+            x,
+            self.tc,
+            self.pc,
+            self.omega,
+            phase="vapor",
+            kij=self.kij,
         )
         return ln_phi
 
     def ln_phi_function(self, t: ArrayLike, p: ArrayLike, *, phase: str) -> LnPhiFn:
         """Liquid trials reuse one reference fugacity; only ``ln gamma`` varies."""
-        if phase != "liquid":
+        if is_vapor(phase):
             return super().ln_phi_function(t, p, phase=phase)
         reference = self._liquid_reference(t, p)
         return lambda w: self.activity.ln_gamma(w, t) + reference
 
+    def _state(
+        self, t: Array, p: Array, x: Array, phase: Any, props: tuple[str, ...]
+    ) -> tuple[Array, tuple[Array, ...]]:
+        energies = tuple(prop for prop in props if prop != "z")
+        if phase == "vapor" or not energies:
+            return super()._state(t, p, x, phase, props)
+
+        def ln_activity(t: Array) -> Array:
+            return self.activity.ln_gamma(x, t) + self._ln_reference(t, p)
+
+        # One derivative gives the enthalpy, the entropy, and the fugacity.
+        ln_f, slope = jax.jvp(ln_activity, (t,), (jnp.ones_like(t),))
+        cp = _heat_capacity(self)
+
+        def value(prop: str) -> Array:
+            if prop == "enthalpy":
+                return x @ (enthalpy_ig(t, *cp) - R * t**2 * slope)
+            if prop == "entropy":
+                pure = entropy_ig(t, P_REF, *cp) - R * (ln_f - jnp.log(P_REF) + t * slope)
+                mixing = jnp.where(x > 0.0, x * jnp.log(jnp.where(x > 0.0, x, 1.0)), 0.0)
+                return x @ pure - R * jnp.sum(mixing)
+            volume = self.volume(t, p, x, phase="liquid")
+            return volume if prop == "volume" else p * volume / (R * t)
+
+        return ln_f - jnp.log(p), tuple(value(prop) for prop in props)
+
     def enthalpy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Liquid: pure saturated-liquid enthalpies plus ``h^E``; vapor: ideal gas (+ EOS)."""
-        a, b, c, d, e = self.cp
         t_arr = jnp.asarray(t, dtype=float)
         x = jnp.asarray(x)
-        if phase == "vapor":
-            h = enthalpy_ig_mixture(t_arr, x, a, b, c, d, e)
+        if is_vapor(phase):
+            h = enthalpy_ig_mixture(t_arr, x, *_heat_capacity(self))
             if self.vapor == "eos":
                 h = (
                     h
                     + residual_properties(
                         self.eos,
                         t_arr,
-                        p,
+                        self._vapor_pressure(t_arr, p, x),
                         x,
                         self.tc,
                         self.pc,
@@ -1309,28 +1669,21 @@ class GammaPhiPackage(_PackageBase):
                     ).enthalpy
                 )
             return h
-        psat = self._psat(t_arr)
-        h_res, _ = _pure_saturated_liquid_residuals(
-            self.eos, t_arr, psat, self.tc, self.pc, self.omega
-        )
-        v_l = pure_liquid_volumes(self.eos, t_arr, psat, self.tc, self.pc, self.omega)
-        h_pure = enthalpy_ig(t_arr, a, b, c, d, e) + h_res + v_l * (jnp.asarray(p) - psat)
-        return jnp.sum(x * h_pure) + excess_enthalpy(self.activity, x, t_arr)
+        return self._state(t_arr, jnp.asarray(p, dtype=float), x, "liquid", ("enthalpy",))[1][0]
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Liquid: saturated-liquid entropies, ideal mixing, ``s^E``; vapor: ideal gas (+ EOS)."""
-        a, b, c, d, e = self.cp
         t_arr = jnp.asarray(t, dtype=float)
         x = jnp.asarray(x)
-        if phase == "vapor":
-            s = entropy_ig_mixture(t_arr, p, x, a, b, c, d, e)
+        if is_vapor(phase):
+            s = entropy_ig_mixture(t_arr, p, x, *_heat_capacity(self))
             if self.vapor == "eos":
                 s = (
                     s
                     + residual_properties(
                         self.eos,
                         t_arr,
-                        p,
+                        self._vapor_pressure(t_arr, p, x),
                         x,
                         self.tc,
                         self.pc,
@@ -1340,27 +1693,23 @@ class GammaPhiPackage(_PackageBase):
                     ).entropy
                 )
             return s
-        psat = self._psat(t_arr)
-        _, s_res = _pure_saturated_liquid_residuals(
-            self.eos, t_arr, psat, self.tc, self.pc, self.omega
-        )
-        s_pure = entropy_ig(t_arr, psat, a, b, c, d, e) + s_res
-        x_ln_x = jnp.where(x > 0.0, x * jnp.log(jnp.where(x > 0.0, x, 1.0)), 0.0)
-        return jnp.sum(x * s_pure) - R * jnp.sum(x_ln_x) + excess_entropy(self.activity, x, t_arr)
+        return self._state(t_arr, jnp.asarray(p, dtype=float), x, "liquid", ("entropy",))[1][0]
 
     def volume(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Liquid: mole-fraction sum of pure saturated-liquid volumes; vapor: ideal gas or EOS."""
         x = jnp.asarray(x)
         t_arr = jnp.asarray(t, dtype=float)
-        if phase == "liquid":
-            psat = self._psat(t_arr)
+        if not is_vapor(phase):
+            psat = self.vapor_pressure.reference_pressure(t_arr)
             v_l = pure_liquid_volumes(self.eos, t_arr, psat, self.tc, self.pc, self.omega)
-            return jnp.sum(x * v_l)
+            return jnp.sum(x * self.vapor_pressure.liquid_volumes(v_l))
         if self.vapor == "ideal":
             return R * t_arr / jnp.asarray(p, dtype=float)
-        return molar_volume(
-            self.eos, t_arr, p, x, self.tc, self.pc, self.omega, phase="vapor", kij=self.kij
+        limit = self._vapor_pressure(t_arr, p, x)
+        volume = molar_volume(
+            self.eos, t_arr, limit, x, self.tc, self.pc, self.omega, phase="vapor", kij=self.kij
         )
+        return volume * limit / jnp.asarray(p, dtype=float)
 
     def _kw(self) -> dict[str, Any]:
         return {
@@ -1369,6 +1718,7 @@ class GammaPhiPackage(_PackageBase):
             "vapor": self.vapor,
             "poynting": self.poynting,
             "phi_saturation": self.phi_saturation,
+            "vapor_pressure": self.vapor_pressure,
         }
 
     def flash_pt_with_info(
@@ -1391,7 +1741,7 @@ class GammaPhiPackage(_PackageBase):
     def k_seed(self, t: ArrayLike, p: ArrayLike, x: Array) -> Array:
         """``gamma_i(x) Psat_i / P``: the modified Raoult K-values (ideal vapor)."""
         gamma = jnp.exp(self.activity.ln_gamma(x, t))
-        return gamma * self._psat(t) / jnp.asarray(p, dtype=float)
+        return gamma * self.vapor_pressure.pressure(t) / jnp.asarray(p, dtype=float)
 
     def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
         """Bubble pressure and incipient vapor at fixed ``T``, ``x``, with a report."""
@@ -1450,7 +1800,7 @@ class GammaPhiPackage(_PackageBase):
 
 jax.tree_util.register_dataclass(
     GammaPhiPackage,
-    data_fields=["activity", "tc", "pc", "omega", "cp", "kij"],
+    data_fields=["activity", "tc", "pc", "omega", "cp", "vapor_pressure", "kij"],
     meta_fields=["eos", "vapor", "poynting", "phi_saturation", "component_names", "evidence"],
 )
 
@@ -1473,7 +1823,8 @@ class SAFTPackage(_PackageBase):
         tc: Critical temperatures (K), used to seed the flash K-values.
         pc: Critical pressures (Pa), used to seed the flash K-values.
         omega: Acentric factors, used to seed the flash K-values.
-        cp: Ideal-gas heat-capacity coefficient arrays ``(a, b, c, d, e)``.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
         component_names: Component names, in the order of the arrays.
         evidence: Where the parameters come from and the range they cover.
     """
@@ -1482,7 +1833,7 @@ class SAFTPackage(_PackageBase):
     tc: Array
     pc: Array
     omega: Array
-    cp: CpCoeffs
+    cp: CpCoeffs | None
 
     component_names: tuple[str, ...] = ()
     evidence: PackageEvidence = field(default_factory=PackageEvidence)
@@ -1496,25 +1847,52 @@ class SAFTPackage(_PackageBase):
         """Class and component count."""
         return ("SAFTPackage", self.n_components, self.component_names)
 
+    _one_model = True
+
+    def _branch(self, t: ArrayLike, p: ArrayLike, x: Array, phase: str | Array) -> PhaseState:
+        vapor = is_vapor(phase) if isinstance(phase, str) else phase
+        return phase_state(self.params, t, p, x, vapor=vapor)
+
+    def _state(
+        self, t: Array, p: Array, x: Array, phase: Any, props: tuple[str, ...]
+    ) -> tuple[Array, tuple[Array, ...]]:
+        state = self._branch(t, p, x, phase)
+
+        def value(prop: str) -> Array:
+            if prop == "z":
+                return state.z
+            if prop == "volume":
+                return 1.0 / state.rho
+            if prop == "enthalpy":
+                return enthalpy_ig_mixture(t, x, *_heat_capacity(self)) + state.enthalpy
+            return entropy_ig_mixture(t, p, x, *_heat_capacity(self)) + state.entropy
+
+        return state.ln_phi, tuple(value(prop) for prop in props)
+
     def ln_phi(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Log fugacity coefficients on the PC-SAFT density branch ``phase``."""
-        return _saft_ln_phi(self.params, t, p, x, phase=phase)
+        return self._branch(t, p, x, phase).ln_phi
+
+    def fugacity_and_z(
+        self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str
+    ) -> tuple[Array, Array]:
+        """``ln phi`` and ``Z`` from one density solve."""
+        state = self._branch(t, p, x, phase)
+        return state.ln_phi, state.z
 
     def enthalpy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas enthalpy plus the PC-SAFT residual enthalpy (J/mol)."""
-        a, b, c, d, e = self.cp
-        h_ig = enthalpy_ig_mixture(t, x, a, b, c, d, e)
-        return h_ig + _saft_residual(self.params, t, p, x, phase=phase).enthalpy
+        h_ig = enthalpy_ig_mixture(t, x, *_heat_capacity(self))
+        return h_ig + self._branch(t, p, x, phase).enthalpy
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Ideal-gas entropy (with mixing) plus the PC-SAFT residual entropy (J/mol/K)."""
-        a, b, c, d, e = self.cp
-        s_ig = entropy_ig_mixture(t, p, x, a, b, c, d, e)
-        return s_ig + _saft_residual(self.params, t, p, x, phase=phase).entropy
+        s_ig = entropy_ig_mixture(t, p, x, *_heat_capacity(self))
+        return s_ig + self._branch(t, p, x, phase).entropy
 
     def volume(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Molar volume ``1 / rho`` on the requested density branch (m^3/mol)."""
-        return 1.0 / _saft_density(self.params, t, p, x, phase=phase)
+        return 1.0 / self._branch(t, p, x, phase).rho
 
     def flash_pt_with_info(
         self, t: ArrayLike, p: ArrayLike, z: Array, *, tol: float = 1e-12, max_iter: int = 300
@@ -1523,14 +1901,6 @@ class SAFTPackage(_PackageBase):
         return flash_pt_saft_with_info(
             self.params, t, p, z, self.tc, self.pc, self.omega, tol=tol, max_iter=max_iter
         )
-
-    def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
-        """Bubble pressure and incipient vapor at fixed ``T``, ``x``, with a report."""
-        return bubble_pressure_saft_with_info(self.params, t, x, self.tc, self.pc, self.omega)
-
-    def dew_pressure_with_info(self, t: ArrayLike, y: Array) -> SaturationSolveResult:
-        """Dew pressure and incipient liquid at fixed ``T``, ``y``, with a report."""
-        return dew_pressure_saft_with_info(self.params, t, y, self.tc, self.pc, self.omega)
 
 
 jax.tree_util.register_dataclass(
@@ -1580,25 +1950,32 @@ class HelmholtzPackage(_PackageBase):
         """Class and fluid name."""
         return ("HelmholtzPackage", self.fluid.name, self.component_names)
 
-    def _branch(self, phase: str) -> str:
-        return "liquid" if phase == "liquid" else "vapor"
+    def _density(self, t: ArrayLike, p: ArrayLike, phase: str) -> Array:
+        """Molar density of a phase, or for ``"auto"`` of the stable one; NaN if there's none."""
+        t, p = jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float)
+        if phase != "auto":
+            phase = "vapor" if is_vapor(phase) else "liquid"
+        rho, ok = density_tp(self.fluid, t, p, phase)
+        return gate_derivative(jnp.where(ok, rho, jnp.nan), ok, (self.fluid, t, p))
+
+    def _property(self, name: str, t: ArrayLike, p: ArrayLike, phase: str) -> Array:
+        return getattr(phase_properties(self.fluid, self._density(t, p, phase), t), name)
 
     def ln_phi(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Pure-fluid ``ln phi`` on the requested density branch, as a length-1 vector."""
-        st = state_tp(self.fluid, t, p, phase=self._branch(phase))
-        return jnp.reshape(_hf_ln_phi(self.fluid, st.rho, st.t), (1,))
+        return jnp.reshape(_hf_ln_phi(self.fluid, self._density(t, p, phase), t), (1,))
 
     def enthalpy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Molar enthalpy on the requested branch (J/mol)."""
-        return state_tp(self.fluid, t, p, phase=self._branch(phase)).h
+        return self._property("h", t, p, phase)
 
     def entropy(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Molar entropy on the requested branch (J/mol/K)."""
-        return state_tp(self.fluid, t, p, phase=self._branch(phase)).s
+        return self._property("s", t, p, phase)
 
     def volume(self, t: ArrayLike, p: ArrayLike, x: Array, *, phase: str) -> Array:
         """Molar volume ``1 / rho`` on the requested branch (m^3/mol)."""
-        return 1.0 / state_tp(self.fluid, t, p, phase=self._branch(phase)).rho
+        return 1.0 / self._density(t, p, phase)
 
     def _psat(self, t: Array) -> tuple[Array, SolveReport]:
         t_sat = jnp.clip(t, self.fluid.t_triple, T_SAT_MAX_FRACTION * self.fluid.t_critical)
@@ -1607,8 +1984,7 @@ class HelmholtzPackage(_PackageBase):
 
     def in_domain(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Within the published range of the formulation."""
-        t_arr = jnp.asarray(t, dtype=float)
-        return (t_arr >= self.fluid.t_triple) & (t_arr <= self.fluid.t_max)
+        return in_published_range(self.fluid, t, p)
 
     def flash_pt_with_info(
         self, t: ArrayLike, p: ArrayLike, z: Array, *, tol: float = 1e-12, max_iter: int = 300
@@ -1627,23 +2003,29 @@ class HelmholtzPackage(_PackageBase):
         one = jnp.ones(1)
         report = residual_report(jnp.zeros(1))
         report = with_status(report, ~supercritical & ~psat_report.converged, psat_report.status)
-        report = with_status(report, ~input_report(t, p, one), SolveStatus.INVALID_INPUT)
+        report = with_status(report, ~input_report(t, p, z), SolveStatus.INVALID_INPUT)
         report = with_status(report, ~self.in_domain(t, p, one), SolveStatus.OUT_OF_DOMAIN)
         k = jnp.reshape(psat / p_arr, (1,))
-        return FlashSolveResult(FlashResult(beta=beta, x=one, y=one, k=k), report)
+        value = FlashResult(beta=beta, x=one, y=one, k=k)
+        return FlashSolveResult(gate_tree(value, report.converged, (self, t, p, z)), report)
 
     def stability(
         self, t: ArrayLike, p: ArrayLike, z: Array, *, iterations: int = 160, tol: float = 1e-7
     ) -> StabilityResult:
-        """A pure fluid is stable on its lower-Gibbs branch; the test compares the branches."""
-        g_l = self.ln_phi(t, p, jnp.ones(1), phase="liquid")[0]
-        g_v = self.ln_phi(t, p, jnp.ones(1), phase="vapor")[0]
+        """A pure fluid is stable on its lower-Gibbs branch; the test compares the branches.
+
+        The distance is that of the other branch, or infinity if only one exists.
+        """
+        g = jnp.stack([self.ln_phi(t, p, jnp.ones(1), phase=b)[0] for b in ("liquid", "vapor")])
+        exists = jnp.isfinite(g)
+        g = lax.stop_gradient(jnp.where(exists, g, jnp.inf))
+        any_exists = jnp.any(exists)
         return StabilityResult(
-            stable=jnp.asarray(True),
-            tpd=jnp.abs(g_l - g_v),
+            stable=any_exists,
+            tpd=jnp.where(jnp.all(exists), jnp.abs(g[0] - g[1]), jnp.inf),
             trial=jnp.ones(1),
-            branch=jnp.where(g_l <= g_v, 0, 1),
-            converged=jnp.isfinite(g_l) & jnp.isfinite(g_v),
+            branch=jnp.argmin(g),
+            converged=any_exists,
         )
 
     def k_seed(self, t: ArrayLike, p: ArrayLike, x: Array) -> Array:
@@ -1653,21 +2035,24 @@ class HelmholtzPackage(_PackageBase):
 
     def mixture_enthalpy(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Stable-branch molar enthalpy at ``(T, P)`` (J/mol)."""
-        return state_tp(self.fluid, t, p, phase="auto").h
+        return self._property("h", t, p, "auto")
 
     def mixture_entropy(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Stable-branch molar entropy at ``(T, P)`` (J/mol/K)."""
-        return state_tp(self.fluid, t, p, phase="auto").s
+        return self._property("s", t, p, "auto")
 
     def mixture_volume(self, t: ArrayLike, p: ArrayLike, z: Array) -> Array:
         """Stable-branch molar volume at ``(T, P)`` (m^3/mol)."""
-        return 1.0 / state_tp(self.fluid, t, p, phase="auto").rho
+        return 1.0 / self._density(t, p, "auto")
 
-    def _energy_result(self, st: Any) -> EnergyFlashResult:
-        vapor_like = st.rho < self.fluid.rho_critical
-        beta = jnp.where(st.two_phase, st.q, jnp.where(vapor_like, 1.0, 0.0))
+    def _energy_state(self, p: ArrayLike, target: ArrayLike, prop: str) -> EnergyFlashResult:
+        """The ``(P, h)`` or ``(P, s)`` state, with a NaN temperature if there is none."""
+        found = inverse_state(self.fluid, jnp.asarray(p, float), jnp.asarray(target, float), prop)
+        single = jnp.where(found.rho[0] < self.fluid.rho_critical, 1.0, 0.0)
+        beta = jnp.where(found.two_phase, found.q, single)
+        t = jnp.where(found.ok, found.t, jnp.nan)
         one = jnp.ones(1)
-        return EnergyFlashResult(t=st.t, beta=beta, x=one, y=one, k=one)
+        return EnergyFlashResult(t=t, beta=beta, x=one, y=one, k=one)
 
     def flash_ph_with_info(
         self,
@@ -1686,8 +2071,8 @@ class HelmholtzPackage(_PackageBase):
         The reference-fluid state functions initialize themselves, so the
         iteration options of the mixture packages are accepted but unused.
         """
-        result = self._energy_result(state_ph(self.fluid, p, h))
-        return EnergySolveResult(result, energy_flash_report(self, result, p, h, z))
+        result = self._energy_state(p, h, "h")
+        return _checked_energy_flash(self, result, p, h, z, "enthalpy")
 
     def flash_ps_with_info(
         self,
@@ -1702,8 +2087,8 @@ class HelmholtzPackage(_PackageBase):
         max_iter: int = 100,
     ) -> EnergySolveResult:
         """Steam-table ``(P, s)`` state, with an independent verification report."""
-        result = self._energy_result(state_ps(self.fluid, p, s))
-        return EnergySolveResult(result, energy_flash_report(self, result, p, s, z, prop="entropy"))
+        result = self._energy_state(p, s, "s")
+        return _checked_energy_flash(self, result, p, s, z, "entropy")
 
     def bubble_pressure_with_info(self, t: ArrayLike, x: Array) -> SaturationSolveResult:
         """Saturation pressure at ``T`` (pure fluid), with a report."""
@@ -1713,8 +2098,9 @@ class HelmholtzPackage(_PackageBase):
             t_arr < T_SAT_MAX_FRACTION * self.fluid.t_critical
         )
         report = with_status(solved.report, ~domain, SolveStatus.OUT_OF_DOMAIN)
+        report = with_status(report, ~input_report(t_arr, 1.0, x), SolveStatus.INVALID_INPUT)
         value = SaturationResult(solved.value, jnp.ones(1))
-        return SaturationSolveResult(gate_tree(value, report.converged), report)
+        return SaturationSolveResult(gate_tree(value, report.converged, (self, t, x)), report)
 
     def dew_pressure_with_info(self, t: ArrayLike, y: Array) -> SaturationSolveResult:
         """Saturation pressure at ``T`` (pure fluid), with a report."""
@@ -1733,8 +2119,9 @@ class HelmholtzPackage(_PackageBase):
         solved = saturation_temperature_with_info(self.fluid, p_arr)
         domain = (p_arr >= self.fluid.p_triple) & (p_arr < self.fluid.p_critical)
         report = with_status(solved.report, ~domain, SolveStatus.OUT_OF_DOMAIN)
+        report = with_status(report, ~input_report(p_arr, 1.0, x), SolveStatus.INVALID_INPUT)
         value = SaturationResult(solved.value, jnp.ones(1))
-        return SaturationSolveResult(gate_tree(value, report.converged), report)
+        return SaturationSolveResult(gate_tree(value, report.converged, (self, p, x)), report)
 
     def dew_temperature_with_info(
         self,
@@ -1762,17 +2149,31 @@ def cubic_package(
     tc: Array,
     pc: Array,
     omega: Array,
-    cp: CpCoeffs,
+    cp: CpCoeffs | None,
     *,
     kij: Array | None = None,
     eos: CubicEOS = PR,
 ) -> CubicPackage:
-    """Construct a `CubicPackage` from component constants and ``Cp`` coefficients."""
+    """Construct a `CubicPackage` from component constants and ``Cp`` coefficients.
+
+    Args:
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+        eos: Cubic equation of state.
+
+    Returns:
+        The package.
+    """
     return CubicPackage(
         tc=jnp.asarray(tc, dtype=float),
         pc=jnp.asarray(pc, dtype=float),
         omega=jnp.asarray(omega, dtype=float),
-        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),  # type: ignore[arg-type]
+        cp=None if cp is None else tuple(jnp.asarray(c, dtype=float) for c in cp),
         kij=None if kij is None else jnp.asarray(kij, dtype=float),
         eos=eos,
     )
@@ -1783,15 +2184,36 @@ def gamma_phi_package(
     tc: Array,
     pc: Array,
     omega: Array,
-    cp: CpCoeffs,
+    cp: CpCoeffs | None,
     *,
     kij: Array | None = None,
     eos: CubicEOS = PR,
     vapor: str = "ideal",
     poynting: bool = False,
     phi_saturation: bool = False,
+    vapor_pressure: VaporPressure | None = None,
 ) -> GammaPhiPackage:
     """Construct a `GammaPhiPackage` from an activity model and component constants.
+
+    Pass ``vapor_pressure=vapor_pressures_for(names)`` for database components.
+
+    Args:
+        activity: Liquid activity model.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
+        kij: Binary interaction matrix of an EOS vapor.
+        eos: Cubic equation of state for an EOS vapor and for the corrections.
+        vapor: ``"ideal"`` for an ideal-gas vapor, or ``"eos"`` for one from ``eos``.
+        poynting: Whether to correct the liquid for pressures above its vapor pressure.
+        phi_saturation: Whether to correct the liquid for its vapor's nonideality at saturation.
+        vapor_pressure: Vapor pressures of the components. ``None`` estimates them from the
+            critical constants, with a warning.
+
+    Returns:
+        The package.
 
     Raises:
         ValueError: If ``vapor`` isn't ``"ideal"`` or ``"eos"``.
@@ -1803,7 +2225,8 @@ def gamma_phi_package(
         tc=jnp.asarray(tc, dtype=float),
         pc=jnp.asarray(pc, dtype=float),
         omega=jnp.asarray(omega, dtype=float),
-        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),  # type: ignore[arg-type]
+        cp=None if cp is None else tuple(jnp.asarray(c, dtype=float) for c in cp),
+        vapor_pressure=given_or_estimated(vapor_pressure, tc, pc, omega),
         kij=None if kij is None else jnp.asarray(kij, dtype=float),
         eos=eos,
         vapor=vapor,
@@ -1813,21 +2236,232 @@ def gamma_phi_package(
 
 
 def saft_package(
-    params: SaftParameters, tc: Array, pc: Array, omega: Array, cp: CpCoeffs
+    params: SaftParameters, tc: Array, pc: Array, omega: Array, cp: CpCoeffs | None
 ) -> SAFTPackage:
-    """Construct a `SAFTPackage` from PC-SAFT parameters, seeding constants, and ``Cp``."""
+    """Construct a `SAFTPackage` from PC-SAFT parameters, seeding constants, and ``Cp``.
+
+    Args:
+        params: PC-SAFT parameters.
+        tc: Critical temperatures (K), for first estimates.
+        pc: Critical pressures (Pa), for first estimates.
+        omega: Acentric factors, for first estimates.
+        cp: Ideal-gas heat-capacity coefficients (`fugacio.thermo.ideal.CpCoefficients`), or
+            ``None``. Without them, an enthalpy or entropy raises ``ValueError``.
+
+    Returns:
+        The package.
+    """
     return SAFTPackage(
         params=params,
         tc=jnp.asarray(tc, dtype=float),
         pc=jnp.asarray(pc, dtype=float),
         omega=jnp.asarray(omega, dtype=float),
-        cp=tuple(jnp.asarray(c, dtype=float) for c in cp),  # type: ignore[arg-type]
+        cp=None if cp is None else tuple(jnp.asarray(c, dtype=float) for c in cp),
     )
 
 
 def helmholtz_package(fluid: HelmholtzFluid) -> HelmholtzPackage:
-    """Wrap a reference fluid as a one-component `HelmholtzPackage`."""
+    """Wrap a reference fluid as a one-component `HelmholtzPackage`.
+
+    Args:
+        fluid: Reference fluid (`fugacio.thermo.helmholtz.reference_fluid`).
+
+    Returns:
+        The package.
+    """
     return HelmholtzPackage(fluid=fluid)
+
+
+def equilibrium_split(
+    pkg: PropertyPackage, t: ArrayLike, p: ArrayLike, z: Array
+) -> FlashSolveResult:
+    """Isothermal flash whose derivative follows the phases that exist.
+
+    ``flash_pt`` differentiates its K-values even where only one phase exists, and
+    those of an absent phase can have a singular derivative. Here, a single-phase
+    result has a constant vapor fraction, and the present phase has the composition of
+    the feed, so material balances built on it have regular derivatives everywhere.
+
+    Args:
+        pkg: Property package.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        z: Overall mole fractions, shape ``(n,)``.
+
+    Returns:
+        The split and its report.
+    """
+    values = tuple(jnp.asarray(v, dtype=float) for v in (t, p, z))
+    if _is_pytree(pkg):
+        theta, restore = (pkg, *values), lambda tree: tree
+    else:
+        theta, restore = values, lambda tree: (pkg, *tree)
+    package, *point = restore(_detached(theta))
+    flash, report = package.flash_pt_with_info(*point)
+    single = (flash.beta <= 0.0) | (flash.beta >= 1.0)
+    known = jnp.concatenate([flash.beta[None], jnp.log(flash.k)])
+    detached = lax.stop_gradient((jnp.where(single, 0.0, 1.0), known))
+
+    def equations(u: Array, arguments: Any) -> Array:
+        current, (two_phase, known_) = arguments
+        return _PackageBase._split_equations(
+            restore(current), two_phase.astype(jnp.int32), u, known_
+        )[0]
+
+    u = implicit_solution(equations, lax.stop_gradient(known), (theta, detached), report.converged)
+    feed, k = values[2], jnp.exp(u[1:])
+    x, y = phase_compositions(feed, k, u[0])
+    value = FlashResult(
+        beta=u[0],
+        x=jnp.where(single, jnp.where(flash.beta <= 0.0, feed, lax.stop_gradient(flash.x)), x),
+        y=jnp.where(single, jnp.where(flash.beta >= 1.0, feed, lax.stop_gradient(flash.y)), y),
+        k=k,
+    )
+    return FlashSolveResult(gate_tree(value, report.converged, theta), report)
+
+
+def vapor_fraction_flash(
+    pkg: PropertyPackage,
+    p: ArrayLike,
+    fraction: ArrayLike,
+    z: Array,
+    *,
+    where: str | None = None,
+) -> EnergySolveResult:
+    """Temperature and phase split of a mixture at a given pressure and vapor fraction.
+
+    A bubble point, a dew point, and a state between them each need one solve, and only
+    that one runs. The derivative comes from one system in ``(T, ln K)``, which is
+    regular at both ends, so it's one-sided there rather than zero.
+
+    Args:
+        pkg: Property package of at least two components. A pure fluid boils at one
+            temperature, whatever its vapor fraction.
+        p: Pressure (Pa).
+        fraction: Molar vapor fraction, from 0 to 1.
+        z: Overall mole fractions.
+        where: ``"bubble"``, ``"dew"``, or ``"between"``, if that's known in advance.
+            Then only that solve is compiled.
+
+    Returns:
+        The state and its report. ``x`` and ``y`` of an incipient phase are its
+        composition.
+    """
+    values = tuple(jnp.asarray(v, dtype=float) for v in (p, fraction, z))
+    if _is_pytree(pkg):
+        theta, restore = (pkg, *values), lambda tree: tree
+    else:
+        theta, restore = values, lambda tree: (pkg, *tree)
+    package, p_, fraction_, z_ = restore(_detached(theta))
+
+    def end(bubble: bool) -> Callable[[None], tuple[Array, Array, SolveReport]]:
+        def solve(_: None) -> tuple[Array, Array, SolveReport]:
+            method = "bubble" if bubble else "dew"
+            solved = getattr(package, f"{method}_temperature_with_info")(p_, z_)
+            t, other = solved.value
+            x, y = (z_, other) if bubble else (other, z_)
+            liquid = package.ln_phi(t, p_, x, phase="liquid")
+            return t, liquid - package.ln_phi(t, p_, y, phase="vapor"), solved.report
+
+        return solve
+
+    def between(_: None) -> tuple[Array, Array, SolveReport]:
+        lower, upper = package.saturation_bracket(z_)
+        seeds = [
+            package._saturation_seed(p_, z_, (lower, upper), bubble=b).value for b in (True, False)
+        ]
+
+        def evaluate(t: Array) -> tuple[Array, FlashSolveResult]:
+            solved = package.flash_pt_with_info(t, p_, z_)
+            excess = solved.value.beta - fraction_
+            return jnp.where(solved.report.converged, excess, jnp.nan), solved
+
+        guess = (1.0 - fraction_) * seeds[0] + fraction_ * seeds[1]
+        # Substitution at a fixed fraction finds the states between close boiling points,
+        # and most others. The search is for the rest.
+        zero, ln_k = jnp.zeros(()), jnp.log(package.k_seed(guess, p_, z_))
+        t, split, _values, error, steps = _boil(
+            package,
+            p_,
+            z_,
+            (guess, fraction_, ln_k),
+            None,
+            lambda *_: (fraction_, zero),
+            jnp.asarray(jnp.inf),
+        )
+        found = error <= _BOILING_TOLERANCE
+        t_search, solved, excess, count = locate_temperature(
+            evaluate, guess, lower, upper, tol=1e-9, max_iter=jnp.where(found, 0, 200)
+        )
+        errors = jnp.stack([excess, solved.report.residual_norm])
+        report = residual_report(jnp.where(found, error, errors), 1e-6, iterations=steps + count)
+        # Above the critical point, a liquid turns into a vapor without a split between.
+        single = (solved.value.beta <= 0.0) | (solved.value.beta >= 1.0)
+        missing = ~report.converged & solved.report.converged & single
+        k = jnp.where(found, split.k, solved.value.k)
+        report = with_status(report, missing, SolveStatus.TRIVIAL)
+        return jnp.where(found, t, t_search), jnp.log(k), report
+
+    solves: dict[str, Callable[[None], tuple[Array, Array, SolveReport]]]
+    solves = {"bubble": end(True), "between": between, "dew": end(False)}
+    if where is None:
+        branch = jnp.where(fraction_ <= 0.0, 0, jnp.where(fraction_ >= 1.0, 2, 1))
+        t, ln_k, report = lax.switch(branch, list(solves.values()), None)
+    else:
+        t, ln_k, report = solves[where](None)
+    report = with_status(report, ~package.in_domain(t, p_, z_), SolveStatus.OUT_OF_DOMAIN)
+
+    def equations(u: Array, arguments: Any) -> Array:
+        current, pressure, beta, feed = restore(arguments)
+        state = jnp.concatenate([beta[None], u[1:]])
+        point = (current, u[0], pressure, feed)
+        return _PackageBase._split_equations(point, jnp.asarray(1), state, state)[0]
+
+    known = lax.stop_gradient(jnp.concatenate([t[None], ln_k]))
+    u = implicit_solution(equations, known, theta, report.converged)
+    k = jnp.exp(u[1:])
+    x, y = phase_compositions(values[2], k, values[1])
+    result = EnergyFlashResult(t=u[0], beta=values[1], x=x, y=y, k=k)
+    return EnergySolveResult(gate_tree(result, report.converged, theta), report)
+
+
+def phase_average(
+    pkg: PropertyPackage,
+    prop: str,
+    t: ArrayLike,
+    p: ArrayLike,
+    x: Array,
+    y: Array,
+    beta: Array,
+) -> Array:
+    """Bulk molar property of a liquid and a vapor, evaluating only the phases present.
+
+    Args:
+        pkg: Property package.
+        prop: Name of its method for one phase: ``"enthalpy"``, ``"entropy"``, or ``"volume"``.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Liquid mole fractions, shape ``(n,)``.
+        y: Vapor mole fractions, shape ``(n,)``.
+        beta: Molar vapor fraction. At or beyond 0 and 1, there's one phase, and the
+            derivative with respect to ``beta`` is zero.
+
+    Returns:
+        The property, in the units of ``prop``.
+    """
+    all_liquid, all_vapor = beta <= 0.0, beta >= 1.0
+    if isinstance(pkg, _PackageBase) and pkg._one_model:
+        t, p = jnp.asarray(t, dtype=float), jnp.asarray(p, dtype=float)
+        regime = jnp.where(all_liquid, 0, jnp.where(all_vapor, 2, 1))
+        both = jnp.stack([jnp.where(all_vapor, y, x), jnp.where(all_liquid, x, y)])
+        liquid, vapor = pkg._present(t, p, both, regime, (prop,))[1][0]
+    else:
+        # One conditional per phase compiles each phase once.
+        fn, zero = getattr(pkg, prop), jnp.asarray(0.0)
+        liquid = lax.cond(all_vapor, lambda: zero, lambda: fn(t, p, x, phase="liquid"))
+        vapor = lax.cond(all_liquid, lambda: zero, lambda: fn(t, p, y, phase="vapor"))
+    fraction = jnp.where(all_liquid, 0.0, jnp.where(all_vapor, 1.0, beta))
+    return (1.0 - fraction) * liquid + fraction * vapor
 
 
 def energy_flash_report(
@@ -1847,21 +2481,24 @@ def energy_flash_report(
     property. The iteration count is zero because this is a verification of
     the returned state, not its iteration log. A state outside the package's
     domain is ``OUT_OF_DOMAIN``.
+
+    Args:
+        pkg: Property package.
+        result: The state to verify.
+        p: Pressure (Pa).
+        target: Specified molar enthalpy (J/mol) or entropy (J/mol/K).
+        z: Overall mole fractions, shape ``(n,)``.
+        prop: ``"enthalpy"`` or ``"entropy"``.
+        tol: Largest scaled residual that's accepted.
+
+    Returns:
+        The report.
     """
-    fn = getattr(pkg, prop)
+    # A report has no derivative, so nothing here should be traced for one.
+    pkg, result, p, target, z = _detached((pkg, result, p, target, z))
     beta = result.beta
-
-    def liquid(_: None) -> Array:
-        return fn(result.t, p, result.x, phase="liquid")
-
-    def vapor(_: None) -> Array:
-        return fn(result.t, p, result.y, phase="vapor")
-
-    index = jnp.where(beta <= 0, 0, jnp.where(beta >= 1, 2, 1)).astype(jnp.int32)
-    value = lax.switch(
-        index, [liquid, lambda _: (1 - beta) * liquid(None) + beta * vapor(None), vapor], None
-    )
-    scale = jnp.maximum(jnp.abs(target), 1e4 if prop == "enthalpy" else 10.0)
+    value = phase_average(pkg, prop, result.t, p, result.x, result.y, beta)
+    scale = _energy_scale(target, prop)
     from fugacio.thermo.acceptance import equilibrium_residual
 
     equilibrium = equilibrium_residual(
@@ -1897,9 +2534,11 @@ __all__ = [
     "SAFTPackage",
     "cubic_package",
     "energy_flash_report",
+    "equilibrium_split",
     "excess_enthalpy",
     "excess_entropy",
     "gamma_phi_package",
     "helmholtz_package",
+    "phase_average",
     "saft_package",
 ]

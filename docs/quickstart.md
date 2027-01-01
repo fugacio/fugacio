@@ -33,10 +33,10 @@ feed = Stream.from_fractions(
 )
 vapor, liquid = flash_drum(feed, 320.0, 20e5)
 
-vapor.total   # 74.742 mol/s
-vapor.z       # [0.644, 0.286, 0.070]
-liquid.total  # 25.258 mol/s
-liquid.z      # [0.073, 0.342, 0.586]
+vapor.total   # 76.574 mol/s
+vapor.z       # [0.632, 0.294, 0.074]
+liquid.total  # 23.426 mol/s
+liquid.z      # [0.069, 0.319, 0.612]
 ```
 
 The drum splits the feed into two streams in phase equilibrium. Methane leaves mostly in the vapor, and pentane mostly in the liquid.
@@ -50,8 +50,8 @@ def propane_recovery(t):
     vapor, liquid = flash_drum(feed, t, 20e5)
     return liquid.n[1] / feed.n[1]
 
-propane_recovery(280.0)            # 0.6885
-jax.grad(propane_recovery)(280.0)  # -0.00873 per K
+propane_recovery(280.0)            # 0.6591
+jax.grad(propane_recovery)(280.0)  # -0.00946 per K
 ```
 
 A stream's `n` holds the flow of each component. Python counts from 0, so `n[1]` is propane. At 280 K, each extra kelvin loses about 0.9% of the propane to the vapor. That's the exact derivative of the converged equilibrium, not a finite difference, and it costs about as much as one more solve. [Differentiability](differentiability.md) explains why.
@@ -72,8 +72,8 @@ def required_temperature(p):
         recovery, target=0.90, u0=280.0, theta=p, lo=230.0, hi=320.0
     )
 
-required_temperature(20e5)                  # 246.56 K
-jax.grad(required_temperature)(20e5) * 1e5  # 1.29 K per bar
+required_temperature(20e5)                  # 244.14 K
+jax.grad(required_temperature)(20e5) * 1e5  # 1.28 K per bar
 ```
 
 Here, `u0` is the first guess, and `lo` and `hi` bound the search. `theta` carries anything else the function needs, which is the pressure.
@@ -82,7 +82,7 @@ The answer is differentiable too. Raising the pressure by 1 bar lets the drum ru
 
 ## Choose a property package
 
-Those calculations used the Peng-Robinson equation of state, the default. It suits hydrocarbons, but not mixtures of polar molecules. Here is the bubble point of 10% ethanol in water at atmospheric pressure, with three methods:
+Those calculations used the Peng-Robinson equation of state, the default, with interaction parameters fitted to pairs of these hydrocarbons. It suits hydrocarbons and light gases, but not most mixtures of polar molecules. Here is the bubble point of 10% ethanol in water at atmospheric pressure, with three methods:
 
 ```python
 from fugacio.sim import package_for
@@ -95,21 +95,20 @@ for method in ("nrtl", "unifac", "pr"):
 ```
 
 ```text
-nrtl    360.4 K, 46% ethanol in the vapor
-unifac  359.7 K, 47% ethanol in the vapor
-pr      326.4 K, 87% ethanol in the vapor
+nrtl    359.7 K, 44% ethanol in the vapor
+unifac  358.9 K, 45% ethanol in the vapor
+pr      328.1 K, 86% ethanol in the vapor
 ```
 
-NRTL uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson without a fitted interaction parameter is wrong by 34 K. Any unit operation that needs properties takes a package through its `model` argument:
+NRTL uses parameters fitted to this pair, and UNIFAC predicts nearly the same answer from the molecules' structure. Peng-Robinson has no fitted parameter for this pair, and it's wrong by 32 K. Any unit operation that needs properties takes a method name or a package through its `model` argument:
 
 ```python
 from fugacio.sim import heater
 
-nrtl = package_for(("ethanol", "water"), "nrtl")
 beer = Stream.from_fractions(
     ("ethanol", "water"), x, flow=100.0, t=300.0, p=101325.0
 )
-heater(beer, t_out=350.0, model=nrtl).duty  # 445,600 W
+heater(beer, t_out=350.0, model="nrtl").duty  # 385,500 W
 ```
 
 [Property packages](property-packages.md) helps you choose one.
@@ -146,16 +145,16 @@ plant.unit(
 
 result = plant.solve_with_info({"p_low": 5e5})
 result.converged                        # True
-result.streams["product"].total         # 28.483 mol/s
-result.streams["recycle"].total         # 16.363 mol/s
-result.units["compressor"].work / 1000  # 72.6 kW
+result.streams["product"].total         # 26.610 mol/s
+result.streams["recycle"].total         # 16.901 mol/s
+result.units["compressor"].work / 1000  # 74.7 kW
 ```
 
 Each `lambda` is a small function. Its last argument, `th`, is the dictionary of parameters.
 
 `solve_with_info` returns every stream, the heat and work of every unit, and a report on every solve. `plant.solve(...)` returns just the streams, and it raises an error if anything failed.
 
-You can differentiate a converged plant in the same way as a single drum. The first gradient through a recycle can take minutes to compile, so read [Performance](performance.md) before you optimize one.
+You can differentiate a converged plant in the same way as a single drum. The first gradient through a recycle can take a minute or more to compile, so read [Performance](performance.md) before you optimize one.
 
 ## Save and share a process
 
@@ -166,20 +165,21 @@ fugacio example heater heater.json
 ```
 
 ```bash
-fugacio run heater.json --report report.md
+fugacio run heater.json
 ```
 
 Each run gets an ID and a set of checks, and the report shows what passed:
 
 | Metric | Value | Unit |
 | --- | ---: | --- |
-| `annual_cost` | 470.31547 | USD/yr |
-| `duty` | 2.0412998 | kW |
+| `annual_cost` | 469.16912 | USD/yr |
+| `duty` | 2.0363243 | kW |
 | `product_temperature` | 350 | K |
 
 ## Where to go next
 
 - [Core concepts](concepts.md) explains the handful of ideas behind the interface.
+- [Coming from Aspen Plus](coming-from-aspen.md) finds the function for each block you know.
 - [Distillation](distillation.md) and [Flowsheets and recycles](flowsheeting.md) build larger processes.
 - [Optimization and economics](optimization.md) puts the derivatives to work.
 - [Guides](guides.md) lists everything else by task.

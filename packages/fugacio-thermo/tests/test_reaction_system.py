@@ -38,7 +38,7 @@ def test_reference_rate_is_dimensional_and_differentiable():
     )
     assert rate.rate(t, inputs) == pytest.approx(expected)
     f = jax.jit(lambda k: replace(rate, k_forward=k).rate(t, inputs))
-    assert jax.grad(f)(2.0) == pytest.approx((f(2.001) - f(1.999)) / 0.002, rel=1e-8)
+    assert jax.grad(f)(2.0) == pytest.approx(float(f(2.001) - f(1.999)) / 0.002, rel=1e-8)
 
 
 def test_detailed_balance_uses_same_equilibrium_constant():
@@ -48,12 +48,6 @@ def test_detailed_balance_uses_same_equilibrium_constant():
     ln_k = system.ln_equilibrium_constants(350.0)[0]
     activity = jnp.array([0.1, 0.1 * jnp.exp(ln_k)])
     assert system.rate_laws[0].rate(350.0, activity, ln_k) == pytest.approx(0.0, abs=1e-12)
-    with pytest.raises(ValueError, match="fugacity"):
-        ReactionSet.from_reactions(
-            Reaction(NAMES, jnp.array([-1.0, 1.0])),
-            [law(detailed_balance=True)],
-            rate_basis="normalized_concentration",
-        )
     with pytest.raises(ValueError, match="elementary"):
         ReactionSet.from_reactions(
             Reaction(NAMES, jnp.array([-1.0, 1.0])),

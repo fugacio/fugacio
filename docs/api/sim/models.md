@@ -9,5 +9,3 @@ description: Turn component names and a method into a property package, ready to
 Guide: [Property packages](../../property-packages.md)
 
 ::: fugacio.sim.models
-
-::: fugacio.sim.vle

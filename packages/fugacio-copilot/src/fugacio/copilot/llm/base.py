@@ -14,7 +14,7 @@ Normalized stop reasons are ``"end_turn"`` (finished), ``"tool_use"`` (wants
 tool results), ``"max_tokens"`` (cut off at the token cap), ``"refusal"``
 (declined; its content is never an answer), ``"pause_turn"`` (paused; resend
 the conversation to resume), and ``"stop_sequence"``. A provider passes any
-other value through unchanged.
+other value through unchanged, and the agent loops treat it as an early stop.
 """
 
 from __future__ import annotations
@@ -79,8 +79,9 @@ class Message:
         tool_call_id: For a ``"tool"`` turn, the id of the call it answers.
         name: For a ``"tool"`` turn, the tool name (some providers want it).
         is_error: For a ``"tool"`` turn, whether the call failed.
-        provider_blocks: For an assistant turn, the opaque provider blocks
-            (`ChatResponse.provider_blocks`) its provider echoes back verbatim.
+        provider_blocks: For an assistant turn, the reply in its provider's own format
+            (`ChatResponse.provider_blocks`). If there is one, the provider sends it back
+            verbatim in place of ``content`` and ``tool_calls``.
     """
 
     role: str
@@ -158,10 +159,9 @@ class ChatResponse:
         tool_calls: Any tool calls the model wants executed before continuing.
         stop_reason: Why the model stopped, normalized as described in the
             module docstring, or ``None`` when unknown.
-        provider_blocks: Opaque provider content blocks (for example, Anthropic
-            ``thinking`` and ``redacted_thinking`` blocks) that must be echoed
-            verbatim when this reply is replayed; pass them to
-            `Message.assistant`.
+        provider_blocks: The reply in the provider's own format, for a provider that
+            needs it back unchanged, such as Anthropic with its thinking blocks. Pass
+            it to `Message.assistant`.
         raw: The provider's raw response object, for debugging (not portable).
     """
 
@@ -209,7 +209,14 @@ class LLMProvider(Protocol):
 
 
 def openai_tools(schemas: Sequence[JsonDict]) -> list[JsonDict]:
-    """Wrap engine tool schemas in OpenAI's ``{"type": "function", ...}`` envelope."""
+    """Wrap engine tool schemas in OpenAI's ``{"type": "function", ...}`` envelope.
+
+    Args:
+        schemas: The engine's tool schemas.
+
+    Returns:
+        One tool per schema.
+    """
     return [
         {
             "type": "function",
@@ -224,7 +231,14 @@ def openai_tools(schemas: Sequence[JsonDict]) -> list[JsonDict]:
 
 
 def anthropic_tools(schemas: Sequence[JsonDict]) -> list[JsonDict]:
-    """Map engine tool schemas to Anthropic's ``{"name", "description", "input_schema"}``."""
+    """Map engine tool schemas to Anthropic's ``{"name", "description", "input_schema"}``.
+
+    Args:
+        schemas: The engine's tool schemas.
+
+    Returns:
+        One tool per schema.
+    """
     return [
         {
             "name": s["name"],

@@ -66,7 +66,11 @@ Commits and pull request titles follow [Conventional Commits](https://www.conven
 feat(thermo): add the Mathias-Copeman alpha function
 ```
 
-Releases are automatic. When a merge to `main` includes a `feat`, `fix`, or `perf` commit, the release workflow picks the next version, updates the [changelog](changelog.md), and publishes every package to PyPI.
+Releases are automatic. When a merge to `main` includes a `feat`, `fix`, or `perf` commit, the release workflow picks the next version, updates the [changelog](changelog.md), and publishes every package to PyPI. CI rehearses that release on every pull request.
+
+## Intel Macs
+
+`uv.lock` resolves JAX 0.4.38 on Intel Macs, the last release with wheels for them, and current JAX everywhere else. CI runs the whole test suite on the locked JAX, and a small part of it on the oldest version that the packages allow and on the newest one, which a new installation gets. A change that relies on a newer JAX function can therefore pass CI and still fail on an Intel Mac. The `required-environments` setting in `pyproject.toml` keeps this fork in the lock. Once no one develops on an Intel Mac, delete that setting and run `uv lock`.
 
 ## Work on the documentation
 
@@ -81,7 +85,8 @@ Guides live in `docs`. The API reference comes from docstrings, and a hook gener
 | Command | What it does |
 | --- | --- |
 | `just docs-build` | Builds the site as CI does, and fails on any broken link. It needs Cairo and Pango for the social cards. |
-| `just docs-test` | Runs the Python examples in every page. Add a page name to run only that page. |
+| `just docs-test` | Runs the Python examples in every page and in the README. Add a page name to run only that page. |
 | `just docs-figures` | Redraws the figures from engine results. Add a name to redraw only that figure. |
+| `just docs-figures-check` | Measures the text of every figure at three screen widths, and fails if a label is too small, leaves its figure, or touches another. |
 
 The writing follows the *Chicago Manual of Style*, with straight quotation marks, contractions, and no em dashes. Prefer a runnable example to a description, and show the numbers it returns.

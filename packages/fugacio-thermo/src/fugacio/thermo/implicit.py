@@ -20,17 +20,75 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import partial
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.flatten_util import ravel_pytree
 
-from fugacio.thermo._iteration import primal_call, while_loop
+from fugacio.thermo._gating import active_where, gated_tangents
+from fugacio.thermo._gating import gate_derivative as gate_derivative
+from fugacio.thermo._gating import gate_tree as gate_tree
+from fugacio.thermo._iteration import (
+    beneath,
+    known,
+    lift_captures,
+    primal_call,
+    while_loop,
+)
 from fugacio.thermo.diagnostics import SolveResult, SolveStatus, residual_report
 from fugacio.thermo.linear import DenseJacobian, Jacobian, JacobianFn
 
 ResidualFn = Callable[[Array, Any], Array]
+#: Tangent of a value, from ``(value, inputs, tangents of the inputs)``. Inputs that don't
+#: vary have a `jax.custom_derivatives.SymbolicZero`.
+Rule = Callable[[Array, Any, Any], Array]
+
+
+@partial(jax.custom_jvp, nondiff_argnums=(0,))
+def attach_rule(rule: Rule, value: Array, inputs: Any) -> Array:
+    """Return a detached value whose derivative is given by a rule, to any order.
+
+    A `jax.custom_jvp` function that returns ``value`` isn't enough. When JAX
+    differentiates a scan in reverse mode, it first moves the part that doesn't
+    depend on the scanned values out of the loop. On the way, it replaces the
+    remaining custom functions by their bodies, since it expects no further
+    derivative. A second derivative then takes that of the body, which is zero
+    here. JAX leaves a conditional alone if it can't tell which branch is taken,
+    so the body keeps the rule inside one. Its branches are the same.
+
+    Args:
+        rule: Function that gives the tangent of ``value``.
+        value: The value, which carries no derivative of its own.
+        inputs: Everything that the value depends on, as a pytree.
+
+    Returns:
+        ``value``, with the derivative from ``rule``.
+    """
+    if known((value, inputs)):
+        return value  # There's no loop around it.
+    # The choice has to depend on every input, or JAX could tell it for some of them.
+    leaves = [jnp.asarray(x) for x in jax.tree_util.tree_leaves((value, inputs))]
+    anchors = [jnp.ravel(x)[0].astype(bool) for x in leaves if x.size]
+    if not anchors:
+        return value
+    ruled = partial(_attach_rule_once, rule)
+    return jax.lax.cond(jnp.any(jnp.stack(anchors)), ruled, ruled, value, inputs)
+
+
+@partial(jax.custom_jvp, nondiff_argnums=(0,))
+def _attach_rule_once(rule: Rule, value: Array, inputs: Any) -> Array:
+    return value
+
+
+@partial(_attach_rule_once.defjvp, symbolic_zeros=True)
+@partial(attach_rule.defjvp, symbolic_zeros=True)
+def _attach_rule_jvp(
+    rule: Rule, primals: tuple[Array, Any], tangents: tuple[Array, Any]
+) -> tuple[Array, Array]:
+    value = attach_rule(rule, *primals)
+    return value, rule(value, primals[1], tangents[1])
 
 
 def _parameter_direction(residual: ResidualFn, root: Array, params: Any, params_dot: Any) -> Array:
@@ -77,14 +135,17 @@ def _residual_linearization(
         i for i, dot in enumerate(dots) if not isinstance(dot, jax.custom_derivatives.SymbolicZero)
     ]
 
-    def selected(x: Array, values: tuple[Any, ...]) -> Array:
-        parameters = list(leaves)
-        for i, value in zip(active, values, strict=True):
-            parameters[i] = value
-        return residual(x, jax.tree_util.tree_unflatten(tree, parameters))
+    def linearize(root: Array, leaves: list[Any]) -> tuple[Array, Any]:
+        def selected(x: Array, values: tuple[Any, ...]) -> Array:
+            inputs = list(leaves)
+            for i, value in zip(active, values, strict=True):
+                inputs[i] = value
+            return residual(x, jax.tree_util.tree_unflatten(tree, inputs))
 
+        return jax.linearize(selected, root, tuple(leaves[i] for i in active))
+
+    value, push = beneath(linearize, root, leaves)
     parameters = tuple(leaves[i] for i in active)
-    value, push = jax.linearize(selected, root, parameters)
     zeros = jax.tree_util.tree_map(jnp.zeros_like, parameters)
     direction = (
         push(jnp.zeros_like(root), tuple(dots[i] for i in active))
@@ -94,7 +155,49 @@ def _residual_linearization(
     return value, lambda v: push(v, zeros), direction
 
 
-@partial(jax.custom_jvp, nondiff_argnums=(0, 3, 4, 5))
+#: Inputs of a system, counted by number, up to which its whole Jacobian is worked out.
+_FEW_INPUTS = 32
+
+
+def _small_jacobian(
+    residual: ResidualFn, root: Array, params: Any, params_dot: Any
+) -> tuple[Array, Array] | None:
+    """The Jacobian in the root, and the direction in the parameters, for a small system.
+
+    Both come from one forward pass over unit directions. The tangent is then a product
+    with a matrix, so a gradient has nothing of the system left to transpose, and JAX has
+    no linear program of it to trace and compile. ``None`` means that too many parameters
+    vary for this.
+    """
+    leaves, tree = jax.tree_util.tree_flatten(params)
+    dots = jax.tree_util.tree_leaves(params_dot)
+    active = [
+        i for i, dot in enumerate(dots) if not isinstance(dot, jax.custom_derivatives.SymbolicZero)
+    ]
+    varied = [leaves[i] for i in active]
+    if sum(jnp.size(leaf) for leaf in varied) > _FEW_INPUTS:
+        return None
+
+    def slopes(root: Array, leaves: list[Any]) -> Array:
+        flat, restore = ravel_pytree((root, [leaves[i] for i in active]))
+
+        def along(direction: Array) -> Array:
+            def moved(point: Array) -> Array:
+                x, values = restore(point)
+                inputs = list(leaves)
+                for i, value in zip(active, values, strict=True):
+                    inputs[i] = value
+                return jnp.ravel(residual(x, jax.tree_util.tree_unflatten(tree, inputs)))
+
+            return jax.jvp(moved, (flat,), (direction,))[1]
+
+        return jax.vmap(along, out_axes=1)(jnp.eye(flat.size, dtype=flat.dtype))
+
+    matrix = beneath(slopes, root, leaves)
+    change = jnp.concatenate([jnp.zeros(0), *(jnp.ravel(dots[i]) for i in active)])
+    return matrix[:, : root.size], matrix[:, root.size :] @ change
+
+
 def newton_root(
     residual: ResidualFn,
     params: Any,
@@ -116,9 +219,20 @@ def newton_root(
     the returned point (as the SAFT and reference-fluid branch selectors do)
     before accepting it. Use `newton_root_with_info` for a checked scalar root.
 
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual. Values that ``residual``
+            closes over are differentiated as well.
+        x0: First estimate; it carries no derivative.
+        tol: Step size that ends the iteration.
+        max_iter: Largest number of iterations.
+        damping: Step multiplier in ``(0, 1]``.
+
     Returns:
         The final iterate; differentiable with respect to ``params``.
     """
+    residual, params = lift_captures(residual, jnp.asarray(x0, dtype=float), params)
+    start, frozen = jax.lax.stop_gradient((jnp.asarray(x0, dtype=float), params))
 
     def cond(carry: tuple[Array, Array, Array]) -> Array:
         _x, i, err = carry
@@ -126,66 +240,20 @@ def newton_root(
 
     def body(carry: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
         x, i, _ = carry
-        r, dr = jax.jvp(lambda xx: residual(xx, params), (x,), (jnp.ones_like(x),))
+        r, dr = jax.jvp(lambda xx: residual(xx, frozen), (x,), (jnp.ones_like(x),))
         dr = jnp.where(jnp.abs(dr) < 1e-30, 1e-30, dr)
         x_new = x - damping * r / dr
         return x_new, i + 1, jnp.abs(x_new - x)
 
-    x_star, _, _ = jax.lax.while_loop(
-        cond, body, (jnp.asarray(x0, dtype=float), jnp.asarray(0), jnp.asarray(jnp.inf))
-    )
-    return x_star
+    x_star, _, _ = jax.lax.while_loop(cond, body, (start, jnp.asarray(0), jnp.asarray(jnp.inf)))
+    return attach_rule(partial(_newton_root_rule, residual), x_star, params)
 
 
-@partial(newton_root.defjvp, symbolic_zeros=True)
-def _newton_root_jvp(
-    residual: ResidualFn,
-    tol: float,
-    max_iter: int,
-    damping: float,
-    primals: tuple[Any, Array],
-    tangents: tuple[Any, Array],
-) -> tuple[Array, Array]:
-    params, x0 = primals
-    params_dot, _ = tangents
-    x_star = newton_root(residual, params, x0, tol, max_iter, damping)
-    _, push, r_dot = _residual_linearization(residual, x_star, params, params_dot)
-    r_x = push(jnp.ones_like(x_star))
-    return x_star, -r_dot / r_x
+def _newton_root_rule(residual: ResidualFn, root: Array, params: Any, params_dot: Any) -> Array:
+    _, push, direction = _residual_linearization(residual, root, params, params_dot)
+    return -direction / push(jnp.ones_like(root))
 
 
-@jax.custom_jvp
-def gate_derivative(value: Array, valid: Array) -> Array:
-    """Return ``value`` unchanged, with nonfinite derivatives unless ``valid``.
-
-    Use this when a solve's acceptance depends on checks made after its
-    iteration (a trivial solution, a domain limit, a physical audit). The primal
-    is retained for diagnosis; downstream optimizers can't consume its
-    sensitivity.
-    """
-    return value
-
-
-@gate_derivative.defjvp
-def _gate_derivative_jvp(primals: tuple[Array, Array], tangents: tuple[Any, Any]) -> tuple:
-    value, valid = primals
-    tangent, _ = tangents
-    return value, tangent * jnp.where(valid, 1.0, jnp.nan)
-
-
-def gate_tree(tree: Any, valid: Array) -> Any:
-    """Apply `gate_derivative` to every floating leaf of a pytree."""
-
-    def gate(leaf: Any) -> Any:
-        leaf = jnp.asarray(leaf)
-        if not jnp.issubdtype(leaf.dtype, jnp.inexact):
-            return leaf
-        return gate_derivative(leaf, valid)
-
-    return jax.tree_util.tree_map(gate, tree)
-
-
-@partial(jax.custom_jvp, nondiff_argnums=(0, 4))
 def implicit_solution(
     residual: ResidualFn,
     value: Array,
@@ -204,39 +272,122 @@ def implicit_solution(
     ``jacobian="sequential"`` builds a dense matrix one direction at a time,
     sharing one residual linearization between state and parameter directions.
     This avoids repeated nested unit linearizations in a recycle residual.
+
+    Args:
+        residual: System ``residual(x, theta)`` that ``value`` solves.
+        value: The detached root.
+        theta: Differentiable parameters.
+        valid: Whether the root may be used; if not, its derivative is NaN.
+        jacobian: Structured Jacobian factory ``(x, theta)``. ``None`` means a dense one.
+
+    Returns:
+        ``value``, with its implicit derivative.
     """
-    return value
+    return attach_rule(partial(_implicit_rule, residual, jacobian), value, (theta, valid))
 
 
-@partial(implicit_solution.defjvp, symbolic_zeros=True)
-def _implicit_solution_jvp(
+def _implicit_rule(
     residual: ResidualFn,
     jacobian: JacobianFn | Literal["sequential"] | None,
-    primals: tuple[Array, Any, Array],
-    tangents: tuple[Array, Any, Any],
-) -> tuple[Array, Array]:
-    value, theta, valid = primals
-    _, theta_dot, _ = tangents
-    root = implicit_solution(residual, value, theta, valid, jacobian)
+    root: Array,
+    inputs: tuple[Any, Array],
+    directions: tuple[Any, Any],
+) -> Array:
+    theta, valid = inputs
+    theta_dot, _ = directions
+    moved = active_where(valid, theta_dot)
     if isinstance(jacobian, str):
         if jacobian != "sequential":
             raise ValueError("the dense implicit Jacobian strategy must be sequential")
-        tangent = _joint_dense_tangent(residual, root, theta, theta_dot)
-        return root, tangent * jnp.where(valid, 1.0, jnp.nan)
+        tangent = _joint_dense_tangent(residual, root, theta, moved)
+        return _gated_root_tangent(tangent, valid, theta_dot)
     # The root system is square. Forward assembly avoids a reverse trace of
     # nested unit solvers; reverse callers still transpose the linear solve.
     matrix: Jacobian
-    if jacobian is None:
-        _, push, rhs = _residual_linearization(residual, root, theta, theta_dot)
-        directions = jnp.eye(root.size, dtype=root.dtype).reshape((root.size, *root.shape))
-        matrix = DenseJacobian(jax.vmap(push)(directions).reshape(root.size, root.size).T)
+    if jacobian is None and (small := _small_jacobian(residual, root, theta, moved)):
+        matrix, rhs = DenseJacobian(small[0]), small[1]
+    elif jacobian is None:
+        _, push, rhs = _residual_linearization(residual, root, theta, moved)
+        basis = jnp.eye(root.size, dtype=root.dtype).reshape((root.size, *root.shape))
+        matrix = DenseJacobian(jax.vmap(push)(basis).reshape(root.size, root.size).T)
     else:
         matrix = jacobian(root, theta)
-        rhs = _parameter_direction(residual, root, theta, theta_dot)
+        rhs = _parameter_direction(residual, root, theta, moved)
     tangent = matrix.solve(-jnp.ravel(rhs)).reshape(root.shape)
-    # The gate depends only on primals, so this remains linear in tangents and
-    # JAX can transpose it to obtain the independently solved adjoint.
-    return root, tangent * jnp.where(valid, 1.0, jnp.nan)
+    return _gated_root_tangent(tangent, valid, theta_dot)
+
+
+def attach_derivative(function: ResidualFn, value: Array, params: Any) -> Array:
+    """Return ``value``, differentiated as ``function(value, params)``.
+
+    Use this for a value that a detached search has already computed. ``function`` is
+    traced only if something differentiates the result, so an ordinary evaluation
+    doesn't compile it.
+
+    Args:
+        function: Function of ``(value, params)`` with the derivative that's wanted.
+        value: The detached value.
+        params: Differentiable parameters of ``function``.
+
+    Returns:
+        ``value``, with the derivative of ``function``.
+    """
+    return attach_rule(partial(_parameter_direction, function), value, params)
+
+
+def stationary_value(
+    function: Callable[[tuple[Array, Array], Any], Array],
+    residual: ResidualFn,
+    value: Array,
+    point: Array,
+    params: Any,
+    valid: Array,
+) -> Array:
+    """Return ``value``, the least or greatest value of a function, with its derivatives.
+
+    The function doesn't change with ``point`` to first order, so its first derivative holds
+    the point fixed and costs no linear solve. The second derivative needs the movement of
+    the point, which ``residual`` gives.
+
+    Args:
+        function: Function of ``((value, point), params)`` that is stationary in the point.
+        residual: System ``residual(point, params)`` that the point solves.
+        value: The detached value.
+        point: The detached point.
+        params: Differentiable parameters of both functions.
+        valid: Whether the point solves the system; if not, a second derivative is NaN.
+
+    Returns:
+        ``value``, with its derivatives with respect to ``params``.
+    """
+    function, declared = lift_captures(function, (value, point), params)
+    residual, joint = lift_captures(residual, point, params)
+    rule = partial(_stationary_rule, function, residual)
+    return attach_rule(rule, value, (declared, joint, point, valid))
+
+
+def _stationary_rule(
+    function: Callable[[tuple[Array, Array], Any], Array],
+    residual: ResidualFn,
+    value: Array,
+    inputs: tuple[Any, Any, Array, Array],
+    directions: tuple[Any, Any, Any, Any],
+) -> Array:
+    declared, joint, point, valid = inputs
+    moving = implicit_solution(residual, point, joint, valid)
+    return _parameter_direction(
+        lambda _, params: function((value, moving), params), value, declared, directions[0]
+    )
+
+
+def _gated_root_tangent(tangent: Array, valid: Array, theta_dot: Any) -> Array:
+    """Poison a failed root's parameters too: its residual may ignore some of them."""
+    dots = [
+        dot
+        for dot in jax.tree_util.tree_leaves(theta_dot)
+        if not isinstance(dot, jax.custom_derivatives.SymbolicZero)
+    ]
+    return gated_tangents([tangent], valid, dots)[0]
 
 
 def _joint_dense_tangent(residual: ResidualFn, root: Array, theta: Any, theta_dot: Any) -> Array:
@@ -339,10 +490,15 @@ def _newton_iterations(
     return SolveResult(y * scale, report._replace(status=status))
 
 
+def _declared_jacobian(jacobian: JacobianFn, x: Array, joint: tuple[Any, Any]) -> Jacobian:
+    """The Jacobian for parameters that `lift_captures` has joined with captured values."""
+    return jacobian(x, joint[0])
+
+
 def newton_system_with_info(
     residual: ResidualFn,
+    params: Any,
     x0: Array,
-    theta: Any,
     tol: float = 1e-10,
     max_iter: int = 50,
     *,
@@ -357,16 +513,17 @@ def newton_system_with_info(
     """Solve a square residual system and report convergence independently.
 
     Args:
-        residual: Vector residual ``F(x, theta)`` with the same shape as ``x``.
+        residual: Vector residual ``F(x, params)`` with the same shape as ``x``.
+        params: Differentiable parameters. Values that ``residual`` closes over are
+            differentiated as well.
         x0: Starting vector; may be a previously converged solution.
-        theta: Differentiable parameters. Pass all varying quantities here.
         tol: Maximum scaled residual accepted as converged.
         max_iter: Maximum number of Newton steps.
         scale: Positive characteristic variable magnitudes; defaults to one.
         residual_scale: Positive equation scales; defaults to one.
         lower: Optional lower bounds used only during initialization and search.
         upper: Optional upper bounds used only during initialization and search.
-        jacobian: Optional exact structured Jacobian factory ``(x, theta)``.
+        jacobian: Optional exact structured Jacobian factory ``(x, params)``.
             It must describe the original residual, before the supplied scales.
         stall_tol: Residual accepted when no Newton step can reduce it further,
             i.e., at the floating-point floor of a canceling residual. Zero (the
@@ -385,12 +542,17 @@ def newton_system_with_info(
     if tol <= 0 or max_iter < 0 or stall_tol < 0:
         raise ValueError("tolerances must be positive and max_iter must be nonnegative")
     x0 = jnp.asarray(x0, dtype=float)
+    lifted, joint = lift_captures(residual, x0, params)
+    if lifted is not residual:
+        if jacobian is not None:
+            jacobian = partial(_declared_jacobian, jacobian)
+        residual, params = lifted, joint
     ones = jnp.ones_like(x0)
     sc = ones if scale is None else jnp.broadcast_to(jnp.asarray(scale), x0.shape)
     rs = ones if residual_scale is None else jnp.broadcast_to(jnp.asarray(residual_scale), x0.shape)
     lo = -jnp.full_like(x0, jnp.inf) if lower is None else jnp.broadcast_to(lower, x0.shape)
     hi = jnp.full_like(x0, jnp.inf) if upper is None else jnp.broadcast_to(upper, x0.shape)
-    args = jax.lax.stop_gradient((x0, theta, sc, rs, lo, hi))
+    args = jax.lax.stop_gradient((x0, params, sc, rs, lo, hi))
     raw = _newton_iterations(residual, args[0], args[1], tol, max_iter, *args[2:], jacobian)
     valid_input = jnp.all((sc > 0) & (rs > 0) & jnp.isfinite(sc) & jnp.isfinite(rs) & (lo <= hi))
     status = raw.report.status
@@ -401,123 +563,319 @@ def newton_system_with_info(
     value = implicit_solution(
         residual,
         jax.lax.stop_gradient(raw.value),
-        theta,
+        params,
         report.converged if gate else jnp.asarray(True),
         jacobian,
     )
     return SolveResult(value, report)
 
 
+#: Substitutions between two extrapolations of `fixed_point_with_info`.
+_EXTRAPOLATION_PERIOD = 6
+
+
+def _remaining_steps(r: Array, before: Array, first: Array) -> tuple[Array, Array]:
+    """The sum of all later steps of a substitution, from the last three.
+
+    Fits two modes, so that ``r = -m1 before - m2 first`` holds for every later triple
+    too. Also returns whether both modes contract, and slowly enough to be worth it.
+    """
+    aa, ab, bb = jnp.vdot(before, before), jnp.vdot(before, first), jnp.vdot(first, first)
+    ra, rb = jnp.vdot(r, before), jnp.vdot(r, first)
+    determinant = aa * bb - ab**2
+    two = determinant > 1e-10 * aa * bb
+    safe = jnp.where(two, determinant, 1.0)
+    # Parallel steps show a single mode.
+    m1 = jnp.where(two, (ab * rb - bb * ra) / safe, -ra / jnp.maximum(aa, 1e-300))
+    m2 = jnp.where(two, (ab * ra - aa * rb) / safe, 0.0)
+    # The product of ``1 - ratio`` over the modes, which is also positive if both grow.
+    total = 1.0 + m1 + m2
+    usable = (total > 0.0) & (total < 0.75) & (jnp.abs(m2) < 1.0) & (jnp.abs(m1) < 1.0 + m2)
+    return (r - m2 * before) / jnp.where(usable, total, 1.0), usable
+
+
+class Substitution(NamedTuple):
+    """Where a detached fixed-point iteration ended.
+
+    Attributes:
+        x: Last iterate.
+        residual: ``g(x) - x``.
+        aux: Whatever ``g`` returned beside its value there.
+        iterations: Substitutions in this start.
+        step_norm: Largest change in the last one.
+    """
+
+    x: Array
+    residual: Array
+    aux: Any
+    iterations: Array
+    step_norm: Array
+
+
+def iterate_fixed_point(
+    g: Callable[[Array], tuple[Array, Any]],
+    starts: Array,
+    accept: Callable[[Substitution, Array, Any], Array],
+    *,
+    tol: float,
+    max_iter: int,
+    probe: Array | None = None,
+    challenge: Callable[[Substitution, Substitution], Array] | None = None,
+    better: Callable[[Substitution, Substitution], Array] | None = None,
+) -> tuple[Substitution, Array, Any]:
+    """Iterate a map from one start after another, until a result is accepted.
+
+    With ``challenge`` and ``better``, the later starts can still replace an accepted
+    result. Each is evaluated once, and goes on only if it might lead to a better one.
+
+    Everything happens in one loop, so ``g`` is compiled once however many starts there
+    are. The inputs must be detached: no derivative passes through here.
+
+    Args:
+        g: Maps an iterate to its next value and any pytree of results.
+        starts: Initial iterates, shape ``(m, n)``.
+        accept: Judges the end of a start, given the index of the start and the results
+            of ``g`` at the probe.
+        tol: Largest residual of a converged iterate.
+        max_iter: Largest number of substitutions per start.
+        probe: A point at which ``g`` is evaluated once, before the first start.
+        challenge: Judges from the first evaluation of a start, and the accepted end so
+            far, whether to go on. ``None`` stops at the first accepted end.
+        better: Whether an accepted end, the first argument, is better than the one so far.
+
+    Returns:
+        The best accepted end; or, if none is accepted, the first converged one, or
+        that of the first start; whether one was accepted; and the results of ``g`` at the probe.
+    """
+    count, n = starts.shape
+    origin = 0 if probe is None else -1
+    aux_shape = jax.eval_shape(g, starts[0])[1]
+    blank = jax.tree_util.tree_map(lambda leaf: jnp.zeros(leaf.shape, leaf.dtype), aux_shape)
+    flat, restore = ravel_pytree(blank)
+
+    # One vector holds an evaluated iterate, ``(x, residual, aux, iterations, step)``, so
+    # that each choice between two of them is a single operation for the compiler.
+    def unpack(end: Array) -> Substitution:
+        return Substitution(
+            end[:n], end[n : 2 * n], restore(end[2 * n : -2]), end[-2].astype(int), end[-1]
+        )
+
+    def begin(x: Array) -> Array:
+        # The first pass (at iteration -1) evaluates the start.
+        return jnp.concatenate([x, jnp.zeros(n), flat, jnp.asarray([-1.0, 0.0])])
+
+    def body(carry: tuple) -> tuple:
+        run, before, first, index, fallback, known, best, has_best, _ = carry
+        x, r, i = run[:n], run[n : 2 * n], run[-2]
+        leap, usable = _remaining_steps(r, before, first)
+        due = jnp.mod(i, _EXTRAPOLATION_PERIOD) == _EXTRAPOLATION_PERIOD - 1
+        extrapolate = (i >= 0) & due & usable
+        step = jnp.where(extrapolate, leap, r)
+        value, aux = g(x + step)
+        r_new = value - (x + step)
+        size = jnp.max(jnp.abs(r_new))
+        # A nonfinite residual ends an ordinary step, but only undoes a long one.
+        undo = extrapolate & ~(size < jnp.max(jnp.abs(r)))
+        size = jnp.where(undo, jnp.max(jnp.abs(r)), size)
+        new = jnp.concatenate([x + step, r_new, ravel_pytree(aux)[0]])
+        counters = jnp.stack([i + 1.0, jnp.max(jnp.abs(step))])
+        end = jnp.concatenate([jnp.where(undo, run[:-2], new), counters])
+
+        probing = index < 0
+        known = jnp.where(probing, end, known)
+        finished = probing | (size <= tol) | ~jnp.isfinite(size) | (i + 1.0 >= max_iter)
+        accepted = finished & ~probing & accept(unpack(end), index, unpack(known).aux)
+        if challenge is None or better is None:
+            improved, done = accepted, accepted
+        else:
+            hopeless = has_best & (i < 0) & ~challenge(unpack(end), unpack(best))
+            finished = finished | hopeless
+            accepted = accepted & ~hopeless
+            improved = accepted & (~has_best | better(unpack(end), unpack(best)))
+            done = jnp.asarray(False)
+        best, has_best = jnp.where(improved, end, best), has_best | accepted
+        sounder = (size <= tol) & (jnp.max(jnp.abs(fallback[n : 2 * n])) > tol)
+        fallback = jnp.where((index == 0) | sounder, end, fallback)
+        restart = finished & ~done & (index < count - 1)
+        following = begin(starts[jnp.minimum(index + 1, count - 1)])
+        return (
+            jnp.where(restart, following, end),
+            jnp.where(restart, 0.0, r),
+            jnp.where(restart, 0.0, before),
+            jnp.where(restart, index + 1, index),
+            fallback,
+            known,
+            best,
+            has_best,
+            finished & ~restart,
+        )
+
+    run, nothing, no = (
+        begin(starts[0] if probe is None else probe),
+        jnp.zeros(n),
+        jnp.asarray(False),
+    )
+    _, _, _, _, fallback, known, best, accepted, _ = jax.lax.while_loop(
+        lambda carry: ~carry[-1],
+        body,
+        (run, nothing, nothing, jnp.asarray(origin), run, run, run, no, no),
+    )
+    return unpack(jnp.where(accepted, best, fallback)), accepted, unpack(known).aux
+
+
 def fixed_point_with_info(
     g: Callable[[Array, Any], Array],
+    params: Any,
     x0: Array,
-    theta: Any,
     tol: float = 1e-12,
     max_iter: int = 200,
 ) -> SolveResult:
     """Converge a contraction and solve its derivative as a linear system.
 
+    Plain substitution slows down where some modes of ``g`` contract slowly, as in
+    a flash close to a critical point. Every few steps, the iteration therefore
+    fits its last three residuals to two modes and sums the rest of their geometric
+    series at once (the general dominant eigenvalue method of Crowe and Nishio). It
+    returns to plain substitution if the residual doesn't shrink.
+
     The derivative doesn't repeat the forward fixed-point iteration, so a
     slowly converging adjoint cannot silently exhaust a separate iteration cap.
+
+    Args:
+        g: The map ``g(x, params)``.
+        params: Differentiable parameters.
+        x0: First estimate; it carries no derivative.
+        tol: Largest residual ``g(x) - x`` of a fixed point.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The fixed point and its report.
     """
     if tol <= 0 or max_iter < 0:
         raise ValueError("tol must be positive and max_iter must be nonnegative")
-    params = jax.lax.stop_gradient(theta)
+    g, params = lift_captures(g, jnp.asarray(x0, dtype=float), params)
+    held = jax.lax.stop_gradient(params)
     start = jax.lax.stop_gradient(jnp.asarray(x0, dtype=float))
-
-    def cond(carry: tuple[Array, Array, Array, Array]) -> Array:
-        _, r, i, _ = carry
-        return (jnp.max(jnp.abs(r)) > tol) & jnp.all(jnp.isfinite(r)) & (i < max_iter)
-
-    def body(carry: tuple[Array, Array, Array, Array]) -> tuple:
-        x, r, i, _ = carry
-        x_new = x + r
-        return x_new, g(x_new, params) - x_new, i + 1, jnp.max(jnp.abs(r))
-
-    x, r, iterations, step = jax.lax.while_loop(
-        cond, body, (start, g(start, params) - start, jnp.asarray(0), jnp.asarray(0.0))
+    end, _, _ = iterate_fixed_point(
+        lambda x: (jnp.ravel(g(x.reshape(start.shape), held)), None),
+        start.reshape(1, -1),
+        lambda *_: jnp.asarray(True),
+        tol=tol,
+        max_iter=max_iter,
     )
-    report = residual_report(r, tol, iterations=iterations, step_norm=step)
+    x = end.x.reshape(start.shape)
+    report = residual_report(end.residual, tol, iterations=end.iterations, step_norm=end.step_norm)
     value = implicit_solution(
-        lambda x, th: g(x, th) - x, jax.lax.stop_gradient(x), theta, report.converged
+        lambda x, th: g(x, th) - x, jax.lax.stop_gradient(x), params, report.converged
     )
     return SolveResult(value, report)
-
-
-def fixed_point(
-    g: Callable[[Array, Any], Array],
-    x0: Array,
-    theta: Any,
-    tol: float = 1e-12,
-    max_iter: int = 200,
-) -> Array:
-    """Return a contraction's fixed point with implicit forward/reverse derivatives.
-
-    Use `fixed_point_with_info` to inspect termination. An unconverged
-    iterate has nonfinite derivatives.
-    """
-    return fixed_point_with_info(g, x0, theta, tol, max_iter).value
 
 
 def _bracketed_iterations(
     residual: ResidualFn,
     params: Any,
-    lo: Array,
-    hi: Array,
+    points: Array,
     *,
+    rising: bool,
     tol: float,
     max_iter: int,
     residual_tol: float,
     relative_tol: float,
 ) -> SolveResult:
-    """Find and check a scalar root without an ambient derivative trace."""
-    lower, upper, theta = jax.lax.stop_gradient(
-        (jnp.asarray(lo, dtype=float), jnp.asarray(hi, dtype=float), params)
-    )
-    fl, fu = residual(lower, theta), residual(upper, theta)
-    valid = (
-        jnp.isfinite(fl)
-        & jnp.isfinite(fu)
-        & (lower <= upper)
-        & ((jnp.sign(fl) != jnp.sign(fu)) | (fl == 0) | (fu == 0))
-    )
-    allowed = jnp.maximum(residual_tol, relative_tol * jnp.minimum(jnp.abs(fl), jnp.abs(fu)))
-    allowed = jnp.where(jnp.isfinite(allowed), allowed, residual_tol)
-    endpoint = (jnp.abs(fl) <= residual_tol) | (jnp.abs(fu) <= residual_tol)
+    """Find and check a scalar root without an ambient derivative trace.
 
-    def cond(state: tuple) -> Array:
-        left, right, _, _, i = state
-        return valid & ~endpoint & ((right - left) > tol) & (i < max_iter)
+    One loop evaluates ``points`` in order until two neighbors bracket a root, and
+    then shrinks that bracket. Scanning in the same loop compiles the residual, which
+    is often a whole flash, only once.
+    """
+    points, theta = jax.lax.stop_gradient((jnp.asarray(points, dtype=float), params))
+    last = points.shape[0] - 1
 
-    def body(state: tuple) -> tuple:
-        left, right, fleft, _, i = state
-        mid = (left + right) / 2
-        fm = residual(mid, theta)
-        # A nonfinite midpoint moves the bracket left, toward the finite side.
-        same = jnp.sign(fm) == jnp.sign(fleft)
+    def limits(ends: tuple[Array, Array, Array, Array]) -> tuple[Array, Array, Array]:
+        """Accepted residual, whether an end is a root, and the number of halvings."""
+        left, right, fl, fr = ends
+        smaller = jnp.minimum(jnp.abs(fl), jnp.abs(fr))
+        # Bisection takes ``halvings`` steps; interpolation usually takes far fewer, and
+        # the radius below keeps it from ever taking more than one step extra.
+        halvings = jnp.ceil(jnp.log2(jnp.maximum((right - left) / tol, 1.0)))
         return (
-            jnp.where(same, mid, left),
-            jnp.where(same, right, mid),
-            jnp.where(same, fm, fleft),
-            fm,
-            i + 1,
+            jnp.maximum(residual_tol, relative_tol * smaller),
+            smaller <= residual_tol,
+            halvings,
         )
 
-    left, right, _, f_last, iterations = while_loop(
-        cond, body, (lower, upper, fl, fl, jnp.asarray(0))
-    )
-    at_lower = jnp.abs(fl) <= residual_tol
-    root = jnp.where(endpoint, jnp.where(at_lower, lower, upper), (left + right) / 2)
-    final = jnp.where(endpoint, jnp.where(at_lower, fl, fu), f_last)
+    def cond(state: tuple) -> Array:
+        scanned, found, cell, (left, right, _, _), _, i = state
+        scanning = ~found & (scanned <= last)
+        return scanning | (found & ~limits(cell)[1] & ((right - left) > tol) & (i < max_iter))
+
+    def body(state: tuple) -> tuple:
+        scanned, found, cell, (left, right, fleft, fright), f_last, i = state
+        _, _, halvings = limits(cell)
+        mid = (left + right) / 2
+        # Interpolate, truncate toward the middle, and project onto a safe interval
+        # (the ITP method of Oliveira and Takahashi, 2020).
+        secant = (fright * left - fleft * right) / (fright - fleft)
+        toward = jnp.sign(mid - secant)
+        shift = 0.2 * (right - left) ** 2 / (cell[1] - cell[0])
+        trial = jnp.where(shift <= jnp.abs(mid - secant), secant + toward * shift, mid)
+        radius = 0.5 * (tol * 2.0 ** (halvings + 1.0 - i) - (right - left))
+        trial = jnp.where(jnp.abs(trial - mid) <= radius, trial, mid - toward * radius)
+        inside = (trial > left) & (trial < right)
+        x = jnp.where(found, jnp.where(inside, trial, mid), points[jnp.minimum(scanned, last)])
+        fx = residual(x, theta)
+
+        # Scanning: the last point is on the left, and this one closes the cell or replaces it.
+        crossing = (
+            (fleft <= 0.0) & (fx > 0.0)
+            if rising
+            else (jnp.sign(fleft) != jnp.sign(fx)) | (fleft == 0) | (fx == 0)
+        )
+        closes = (scanned > 0) & jnp.isfinite(fleft) & jnp.isfinite(fx) & crossing & (left <= x)
+        cell_new = (left, x, fleft, fx)
+        # Shrinking: a nonfinite trial moves the bracket left, toward the finite side.
+        same = jnp.sign(fx) == jnp.sign(fleft)
+        shrunk = (
+            jnp.where(same, x, left),
+            jnp.where(same, right, x),
+            jnp.where(same, fx, fleft),
+            jnp.where(same, fright, fx),
+        )
+        passed = (x, x, fx, fx)
+
+        def choose(a: Any, b: Any, c: Any) -> Any:
+            return jax.tree_util.tree_map(
+                lambda u, v, w: jnp.where(found, u, jnp.where(closes, v, w)), a, b, c
+            )
+
+        return (
+            jnp.where(found, scanned, scanned + 1),
+            found | closes,
+            choose(cell, cell_new, cell),
+            choose(shrunk, cell_new, passed),
+            jnp.where(found, fx, f_last),
+            jnp.where(found, i + 1, i),
+        )
+
+    unknown = jnp.asarray(jnp.nan)
+    empty = (points[0], points[last], unknown, unknown)
+    start = (jnp.asarray(0), jnp.asarray(False), empty, empty, unknown, jnp.asarray(0))
+    _, found, cell, (left, right, _, _), f_last, iterations = while_loop(cond, body, start)
+    left, right = (jnp.where(found, a, b) for a, b in ((left, cell[0]), (right, cell[1])))
+    allowed, endpoint, _ = limits(cell)
+    allowed = jnp.where(jnp.isfinite(allowed), allowed, residual_tol)
+    at_lower = jnp.abs(cell[2]) <= residual_tol
+    root = jnp.where(endpoint, jnp.where(at_lower, cell[0], cell[1]), (left + right) / 2)
+    f_last = jnp.where(iterations > 0, f_last, cell[2])
+    final = jnp.where(endpoint, jnp.where(at_lower, cell[2], cell[3]), f_last)
     report = residual_report(
         jnp.atleast_1d(final / allowed), 1.0, iterations=iterations, step_norm=right - left
     )
     report = report._replace(
-        status=jnp.where(valid, report.status, SolveStatus.INVALID_INPUT),
+        status=jnp.where(found, report.status, SolveStatus.INVALID_INPUT),
         residual_norm=jnp.abs(final),
     )
-    report = jax.lax.stop_gradient(report)
-    return SolveResult(root, report)
+    return SolveResult(root, jax.lax.stop_gradient(report))
 
 
 def bracketed_root_with_info(
@@ -532,12 +890,14 @@ def bracketed_root_with_info(
     relative_tol: float = 1e-6,
     gate: bool = True,
 ) -> SolveResult:
-    """Bisect a validated scalar bracket and check the resulting residual.
+    """Shrink a validated scalar bracket and check the resulting residual.
 
-    The forward pass uses only residual values, so it is robust through the
+    Each step interpolates, or bisects where that wouldn't shrink the bracket
+    enough, so a smooth root takes a few evaluations and no root takes more than
+    bisection does. The forward pass uses only residual values, so it is robust through the
     poles and kinks that scalar equilibrium residuals (bubble/dew temperature,
     Underwood roots, saturation lines) exhibit near bracket ends. ``tol`` stops
-    the bisection by bracket width; acceptance is judged independently from the
+    the iteration by bracket width; acceptance is judged independently from the
     residual at the returned point. A root is converged only when
 
     * both endpoint residuals are finite and differ in sign (a bracket without a
@@ -546,7 +906,7 @@ def bracketed_root_with_info(
     * ``|residual(root)| <= max(residual_tol, relative_tol * min(|f(lo)|, |f(hi)|))``,
       so a sign change across a pole or jump, whose residual stays large as the
       bracket shrinks, is reported as a failure. The residual of the last
-      bisected point is reused for that check: it lies within ``tol`` of the
+      trial point is reused for that check: it lies within ``tol`` of the
       returned root, and evaluating it again would compile a second copy of the
       residual (an exchanger or column solve).
 
@@ -558,7 +918,7 @@ def bracketed_root_with_info(
         lo: Lower bracket; carries no derivative.
         hi: Upper bracket; carries no derivative.
         tol: Bracket-width stopping tolerance.
-        max_iter: Bisection iteration cap.
+        max_iter: Iteration cap.
         residual_tol: Absolute residual floor, in the residual's units.
         relative_tol: Residual tolerance relative to the smaller endpoint residual.
         gate: Give an unconverged root nonfinite derivatives. Pass ``False`` only
@@ -572,17 +932,35 @@ def bracketed_root_with_info(
     Raises:
         ValueError: If tolerances or the iteration limit are invalid.
     """
-    if tol <= 0 or residual_tol <= 0 or relative_tol < 0 or max_iter < 0:
-        raise ValueError("tolerances must be positive and max_iter nonnegative")
-    iterate = partial(
-        _bracketed_iterations,
+    points = jnp.stack([jnp.asarray(lo, dtype=float), jnp.asarray(hi, dtype=float)])
+    return _checked_bracketed_root(
         residual,
+        params,
+        points,
+        rising=False,
+        gate=gate,
         tol=tol,
         max_iter=max_iter,
         residual_tol=residual_tol,
         relative_tol=relative_tol,
     )
-    root, report = primal_call(iterate, (params, lo, hi))
+
+
+def _checked_bracketed_root(
+    residual: ResidualFn, params: Any, points: Array, *, gate: bool = True, **options: Any
+) -> SolveResult:
+    """Run `_bracketed_iterations` detached, and attach the implicit derivative."""
+    if (
+        options["tol"] <= 0
+        or options["residual_tol"] <= 0
+        or options["relative_tol"] < 0
+        or options["max_iter"] < 0
+    ):
+        raise ValueError("tolerances must be positive and max_iter nonnegative")
+    residual, params = lift_captures(residual, points[0], params)
+    root, report = primal_call(
+        partial(_bracketed_iterations, residual, **options), (params, points)
+    )
     value = implicit_solution(
         lambda x, th: jnp.atleast_1d(residual(x[0], th)),
         jnp.atleast_1d(root),
@@ -604,14 +982,26 @@ def scanned_root_with_info(
     residual_tol: float = 1e-8,
     relative_tol: float = 1e-6,
 ) -> SolveResult:
-    """Locate the first increasing sign change of ``residual`` on a grid, then bisect it.
+    """Locate the first increasing sign change of ``residual`` on a grid, then solve it.
 
     Saturation residuals are often undefined (NaN) over part of a physically
     wide bracket: a bubble pressure doesn't exist above a mixture's critical
     region, and a reference state doesn't exist above a component's critical
     temperature. A grid of ``points`` values finds the first cell whose ends
-    are finite with ``f <= 0 < f``; that cell is bisected by
+    are finite with ``f <= 0 < f``; that cell is shrunk as in
     `bracketed_root_with_info`. No such cell is reported as ``INVALID_INPUT``.
+
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual.
+        lo: Lower end of the bracket.
+        hi: Upper end of the bracket.
+        tol: Width of the bracket, or size of the residual, that ends the iteration.
+        max_iter: Largest number of iterations.
+        points: Number of grid points.
+        residual_tol: Absolute residual that a root may have, in the residual's units.
+        relative_tol: Residual that a root may have, relative to the smaller one at the
+            bracket's ends.
 
     Returns:
         The root and its report, differentiable with respect to ``params``.
@@ -621,33 +1011,17 @@ def scanned_root_with_info(
     """
     if points < 2:
         raise ValueError("a bracket scan needs at least two points")
-    lower, upper, theta = jax.lax.stop_gradient(
-        (jnp.asarray(lo, dtype=float), jnp.asarray(hi, dtype=float), params)
-    )
-    grid = jnp.linspace(lower, upper, points)
-    values = jax.vmap(lambda x: residual(x, theta))(grid)
-    rising = (
-        jnp.isfinite(values[:-1])
-        & jnp.isfinite(values[1:])
-        & (values[:-1] <= 0.0)
-        & (values[1:] > 0.0)
-    )
-    found = jnp.any(rising)
-    cell = jnp.argmax(rising)
-    solved = bracketed_root_with_info(
+    grid = jnp.linspace(jnp.asarray(lo, dtype=float), jnp.asarray(hi, dtype=float), points)
+    return _checked_bracketed_root(
         residual,
         params,
-        jnp.where(found, grid[cell], lower),
-        jnp.where(found, grid[cell + 1], upper),
-        tol,
-        max_iter,
+        grid,
+        rising=True,
+        tol=tol,
+        max_iter=max_iter,
         residual_tol=residual_tol,
         relative_tol=relative_tol,
     )
-    report = solved.report._replace(
-        status=jnp.where(found, solved.report.status, SolveStatus.INVALID_INPUT)
-    )
-    return SolveResult(gate_derivative(solved.value, report.converged), report)
 
 
 def bracketed_root(
@@ -658,11 +1032,22 @@ def bracketed_root(
     tol: float = 1e-12,
     max_iter: int = 200,
 ) -> Array:
-    """Return a validated bisection root with implicit forward and reverse derivatives.
+    """Return a validated bracketed root with implicit forward and reverse derivatives.
 
     The value is the best estimate of `bracketed_root_with_info`. An
     invalid bracket or an unconverged residual gives nonfinite derivatives; use
     the ``_with_info`` form to accept or reject the value itself.
+
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual.
+        lo: Lower end of the bracket.
+        hi: Upper end of the bracket.
+        tol: Width of the bracket, or size of the residual, that ends the iteration.
+        max_iter: Largest number of iterations.
+
+    Returns:
+        The best estimate of the root.
     """
     return bracketed_root_with_info(residual, params, lo, hi, tol, max_iter).value
 
@@ -677,11 +1062,25 @@ def newton_root_with_info(
     lower: Array | None = None,
     upper: Array | None = None,
 ) -> SolveResult:
-    """Solve a scalar root with residual-decreasing steps and a checked report."""
+    """Solve a scalar root with residual-decreasing steps and a checked report.
+
+    Args:
+        residual: Function ``residual(x, params)`` whose root is wanted.
+        params: Differentiable parameters of the residual. Values that ``residual``
+            closes over are differentiated as well.
+        x0: First estimate; it carries no derivative.
+        tol: Largest residual of a root.
+        max_iter: Largest number of iterations.
+        lower: Lower bound of the root, for the search only.
+        upper: Upper bound of the root, for the search only.
+
+    Returns:
+        The root and its report.
+    """
     result = newton_system_with_info(
         lambda x, th: jnp.atleast_1d(residual(x[0], th)),
-        jnp.atleast_1d(x0),
         params,
+        jnp.atleast_1d(x0),
         tol,
         max_iter,
         lower=lower,

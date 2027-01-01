@@ -57,12 +57,15 @@ def wilson_ln_gamma(x: Array, lam: Array) -> Array:
     return 1.0 - jnp.log(s) - lam.T @ (x / s)
 
 
-def wilson_gamma(x: Array, lam: Array) -> Array:
-    """Activity coefficients for a multicomponent Wilson mixture."""
-    return jnp.exp(wilson_ln_gamma(x, lam))
-
-
 def wilson_excess_gibbs(x: Array, lam: Array) -> Array:
-    """Dimensionless excess Gibbs energy ``g^E / (R T)`` for a Wilson mixture."""
+    """Dimensionless excess Gibbs energy ``g^E / (R T)`` for a Wilson mixture.
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        lam: Wilson's ``Lambda_ij``, shape ``(n, n)``, with a unit diagonal.
+
+    Returns:
+        ``g^E / (R T)``.
+    """
     x = jnp.asarray(x)
     return -jnp.sum(x * jnp.log(jnp.asarray(lam) @ x))

@@ -9,6 +9,8 @@ generic isochoric flash inverts the volume, and the Wilson seed lets a staged
 solver start from a phi-phi package where ``K = 1`` would otherwise be returned.
 """
 
+from dataclasses import dataclass, replace
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -32,8 +34,11 @@ from fugacio.thermo import (
 )
 from fugacio.thermo import components as comp
 from fugacio.thermo.constants import R
-from fugacio.thermo.equilibrium import classify_trivial, wilson_k
+from fugacio.thermo.diagnostics import SolveStatus
+from fugacio.thermo.equilibrium import classify_single_phase, wilson_k
+from fugacio.thermo.groupcontrib import unifac_activity
 from fugacio.thermo.helmholtz import reference_fluid, state_tp
+from fugacio.thermo.vapor_pressure import vapor_pressures_for
 
 LIGHT = ["methane", "propane", "n-pentane"]
 Z = jnp.array([0.5, 0.3, 0.2])
@@ -53,7 +58,28 @@ def _cubic(names: list[str] = LIGHT) -> CubicPackage:
 def _ethanol_water() -> GammaPhiPackage:
     names = ["ethanol", "water"]
     tc, pc, omega, cp = _consts(names)
-    return gamma_phi_package(nrtl_from_database(names), tc, pc, omega, cp)
+    return gamma_phi_package(
+        nrtl_from_database(names), tc, pc, omega, cp, vapor_pressure=vapor_pressures_for(names)
+    )
+
+
+@dataclass(frozen=True)
+class _Unifac:
+    """UNIFAC as an activity model."""
+
+    names: tuple[str, ...]
+
+    def ln_gamma(self, x: jax.Array, t: jax.Array) -> jax.Array:
+        return jnp.log(unifac_activity(list(self.names), x, t))
+
+
+jax.tree_util.register_dataclass(_Unifac, data_fields=[], meta_fields=["names"])
+
+
+def _unifac(names: list[str]) -> GammaPhiPackage:
+    tc, pc, omega, cp = _consts(names)
+    curves = vapor_pressures_for(names)
+    return gamma_phi_package(_Unifac(tuple(names)), tc, pc, omega, cp, vapor_pressure=curves)
 
 
 def _saft() -> SAFTPackage:
@@ -101,6 +127,51 @@ def test_cubic_tv_flash_inverts_volume() -> None:
     v = pkg.mixture_volume(t, p_true, Z)
     p, _flash = pkg.flash_tv(t, v, Z)
     assert float(p) == pytest.approx(p_true, rel=1e-7)
+
+
+@pytest.mark.parametrize("t", [345.0, 355.0, 380.0])
+def test_gamma_phi_volume_blends_its_phases_and_sets_the_pressure(t: float) -> None:
+    pkg, z, p = _ethanol_water(), jnp.array([0.4, 0.6]), 101_325.0
+    flash = pkg.flash_pt(t, p, z)
+    liquid = float(pkg.volume(t, p, flash.x, phase="liquid"))
+    vapor = float(pkg.volume(t, p, flash.y, phase="vapor"))
+    beta = float(flash.beta)
+    v = pkg.mixture_volume(t, p, z)
+    assert float(v) == pytest.approx((1.0 - beta) * liquid + beta * vapor, rel=1e-9)
+    found, _ = pkg.flash_tv(t, v, z)
+    if beta > 0.0:
+        assert float(found) == pytest.approx(p, rel=1e-7)
+    else:
+        # An incompressible liquid has this volume at any pressure.
+        assert jnp.isnan(found)
+
+
+def test_the_volume_of_a_corrected_liquid_does_not_set_its_pressure() -> None:
+    """The bubble pressure, where the volume starts to differ, passed for the answer."""
+    pkg = replace(_ethanol_water(), vapor="eos", poynting=True, phi_saturation=True)
+    z = jnp.array([0.4, 0.6])
+    found, flash = pkg.flash_tv(350.0, pkg.mixture_volume(350.0, 1e6, z), z)
+    assert jnp.isnan(found) and jnp.isnan(flash.beta)
+
+
+@pytest.mark.parametrize("model", ["cubic", "gamma-phi", "saft", "helmholtz"])
+@pytest.mark.parametrize("phase", ["liquid", "vapor"])
+def test_a_phase_evaluated_at_once_matches_each_property(model: str, phase: str) -> None:
+    pkg, t = {
+        "cubic": lambda: (_cubic(["methane", "propane"]), 250.0),
+        "gamma-phi": lambda: (_ethanol_water(), 355.0),
+        "saft": lambda: (_saft(), 250.0),
+        "helmholtz": lambda: (helmholtz_package(reference_fluid("water")), 400.0),
+    }[model]()
+    x = jnp.ones(pkg.n_components) / pkg.n_components
+    t, p = jnp.asarray(t), jnp.asarray(1e5)
+    props = ("z", "enthalpy", "entropy", "volume")
+    ln_phi, values = pkg._state(t, p, x, phase, props)
+    assert jnp.allclose(ln_phi, pkg.ln_phi(t, p, x, phase=phase), rtol=1e-9, atol=1e-9)
+    for prop, value in zip(props[1:], values[1:], strict=True):
+        expected = float(getattr(pkg, prop)(t, p, x, phase=phase))
+        assert float(value) == pytest.approx(expected, rel=1e-9)
+    assert float(values[0]) == pytest.approx(float(p * values[3] / (R * t)), rel=1e-9)
 
 
 def test_heat_capacity_is_positive_and_matches_enthalpy_slope() -> None:
@@ -287,24 +358,59 @@ def test_single_phase_properties_do_not_differentiate_an_absent_phase() -> None:
     assert actual[0] == pytest.approx(float(finite_difference), rel=1e-6)
 
 
-def test_classify_trivial_leaves_interior_solutions_alone() -> None:
+def test_wilson_k_values_name_a_single_phase() -> None:
     z = jnp.array([0.5, 0.5])
-    k = jnp.array([3.0, 0.2])
-    beta = jnp.asarray(0.4)
-    assert float(classify_trivial(z, k, beta, k, jnp.asarray(0.9))) == 0.4
-    trivial = jnp.ones(2)
-    assert (
-        float(
-            classify_trivial(z, trivial, jnp.asarray(0.0), jnp.array([5.0, 2.0]), jnp.asarray(0.9))
-        )
-        == 1.0
-    )
-    assert (
-        float(
-            classify_trivial(z, trivial, jnp.asarray(0.0), jnp.array([0.2, 0.5]), jnp.asarray(0.1))
-        )
-        == 0.0
-    )
+    # Superheated and subcooled by Wilson's estimate, whatever the root looks like.
+    assert float(classify_single_phase(z, jnp.array([5.0, 2.0]), jnp.asarray(0.1))) == 1.0
+    assert float(classify_single_phase(z, jnp.array([0.2, 0.5]), jnp.asarray(0.9))) == 0.0
+    # Where Wilson expects two phases, the density decides.
+    between = jnp.array([3.0, 0.2])
+    assert float(classify_single_phase(z, between, jnp.asarray(0.9))) == 1.0
+    assert float(classify_single_phase(z, between, jnp.asarray(0.1))) == 0.0
+
+
+# Water and n-hexane: a vapor beside the water-rich or the hexane-rich liquid, which a
+# substitution from Raoult's or Wilson's K-values misses.
+@pytest.mark.parametrize("method", ["pr", "unifac"])
+def test_a_flash_finds_the_split_of_an_immiscible_pair(method: str) -> None:
+    names = ["water", "n-hexane"]
+    pkg = _cubic(names) if method == "pr" else _unifac(names)
+    t = jnp.linspace(300.0, 450.0 if method == "pr" else 390.0, 16)
+    p = 10.0 ** jnp.linspace(4.5, 6.5, 12)
+    x1 = jnp.array([0.02, 0.1, 0.3, 0.5, 0.7, 0.9, 0.98])
+    states = [v.ravel() for v in jnp.meshgrid(t, p, x1, indexing="ij")]
+
+    def check(t, p, x1):
+        z = jnp.array([x1, 1.0 - x1])
+
+        def gibbs(w, phase):
+            return jnp.sum(w * (jnp.log(w) + pkg.ln_phi(t, p, w, phase=phase)))
+
+        solved = pkg.flash_pt_with_info(t, p, z)
+        beta, x, y = solved.value.beta, solved.value.x, solved.value.y
+        split = (1.0 - beta) * gibbs(x, "liquid") + beta * gibbs(y, "vapor")
+        single = jnp.minimum(gibbs(z, "liquid"), gibbs(z, "vapor"))
+        return solved.report.converged, beta, split - single, pkg.stability(t, p, z).tpd
+
+    converged, beta, gain, tpd = jax.jit(jax.vmap(check))(*states)
+    # Between two of Peng-Robinson's density branches, no vapor and liquid balance.
+    assert int(jnp.sum(~converged)) <= (2 if method == "pr" else 0)
+    beta = jnp.where(converged, beta, 0.0)
+    two_phase = (beta > 0.0) & (beta < 1.0)
+    assert int(jnp.sum(two_phase)) > 150
+    assert bool(jnp.all(jnp.where(two_phase, gain, 0.0) < 1e-9))
+    # A vapor on its own is really stable. A liquid may still split into two.
+    assert bool(jnp.all(jnp.where(beta == 1.0, tpd, 0.0) > -1e-7))
+
+
+def test_an_absent_phase_that_never_settles_does_not_fail_the_flash() -> None:
+    # The trial phase alternates between two density branches of Peng-Robinson.
+    pkg = _cubic(["methanol", "dimethyl ether", "water"])
+    z = jnp.array([0.4596, 0.0010, 0.5394])
+    solved = pkg.flash_pt_with_info(381.9, 26.09e5, z)
+    assert bool(solved.report.converged)
+    assert float(solved.value.beta) == 0.0
+    assert jnp.allclose(solved.value.x, z)
 
 
 def test_package_gradient_with_respect_to_kij() -> None:
@@ -319,3 +425,38 @@ def test_package_gradient_with_respect_to_kij() -> None:
     g = jax.grad(h_of)(0.0)
     fd = (h_of(1e-4) - h_of(-1e-4)) / 2e-4
     assert float(g) == pytest.approx(float(fd), rel=1e-4)
+
+
+@pytest.mark.parametrize("model", ["cubic", "gamma-phi", "saft"])
+def test_bulk_slopes_hold_for_fractions_that_do_not_add_up(model: str) -> None:
+    """A finite difference of one fraction leaves the simplex. The slopes have to agree there."""
+    pkg, t, p = {
+        "cubic": lambda: (_cubic(["methane", "propane"]), 250.0, 2e6),
+        "gamma-phi": lambda: (_ethanol_water(), 355.0, 101_325.0),
+        "saft": lambda: (_saft(), 250.0, 2e6),
+    }[model]()
+    z = jnp.array([0.4, 0.6])
+    assert 0.01 < float(pkg.flash_pt(t, p, z).beta) < 0.99
+    for prop in ("mixture_enthalpy", "mixture_entropy", "mixture_volume"):
+        value = jax.jit(lambda z, prop=prop: getattr(pkg, prop)(t, p, z))
+        slopes = jax.grad(value)(z)
+        for i in range(2):
+            step = jnp.zeros(2).at[i].set(1e-5)
+            difference = (value(z + step) - value(z - step)) / 2e-5
+            assert float(slopes[i]) == pytest.approx(float(difference), rel=1e-5)
+
+
+@pytest.mark.parametrize("kind", ["bubble", "dew"])
+def test_saturation_temperatures_reach_the_first_critical_point(kind: str) -> None:
+    pkg = _ethanol_water()
+    z = jnp.array([0.6, 0.4])
+    top = float(pkg.tc[0])
+    pressure = getattr(pkg, f"{kind}_pressure")
+    solve = getattr(pkg, f"{kind}_temperature_with_info")
+    for t in (0.96 * top, 0.99 * top, top - 0.01):
+        solved = solve(pressure(t, z)[0], z)
+        assert bool(solved.report.converged)
+        assert float(solved.value[0]) == pytest.approx(t, rel=1e-8)
+    beyond = 1.05 * pressure(top - 0.01, z)[0]
+    assert int(solve(beyond, z).report.status) == int(SolveStatus.OUT_OF_DOMAIN)
+    assert int(solve(beyond, z, t_max=450.0).report.status) == int(SolveStatus.INFEASIBLE)

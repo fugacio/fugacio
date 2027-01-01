@@ -44,18 +44,20 @@ from fugacio.sim.integration.streams import (
     DEFAULT_FILM_COEFFICIENT,
     HeatStream,
     heat_stream,
-    make_stream,
+    make_heat_stream,
 )
 from fugacio.sim.integration.targeting import (
     CompositeCurves,
     GrandComposite,
     HeatCascade,
     PinchResult,
+    UtilityTemperatures,
     composite_curves,
     grand_composite_curve,
     heat_cascade,
     minimum_utilities,
     pinch_analysis,
+    utility_temperatures,
 )
 
 __all__ = [
@@ -71,13 +73,14 @@ __all__ = [
     "PinchResult",
     "SuperTargetResult",
     "UnitsTarget",
+    "UtilityTemperatures",
     "area_target",
     "capital_cost_target",
     "composite_curves",
     "grand_composite_curve",
     "heat_cascade",
     "heat_stream",
-    "make_stream",
+    "make_heat_stream",
     "minimum_utilities",
     "optimal_dt_min",
     "pinch_analysis",
@@ -85,5 +88,6 @@ __all__ = [
     "synthesize_network",
     "total_annual_cost_target",
     "units_target",
+    "utility_temperatures",
     "verify_network",
 ]

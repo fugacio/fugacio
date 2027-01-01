@@ -16,26 +16,85 @@ The nonbonded fractions solve the Wertheim mass-action law
 
 with the association strength
 ``Delta_ij = g_ij^hs sigma_ij^3 kappa_ij [exp(epsilon_ij^AB / T) - 1]`` and the
-CR-1 combining rules for the unlike association energy and volume. That fixed
-point is solved by successive substitution and differentiated by the implicit
-function theorem in a `jax.custom_jvp` rule, so the bonded fractions (and the
-association energy built from them) are differentiable, in both forward and
-reverse mode, with respect to state *and* the PC-SAFT parameters, at machine
-precision and independent of the iteration count.
+CR-1 combining rules for the unlike association energy and volume. The solution is
+differentiated by the implicit function theorem. It's also a stationary point of the
+energy `bond_energy`, so a first derivative of that energy needs no derivative of the
+fractions, which saves most of the cost of association.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._kernel import compile_function
 from fugacio.thermo.constants import N_A
+from fugacio.thermo.implicit import _parameter_direction, attach_rule
 from fugacio.thermo.saft.parameters import SaftParameters, segment_diameter
 
 ArrayLike = Array | float
+
+
+class Bonds(NamedTuple):
+    """What association needs at a temperature and composition, for any density.
+
+    Attributes:
+        strength: ``N_A sigma_ij^3 kappa_ij [exp(epsilon_ij^AB / T) - 1]`` (m^3/mol),
+            shape ``(n, n)``. It lacks the contact value of the radial distribution.
+        contact: ``d_i d_j / (d_i + d_j)`` (m), shape ``(n, n)``.
+        sites_a: Moles of type-A sites per mole of mixture, by component.
+        sites_b: Moles of type-B sites per mole of mixture, by component.
+    """
+
+    strength: Array
+    contact: Array
+    sites_a: Array
+    sites_b: Array
+
+
+def contact_value(contact: Array, zeta2: Array, zeta3: Array) -> Array:
+    """Radial distribution ``g^hs`` of hard spheres at contact (Gross-Sadowski eq. 8).
+
+    Args:
+        contact: ``d_i d_j / (d_i + d_j)`` (m).
+        zeta2: Packing moment ``zeta_2`` (1/m).
+        zeta3: Packing fraction.
+
+    Returns:
+        ``g_ij``, with the shape of ``contact``.
+    """
+    free = 1.0 / (1.0 - zeta3)
+    reach = contact * zeta2 * free
+    return free * (1.0 + reach * (3.0 + 2.0 * reach))
+
+
+def bonds(params: SaftParameters, d: Array, t: Array, x: Array) -> Bonds:
+    """Association parameters of a mixture at a temperature, with the CR-1 rules.
+
+    Args:
+        params: PC-SAFT parameters.
+        d: Segment diameters at ``t`` (m), shape ``(n,)``.
+        t: Temperature (K).
+        x: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        The parameters.
+    """
+    sigma, eps, kappa = params.sigma, params.epsilon_ab, params.kappa_ab
+    eps_ij = 0.5 * (eps[:, None] + eps[None, :])
+    # sqrt has an infinite derivative at zero, and a non-associating component
+    # has kappa = 0; the double where keeps nested implicit derivatives finite.
+    product = kappa[:, None] * kappa[None, :]
+    associating = product > 0.0
+    root = jnp.where(associating, jnp.sqrt(jnp.where(associating, product, 1.0)), 0.0)
+    mean = sigma[:, None] * sigma[None, :]
+    # ``sigma_ij**3`` cancels between the volume and its combining rule.
+    strength = N_A * root * mean * jnp.sqrt(mean) * jnp.expm1(eps_ij / t)
+    contact = (d[:, None] * d[None, :]) / (d[:, None] + d[None, :])
+    return Bonds(strength, contact, x * params.n_sites_a, x * params.n_sites_b)
 
 
 def association_strength(params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: Array) -> Array:
@@ -57,102 +116,84 @@ def association_strength(params: SaftParameters, rho: ArrayLike, t: ArrayLike, x
     t = jnp.asarray(t, dtype=float)
     x = jnp.asarray(x, dtype=float)
     d = segment_diameter(params, t)
-    rho_n = N_A * jnp.asarray(rho, dtype=float)
-
-    coeff = (jnp.pi / 6.0) * rho_n
-    z2 = coeff * jnp.sum(x * params.m * d**2)
-    z3 = coeff * jnp.sum(x * params.m * d**3)
-    one_minus = 1.0 - z3
-
-    dij = (d[:, None] * d[None, :]) / (d[:, None] + d[None, :])
-    g_ij = 1.0 / one_minus + dij * 3.0 * z2 / one_minus**2 + dij**2 * 2.0 * z2**2 / one_minus**3
-
-    sigma = params.sigma
-    sigma_ij = 0.5 * (sigma[:, None] + sigma[None, :])
-    # CR-1 combining rules for the unlike association energy and volume.
-    eps_ab = params.epsilon_ab
-    eps_ij = 0.5 * (eps_ab[:, None] + eps_ab[None, :])
-    kappa = params.kappa_ab
-    # sqrt has an infinite derivative at zero, and a non-associating component
-    # has kappa = 0; the double where keeps nested implicit derivatives finite.
-    product = kappa[:, None] * kappa[None, :]
-    associating = product > 0.0
-    kappa_ij = (
-        jnp.where(associating, jnp.sqrt(jnp.where(associating, product, 1.0)), 0.0)
-        * (jnp.sqrt(sigma[:, None] * sigma[None, :]) / sigma_ij) ** 3
-    )
-    return g_ij * sigma_ij**3 * kappa_ij * (jnp.exp(eps_ij / t) - 1.0)
-
-
-def _site_map(state: Array, theta: tuple[SaftParameters, Array, Array, Array]) -> Array:
-    """One successive-substitution sweep of the Wertheim mass-action law."""
-    params, rho, t, x = theta
-    n = params.m.shape[0]
-    xb = state[n:]  # the A-site update is Gauss-Seidel, so only X_B is read back
-    rho_n = N_A * rho
-    delta = association_strength(params, rho, t, x)
-    # X_{A,i} couples to the B sites; X_{B,i} couples to the A sites.
-    sum_b = rho_n * (delta @ (x * params.n_sites_b * xb))
-    xa_new = 1.0 / (1.0 + sum_b)
-    sum_a = rho_n * (delta @ (x * params.n_sites_a * xa_new))
-    xb_new = 1.0 / (1.0 + sum_a)
-    return jnp.concatenate([xa_new, xb_new])
+    coeff = (jnp.pi / 6.0) * N_A * jnp.asarray(rho, dtype=float)
+    zeta2, zeta3 = (coeff * jnp.sum(x * params.m * d**k) for k in (2, 3))
+    found = bonds(params, d, t, x)
+    return contact_value(found.contact, zeta2, zeta3) * found.strength / N_A
 
 
 #: Residual ``max |X - G(X)|`` accepted as a converged site solve.
 _SITE_TOLERANCE = 1e-12
+#: Substitutions before Newton's method, and the most steps of both.
+_SITE_SWEEPS, _SITE_STEPS = 2, 56
+
+#: ``(rho * Delta * N_A, sites_a, sites_b)`` of a site balance.
+_Balance = tuple[Array, Array, Array]
 
 
-@jax.custom_jvp
-def _solve_sites(theta: tuple[SaftParameters, Array, Array, Array]) -> Array:
-    """Solve the bonded-site fixed point ``X = G(X, theta)``.
+def _acceptors(xb: Array, balance: _Balance) -> Array:
+    bonding, _, sites_b = balance
+    return 1.0 / (1.0 + bonding @ (sites_b * xb))
 
-    A few successive-substitution sweeps from ``X = 1`` enter the basin, then a
-    damped Newton iteration on ``X - G(X)`` (steps limited to keep every bonded
-    fraction in ``(0, 1]``) converges quadratically even for strongly
-    associating liquids, where substitution alone contracts slowly. A solve
-    that misses the tolerance returns NaN, so a failed association term can't
-    pass for a converged property.
+
+def _site_map(xb: Array, balance: _Balance) -> Array:
+    """One substitution of the mass-action law, from the free B sites to themselves."""
+    bonding, sites_a, _ = balance
+    return 1.0 / (1.0 + bonding @ (sites_a * _acceptors(xb, balance)))
+
+
+def _site_slope(xb: Array, balance: _Balance) -> Array:
+    """The Jacobian of `_site_map`."""
+    bonding, sites_a, sites_b = balance
+    xa, image = _acceptors(xb, balance), _site_map(xb, balance)
+    return image[:, None] ** 2 * (bonding * sites_a * xa**2) @ (bonding * sites_b)
+
+
+def solve_sites(balance: _Balance) -> tuple[Array, Array]:
+    """Solve the mass-action law for the fractions of free sites.
+
+    Two substitutions from ``X = 1`` enter the basin. Then a damped Newton iteration
+    (steps limited to keep every fraction in ``(0, 1]``) converges quadratically even for
+    strongly associating liquids, where substitution alone contracts slowly.
+
+    Args:
+        balance: ``rho * Delta`` per mole of sites (symmetric, dimensionless), and the moles
+            of A and B sites per mole of mixture.
+
+    Returns:
+        ``(X_A, X_B)`` by component. It's NaN if the solve misses its tolerance, so that a
+        failed association term can't pass for a converged property.
     """
-    params = theta[0]
-    n = params.m.shape[0]
-
-    def residual(x: Array) -> Array:
-        return x - _site_map(x, theta)
-
-    x = jax.lax.fori_loop(0, 6, lambda _, xx: _site_map(xx, theta), jnp.ones(2 * n))
+    frozen = jax.lax.stop_gradient(balance)
+    n = balance[1].shape[0]
 
     def cond(carry: tuple[Array, Array, Array]) -> Array:
         _, r, i = carry
-        return (jnp.max(jnp.abs(r)) > _SITE_TOLERANCE) & jnp.all(jnp.isfinite(r)) & (i < 50)
+        size = jnp.max(jnp.abs(r))
+        return (i < 1) | ((size > _SITE_TOLERANCE) & jnp.isfinite(size) & (i < _SITE_STEPS))
 
     def body(carry: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
         x, r, i = carry
-        jac = jnp.eye(2 * n) - jax.jacobian(lambda xx: _site_map(xx, theta))(x)
-        dx = jnp.linalg.solve(jac, -r)
+        newton = jnp.linalg.solve(jnp.eye(n) - _site_slope(x, frozen), r)
+        dx = jnp.where(i < _SITE_SWEEPS, r, newton)
         limit = jnp.where(dx < 0.0, -0.9 * x / jnp.where(dx < 0.0, dx, -1.0), jnp.inf)
-        step = jnp.minimum(1.0, jnp.min(limit))
-        x_new = jnp.clip(x + step * dx, 1e-300, 1.0)
-        return x_new, residual(x_new), i + 1
+        x = jnp.clip(x + jnp.minimum(1.0, jnp.min(limit)) * dx, 1e-300, 1.0)
+        return x, _site_map(x, frozen) - x, i + 1
 
-    x_star, r, _ = jax.lax.while_loop(cond, body, (x, residual(x), jnp.asarray(0)))
-    return jnp.where(jnp.max(jnp.abs(r)) <= _SITE_TOLERANCE, x_star, jnp.nan)
-
-
-@_solve_sites.defjvp
-def _solve_sites_jvp(primals: tuple[Any], tangents: tuple[Any]) -> tuple[Array, Array]:
-    (theta,) = primals
-    (theta_dot,) = tangents
-    x_star = _solve_sites(theta)
-    # Implicit function theorem on the residual G(X, theta) - X = 0:
-    # (I - dG/dX) X_dot = dG/dtheta . theta_dot.
-    _, g_theta_dot = jax.jvp(lambda th: _site_map(x_star, th), (theta,), (theta_dot,))
-    jac_x = jax.jacobian(lambda xx: _site_map(xx, theta))(x_star)
-    a = jnp.eye(x_star.shape[0]) - jac_x
-    x_dot = jnp.linalg.solve(a, g_theta_dot)
-    return x_star, x_dot
+    # A zero residual makes the first pass evaluate the start.
+    x, r, _ = jax.lax.while_loop(cond, body, (jnp.ones(n), jnp.zeros(n), jnp.asarray(0)))
+    x = jnp.where(jnp.max(jnp.abs(r)) <= _SITE_TOLERANCE, x, jnp.nan)
+    xb = attach_rule(_sites_rule, x, balance)
+    return _acceptors(xb, balance), xb
 
 
+def _sites_rule(xb: Array, balance: _Balance, balance_dot: Any) -> Array:
+    # Implicit function theorem on X = G(X, theta).
+    direct = _parameter_direction(_site_map, xb, balance, balance_dot)
+    return jnp.linalg.solve(jnp.eye(xb.shape[0]) - _site_slope(xb, balance), direct)
+
+
+@compile_function()
 def site_fractions(
     params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: Array
 ) -> tuple[Array, Array]:
@@ -168,10 +209,30 @@ def site_fractions(
         ``(X_A, X_B)``: the fraction of type-A and type-B sites *not* bonded, each
         shape ``(n,)``. Differentiable with respect to state and parameters.
     """
-    x = jnp.asarray(x, dtype=float)
-    n = params.m.shape[0]
-    state = _solve_sites((params, jnp.asarray(rho, dtype=float), jnp.asarray(t, dtype=float), x))
-    return state[:n], state[n:]
+    x, rho = jnp.asarray(x, dtype=float), jnp.asarray(rho, dtype=float)
+    bonding = N_A * rho * association_strength(params, rho, t, x)
+    return solve_sites((bonding, x * params.n_sites_a, x * params.n_sites_b))
+
+
+def bond_energy(balance: _Balance, free: tuple[Array, Array]) -> Array:
+    """Reduced association energy for any fractions of free sites.
+
+    ``sum_i [n_{A,i} (ln X_{A,i} - X_{A,i} + 1) + n_{B,i} (ln X_{B,i} - X_{B,i} + 1)]
+    - rho sum_ij n_{A,i} X_{A,i} n_{B,j} X_{B,j} Delta_ij`` (Michelsen and Hendriks). At the
+    solution of the mass-action law, it's stationary in the fractions, and it equals
+    Wertheim's association energy.
+
+    Args:
+        balance: As in `solve_sites`.
+        free: ``(X_A, X_B)`` by component.
+
+    Returns:
+        The energy per mole of mixture, over ``RT``.
+    """
+    bonding, sites_a, sites_b = balance
+    xa, xb = free
+    entropy = jnp.sum(sites_a * (jnp.log(xa) - xa + 1.0) + sites_b * (jnp.log(xb) - xb + 1.0))
+    return entropy - (sites_a * xa) @ bonding @ (sites_b * xb)
 
 
 def alpha_association(params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: Array) -> Array:
@@ -179,6 +240,15 @@ def alpha_association(params: SaftParameters, rho: ArrayLike, t: ArrayLike, x: A
 
     ``sum_i x_i [ n_{A,i}(ln X_{A,i} - X_{A,i}/2) + n_{B,i}(ln X_{B,i} - X_{B,i}/2)
     + (n_{A,i} + n_{B,i}) / 2 ]`` (Chapman-Gubbins-Jackson-Radosz).
+
+    Args:
+        params: PC-SAFT parameters.
+        rho: Molar density (mol/m^3).
+        t: Temperature (K).
+        x: Mole fractions, shape ``(n,)``.
+
+    Returns:
+        The contribution, dimensionless.
     """
     x = jnp.asarray(x, dtype=float)
     xa, xb = site_fractions(params, rho, t, x)

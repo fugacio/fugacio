@@ -29,13 +29,30 @@ def nrtl_tau(t: ArrayLike, a: Array, b: Array, c: ArrayLike = 0.0) -> Array:
 
     ``tau_ij = a_ij + b_ij / T + c_ij * ln(T)``. Pass arrays of shape ``(n, n)``
     for ``a`` and ``b`` (and optionally ``c``); the diagonal should be zero.
+
+    Args:
+        t: Temperature (K).
+        a: Constant terms ``a_ij``, shape ``(n, n)``.
+        b: Coefficients ``b_ij`` (K) of ``1/T``, shape ``(n, n)``.
+        c: Coefficients ``c_ij`` of ``ln T``.
+
+    Returns:
+        ``tau_ij``, shape ``(n, n)``.
     """
     t = jnp.asarray(t)
     return a + b / t + jnp.asarray(c) * jnp.log(t)
 
 
 def nrtl_g(tau: Array, alpha: Array) -> Array:
-    """Compute ``G_ij = exp(-alpha_ij * tau_ij)`` from ``tau`` and ``alpha``."""
+    """Compute ``G_ij = exp(-alpha_ij * tau_ij)`` from ``tau`` and ``alpha``.
+
+    Args:
+        tau: Interaction parameters ``tau_ij``, shape ``(n, n)``, with a zero diagonal.
+        alpha: Nonrandomness factors ``alpha_ij``, shape ``(n, n)``.
+
+    Returns:
+        ``G_ij``, shape ``(n, n)``.
+    """
     return jnp.exp(-jnp.asarray(alpha) * jnp.asarray(tau))
 
 
@@ -62,13 +79,17 @@ def nrtl_ln_gamma(x: Array, tau: Array, alpha: Array) -> Array:
     return term1 + term2
 
 
-def nrtl_gamma(x: Array, tau: Array, alpha: Array) -> Array:
-    """Activity coefficients ``gamma_i`` for a multicomponent NRTL mixture."""
-    return jnp.exp(nrtl_ln_gamma(x, tau, alpha))
-
-
 def nrtl_excess_gibbs(x: Array, tau: Array, alpha: Array) -> Array:
-    """Dimensionless excess Gibbs energy ``g^E / (R T)`` for an NRTL mixture."""
+    """Dimensionless excess Gibbs energy ``g^E / (R T)`` for an NRTL mixture.
+
+    Args:
+        x: Liquid mole fractions, shape ``(n,)``.
+        tau: Interaction parameters ``tau_ij``, shape ``(n, n)``, with a zero diagonal.
+        alpha: Nonrandomness factors ``alpha_ij``, shape ``(n, n)``.
+
+    Returns:
+        ``g^E / (R T)``.
+    """
     x = jnp.asarray(x)
     g = nrtl_g(tau, alpha)
     denom = x @ g

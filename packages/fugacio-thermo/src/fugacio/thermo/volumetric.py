@@ -18,7 +18,7 @@ supplies the standard remedies:
   (fugacity ratios are invariant to a composition-linear translation).
 
 The name-based dispatchers (`liquid_molar_volumes`,
-`mixture_liquid_volume`, `liquid_density`) choose the best available
+`liquid_mixture_volume`, `liquid_density`) choose the best available
 route per component (DIPPR fit, then COSTALD, then Rackett) so callers get a
 sensible answer for every database component, differentiable in ``T`` and
 composition throughout.
@@ -29,10 +29,17 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
+from fugacio.thermo._gating import fading_power, within
 from fugacio.thermo._property_data import COSTALD_VOLUME, RHO_LIQUID_DIPPR105
-from fugacio.thermo.components import Component, component_arrays, get
+from fugacio.thermo._shapes import checks_fractions
+from fugacio.thermo.components import Component, component_arrays, resolve
 from fugacio.thermo.constants import R
-from fugacio.thermo.correlations import dippr105
+from fugacio.thermo.correlations import (
+    dippr105,
+    liquid_mixture_temperatures,
+    only_below,
+    per_component,
+)
 from fugacio.thermo.eos import PR, CubicEOS, molar_volume
 
 ArrayLike = Array | float
@@ -46,6 +53,12 @@ def zra_estimate(omega: ArrayLike) -> Array:
 
     The Yamada-Gunn estimate, used when no fitted Spencer-Danner value is
     tabulated for a component.
+
+    Args:
+        omega: Acentric factors.
+
+    Returns:
+        Rackett compressibility factor.
     """
     return jnp.asarray(0.29056 - 0.08775 * jnp.asarray(omega))
 
@@ -56,9 +69,18 @@ def rackett_volume(t: ArrayLike, tc: ArrayLike, pc: ArrayLike, zra: ArrayLike) -
     ``V = (R*Tc/Pc) * Z_RA^(1 + (1-Tr)^(2/7))`` (Rackett 1970, with the
     Spencer-Danner ``Z_RA``). ``Tr`` is clipped at one so the expression stays
     defined (and differentiable) through the critical point.
+
+    Args:
+        t: Temperature (K).
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        zra: Rackett compressibility factors.
+
+    Returns:
+        Molar volume (m^3/mol).
     """
     tr = jnp.clip(jnp.asarray(t) / tc, 0.0, 1.0)
-    exponent = 1.0 + (1.0 - tr) ** (2.0 / 7.0)
+    exponent = 1.0 + fading_power(1.0 - tr, 2.0 / 7.0)
     return R * jnp.asarray(tc) / jnp.asarray(pc) * jnp.asarray(zra) ** exponent
 
 
@@ -88,8 +110,17 @@ def costald_volume(t: ArrayLike, tc: ArrayLike, vchar: ArrayLike, omega_srk: Arr
     characteristic volume ``V*`` and SRK acentric factor from the curated tables
     (Hankinson and Thomson 1979). Valid for ``0.25 < Tr < 0.95``: the upper
     clipping keeps the correlation finite as ``Tr -> 1``.
+
+    Args:
+        t: Temperature (K).
+        tc: Critical temperatures (K).
+        vchar: Characteristic molar volumes of COSTALD (m^3/mol).
+        omega_srk: Acentric factors fitted to the Soave equation.
+
+    Returns:
+        Molar volume (m^3/mol).
     """
-    tr = jnp.clip(jnp.asarray(t) / tc, 0.0, 0.999)
+    tr = within(jnp.asarray(t) / tc, 0.0, 0.999)
     vr0, vrd = _costald_vr(tr)
     return jnp.asarray(vchar) * vr0 * (1.0 - jnp.asarray(omega_srk) * vrd)
 
@@ -106,18 +137,31 @@ def costald_mixture_volume(
         w_m   = sum x_i w_SRK_i
 
     then evaluates the pure-component correlation at the mixture parameters.
+
+    Args:
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        vchar: Characteristic molar volumes of COSTALD (m^3/mol).
+        omega_srk: Acentric factors fitted to the Soave equation.
+
+    Returns:
+        Molar volume (m^3/mol).
     """
     x = jnp.asarray(x)
-    vchar = jnp.asarray(vchar)
-    tc = jnp.asarray(tc)
+    vm, tcm = _costald_mixture(x, jnp.asarray(tc), jnp.asarray(vchar))
+    wm = jnp.sum(x * jnp.asarray(omega_srk))
+    return costald_volume(t, tcm, vm, wm)
+
+
+def _costald_mixture(x: Array, tc: Array, vchar: Array) -> tuple[Array, Array]:
+    """Characteristic volume (m^3/mol) and critical temperature (K) of a mixture."""
     vm = 0.25 * (
         jnp.sum(x * vchar)
         + 3.0 * jnp.sum(x * vchar ** (2.0 / 3.0)) * jnp.sum(x * vchar ** (1.0 / 3.0))
     )
     vt = vchar * tc
-    tcm = jnp.sum(jnp.sqrt(vt[:, None] * vt[None, :]) * x[:, None] * x[None, :]) / vm
-    wm = jnp.sum(x * jnp.asarray(omega_srk))
-    return costald_volume(t, tcm, vm, wm)
+    return vm, jnp.sum(jnp.sqrt(vt[:, None] * vt[None, :]) * x[:, None] * x[None, :]) / vm
 
 
 # --- Peneloux volume translation --------------------------------------------------
@@ -137,6 +181,15 @@ def peneloux_shift(eos: CubicEOS, tc: ArrayLike, pc: ArrayLike, zra: ArrayLike) 
     the experimental value. ``c`` is positive for most fluids with SRK, but often
     negative with PR. Raises for EOS
     families without published constants (VDW, RK).
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        zra: Rackett compressibility factors.
+
+    Returns:
+        The shift (m^3/mol).
     """
     if eos.name not in _PENELOUX:
         raise ValueError(f"no Peneloux constants for EOS {eos.name!r}; use SRK or PR")
@@ -162,6 +215,22 @@ def translated_molar_volume(
     The translation is linear in composition, so all fugacity-coefficient
     *ratios* (and therefore every phase-equilibrium result) are unchanged;
     only the volumetric (and caloric-at-constant-V) properties improve.
+
+    Args:
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Liquid mole fractions, shape ``(n,)``.
+        tc: Critical temperatures (K).
+        pc: Critical pressures (Pa).
+        omega: Acentric factors.
+        zra: Rackett compressibility factors.
+        phase: ``"liquid"`` or ``"vapor"``.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        Molar volume (m^3/mol).
     """
     x = jnp.asarray(x)
     v = molar_volume(eos, t, p, x, tc, pc, omega, phase=phase, kij=kij)
@@ -170,10 +239,6 @@ def translated_molar_volume(
 
 
 # --- Name-based dispatchers -------------------------------------------------------
-
-
-def _resolve(components: list[str] | list[Component]) -> list[Component]:
-    return [get(c) if isinstance(c, str) else c for c in components]
 
 
 def _zra_of(comp: Component) -> Array:
@@ -187,24 +252,38 @@ def liquid_molar_volumes(components: list[str] | list[Component], t: ArrayLike) 
 
     Picks the best available correlation for each component: the transcribed
     DIPPR-105 density fit, then COSTALD, then Rackett (with the curated ``Z_RA``
-    or its acentric-factor estimate). Defined for every database component.
+    or its acentric-factor estimate). NaN at or above a component's critical
+    temperature, where it has no saturated liquid.
+
+    Args:
+        components: Component names or records.
+        t: Temperature (K), one for all components or one for each.
+
+    Returns:
+        Molar volumes (m^3/mol), shape ``(n,)``.
     """
+    resolved = resolve(components)
     values: list[Array] = []
-    for comp in _resolve(components):
+    for comp, t_i in zip(resolved, per_component(resolved, t), strict=True):
         rho_fit = RHO_LIQUID_DIPPR105.get(comp.name)
         costald_fit = COSTALD_VOLUME.get(comp.name)
         if rho_fit is not None:
             c1, c2, c3, c4, _tmin, _tmax = rho_fit
-            values.append(1.0 / dippr105(t, c1, c2, c3, c4))
+            t_limit = min(comp.tc, c3)
+            volume = 1.0 / dippr105(within(t_i, 0.0, t_limit), c1, c2, c3, c4)
         elif costald_fit is not None:
             vchar, omega_srk = costald_fit
-            values.append(costald_volume(t, comp.tc, vchar, omega_srk))
+            t_limit = comp.tc
+            volume = costald_volume(t_i, comp.tc, vchar, omega_srk)
         else:
-            values.append(rackett_volume(t, comp.tc, comp.pc, _zra_of(comp)))
+            t_limit = comp.tc
+            volume = rackett_volume(t_i, comp.tc, comp.pc, _zra_of(comp))
+        values.append(only_below(t_i, t_limit, volume))
     return jnp.stack(values)
 
 
-def mixture_liquid_volume(
+@checks_fractions
+def liquid_mixture_volume(
     components: list[str] | list[Component],
     t: ArrayLike,
     x: Array,
@@ -215,13 +294,25 @@ def mixture_liquid_volume(
 
     ``method="auto"`` (default) mole-fraction-averages the best available pure
     volumes (`liquid_molar_volumes`), so the pure-component limits match
-    the transcribed DIPPR fits exactly. ``method="costald"`` opts into the
+    the transcribed DIPPR fits exactly. A dissolved gas counts with the volume of
+    its liquid at a lower temperature
+    (`fugacio.thermo.correlations.liquid_mixture_temperatures`). ``method="costald"`` opts into the
     Hankinson-Thomson corresponding-states mixing rules, which capture excess
     volume but require a curated characteristic volume for every component and
     inherit COSTALD's weakness for strongly polar species (e.g., water).
-    ``method="amagat"`` is an explicit alias for the default ideal mixing.
+    ``method="amagat"`` is an explicit alias for the default ideal mixing. The
+    result is NaN above the mixture's estimated critical temperature.
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+        method: ``"auto"`` or ``"amagat"`` for ideal mixing of the pure volumes, or ``"costald"``.
+
+    Returns:
+        Molar volume (m^3/mol).
     """
-    resolved = _resolve(components)
+    resolved = resolve(components)
     x = jnp.asarray(x)
     if method == "costald":
         missing = [c.name for c in resolved if c.name not in COSTALD_VOLUME]
@@ -230,12 +321,17 @@ def mixture_liquid_volume(
         tc = jnp.asarray([c.tc for c in resolved])
         vchar = jnp.asarray([COSTALD_VOLUME[c.name][0] for c in resolved])
         omega_srk = jnp.asarray([COSTALD_VOLUME[c.name][1] for c in resolved])
-        return costald_mixture_volume(t, x, tc, vchar, omega_srk)
+        t = jnp.asarray(t, dtype=float)
+        _, critical = _costald_mixture(x, tc, vchar)
+        return only_below(t, critical, costald_mixture_volume(t, x, tc, vchar, omega_srk))
     if method in ("amagat", "auto"):
-        return jnp.sum(x * liquid_molar_volumes(resolved, t))
+        return jnp.sum(
+            x * liquid_molar_volumes(resolved, liquid_mixture_temperatures(resolved, t, x))
+        )
     raise ValueError(f"unknown method {method!r}; expected 'auto', 'costald' or 'amagat'")
 
 
+@checks_fractions
 def liquid_density(
     components: list[str] | list[Component],
     t: ArrayLike,
@@ -243,14 +339,25 @@ def liquid_density(
     *,
     method: str = "auto",
 ) -> Array:
-    """Mass density of a saturated liquid mixture (kg/m^3)."""
-    resolved = _resolve(components)
+    """Mass density of a saturated liquid mixture (kg/m^3).
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+        x: Liquid mole fractions, shape ``(n,)``.
+        method: ``"auto"`` or ``"amagat"`` for ideal mixing of the pure volumes, or ``"costald"``.
+
+    Returns:
+        Density (kg/m^3).
+    """
+    resolved = resolve(components)
     x = jnp.asarray(x)
     mw = jnp.asarray([c.mw for c in resolved])
-    v = mixture_liquid_volume(resolved, t, x, method=method)
+    v = liquid_mixture_volume(resolved, t, x, method=method)
     return jnp.sum(x * mw) * 1.0e-3 / v
 
 
+@checks_fractions
 def vapor_density(
     components: list[str] | list[Component],
     t: ArrayLike,
@@ -260,8 +367,21 @@ def vapor_density(
     eos: CubicEOS = PR,
     kij: Array | None = None,
 ) -> Array:
-    """Mass density of a vapor mixture from the cubic EOS (kg/m^3)."""
-    resolved = _resolve(components)
+    """Mass density of a vapor mixture from the cubic EOS (kg/m^3).
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        y: Vapor mole fractions, shape ``(n,)``.
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        Density (kg/m^3).
+    """
+    resolved = resolve(components)
     y = jnp.asarray(y)
     arr = component_arrays(resolved)
     v = molar_volume(eos, t, p, y, arr["tc"], arr["pc"], arr["omega"], phase="vapor", kij=kij)
@@ -282,8 +402,20 @@ def translated_liquid_volume_for(
     Convenience wrapper over `translated_molar_volume` that assembles the
     critical constants and ``Z_RA`` values (curated, else estimated) from the
     component database.
+
+    Args:
+        components: Component names, or `Component` records.
+        t: Temperature (K).
+        p: Pressure (Pa).
+        x: Liquid mole fractions, shape ``(n,)``.
+        eos: Cubic equation of state, such as `fugacio.thermo.PR`.
+        kij: Binary interaction matrix of the cubic equation, shape ``(n, n)``. ``None``
+            means zeros.
+
+    Returns:
+        Molar volume (m^3/mol).
     """
-    resolved = _resolve(components)
+    resolved = resolve(components)
     arr = component_arrays(resolved)
     zra = jnp.stack([_zra_of(c) for c in resolved])
     return translated_molar_volume(
@@ -297,6 +429,12 @@ def tyn_calus_vb(vc: ArrayLike) -> Array:
     ``Vb = 0.285 * Vc^1.048`` with both volumes in cm^3/mol (Poling et al., 5th
     ed., eq. 4-11.2); inputs and outputs here are SI (m^3/mol). Used by the
     Wilke-Chang diffusivity estimator.
+
+    Args:
+        vc: Critical molar volumes (m^3/mol).
+
+    Returns:
+        Molar volume (m^3/mol).
     """
     vc_cm3 = jnp.asarray(vc) * 1.0e6
     return 0.285 * vc_cm3**1.048 * 1.0e-6

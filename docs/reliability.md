@@ -10,14 +10,14 @@ api:
 
 # Reliability
 
-<p class="fg-lede" markdown>An iteration that stops isn't the same as an iteration that converged. Fugacio checks solutions independently, so that a failed solve doesn't pass for an answer. This page also points out the few known exceptions.</p>
+<p class="fg-lede" markdown>An iteration that stops isn't the same as an iteration that converged. Fugacio checks solutions independently, so that a failed solve doesn't pass for an answer.</p>
 
 ## The failure contract
 
 Almost every equilibrium calculation comes in two forms:
 
 - **The plain form** returns the value, or NaN if the solve failed.
-- **The checked form**, whose name ends in `_with_info`, returns its best attempt with a `SolveReport`. If the solve failed, the derivatives are NaN, so an optimizer can't act on them by mistake. For now, there's [one exception](https://github.com/fugacio/fugacio/issues/42): a failed or rejected result with a single phase can give a gradient of zero, so check the report before you trust a zero.
+- **The checked form**, whose name ends in `_with_info`, returns its best attempt with a `SolveReport`. If the solve failed, the derivatives are NaN, so an optimizer can't act on them by mistake.
 
 ```python
 import jax
@@ -35,12 +35,12 @@ solved.report.to_dict()["status"]    # "trivial"
 
 Methane can't boil at 330 K, because that's far above its critical temperature of 190.6 K. The iteration did settle, but on two identical phases, and the report calls that `"trivial"`.
 
-A failed solve doesn't prove that no answer exists, though. Near a mixture's critical point, and [sometimes well below it](https://github.com/fugacio/fugacio/issues/38), the bubble-point iteration can collapse in the same way when there's a real bubble point to find. A [flash](phase-equilibrium.md) at a few pressures settles the question.
+A failed solve doesn't prove that no answer exists, though. If a bubble- or dew-point iteration collapses, the solver searches for the edge of the two-phase region and tries again from there. That search covers a finite grid, so very close to a mixture's critical point, or to the highest pressure at which the liquid boils, it can still miss an answer. A [flash](phase-equilibrium.md) at a few pressures settles the question.
 
 Unit operations go one step further, because a failed unit in a flowsheet needs attention right away:
 
-- **Called normally**, a unit raises an error that names the cause. You get a `ConvergenceError` for a failed solve and a `ValueError` for a request that breaks an operating limit. The one exception is [a heat exchanger asked for too much](#accept-a-flowsheet-calculation).
-- **Inside compiled code**, such as `jax.jit` or an optimizer, nothing can raise. The outlets are NaN, and the unit's `report` records why. One case [still gets through](https://github.com/fugacio/fugacio/issues/39): a `mix` with a fixed `t` and a pressure above its inlets.
+- **Called normally**, a unit raises an error that names the cause. You get a `ConvergenceError` for a failed solve and a `ValueError` for a request that breaks an operating limit.
+- **Inside compiled code**, such as `jax.jit` or an optimizer, nothing can raise. The outlets are NaN, and the unit's `report` records why.
 
 <!-- docs-test: raises ValueError -->
 ```python
@@ -57,9 +57,11 @@ valve(feed, 30e5)
 jax.jit(lambda p: valve(feed, p).t)(30e5)  # nan
 ```
 
-The operating limits are the ones you'd expect. A valve, mixer, drum, or turbine can't raise the pressure, and a pump or compressor can't lower it. A pump can't take in vapor, and split fractions must lie between 0 and 1 and add up to 1.
+The operating limits are the ones you'd expect. A valve, mixer, drum, or turbine can't raise the pressure, and a pump or compressor can't lower it. A column feed needs at least the pressure of its stage. A pump can't take in vapor, and split fractions must lie between 0 and 1 and add up to 1.
 
-Columns and reactors follow the same contract. Where a unit accepts `check=False`, it returns its best attempt for you to diagnose, so look at its `report` before you use the numbers.
+Some results are right as far as they go, but come with a caveat, such as a liquid that would split again, a time step that's too long, or a temperature of 25 K that was probably meant in °C. Those give a warning, and every warning from Fugacio is a `FugacioWarning`. To treat them all as errors, call `warnings.simplefilter("error", FugacioWarning)`.
+
+Columns, reactors, and heat exchangers follow the same contract. Where a unit accepts `check=False`, it returns its best attempt for you to diagnose, so look at its `report` before you use the numbers.
 
 ## Read a solve report
 
@@ -68,8 +70,8 @@ from fugacio.thermo import newton_system_with_info, require_converged
 
 result = newton_system_with_info(
     lambda x, target: x**2 - target,
-    jnp.array([1.0]),
     jnp.array([4.0]),
+    jnp.array([1.0]),
     lower=jnp.array([0.0]),
 )
 result.value  # [2.0]
@@ -93,7 +95,7 @@ A report also holds the largest scaled residual, the size of the last step, and 
 | `OUT_OF_DOMAIN` | 7 | The request makes sense, but lies outside the model |
 | `TRIVIAL` | 8 | Two phases that should differ became identical |
 
-To apply the same rules to your own calculation, use `nan_unless_converged(value, report)`. To accept a solution on a condition of your own, use `gate_derivative(value, valid)`, which keeps the value and makes its derivative nonfinite unless `valid` is true.
+To apply the same rules to your own calculation, use `nan_unless_converged(value, report)`. To accept a solution on a condition of your own, use `gate_derivative(value, valid)`, which keeps the value and makes its derivative NaN unless `valid` is true. Pass it the inputs of your calculation as well, as `gate_derivative(value, valid, inputs)`. Without them, a `jnp.where` inside the calculation can turn the NaN back into a zero in reverse mode.
 
 ### Root finders
 
@@ -111,9 +113,10 @@ Bounds guide the search. They don't replace an equation. A bracketed solve fails
 
 A vapor-liquid flash considers one vapor and one liquid. If a mixture really forms two liquids, the flash can converge perfectly to the wrong answer. A [stability test](phase-equilibrium.md#test-phase-stability) finds these cases, and several parts of Fugacio run one for you:
 
-- `flash_drum` warns when an outlet is unstable. `flash_drum_checked` audits both outlets, and its `check()` raises an error.
-- `flash_lle` and `decanter` test a liquid before they split it.
-- `flash_pt_checked`, `audit_stream`, and flowsheet audits reject an unstable state and explain why.
+- `flash_drum` warns when an outlet is unstable. It also warns when its vapor is really a second liquid, which can happen with an equation of state above the bubble pressure. `flash_drum_checked`, from `fugacio.sim.acceptance`, audits both outlets, and its `check()` raises an error.
+- `rigorous_column` warns when the liquid on a stage would split, and names the stages. Its equations allow only one liquid, so don't trust the result there.
+- `flash_lle` and `decanter` test a liquid before they split it, and test the product too, so three liquids give an error instead of a wrong pair. `decanter` also warns if a product would boil.
+- `flash_pt_checked` from `fugacio.thermo.acceptance`, `audit_stream` from `fugacio.sim.acceptance`, and flowsheet audits reject an unstable state and explain why.
 
 ## Keep a stream's phase state
 
@@ -158,17 +161,19 @@ for name, report in result.reports.items():
 result.check()    # raises an error if anything above failed
 ```
 
+A unit that fails has NaN outlets in `result`, and its report is listed under `unit:` and its name, before the recycle that it stopped. In a recycle, one failed trial isn't the end. The solver backs away from it and tries a shorter step.
+
 The physical audit runs when the flowsheet has a package: `Flowsheet(model=pkg)`. That package is only for the audit, so pass `model=pkg` to each unit too. It checks each solved stream for equilibrium, stability, and the range of the model's parameters. `result.audits` holds the details. The audit runs once, after the recycles converge, so it doesn't slow them down.
 
 An [equation-oriented](equation-oriented.md) solve reports in the same way, and its errors name the block equation or design specification that failed.
 
-A heat exchanger asked for more than the second law allows returns the best it can do, with its `report` marked infeasible. Its `check()` raises an error.
+Early in a recycle, a heat exchanger may be asked for more than the second law allows. With `check=False`, it returns the best it can do, with its `report` marked infeasible, so the recycle can continue. The flowsheet's `check()` still raises an error if the last pass is infeasible.
 
 ## When a solve fails
 
 Work through these in order:
 
-1. **Read the report.** The status and the worst equation often name the problem. `INFEASIBLE` or `OUT_OF_DOMAIN` means that no amount of iteration will help.
+1. **Read the report.** The status and the worst equation often name the problem. `INFEASIBLE` or `OUT_OF_DOMAIN` means that no amount of iteration will help. If a heater, valve, mixer, or machine doesn't converge for a mixture that forms two liquids, the outlet may hold a vapor and both liquids, which the energy balance of a vapor and one liquid can't reach. Test the feed with `pkg.stability`.
 2. **Give it a better start.** Pass `guess=previous.streams` to a flowsheet, or `guess=column.warm_start()` to a column. An equation-oriented flowsheet reuses its last solution automatically.
 3. **Move there gradually.** If one set of conditions works and another doesn't, `solve_path` steps from the first to the second, and shortens its steps when one fails:
 
@@ -182,7 +187,7 @@ Work through these in order:
 
 4. **Check the specification.** `EOFlowsheet.degrees_of_freedom()` counts equations and unknowns. `EOFlowsheet.diagnose(...)` reports the rank of the Jacobian, any empty equations, and any variables that nothing determines. If the rank is below the number of unknowns, some equations conflict or repeat.
 
-`continuation_solve` applies the same gradual approach to a solver of your own. A column that fails with NRTL already tries this by itself: it starts from ideal liquid and brings in the activity model step by step.
+`continuation_solve` applies the same gradual approach to a solver of your own. A [column](distillation.md#how-its-solved) already does this by itself.
 
 ## When a derivative doesn't exist
 

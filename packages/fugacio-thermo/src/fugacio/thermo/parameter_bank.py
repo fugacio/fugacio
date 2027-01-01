@@ -28,7 +28,7 @@ from pathlib import Path
 import jax.numpy as jnp
 
 from fugacio.thermo.activity.models import NRTL
-from fugacio.thermo.components import DATABASE, component_arrays
+from fugacio.thermo.components import DATABASE
 from fugacio.thermo.regression import fit_nrtl_binary
 from fugacio.thermo.thermoml import Dataset, ThermoMLData, list_samples, load_sample
 
@@ -120,6 +120,13 @@ def fit_vle_dataset(
     for its first component, and a pressure column (the layout of every bundled
     VLE sample and of archive isothermal P-x tables).
 
+    Args:
+        data: The parsed document.
+        dataset: The table to fit.
+        alpha: Fixed nonrandomness factor of NRTL.
+        source: Name to record as the origin of the data.
+        max_iter: Largest number of iterations.
+
     Returns:
         The `FittedBinary` record, oriented so component 1 is the
         dataset's first component.
@@ -136,10 +143,7 @@ def fit_vle_dataset(
     x = jnp.stack([x1, 1.0 - x1], axis=1)
     p = jnp.array(dataset.pressure())
 
-    arr = component_arrays(names)
-    model, cost = fit_nrtl_binary(
-        t, x, p, arr["tc"], arr["pc"], arr["omega"], alpha=alpha, max_iter=max_iter
-    )
+    model, cost = fit_nrtl_binary(names, t, x, p, alpha=alpha, max_iter=max_iter)
     m = int(x.shape[0])
     return FittedBinary(
         components=(names[0], names[1]),
@@ -178,6 +182,13 @@ def fit_bundled_samples(
     Non-VLE samples (pure-component tables, missing columns) are skipped, so the
     driver can be pointed at the whole sample directory. This is the batch
     regression behind the bundled parameter bank.
+
+    Args:
+        names: Samples to fit. ``None`` means all of them.
+        alpha: Fixed nonrandomness factor of NRTL.
+
+    Returns:
+        One fit per dataset.
     """
     fitted: list[FittedBinary] = []
     for name in names if names is not None else list_samples():
