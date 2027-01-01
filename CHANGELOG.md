@@ -1,6 +1,20 @@
 # CHANGELOG
 
 
+## v0.11.0 (2027-01-01)
+
+### Documentation
+
+- Redesign and rewrite the documentation site ([#28](https://github.com/fugacio/fugacio/pull/28),
+  [`838029e`](https://github.com/fugacio/fugacio/commit/838029e58e29a6ea2e9e70cbef9b58bc2533e578))
+
+### Features
+
+- Make every result correct or clearly marked as failed
+  ([#58](https://github.com/fugacio/fugacio/pull/58),
+  [`94cb1f2`](https://github.com/fugacio/fugacio/commit/94cb1f2225b75a5bba8509819c891c187ed21607))
+
+
 ## v0.10.0 (2026-09-29)
 
 ### Features
